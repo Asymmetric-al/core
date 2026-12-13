@@ -195,18 +195,18 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
         "tenant_guard: the caller does not hold the authority this command requires",
     });
 
-    expect(
-      await createMissionaryPost({ supabase: refused.client, auth, input }),
-    ).toEqual({ ok: false, status: 403, error: "Forbidden" });
+    await expect(
+      createMissionaryPost({ supabase: refused.client, auth, input }),
+    ).resolves.toEqual({ ok: false, status: 403, error: "Forbidden" });
 
     const invalid = sessionClient({
       code: "22023",
       message: "Unknown visibility",
     });
 
-    expect(
-      await createMissionaryPost({ supabase: invalid.client, auth, input }),
-    ).toEqual({ ok: false, status: 400, error: "Unknown visibility" });
+    await expect(
+      createMissionaryPost({ supabase: invalid.client, auth, input }),
+    ).resolves.toEqual({ ok: false, status: 400, error: "Unknown visibility" });
   });
 
   it("answers the workspace's one 409 WORKER_RECORD_NOT_SET_UP, with its sentence, when the lane cannot place the caller, by either of its hints (fix round S1; D-18, AL-2678 WP5 rest part C: one plain state on every workspace write)", async () => {
@@ -227,9 +227,9 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
       code: "WORKER_RECORD_NOT_SET_UP",
     };
 
-    expect(
-      await createMissionaryPost({ supabase: unlinked.client, auth, input }),
-    ).toEqual(notSetUp);
+    await expect(
+      createMissionaryPost({ supabase: unlinked.client, auth, input }),
+    ).resolves.toEqual(notSetUp);
 
     const unplaced = sessionClient({
       code: "42501",
@@ -237,9 +237,9 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
       hint: "worker_record_not_set_up",
     });
 
-    expect(
-      await createMissionaryPost({ supabase: unplaced.client, auth, input }),
-    ).toEqual(notSetUp);
+    await expect(
+      createMissionaryPost({ supabase: unplaced.client, auth, input }),
+    ).resolves.toEqual(notSetUp);
   });
 
   it("is done once the command returned an id: a failed read-back still answers the new update's id and the revision its own write stored (fix round A1; WP7 1e, issue 2850 item 28)", async () => {
@@ -285,13 +285,13 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
       message: "relation detail from the database",
     });
 
-    expect(
-      await createMissionaryPost({
+    await expect(
+      createMissionaryPost({
         supabase: failed.client,
         auth,
         input: postWriteSchema.parse({ content: doc("Hi") }),
       }),
-    ).toEqual({
+    ).resolves.toEqual({
       ok: false,
       status: 500,
       error: "Couldn’t save that update. Nothing was changed.",

@@ -110,7 +110,7 @@ describe("POST /api/missionary/donors (Add Partner; AL-2678 WP5 rest, D-16 rulin
     const response = await POST(request(PARTNER));
 
     expect(response.status).toBe(201);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       donorId: "d-1",
       partyId: "p-1",
       duplicate: false,
@@ -142,7 +142,7 @@ describe("POST /api/missionary/donors (Add Partner; AL-2678 WP5 rest, D-16 rulin
     const response = await POST(request(PARTNER));
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ duplicate: true });
+    await expect(response.json()).resolves.toMatchObject({ duplicate: true });
   });
 
   it.each([
@@ -240,7 +240,7 @@ describe("POST /api/missionary/donors (Add Partner; AL-2678 WP5 rest, D-16 rulin
     const response = await POST(request(PARTNER));
 
     expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       error:
         "This form was already used for a different partner. Press Add Partner again.",
     });

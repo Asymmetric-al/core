@@ -262,7 +262,7 @@ describe("reading a connected payment's refunds", () => {
       1000,
     );
 
-    expect(await omitted.toJSON()).toMatchObject({
+    await expect(omitted.toJSON()).resolves.toMatchObject({
       object: "refund",
       payment_intent: pi,
       amount: 7000,

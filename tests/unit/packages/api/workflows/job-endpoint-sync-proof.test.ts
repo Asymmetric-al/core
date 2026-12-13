@@ -370,7 +370,9 @@ describe("the job endpoint starts a sync only on proof (AL-2671)", () => {
     );
 
     expect([200, 206]).toContain(response.status);
-    expect(await response.text()).toContain(envelope.dispatchRequestId);
+    await expect(response.text()).resolves.toContain(
+      envelope.dispatchRequestId,
+    );
     expect(sent).toEqual([]);
   });
 
@@ -511,7 +513,7 @@ describe("the fix round on pull request 2867 (AL-2671)", () => {
       const response = await PUT(inBandSync());
       expect(response.status).toBe(503);
       expect(response.headers.get("cache-control")).toContain("no-store");
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         code: "job_sync_origin_invalid",
       });
       expect(sent).toEqual([]);

@@ -295,7 +295,9 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
       });
 
       expect(res.status).toBe(401);
-      expect(await bodyOf(res)).toMatchObject({ code: "SESSION_EXPIRED" });
+      await expect(bodyOf(res)).resolves.toMatchObject({
+        code: "SESSION_EXPIRED",
+      });
     });
 
     it("answers a non-leaking 500 and reports a sanitized failure for an unexpected database error", async () => {

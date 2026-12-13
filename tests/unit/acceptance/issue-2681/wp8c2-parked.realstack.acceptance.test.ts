@@ -163,7 +163,9 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         );
 
         const lease = await claimEvent(db, paid.id);
-        expect(await apply(db, paid.id, Number(lease.attempt))).toMatchObject({
+        await expect(
+          apply(db, paid.id, Number(lease.attempt)),
+        ).resolves.toMatchObject({
           outcome: "contradiction",
         });
 
@@ -291,12 +293,12 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         const e = await inbound(),
           c = await claimEvent(db, e.id);
 
-        expect(
-          await machine("select public.defer_payment_event($1,$2) r", [
+        await expect(
+          machine("select public.defer_payment_event($1,$2) r", [
             e.id,
             c.attempt,
           ]),
-        ).toMatchObject({ outcome: "deferred" });
+        ).resolves.toMatchObject({ outcome: "deferred" });
 
         const job = await machine(
           `select public.claim_deferred_${kind}($1) r`,
@@ -304,12 +306,12 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         );
 
         expect(job.claimed).toBe(true);
-        expect(
-          await machine(`select public.reduce_deferred_${kind}($1,$2) r`, [
+        await expect(
+          machine(`select public.reduce_deferred_${kind}($1,$2) r`, [
             e.id,
             job.attempt,
           ]),
-        ).toMatchObject({ outcome: "applied" });
+        ).resolves.toMatchObject({ outcome: "applied" });
         const gift = posted.rows[0].r.posted_gift_id;
         expect(
           (
@@ -387,12 +389,12 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         [e.id],
       );
 
-      expect(
-        await machine("select public.reduce_deferred_dispute($1,$2) r", [
+      await expect(
+        machine("select public.reduce_deferred_dispute($1,$2) r", [
           e.id,
           claimed.attempt,
         ]),
-      ).toMatchObject({ outcome: "applied" });
+      ).resolves.toMatchObject({ outcome: "applied" });
 
       const paid = await evidence(
         A,
@@ -454,13 +456,13 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         }
 
         for (const reference of [pi, paymentIntent()]) {
-          expect(
-            await attempt(
+          await expect(
+            attempt(
               db,
               "update public.donations set stripe_payment_intent_id=$2 where id=$1",
               [op.gift.donationId, reference],
             ),
-          ).toMatchObject({
+          ).resolves.toMatchObject({
             code: "23514",
             message: "donation_payment_reference_fixed",
           });
@@ -516,12 +518,12 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
           )
         ).rows[0].r;
 
-      expect(await reconcile()).toMatchObject({
+      await expect(reconcile()).resolves.toMatchObject({
         status: "succeeded",
         findings: [],
       });
       await addPaidCase(paymentIntent());
-      expect(await reconcile()).toMatchObject({
+      await expect(reconcile()).resolves.toMatchObject({
         status: "failed",
         findings: [
           { donationId: op.gift.donationId, reason: "paid_not_staged" },
@@ -539,7 +541,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         expect((await resolve(db, f, op.id, "retry")).ok).toBe(true);
         await makeDue(db, op.id);
         await windowEndsIn(db, op.id, 30);
-        expect(await claim(db, op.id, 900)).toMatchObject({
+        await expect(claim(db, op.id, 900)).resolves.toMatchObject({
           outcome: unknown ? "parked" : "dead_letter",
         });
 
@@ -582,7 +584,9 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       const paid = await evidence(A, op.id),
         c = await claimEvent(db, paid.id);
 
-      expect(await apply(db, paid.id, Number(c.attempt))).toMatchObject({
+      await expect(
+        apply(db, paid.id, Number(c.attempt)),
+      ).resolves.toMatchObject({
         outcome: "contradiction",
         reason: "request_dead_letter",
       });
@@ -593,7 +597,9 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       });
 
       expect(result.ok, result.message).toBe(true);
-      expect(await giftOf(db, result.rows[0].r.donationId)).toBeDefined();
+      await expect(
+        giftOf(db, result.rows[0].r.donationId),
+      ).resolves.toBeDefined();
     }));
   it("retires the known-unsent request after the unpaid sweep without rewriting who closed its intake", () =>
     inTx(db, async () => {
@@ -745,12 +751,12 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
           [op],
         );
         const claimed = await claim(db, op, 900);
-        expect(
-          await report(db, op, Number(claimed.attempt), {
+        await expect(
+          report(db, op, Number(claimed.attempt), {
             result: "unknown",
             retry_delay_seconds: 30,
           }),
-        ).toMatchObject({ outcome: "parked" });
+        ).resolves.toMatchObject({ outcome: "parked" });
         await windowEndsIn(db, op, -5);
         const action = status === "succeeded" ? "abandon" : "adopt";
         expect((await resolve(db, f, op, action)).ok).toBe(false);
@@ -768,7 +774,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         expect((await rowOf(db, op)).status).toBe(
           status === "succeeded" ? "abandoned" : "adopted",
         );
-        expect(await giftOf(db, intake.donationId)).toBeUndefined();
+        await expect(giftOf(db, intake.donationId)).resolves.toBeUndefined();
       }),
   );
   it("seals staff decisions even in replica mode and rejects a replay with different allocations", () =>
@@ -992,7 +998,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       expect(
         (await resolve(db, f, op.id, "adopt", { proof: paid.id })).ok,
       ).toBe(true);
-      expect(await giftOf(db, op.gift.donationId)).toBeDefined();
+      await expect(giftOf(db, op.gift.donationId)).resolves.toBeDefined();
       expect(
         (
           await db.query(
@@ -1046,7 +1052,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
           )
         ).rows[0].n,
       ).toBe(1);
-      expect(await giftOf(db, op.gift.donationId)).toBeUndefined();
+      await expect(giftOf(db, op.gift.donationId)).resolves.toBeUndefined();
     }));
   it("holds an actual partial capture against the original signed evidence and the staff allocation, without a fee or posting", () =>
     inTx(db, async () => {
@@ -1313,7 +1319,9 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       const e = await evidence(A, op.id, observed),
         lease = await claimEvent(db, e.id);
 
-      expect(await apply(db, e.id, Number(lease.attempt))).toMatchObject({
+      await expect(
+        apply(db, e.id, Number(lease.attempt)),
+      ).resolves.toMatchObject({
         outcome: "contradiction",
         reason: "intake_names_another_object",
       });
@@ -1325,7 +1333,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
           })
         ).code,
       ).toBe("55000");
-      expect(await giftOf(db, op.gift.donationId)).toBeUndefined();
+      await expect(giftOf(db, op.gift.donationId)).resolves.toBeUndefined();
       expect(
         (
           await db.query(
@@ -1354,7 +1362,9 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       );
 
       const lease = await claimEvent(db, paid.id);
-      expect(await apply(db, paid.id, Number(lease.attempt))).toMatchObject({
+      await expect(
+        apply(db, paid.id, Number(lease.attempt)),
+      ).resolves.toMatchObject({
         outcome: "contradiction",
         reason: "amount_mismatch",
       });
@@ -1463,12 +1473,12 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       const loser = resolve(other, competingStaff, id, "abandon");
 
       try {
-        expect(await blockedBy(db, right)).toBe(true);
+        await expect(blockedBy(db, right)).resolves.toBe(true);
       } finally {
         await db.query("commit");
       }
 
-      expect(await loser).toMatchObject({
+      await expect(loser).resolves.toMatchObject({
         ok: false,
         code: "55000",
         message: "Item already decided",

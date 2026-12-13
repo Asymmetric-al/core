@@ -486,7 +486,7 @@ describe("Connected-accounts webhook: thin v2 account events (W8-R3, W8-R10, R31
       const { rawBody, signature } = signed(thinEvent());
       const res = await handler(db, provider).POST(request(rawBody, signature));
       expect(res.status).toBe(503);
-      expect(await res.json()).toMatchObject({ outcome, retry: true });
+      await expect(res.json()).resolves.toMatchObject({ outcome, retry: true });
       expect(provider.retrieved).toEqual([]);
     },
   );
@@ -759,7 +759,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 29: a Stripe key that can
       ).POST(request(rawBody, signature));
 
       expect(res.status).toBe(503);
-      expect(await res.json()).toMatchObject({
+      await expect(res.json()).resolves.toMatchObject({
         outcome: "stripe_unavailable",
         retry: true,
       });
@@ -815,7 +815,7 @@ describe("AL-2681 WP8c addendum A8: a redelivered account event that already rea
       ).POST(request(rawBody, signature));
 
       expect(res.status).toBe(200);
-      expect(await res.json()).toMatchObject({
+      await expect(res.json()).resolves.toMatchObject({
         received: true,
         outcome: status,
       });
@@ -849,7 +849,7 @@ describe("AL-2681 WP8c addendum A8: a redelivered account event that already rea
     ).POST(request(rawBody, signature));
 
     expect(res.status).toBe(503);
-    expect(await res.json()).toMatchObject({
+    await expect(res.json()).resolves.toMatchObject({
       outcome: "stripe_unavailable",
       retry: true,
     });
@@ -887,7 +887,7 @@ describe("AL-2681 WP8c addendum A8: a redelivered account event that already rea
     const { rawBody, signature } = signed(event);
     const res = await POST(request(rawBody, signature));
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({
+    await expect(res.json()).resolves.toMatchObject({
       received: true,
       outcome: "ignored_unknown_account",
     });

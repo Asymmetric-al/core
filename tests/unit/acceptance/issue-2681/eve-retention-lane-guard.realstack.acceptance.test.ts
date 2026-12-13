@@ -149,8 +149,10 @@ describe.skipIf(!ADMIN_URL)(
         [a.tenant, randomUUID()],
       );
 
-      expect(await rowOf(db, "eve_audit_events", eventB)).toEqual(before);
-      expect(await lifecycleOf(db, [eventB])).toEqual([]);
+      await expect(rowOf(db, "eve_audit_events", eventB)).resolves.toEqual(
+        before,
+      );
+      await expect(lifecycleOf(db, [eventB])).resolves.toEqual([]);
       const unknown = randomUUID();
 
       const viaWrapper = await service(
@@ -175,7 +177,9 @@ describe.skipIf(!ADMIN_URL)(
         [a.tenant, randomUUID()],
       );
 
-      expect(await rowOf(db, "eve_run_summaries", summaryB)).toEqual(before);
+      await expect(rowOf(db, "eve_run_summaries", summaryB)).resolves.toEqual(
+        before,
+      );
       const unknown = randomUUID();
 
       const viaWrapper = await service(
@@ -251,11 +255,15 @@ describe.skipIf(!ADMIN_URL)(
         });
       }
 
-      expect(await rowOf(db, "eve_audit_events", eventB)).toBeDefined();
-      expect(await rowOf(db, "eve_run_summaries", summaryB)).toBeDefined();
-      expect(
-        await lifecycleOf(db, [eventA, eventB, summaryA, summaryB]),
-      ).toEqual([]);
+      await expect(
+        rowOf(db, "eve_audit_events", eventB),
+      ).resolves.toBeDefined();
+      await expect(
+        rowOf(db, "eve_run_summaries", summaryB),
+      ).resolves.toBeDefined();
+      await expect(
+        lifecycleOf(db, [eventA, eventB, summaryA, summaryB]),
+      ).resolves.toEqual([]);
     });
 
     it("an artifact of B cannot be claimed, released or finalized through an anchor of A, which answers for it as for an artifact that does not exist", async () => {
@@ -293,13 +301,13 @@ describe.skipIf(!ADMIN_URL)(
         });
       }
 
-      expect(await rowOf(db, "eve_replay_artifacts", artifactB)).toEqual(
-        before,
-      );
-      expect(await rowOf(db, "eve_replay_artifacts", startedB)).toEqual(
-        beforeStarted,
-      );
-      expect(await lifecycleOf(db, [artifactB, startedB])).toEqual([]);
+      await expect(
+        rowOf(db, "eve_replay_artifacts", artifactB),
+      ).resolves.toEqual(before);
+      await expect(
+        rowOf(db, "eve_replay_artifacts", startedB),
+      ).resolves.toEqual(beforeStarted);
+      await expect(lifecycleOf(db, [artifactB, startedB])).resolves.toEqual([]);
     });
 
     it("a hold of B protects B's audit events and run summaries and not A's, and each expired record leaves one content-free lifecycle row in its own organization", async () => {
@@ -334,34 +342,38 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0]?.res as Record<string, unknown>;
 
-      expect(await expire("audit_event", eventA)).toMatchObject({
+      await expect(expire("audit_event", eventA)).resolves.toMatchObject({
         tenant_id: a.tenant,
         audit_event_id: eventA,
         expired: true,
       });
-      expect(await expire("audit_event", eventB)).toMatchObject({
+      await expect(expire("audit_event", eventB)).resolves.toMatchObject({
         tenant_id: b.tenant,
         expired: false,
       });
-      expect(await expire("audit_event", heldEventA)).toMatchObject({
+      await expect(expire("audit_event", heldEventA)).resolves.toMatchObject({
         tenant_id: a.tenant,
         expired: false,
       });
-      expect(await expire("audit_event", notYet)).toMatchObject({
+      await expect(expire("audit_event", notYet)).resolves.toMatchObject({
         expired: false,
       });
-      expect(await expire("run_summary", summaryA)).toMatchObject({
+      await expect(expire("run_summary", summaryA)).resolves.toMatchObject({
         tenant_id: a.tenant,
         run_summary_id: summaryA,
         expired: true,
       });
-      expect(await expire("run_summary", summaryB)).toMatchObject({
+      await expect(expire("run_summary", summaryB)).resolves.toMatchObject({
         tenant_id: b.tenant,
         expired: false,
       });
 
-      expect(await rowOf(db, "eve_audit_events", eventA)).toBeUndefined();
-      expect(await rowOf(db, "eve_run_summaries", summaryA)).toBeUndefined();
+      await expect(
+        rowOf(db, "eve_audit_events", eventA),
+      ).resolves.toBeUndefined();
+      await expect(
+        rowOf(db, "eve_run_summaries", summaryA),
+      ).resolves.toBeUndefined();
 
       for (const [table, id] of [
         ["eve_audit_events", eventB],
@@ -369,7 +381,7 @@ describe.skipIf(!ADMIN_URL)(
         ["eve_audit_events", notYet],
         ["eve_run_summaries", summaryB],
       ] as const) {
-        expect(await rowOf(db, table, id)).toBeDefined();
+        await expect(rowOf(db, table, id)).resolves.toBeDefined();
       }
 
       const rows = await lifecycleOf(db, [
@@ -438,13 +450,15 @@ describe.skipIf(!ADMIN_URL)(
         storage_bucket: "eve-replay-artifacts",
         storage_path: `${a.tenant}/${a.profile}/${artifactA}.json`,
       });
-      expect(await claim(artifactB)).toMatchObject({
+      await expect(claim(artifactB)).resolves.toMatchObject({
         tenant_id: b.tenant,
         claimed: false,
       });
-      expect(await claim(heldA)).toMatchObject({ claimed: false });
-      expect(await claim(startedRecently)).toMatchObject({ claimed: false });
-      expect(await claim(artifactA)).toMatchObject({ claimed: false });
+      await expect(claim(heldA)).resolves.toMatchObject({ claimed: false });
+      await expect(claim(startedRecently)).resolves.toMatchObject({
+        claimed: false,
+      });
+      await expect(claim(artifactA)).resolves.toMatchObject({ claimed: false });
 
       const finalized = await service(
         "SELECT public.finalize_eve_replay_artifact_expiry($1) AS res",
@@ -456,7 +470,9 @@ describe.skipIf(!ADMIN_URL)(
         artifact_id: artifactA,
         expired: true,
       });
-      expect(await rowOf(db, "eve_replay_artifacts", artifactA)).toMatchObject({
+      await expect(
+        rowOf(db, "eve_replay_artifacts", artifactA),
+      ).resolves.toMatchObject({
         status: "expired",
         deletion_started_at: null,
         storage_deleted_at: expect.any(String),
@@ -475,19 +491,25 @@ describe.skipIf(!ADMIN_URL)(
         artifact_id: releasedA,
         released: true,
       });
-      expect(await rowOf(db, "eve_replay_artifacts", releasedA)).toMatchObject({
+      await expect(
+        rowOf(db, "eve_replay_artifacts", releasedA),
+      ).resolves.toMatchObject({
         status: "delete_pending",
         deletion_started_at: null,
       });
 
       for (const id of [artifactB, heldA]) {
-        expect(await rowOf(db, "eve_replay_artifacts", id)).toMatchObject({
+        await expect(
+          rowOf(db, "eve_replay_artifacts", id),
+        ).resolves.toMatchObject({
           status: "available",
           deletion_started_at: null,
         });
       }
 
-      expect(await lifecycleOf(db, [artifactA, artifactB, heldA])).toEqual([
+      await expect(
+        lifecycleOf(db, [artifactA, artifactB, heldA]),
+      ).resolves.toEqual([
         {
           tenant_id: a.tenant,
           actor_profile_id: a.profile,
@@ -525,9 +547,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(finalized.rows[0]?.res).toMatchObject({ expired: false });
-        expect(await rowOf(db, "eve_replay_artifacts", artifact)).toMatchObject(
-          { status: "delete_pending" },
-        );
+        await expect(
+          rowOf(db, "eve_replay_artifacts", artifact),
+        ).resolves.toMatchObject({ status: "delete_pending" });
       } finally {
         await db.query(
           "DELETE FROM public.eve_retention_holds WHERE tenant_id = $1 AND scope_type = 'category' AND target_id = 'replay_artifact'",
@@ -540,10 +562,14 @@ describe.skipIf(!ADMIN_URL)(
       const summaryA = await runSummary(db, a.profile);
       const orphan = await runSummary(db, null);
       straySummaries.push(orphan);
-      expect(await rowOf(db, "eve_run_summaries", summaryA)).toMatchObject({
+      await expect(
+        rowOf(db, "eve_run_summaries", summaryA),
+      ).resolves.toMatchObject({
         tenant_id: a.tenant,
       });
-      expect(await rowOf(db, "eve_run_summaries", orphan)).toMatchObject({
+      await expect(
+        rowOf(db, "eve_run_summaries", orphan),
+      ).resolves.toMatchObject({
         tenant_id: null,
       });
 
@@ -551,7 +577,9 @@ describe.skipIf(!ADMIN_URL)(
         "UPDATE public.eve_run_summaries SET initiated_by_profile_id = $2 WHERE id = $1",
         [summaryA, b.profile],
       );
-      expect(await rowOf(db, "eve_run_summaries", summaryA)).toMatchObject({
+      await expect(
+        rowOf(db, "eve_run_summaries", summaryA),
+      ).resolves.toMatchObject({
         tenant_id: b.tenant,
       });
 
@@ -571,15 +599,15 @@ describe.skipIf(!ADMIN_URL)(
       await hold(db, a, "run_summary", held);
       await db.query("DELETE FROM auth.users WHERE id = $1", [leaver]);
 
-      expect(await rowOf(db, "eve_run_summaries", held)).toMatchObject({
-        initiated_by_profile_id: null,
-        tenant_id: a.tenant,
-      });
-      expect(
-        await listed(
-          "SELECT public.expired_eve_retention_records(2000) AS res",
-        ),
-      ).not.toContain(held);
+      await expect(rowOf(db, "eve_run_summaries", held)).resolves.toMatchObject(
+        {
+          initiated_by_profile_id: null,
+          tenant_id: a.tenant,
+        },
+      );
+      await expect(
+        listed("SELECT public.expired_eve_retention_records(2000) AS res"),
+      ).resolves.not.toContain(held);
 
       const answer = await service(
         "SELECT public.expire_eve_run_summary($1) AS res",
@@ -590,7 +618,7 @@ describe.skipIf(!ADMIN_URL)(
         tenant_id: a.tenant,
         expired: false,
       });
-      expect(await rowOf(db, "eve_run_summaries", held)).toBeDefined();
+      await expect(rowOf(db, "eve_run_summaries", held)).resolves.toBeDefined();
     });
 
     it("N4: a hold on a run summary is set through the summary's own organization: a summary whose initiator's login is deleted can still be held, and a summary of B named by A's administrator is refused as missing (D-18, AL-2910 under ADR-0241:23: the administrator who sets the hold is a verified operator on an aal2 session)", async () => {
@@ -625,13 +653,9 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const set = await setHold(orphaned);
 
-        expect(
-          await rowOf(
-            db,
-            "eve_retention_holds",
-            set.rows[0]?.r.holdId as string,
-          ),
-        ).toMatchObject({
+        await expect(
+          rowOf(db, "eve_retention_holds", set.rows[0]?.r.holdId as string),
+        ).resolves.toMatchObject({
           tenant_id: a.tenant,
           scope_type: "run_summary",
           target_id: orphaned,
@@ -681,16 +705,22 @@ describe.skipIf(!ADMIN_URL)(
       expect(counts.auditEvents).toBeGreaterThanOrEqual(1);
       expect(counts.runSummaries).toBeGreaterThanOrEqual(1);
 
-      expect(await rowOf(db, "eve_audit_events", lonelyEvent)).toBeUndefined();
-      expect(
-        await rowOf(db, "eve_run_summaries", lonelySummary),
-      ).toBeUndefined();
-      expect(await rowOf(db, "eve_audit_events", lateEvent)).toBeDefined();
-      expect(await rowOf(db, "eve_audit_events", ownedEvent)).toBeDefined();
-      expect(await unownedLifecycleCount(db)).toBe(unowned);
-      expect(
-        await lifecycleOf(db, [lonelyEvent, lonelySummary, ownedEvent]),
-      ).toEqual([]);
+      await expect(
+        rowOf(db, "eve_audit_events", lonelyEvent),
+      ).resolves.toBeUndefined();
+      await expect(
+        rowOf(db, "eve_run_summaries", lonelySummary),
+      ).resolves.toBeUndefined();
+      await expect(
+        rowOf(db, "eve_audit_events", lateEvent),
+      ).resolves.toBeDefined();
+      await expect(
+        rowOf(db, "eve_audit_events", ownedEvent),
+      ).resolves.toBeDefined();
+      await expect(unownedLifecycleCount(db)).resolves.toBe(unowned);
+      await expect(
+        lifecycleOf(db, [lonelyEvent, lonelySummary, ownedEvent]),
+      ).resolves.toEqual([]);
     });
 
     it("an audit event a launch row still cites answers as referenced and stays, and the next record of its organization still expires", async () => {
@@ -710,8 +740,8 @@ describe.skipIf(!ADMIN_URL)(
         expired: false,
         referenced: true,
       });
-      expect(await rowOf(db, "eve_audit_events", cited)).toBeDefined();
-      expect(await lifecycleOf(db, [cited])).toEqual([]);
+      await expect(rowOf(db, "eve_audit_events", cited)).resolves.toBeDefined();
+      await expect(lifecycleOf(db, [cited])).resolves.toEqual([]);
 
       const after = await service(
         "SELECT public.expire_eve_audit_event($1) AS res",
@@ -778,7 +808,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT public.expire_eve_unowned_retention_records(10) AS res",
       );
 
-      expect(await unownedLifecycleCount(db)).toBe(unowned);
+      await expect(unownedLifecycleCount(db)).resolves.toBe(unowned);
       const rows = await lifecycleOf(db, [event, summary, artifact]);
 
       const owner = new Map([
@@ -910,9 +940,9 @@ describe.skipIf(!ADMIN_URL)(
         finding_id: foundA.finding,
         created: true,
       });
-      expect(
-        await rowOf(db, "eve_notification_records", created.notification_id),
-      ).toMatchObject({
+      await expect(
+        rowOf(db, "eve_notification_records", created.notification_id),
+      ).resolves.toMatchObject({
         tenant_id: a.tenant,
         finding_id: foundA.finding,
         status: "pending",
@@ -973,7 +1003,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(foreignRecipient.error?.code).toBe("42501");
-      expect(await recordsOf(b.tenant)).toBe(inB);
+      await expect(recordsOf(b.tenant)).resolves.toBe(inB);
 
       const ownRecipient = await enqueue(
         foundA.finding,
@@ -1011,7 +1041,7 @@ describe.skipIf(!ADMIN_URL)(
           "eve-notification/foreign",
         ],
       );
-      expect(await recordsOf(b.tenant)).toBe(inB);
+      await expect(recordsOf(b.tenant)).resolves.toBe(inB);
 
       const direct = await service(
         `INSERT INTO public.eve_notification_records
@@ -1052,7 +1082,7 @@ describe.skipIf(!ADMIN_URL)(
         [a.tenant, randomUUID()],
       );
 
-      expect(await channelsOf(c.tenant)).toBe(0);
+      await expect(channelsOf(c.tenant)).resolves.toBe(0);
       const unknown = randomUUID();
 
       const viaWrapper = await service(
@@ -1065,7 +1095,7 @@ describe.skipIf(!ADMIN_URL)(
         outcome: "unknown_anchor",
         finding_id: unknown,
       });
-      expect(await channelsOf(c.tenant)).toBe(0);
+      await expect(channelsOf(c.tenant)).resolves.toBe(0);
     });
 
     it("a summary's organization is derived and never a caller's choice: an insert that names another organization and an update of the organization alone keep the initiator's; an organization that still has summaries cannot be deleted: its tenant key refuses it, and the trigger neither stops that nor puts an organization back", async () => {
@@ -1078,7 +1108,9 @@ describe.skipIf(!ADMIN_URL)(
          VALUES ($1, 'retention_lane.fixture', 'allowed', 'governance_allowed', 'completed', $2, $3)`,
         [named, a.profile, b.tenant],
       );
-      expect(await rowOf(db, "eve_run_summaries", named)).toMatchObject({
+      await expect(
+        rowOf(db, "eve_run_summaries", named),
+      ).resolves.toMatchObject({
         tenant_id: a.tenant,
       });
 
@@ -1087,7 +1119,9 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.eve_run_summaries SET tenant_id = $2 WHERE id = $1",
           [named, tenant],
         );
-        expect(await rowOf(db, "eve_run_summaries", named)).toMatchObject({
+        await expect(
+          rowOf(db, "eve_run_summaries", named),
+        ).resolves.toMatchObject({
           tenant_id: a.tenant,
         });
       }
@@ -1096,11 +1130,15 @@ describe.skipIf(!ADMIN_URL)(
       orgs.push(gone);
       const goneSummary = await runSummary(db, gone.profile);
       straySummaries.push(goneSummary);
-      expect(await rowOf(db, "eve_run_summaries", goneSummary)).toMatchObject({
+      await expect(
+        rowOf(db, "eve_run_summaries", goneSummary),
+      ).resolves.toMatchObject({
         tenant_id: gone.tenant,
       });
       await db.query("DELETE FROM auth.users WHERE id = $1", [gone.profile]);
-      expect(await rowOf(db, "eve_run_summaries", goneSummary)).toMatchObject({
+      await expect(
+        rowOf(db, "eve_run_summaries", goneSummary),
+      ).resolves.toMatchObject({
         initiated_by_profile_id: null,
         tenant_id: gone.tenant,
       });
@@ -1116,7 +1154,9 @@ describe.skipIf(!ADMIN_URL)(
         code: "23503",
         constraint: "eve_run_summaries_tenant_id_fkey",
       });
-      expect(await rowOf(db, "eve_run_summaries", goneSummary)).toMatchObject({
+      await expect(
+        rowOf(db, "eve_run_summaries", goneSummary),
+      ).resolves.toMatchObject({
         tenant_id: gone.tenant,
       });
       await db.query("DELETE FROM public.eve_run_summaries WHERE id = $1", [
@@ -1150,7 +1190,9 @@ describe.skipIf(!ADMIN_URL)(
            VALUES ($1, 'retention_lane.multi_member_b', 'allowed', 'governance_allowed', 'completed', $2, $3)`,
           [chosenB, a.profile, b.tenant],
         );
-        expect(await rowOf(db, "eve_run_summaries", chosenB)).toMatchObject({
+        await expect(
+          rowOf(db, "eve_run_summaries", chosenB),
+        ).resolves.toMatchObject({
           tenant_id: b.tenant,
         });
 
@@ -1218,8 +1260,10 @@ describe.skipIf(!ADMIN_URL)(
         await holder.end();
       }
 
-      expect(await rowOf(db, "eve_audit_events", cited)).toBeDefined();
-      expect(await rowOf(db, "eve_run_summaries", gaining)).toMatchObject({
+      await expect(rowOf(db, "eve_audit_events", cited)).resolves.toBeDefined();
+      await expect(
+        rowOf(db, "eve_run_summaries", gaining),
+      ).resolves.toMatchObject({
         tenant_id: a.tenant,
       });
     });
@@ -1246,14 +1290,14 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(answer.error).toBeNull();
-      expect(await rowOf(db, "eve_run_summaries", gained)).toMatchObject({
+      await expect(
+        rowOf(db, "eve_run_summaries", gained),
+      ).resolves.toMatchObject({
         tenant_id: a.tenant,
       });
-      expect(
-        await listed(
-          "SELECT public.expired_eve_retention_records(2000) AS res",
-        ),
-      ).toContain(gained);
+      await expect(
+        listed("SELECT public.expired_eve_retention_records(2000) AS res"),
+      ).resolves.toContain(gained);
     });
 
     it("the record list and the artifact list take each organization's oldest first, then each one's second, so one organization's backlog cannot hold up another's", async () => {
@@ -1356,9 +1400,13 @@ describe.skipIf(!ADMIN_URL)(
         await holder.end();
       }
 
-      expect(await rowOf(db, "eve_audit_events", event)).toBeDefined();
-      expect(await rowOf(db, "eve_run_summaries", summary)).toBeDefined();
-      expect(await rowOf(db, "eve_replay_artifacts", artifact)).toMatchObject({
+      await expect(rowOf(db, "eve_audit_events", event)).resolves.toBeDefined();
+      await expect(
+        rowOf(db, "eve_run_summaries", summary),
+      ).resolves.toBeDefined();
+      await expect(
+        rowOf(db, "eve_replay_artifacts", artifact),
+      ).resolves.toMatchObject({
         status: "available",
       });
     });
@@ -1392,9 +1440,9 @@ describe.skipIf(!ADMIN_URL)(
           settled = true;
         });
 
-        expect(
-          await untilLockWait(db, "expire_eve_audit_event", () => settled),
-        ).toBe(true);
+        await expect(
+          untilLockWait(db, "expire_eve_audit_event", () => settled),
+        ).resolves.toBe(true);
         await holder.query("COMMIT");
         const answer = await expiring;
         expect(answer.error).toBeNull();
@@ -1403,7 +1451,9 @@ describe.skipIf(!ADMIN_URL)(
           audit_event_id: event,
           expired: false,
         });
-        expect(await rowOf(db, "eve_audit_events", event)).toBeDefined();
+        await expect(
+          rowOf(db, "eve_audit_events", event),
+        ).resolves.toBeDefined();
       } finally {
         await holder.query("ROLLBACK").catch(() => undefined);
         await holder.end();
@@ -1447,7 +1497,9 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(finalized.rows[0]?.res).toMatchObject({ expired: true });
-      expect(await rowOf(db, "eve_replay_artifacts", recent)).toMatchObject({
+      await expect(
+        rowOf(db, "eve_replay_artifacts", recent),
+      ).resolves.toMatchObject({
         status: "delete_pending",
       });
     });
@@ -1561,7 +1613,7 @@ describe.skipIf(!ADMIN_URL)(
         }
       }
 
-      expect(await rowOf(db, "eve_audit_events", event)).toBeDefined();
+      await expect(rowOf(db, "eve_audit_events", event)).resolves.toBeDefined();
     });
 
     it("each guard function belongs to tenant_guard as a definer, each wrapper and list is a postgres invoker, the unowned step a postgres definer, all with an empty search path; no public function takes an organization, and the old signatures are gone", async () => {

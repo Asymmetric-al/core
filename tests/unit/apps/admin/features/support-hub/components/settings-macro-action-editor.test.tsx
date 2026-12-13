@@ -448,7 +448,7 @@ describe("Macro action editor for an agent", () => {
     );
     const bridge = await getAgentBridge();
 
-    expect(await itemsOf(bridge)).toEqual([
+    await expect(itemsOf(bridge)).resolves.toEqual([
       { value: "initial-draft-0", label: "Action 1: Add label Urgent" },
       { value: "initial-draft-1", label: "Action 2: Add label Billing" },
       { value: "initial-draft-2", label: "Action 3: Snooze" },
@@ -479,7 +479,7 @@ describe("Macro action editor for an agent", () => {
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenLastCalledWith([rows[1], rows[0], rows[2]]);
     expect(labelsShown()).toEqual(["Billing", "Urgent"]);
-    expect(await itemsOf(bridge)).toEqual([
+    await expect(itemsOf(bridge)).resolves.toEqual([
       { value: rows[1]!.id, label: "Action 1: Add label Billing" },
       { value: rows[0]!.id, label: "Action 2: Add label Urgent" },
       { value: rows[2]!.id, label: "Action 3: Snooze" },

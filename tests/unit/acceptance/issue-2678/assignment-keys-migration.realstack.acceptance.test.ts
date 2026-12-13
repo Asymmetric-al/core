@@ -123,13 +123,13 @@ describe.skipIf(!ADMIN_URL)(
       const base = captureFingerprint({ databaseUrl: url });
       const basePolicies = await policies();
       expect(basePolicies.key_rows, "no key rows before the file").toBe(0);
-      expect(await committed(), "before the file").toBe(false);
+      await expect(committed()).resolves.toBe(false);
 
       const first = psql(file);
       expect(first.status, first.stderr).toBe(0);
-      expect(await committed(), "after the file").toBe(true);
+      await expect(committed()).resolves.toBe(true);
       const applied = captureFingerprint({ databaseUrl: url });
-      expect(await policies()).toMatchObject({
+      await expect(policies()).resolves.toMatchObject({
         key_rows: 5,
         total: basePolicies.total + 5,
       });
@@ -150,11 +150,9 @@ describe.skipIf(!ADMIN_URL)(
       ).toMatchObject({ equal: true });
 
       await db.query(downSql(file));
-      expect(await committed(), "after the Down").toBe(false);
-      expect(await definitions()).toEqual(sources);
-      expect(await policies(), "field_policies after the Down").toEqual(
-        basePolicies,
-      );
+      await expect(committed()).resolves.toBe(false);
+      await expect(definitions()).resolves.toEqual(sources);
+      await expect(policies()).resolves.toEqual(basePolicies);
       expect(
         diffFingerprints(base, captureFingerprint({ databaseUrl: url })),
       ).toMatchObject({

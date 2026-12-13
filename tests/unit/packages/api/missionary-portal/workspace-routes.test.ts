@@ -507,7 +507,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
       fake.placed = false;
       const response = await invoke();
       expect(response.status).toBe(409);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         error: WORKER_RECORD_NOT_SET_UP_MESSAGE,
         code: WORKER_RECORD_NOT_SET_UP,
       });
@@ -823,7 +823,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     );
 
     expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       code: WORKER_RECORD_CHANGED,
     });
   });

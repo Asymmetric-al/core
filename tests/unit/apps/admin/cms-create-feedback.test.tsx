@@ -340,7 +340,7 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
       vi.fn(async (url: string) => directoryResponse(url, [])),
     );
     const { client } = renderFlow();
-    expect(await screen.findByText(NO_SITE_NOTE)).toBeTruthy();
+    await expect(screen.findByText(NO_SITE_NOTE)).resolves.toBeTruthy();
     expect(
       screen
         .getByRole("button", { name: "Create draft" })

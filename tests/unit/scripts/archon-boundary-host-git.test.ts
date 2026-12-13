@@ -603,7 +603,7 @@ describe("a build round's unrecorded commit", () => {
       keepUnrecorded: true,
     });
 
-    expect(await state(git, repo)).toEqual({
+    await expect(state(git, repo)).resolves.toEqual({
       head: recorded,
       branch: BRANCH,
       status: [{ code: " M", path: "README.md" }],

@@ -262,7 +262,7 @@ describe("chart currency correctness", () => {
       );
 
       expect(screen.getByRole("table").textContent).toContain(expected);
-      expect(await firstMonthTooltip(container)).toContain(expected);
+      await expect(firstMonthTooltip(container)).resolves.toContain(expected);
     },
   );
 
@@ -280,7 +280,7 @@ describe("chart currency correctness", () => {
         />,
       );
 
-      expect(await firstMonthTooltip(container)).toContain(expected);
+      await expect(firstMonthTooltip(container)).resolves.toContain(expected);
     },
   );
 

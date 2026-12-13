@@ -113,31 +113,27 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
     const inactive = row(TB, "missionary").id;
 
     for (const p of [randomUUID(), other, inactive]) {
-      expect(
-        await r(
+      await expect(
+        r(
           { userId: U1, roleClass: "staff", proposedAssignmentId: p },
           fake([STAFF, DONOR_TB]),
         ),
-      ).toEqual({ ok: false, reason: "not_owned_or_inactive" });
+      ).resolves.toEqual({ ok: false, reason: "not_owned_or_inactive" });
     }
   });
   it("3: a non-UUID proposal gives not_owned_or_inactive with 0 reader calls", async () => {
     const f = fake([STAFF]);
-    expect(
-      await (
-        await resolver()
-      )(
+    await expect(
+      (await resolver())(
         { userId: U1, roleClass: "staff", proposedAssignmentId: "1 or 1=1" },
         f,
       ),
-    ).toEqual({ ok: false, reason: "not_owned_or_inactive" });
+    ).resolves.toEqual({ ok: false, reason: "not_owned_or_inactive" });
     expect(f.calls).toBe(0);
   });
   it("3: a proposal whose tenant differs from expectedTenantId gives tenant_mismatch", async () => {
-    expect(
-      await (
-        await resolver()
-      )(
+    await expect(
+      (await resolver())(
         {
           userId: U1,
           roleClass: "staff",
@@ -146,7 +142,7 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
         },
         fake([STAFF, DONOR_TB]),
       ),
-    ).toEqual({ ok: false, reason: "tenant_mismatch" });
+    ).resolves.toEqual({ ok: false, reason: "tenant_mismatch" });
   });
   it("3/4: 0 rows gives no_assignment with no tenantId key (super_admin profile, NULL tenant, no memberships)", async () => {
     const res = await (
@@ -157,22 +153,18 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
     expect(JSON.stringify(res)).not.toMatch(/tenantId/);
   });
   it("3: a reader rejection gives reader_error", async () => {
-    expect(
-      await (
-        await resolver()
-      )({ userId: U1, roleClass: "staff" }, failing()),
-    ).toEqual({
+    await expect(
+      (await resolver())({ userId: U1, roleClass: "staff" }, failing()),
+    ).resolves.toEqual({
       ok: false,
       reason: "reader_error",
     });
   });
   it("3: a non-UUID userId gives reader_error with 0 reader calls", async () => {
     const f = fake([STAFF]);
-    expect(
-      await (
-        await resolver()
-      )({ userId: "u1", roleClass: "staff" }, f),
-    ).toEqual({
+    await expect(
+      (await resolver())({ userId: "u1", roleClass: "staff" }, f),
+    ).resolves.toEqual({
       ok: false,
       reason: "reader_error",
     });
@@ -212,18 +204,18 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
     async (_n, bad) => {
       const r = await resolver();
       const rows = [STAFF, bad(row(TA, "donor")) as H.Row];
-      expect(
-        await r(
+      await expect(
+        r(
           { userId: U1, roleClass: "staff", proposedAssignmentId: STAFF.id },
           fake(rows),
         ),
-      ).toEqual({ ok: false, reason: "reader_error" });
-      expect(
-        await r(
+      ).resolves.toEqual({ ok: false, reason: "reader_error" });
+      await expect(
+        r(
           { userId: U1, roleClass: "staff", expectedTenantId: TA },
           fake(rows.reverse()),
         ),
-      ).toEqual({ ok: false, reason: "reader_error" });
+      ).resolves.toEqual({ ok: false, reason: "reader_error" });
     },
   );
   it("5: per request: a flipping fake gives ok, then not_owned_or_inactive, with 2 reader calls", async () => {
@@ -237,7 +229,7 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
     };
 
     expect((await r(input, f)).ok).toBe(true);
-    expect(await r(input, f)).toEqual({
+    await expect(r(input, f)).resolves.toEqual({
       ok: false,
       reason: "not_owned_or_inactive",
     });

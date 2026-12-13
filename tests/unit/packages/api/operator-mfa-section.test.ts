@@ -282,7 +282,10 @@ describe("AL-2671 N6 PR 1 addendum 1, A1: every change to an operator's factors 
     paused.release();
     await first;
     expect(second.status).toBe(409);
-    expect(await second.json()).toMatchObject({ ok: false, reread: true });
+    await expect(second.json()).resolves.toMatchObject({
+      ok: false,
+      reread: true,
+    });
     expect(ids("verified").sort()).toEqual(["f-1", "f-2", "f-3"]);
   });
 
@@ -354,7 +357,7 @@ describe("AL-2671 N6 PR 1 addendum 1, A2: no second factor is verified at the fi
     ]);
     h.levels = ["aal1"];
     const response = await verify("f-1");
-    expect(await response.json()).toEqual({ ok: true });
+    await expect(response.json()).resolves.toEqual({ ok: true });
     expect([...h.factors]).toEqual([["f-1", "verified"]]);
   });
 
@@ -362,7 +365,7 @@ describe("AL-2671 N6 PR 1 addendum 1, A2: no second factor is verified at the fi
     h.factors = new Map([["f-1", "verified"]]);
     h.levels = ["aal1"];
     const response = await verify("f-1");
-    expect(await response.json()).toEqual({ ok: true });
+    await expect(response.json()).resolves.toEqual({ ok: true });
   });
 
   it("a factor id that is not the caller's own is answered as unknown before any code is judged", async () => {

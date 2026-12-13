@@ -127,7 +127,7 @@ describe("skill scanner example syntax", () => {
       expect(executed.status, executed.stderr).toBe(0);
       const again = run();
       expect(again.status, again.stdout + again.stderr).toBe(0);
-      expect(await readFile(output, "utf-8")).toBe(fixed);
+      await expect(readFile(output, "utf-8")).resolves.toBe(fixed);
     },
   );
 });

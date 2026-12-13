@@ -286,12 +286,14 @@ describe.skipIf(!ADMIN_URL)(
 
     it("an administrator revokes a staff row with revoke_membership; at the next request Mission Control, the Data API and Web Studio all refuse", () =>
       tx(async () => {
-        expect(await missionControl("UDEV", "mDev")).toEqual([
+        await expect(missionControl("UDEV", "mDev")).resolves.toEqual([
           "admitted",
           "admitted",
         ]);
-        expect(await notes("UDEV", "mDev")).toEqual([1, 1, 0]);
-        expect(await webStudio("UDEV", "mDev")).toEqual({ admitted: true });
+        await expect(notes("UDEV", "mDev")).resolves.toEqual([1, 1, 0]);
+        await expect(webStudio("UDEV", "mDev")).resolves.toEqual({
+          admitted: true,
+        });
 
         const revoked = await call(
           "UADM",
@@ -305,12 +307,12 @@ describe.skipIf(!ADMIN_URL)(
           membership_id: id.mDev,
         });
 
-        expect(await missionControl("UDEV", "mDev")).toEqual([
+        await expect(missionControl("UDEV", "mDev")).resolves.toEqual([
           "not_owned_or_inactive",
           "no_assignment",
         ]);
-        expect(await notes("UDEV", "mDev")).toEqual([0, 0, 0]);
-        expect(await webStudio("UDEV", "mDev")).toEqual({
+        await expect(notes("UDEV", "mDev")).resolves.toEqual([0, 0, 0]);
+        await expect(webStudio("UDEV", "mDev")).resolves.toEqual({
           admitted: false,
           refusal: "no_selection",
           status: 403,
@@ -321,8 +323,8 @@ describe.skipIf(!ADMIN_URL)(
           }),
         });
 
-        expect(await notes("UFC", "mFin")).toEqual([1, 0, 0]);
-        expect(await notes("UADM", "mAdm")).toEqual([1, 1, 0]);
+        await expect(notes("UFC", "mFin")).resolves.toEqual([1, 0, 0]);
+        await expect(notes("UADM", "mAdm")).resolves.toEqual([1, 1, 0]);
       }));
   },
 );

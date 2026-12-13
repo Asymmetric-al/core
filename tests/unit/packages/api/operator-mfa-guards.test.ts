@@ -141,7 +141,10 @@ describe("AL-2671 N6 PR 1 fix round 1, R1: Core decides enrolment and removal of
     h.factors = [factor("f-1", "verified"), factor("f-pending", "unverified")];
     const response = await enrol();
     expect(response.status).toBe(403);
-    expect(await response.json()).toMatchObject({ ok: false, reread: true });
+    await expect(response.json()).resolves.toMatchObject({
+      ok: false,
+      reread: true,
+    });
     expect(h.unenroll).not.toHaveBeenCalled();
     expect(h.enroll).not.toHaveBeenCalled();
   });
@@ -165,7 +168,7 @@ describe("AL-2671 N6 PR 1 fix round 1, R1: Core decides enrolment and removal of
     h.factors = [factor("f-pending", "unverified")];
     const response = await enrol();
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       ok: true,
       factorId: "f-new",
     });
@@ -176,7 +179,7 @@ describe("AL-2671 N6 PR 1 fix round 1, R1: Core decides enrolment and removal of
   it("cancelling the first enrolment at the first level removes the pending factor", async () => {
     h.factors = [factor("f-pending", "unverified")];
     const response = await remove("f-pending");
-    expect(await response.json()).toEqual({ ok: true });
+    await expect(response.json()).resolves.toEqual({ ok: true });
     expect(h.factors).toEqual([]);
   });
 
@@ -193,7 +196,10 @@ describe("AL-2671 N6 PR 1 fix round 1, R1: Core decides enrolment and removal of
     h.factors = [factor("f-1", "verified")];
     const response = await remove("f-1");
     expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ ok: false, reread: true });
+    await expect(response.json()).resolves.toMatchObject({
+      ok: false,
+      reread: true,
+    });
     expect(h.unenroll).not.toHaveBeenCalled();
     expect(verifiedLeft()).toEqual(["f-1"]);
   });
@@ -205,7 +211,7 @@ describe("AL-2671 N6 PR 1 fix round 1, R1: Core decides enrolment and removal of
     const unknown = await remove("no-such-factor");
     expect(another.status).toBe(404);
     expect(unknown.status).toBe(404);
-    expect(await another.json()).toEqual(await unknown.json());
+    await expect(another.json()).resolves.toEqual(await unknown.json());
     expect(h.unenroll).not.toHaveBeenCalled();
   });
 
@@ -247,7 +253,7 @@ describe("AL-2671 N6 PR 1 fix round 1, R1: Core decides enrolment and removal of
     h.level = "aal2";
     h.factors = [factor("f-1", "verified"), factor("f-2", "verified")];
     const response = await remove("f-2");
-    expect(await response.json()).toEqual({ ok: true });
+    await expect(response.json()).resolves.toEqual({ ok: true });
     expect(h.take).toHaveBeenCalledWith(OPERATOR.email);
     expect(h.release).toHaveBeenCalledTimes(1);
     expect(h.refreshSession).toHaveBeenCalledTimes(1);

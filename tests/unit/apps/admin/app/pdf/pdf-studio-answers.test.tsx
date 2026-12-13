@@ -367,7 +367,7 @@ describe("The PDF studio reads each answer through its route's schema, and an un
       fetchMock.mockResolvedValueOnce(readFailed());
       render(<studio.default />);
 
-      expect(await screen.findByText(READ_FAILED_TOO)).toBeTruthy();
+      await expect(screen.findByText(READ_FAILED_TOO)).resolves.toBeTruthy();
       expect(screen.getByText(title)).toBeTruthy();
       expect(screen.getByText(message)).toBeTruthy();
 

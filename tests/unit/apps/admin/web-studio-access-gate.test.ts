@@ -160,7 +160,7 @@ describe("requireWebStudioAccess", () => {
   });
 
   it("sends a person in two organizations without a cookie to the Web Studio chooser", async () => {
-    expect(await redirectOf()).toBe(
+    await expect(redirectOf()).resolves.toBe(
       "/web-studio/organization?next=%2Fweb-studio%2Fcollections%2Fpages",
     );
   });
@@ -184,7 +184,7 @@ describe("requireWebStudioAccess", () => {
       "unit-test-payload-secret",
     );
 
-    expect(await redirectOf("/web-studio")).toBe(
+    await expect(redirectOf("/web-studio")).resolves.toBe(
       "/web-studio/organization?next=%2Fweb-studio",
     );
   });
@@ -193,17 +193,17 @@ describe("requireWebStudioAccess", () => {
     state.signedIn = signedIn([
       staff("00000000-0000-4000-8000-0000000000b2", TB, "donor"),
     ]);
-    expect(await redirectOf()).toBe("/no-access");
+    await expect(redirectOf()).resolves.toBe("/no-access");
 
     state.signedIn = { kind: "signed_out" };
-    expect(await redirectOf()).toBe(
+    await expect(redirectOf()).resolves.toBe(
       "/login?next=%2Fweb-studio%2Fcollections%2Fpages",
     );
   });
 
   it("sends an unreadable assignment to the chooser to retry the original page", async () => {
     state.signedIn = { kind: "unavailable" };
-    expect(await redirectOf()).toBe(
+    await expect(redirectOf()).resolves.toBe(
       "/web-studio/organization?next=%2Fweb-studio%2Fcollections%2Fpages",
     );
   });

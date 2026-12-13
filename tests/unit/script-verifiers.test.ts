@@ -684,7 +684,9 @@ describe("verify-skills-sync", () => {
       runNodeScript(tempRoot, "scripts/verify-skills-sync.mjs"),
     ).toThrow(/Skill mirror drift detected/);
 
-    expect(await readFile(driftedPath, "utf-8")).toBe("# Drifted skill\n");
+    await expect(readFile(driftedPath, "utf-8")).resolves.toBe(
+      "# Drifted skill\n",
+    );
   }, 60_000);
 
   it("supports worktree-style relative gitdir files", async () => {

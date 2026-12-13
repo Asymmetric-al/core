@@ -356,7 +356,7 @@ it.each([
       { ...request, ...changed },
       { ...request, cleanup: { ...request.cleanup, ...changed } },
     ]) {
-      expect(await reconcile(invalid)).toMatchObject({
+      await expect(reconcile(invalid)).resolves.toMatchObject({
         ok: false,
         cleanupConfirmed: false,
         reusable: false,

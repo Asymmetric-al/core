@@ -175,11 +175,11 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
     });
     fireEvent.click(view.getByRole("button", { name: /load domains/i }));
 
-    expect(
-      await view.findByText(
+    await expect(
+      view.findByText(
         "Domain onboarding is not enabled for this organization yet.",
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(
       view.queryByRole("button", { name: /start first challenge/i }),
     ).toBeNull();
@@ -219,7 +219,9 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
     });
     fireEvent.click(view.getByRole("button", { name: /load domains/i }));
 
-    expect(await view.findByText(/could not be displayed/i)).toBeTruthy();
+    await expect(
+      view.findByText(/could not be displayed/i),
+    ).resolves.toBeTruthy();
   });
 
   it("B2: clears the previously loaded organization immediately when loading a different organization fails so actions cannot target the wrong org", async () => {
@@ -270,7 +272,9 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
     });
     fireEvent.click(view.getByRole("button", { name: /load domains/i }));
 
-    expect(await view.findByText("Organization B not found.")).toBeTruthy();
+    await expect(
+      view.findByText("Organization B not found."),
+    ).resolves.toBeTruthy();
     expect(
       view.queryByRole("button", { name: /start first challenge/i }),
     ).toBeNull();
@@ -719,7 +723,7 @@ describe("the operator domains panel reads its routes' answers through their sch
       const view = render(<OperatorDomainsPanel />);
       loadOrganization(view);
 
-      expect(await view.findByText(UNREAD)).toBeTruthy();
+      await expect(view.findByText(UNREAD)).resolves.toBeTruthy();
       expect(view.queryByText("stray.hope-missions.org")).toBeNull();
       expect(view.queryByText("retired")).toBeNull();
       expect(view.queryByText(/status: active/i)).toBeNull();
@@ -753,8 +757,8 @@ describe("the operator domains panel reads its routes' answers through their sch
 
       recordAttachment(view);
 
-      expect(await view.findByText(ATTACH_UNKNOWN)).toBeTruthy();
-      expect(await view.findByText(READ_FAILED_TOO)).toBeTruthy();
+      await expect(view.findByText(ATTACH_UNKNOWN)).resolves.toBeTruthy();
+      await expect(view.findByText(READ_FAILED_TOO)).resolves.toBeTruthy();
       expect(view.queryByText(/awaiting manual attachment/i)).toBeNull();
       expect(view.getByText(`Attachment: ${NOT_CONFIRMED}`)).toBeTruthy();
       expect(
@@ -805,8 +809,8 @@ describe("the operator domains panel reads its routes' answers through their sch
     loadOrganization(view);
     fireEvent.click(await view.findByRole("button", { name: /check proofs/i }));
 
-    expect(await view.findByText(CHECK_UNKNOWN)).toBeTruthy();
-    expect(await view.findByText(READ_FAILED_TOO)).toBeTruthy();
+    await expect(view.findByText(CHECK_UNKNOWN)).resolves.toBeTruthy();
+    await expect(view.findByText(READ_FAILED_TOO)).resolves.toBeTruthy();
     expect(view.getByText(NOT_CONFIRMED)).toBeTruthy();
     expect(view.queryByText("claimed")).toBeNull();
     expect(view.getByRole("button", { name: /check proofs/i })).toHaveProperty(
@@ -818,13 +822,13 @@ describe("the operator domains panel reads its routes' answers through their sch
     const again = render(<OperatorDomainsPanel />);
     loadOrganization(again);
     await waitFor(() => expect(readsSent()).toBe(4));
-    expect(await again.findByText(READ_FAILED_TOO)).toBeTruthy();
+    await expect(again.findByText(READ_FAILED_TOO)).resolves.toBeTruthy();
     expect(again.getByText(NOT_CONFIRMED)).toBeTruthy();
     expect(again.queryByText("claimed")).toBeNull();
 
     fireEvent.click(again.getByRole("button", { name: /read again/i }));
 
-    expect(await again.findByText("ready")).toBeTruthy();
+    await expect(again.findByText("ready")).resolves.toBeTruthy();
     expect(again.queryByText(CHECK_UNKNOWN)).toBeNull();
     expect(again.getByRole("button", { name: /check proofs/i })).toHaveProperty(
       "disabled",
@@ -840,8 +844,8 @@ describe("the operator domains panel reads its routes' answers through their sch
     loadOrganization(view);
     fireEvent.click(await view.findByRole("button", { name: /check txt/i }));
 
-    expect(await view.findByText(CHECK_UNKNOWN)).toBeTruthy();
-    expect(await view.findByText(READ_FAILED_TOO)).toBeTruthy();
+    await expect(view.findByText(CHECK_UNKNOWN)).resolves.toBeTruthy();
+    await expect(view.findByText(READ_FAILED_TOO)).resolves.toBeTruthy();
     expect(view.getByText(NOT_CONFIRMED)).toBeTruthy();
     expect(view.getByRole("button", { name: /check txt/i })).toHaveProperty(
       "disabled",
@@ -875,7 +879,7 @@ describe("the operator domains panel reads its routes' answers through their sch
       loadOrganization(view);
       fireEvent.click(await view.findByRole("button", { name: /check txt/i }));
 
-      expect(await view.findByText(message)).toBeTruthy();
+      await expect(view.findByText(message)).resolves.toBeTruthy();
       expect(view.queryByText(CHECK_UNKNOWN)).toBeNull();
       expect(view.queryByText(NOT_CONFIRMED)).toBeNull();
       await waitFor(() =>
@@ -909,8 +913,8 @@ describe("the operator domains panel reads its routes' answers through their sch
 
       startFirstChallenge(view);
 
-      expect(await view.findByText(START_UNKNOWN)).toBeTruthy();
-      expect(await view.findByText(READ_FAILED_TOO)).toBeTruthy();
+      await expect(view.findByText(START_UNKNOWN)).resolves.toBeTruthy();
+      await expect(view.findByText(READ_FAILED_TOO)).resolves.toBeTruthy();
       expect(
         view.getByRole("button", { name: /start first challenge/i }),
       ).toHaveProperty("disabled", true);
@@ -932,9 +936,9 @@ describe("the operator domains panel reads its routes' answers through their sch
 
     startFirstChallenge(view);
 
-    expect(
-      await view.findByText("Resumed the pending first domain verification."),
-    ).toBeTruthy();
+    await expect(
+      view.findByText("Resumed the pending first domain verification."),
+    ).resolves.toBeTruthy();
     expect(view.queryByText("Started first domain verification.")).toBeNull();
   });
 
@@ -958,14 +962,14 @@ describe("the operator domains panel reads its routes' answers through their sch
     await view.findByText(/awaiting manual attachment/i);
     recordAttachment(view);
 
-    expect(await view.findByText(READ_FAILED_TOO)).toBeTruthy();
+    await expect(view.findByText(READ_FAILED_TOO)).resolves.toBeTruthy();
     expect(view.getByText(ATTACH_UNKNOWN)).toBeTruthy();
 
     fireEvent.click(view.getByRole("button", { name: /read again/i }));
 
-    expect(
-      await view.findByRole("button", { name: /check proofs/i }),
-    ).toBeTruthy();
+    await expect(
+      view.findByRole("button", { name: /check proofs/i }),
+    ).resolves.toBeTruthy();
     expect(view.queryByText(ATTACH_UNKNOWN)).toBeNull();
   });
 
@@ -1058,9 +1062,9 @@ describe("the operator domains panel reads its routes' answers through their sch
 
     fireEvent.click(view.getByRole("button", { name: /load domains/i }));
 
-    expect(
-      await view.findByRole("button", { name: /check proofs/i }),
-    ).toBeTruthy();
+    await expect(
+      view.findByRole("button", { name: /check proofs/i }),
+    ).resolves.toBeTruthy();
     expect(view.queryByText(ATTACH_UNKNOWN)).toBeNull();
   });
 });

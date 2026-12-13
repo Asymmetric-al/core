@@ -727,7 +727,9 @@ describe("Eve retention controls", () => {
       createClient.mockClear();
       const held = await send(true);
       expect(held.status).toBe(200);
-      expect(await held.json()).toMatchObject({ result: { holdId: "hold-1" } });
+      await expect(held.json()).resolves.toMatchObject({
+        result: { holdId: "hold-1" },
+      });
       expect(createClient.mock.calls.map((call) => call[0])).toEqual([
         { tenantId: auth.tenantId, assignmentId: "asg-1" },
         { tenantId: auth.tenantId, assignmentId: "asg-1" },

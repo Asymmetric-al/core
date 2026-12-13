@@ -1408,12 +1408,13 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(overtaken).toEqual({ outcome: "mismatch", status: "ready" });
-      expect(
-        await rpc(
-          "SELECT public.publish_media_finalize($1,$2,$3,now()) AS res",
-          [tenantA, asset.id, asset.hash],
-        ),
-      ).toEqual({ outcome: "mismatch", status: "ready" });
+      await expect(
+        rpc("SELECT public.publish_media_finalize($1,$2,$3,now()) AS res", [
+          tenantA,
+          asset.id,
+          asset.hash,
+        ]),
+      ).resolves.toEqual({ outcome: "mismatch", status: "ready" });
     });
 
     it("round 2: a later sweep removes a late write to an old generation that lost its last holder", async () => {
@@ -1458,10 +1459,10 @@ describe.skipIf(!ADMIN_URL)(
       };
 
       try {
-        expect(await sweep()).toBe(true);
-        expect(await sweep()).toBe(false);
+        await expect(sweep()).resolves.toBe(true);
+        await expect(sweep()).resolves.toBe(false);
         await writeFile(object, "bytes from the overtaken upload");
-        expect(await readFile(object, "utf-8")).toBe(
+        await expect(readFile(object, "utf-8")).resolves.toBe(
           "bytes from the overtaken upload",
         );
 
@@ -1471,7 +1472,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(fence.rowCount).toBe(1);
-        expect(await sweep()).toBe(true);
+        await expect(sweep()).resolves.toBe(true);
         await expect(readFile(object)).rejects.toMatchObject({
           code: "ENOENT",
         });
@@ -1570,7 +1571,7 @@ describe.skipIf(!ADMIN_URL)(
           )
           .toBeGreaterThan(0);
         await opener.query("COMMIT");
-        expect(await finishing).toBe("40001");
+        await expect(finishing).resolves.toBe("40001");
         expect(
           (
             await pool.query(

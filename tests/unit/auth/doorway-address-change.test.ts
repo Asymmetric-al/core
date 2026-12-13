@@ -342,7 +342,7 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
     const { confirm, landing, selector } = landed("address_change_current");
     const response = await confirm();
     expect(response.status).toBe(200);
-    expect(await response.text()).toContain("One more step");
+    await expect(response.text()).resolves.toContain("One more step");
     expect(h.record).toHaveBeenCalledWith(
       {
         selector,
@@ -411,7 +411,9 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
     const { confirm } = landed("address_change_new");
     const failed = await confirm();
     expect(failed.status).toBe(503);
-    expect(await failed.text()).toContain('name="step" value="confirm"');
+    await expect(failed.text()).resolves.toContain(
+      'name="step" value="confirm"',
+    );
     expect(landingCleared(failed)).toBe(false);
     expect(h.finish).not.toHaveBeenCalled();
     expect(h.send).not.toHaveBeenCalled();

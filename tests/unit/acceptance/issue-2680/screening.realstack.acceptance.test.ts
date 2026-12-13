@@ -731,7 +731,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(res.result.message).not.toMatch(/wren|calder/i);
 
           if (res.pageDoc) {
-            expect(await statusOf(res.pageDoc)).toBeUndefined();
+            await expect(statusOf(res.pageDoc)).resolves.toBeUndefined();
           }
         },
       );
@@ -837,9 +837,9 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       await restrict(ilse.party);
-      expect(await statusOf(before.pageDoc)).toBe("live");
-      expect(await statusOf(beforeNaming.pageDoc)).toBe("withdrawn");
-      expect(await statusOf(beforeBreak.pageDoc)).toBe("withdrawn");
+      await expect(statusOf(before.pageDoc)).resolves.toBe("live");
+      await expect(statusOf(beforeNaming.pageDoc)).resolves.toBe("withdrawn");
+      await expect(statusOf(beforeBreak.pageDoc)).resolves.toBe("withdrawn");
 
       const after = await publish({ site, page: page("i1-after", neutral) });
       expect(after.result.ok, after.result.message).toBe(true);
@@ -895,7 +895,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(outcome.message).toMatch(/page summary/);
           expect(outcome.message).not.toMatch(/tamsin|rook|corin|hale/i);
         });
-        expect(await statusOf(req.pageDoc!)).toBeUndefined();
+        await expect(statusOf(req.pageDoc!)).resolves.toBeUndefined();
       });
 
       it("the publish commits first: the rename waits for it and withdraws the head before it commits (D-18, AL-2678 WP5-Expand: the worker's profile is its login's, reached through the account link, never missionaries.profile_id)", async () => {
@@ -987,9 +987,9 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       await restrict(jory.party);
-      expect(await statusOf(joryPage.pageDoc)).toBe("withdrawn");
-      expect(await statusOf(pair.pageDoc)).toBe("withdrawn");
-      expect(await statusOf(pair.navDoc)).toBe("live");
+      await expect(statusOf(joryPage.pageDoc)).resolves.toBe("withdrawn");
+      await expect(statusOf(pair.pageDoc)).resolves.toBe("withdrawn");
+      await expect(statusOf(pair.navDoc)).resolves.toBe("live");
     });
 
     it("item 5(b): a linker whose target no longer carries the worker stays live on restriction; a genuine one-hop linker withdraws in either publish order", async () => {
@@ -1066,11 +1066,11 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       await restrict(kell.party);
-      expect(await statusOf(kellDoc)).toBe("withdrawn");
-      expect(await statusOf(otherDoc)).toBe("withdrawn");
-      expect(await statusOf(stale.pageDoc)).toBe("live");
-      expect(await statusOf(before.pageDoc)).toBe("withdrawn");
-      expect(await statusOf(later.pageDoc)).toBe("withdrawn");
+      await expect(statusOf(kellDoc)).resolves.toBe("withdrawn");
+      await expect(statusOf(otherDoc)).resolves.toBe("withdrawn");
+      await expect(statusOf(stale.pageDoc)).resolves.toBe("live");
+      await expect(statusOf(before.pageDoc)).resolves.toBe("withdrawn");
+      await expect(statusOf(later.pageDoc)).resolves.toBe("withdrawn");
     });
 
     it("item 6: a link-only page that links to a restricted worker's permitted alias page publishes although a listed menu links to it, while a direct listed link to that alias page is still refused", async () => {
@@ -1171,7 +1171,9 @@ describe.skipIf(!ADMIN_URL)(
           [req.intentId],
         );
         const fulfil = tracked(attempt(sessA, FULFIL_SQL, fulfilParams(req)));
-        expect(await blockedOrDone(pidA, fulfil.isDone)).toBe("blocked");
+        await expect(blockedOrDone(pidA, fulfil.isDone)).resolves.toBe(
+          "blocked",
+        );
 
         const deadline = Date.now() + 60_000;
         let hold = await holdOf();
@@ -1188,7 +1190,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(outcome.ok, "the resumed publish must be refused").toBe(false);
         expect(outcome.hint).toBe("intent_expired");
       });
-      expect(await statusOf(req.pageDoc!)).toBeUndefined();
+      await expect(statusOf(req.pageDoc!)).resolves.toBeUndefined();
     }, 90_000);
 
     it("item 9: the release text extractor is SECURITY INVOKER and extracts through the publishing role", async () => {
@@ -1262,7 +1264,7 @@ describe.skipIf(!ADMIN_URL)(
         const live = await headOf(doc);
         expect(live?.status).toBe("live");
         expect(live?.release_id).toBe(second.pageReleaseId);
-        expect(await auditCount()).toBe(0);
+        await expect(auditCount()).resolves.toBe(0);
 
         const current = await runAs(dev, withdrawSql, [
           id.TA,
@@ -1273,8 +1275,8 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         expect(current.ok, current.message).toBe(true);
-        expect(await statusOf(doc)).toBe("withdrawn");
-        expect(await auditCount()).toBe(1);
+        await expect(statusOf(doc)).resolves.toBe("withdrawn");
+        await expect(auditCount()).resolves.toBe(1);
 
         const again = await runAs(dev, withdrawSql, [
           id.TA,
@@ -1304,7 +1306,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(res.ok).toBe(false);
         expect(res.code).toBe("22023");
-        expect(await statusOf(doc)).toBe("live");
+        await expect(statusOf(doc)).resolves.toBe("live");
 
         const signatures = (
           await db.query<{ sig: string }>(
@@ -1481,8 +1483,8 @@ describe.skipIf(!ADMIN_URL)(
           });
           const firstDoc = first.pageDoc ?? first.navDoc!;
           const secondDoc = second.pageDoc ?? second.navDoc!;
-          expect(await statusOf(firstDoc)).toBe("live");
-          expect(await statusOf(secondDoc)).toBeUndefined();
+          await expect(statusOf(firstDoc)).resolves.toBe("live");
+          await expect(statusOf(secondDoc)).resolves.toBeUndefined();
         },
       );
     });
@@ -1532,7 +1534,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(pair.result.ok, `${pair.stage}: ${pair.result.message}`).toBe(
         true,
       );
-      expect(await statusOf(pair.pageDoc!)).toBe("live");
+      await expect(statusOf(pair.pageDoc!)).resolves.toBe("live");
       const newMenuRelease = resOf(pair.result).navigation_release_id;
       expect(newMenuRelease).toBeTruthy();
       expect(newMenuRelease).not.toBe(oldMenu.navReleaseId);
@@ -1636,7 +1638,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(fulfilled.ok, href).toBe(false);
           expect(fulfilled.hint, href).toBe("link_unreadable");
           expect(fulfilled.message, href).toContain(href);
-          expect(await statusOf(clean.pageDoc!)).toBeUndefined();
+          await expect(statusOf(clean.pageDoc!)).resolves.toBeUndefined();
 
           const cleanMenu = await request({
             site,
@@ -1660,7 +1662,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(menuFulfilled.ok, href).toBe(false);
           expect(menuFulfilled.hint, href).toBe("link_unreadable");
           expect(menuFulfilled.message, href).toContain(href);
-          expect(await statusOf(cleanMenu.navDoc!)).toBeUndefined();
+          await expect(statusOf(cleanMenu.navDoc!)).resolves.toBeUndefined();
         }
       });
 
@@ -1692,7 +1694,7 @@ describe.skipIf(!ADMIN_URL)(
         await restrict(worker.party);
 
         for (const [label, doc] of docs) {
-          expect(await statusOf(doc), JSON.stringify(label)).toBe("withdrawn");
+          await expect(statusOf(doc)).resolves.toBe("withdrawn");
         }
       });
 
@@ -1724,7 +1726,7 @@ describe.skipIf(!ADMIN_URL)(
           throw error;
         }
 
-        expect(await statusOf(page.pageDoc)).toBe("live");
+        await expect(statusOf(page.pageDoc)).resolves.toBe("live");
         await restrict(worker.party);
         const head = await headOf(page.pageDoc);
         expect(head?.status).toBe("withdrawn");
@@ -1836,7 +1838,7 @@ describe.skipIf(!ADMIN_URL)(
             first.toLowerCase(),
           );
         });
-        expect(await statusOf(req.pageDoc!)).toBeUndefined();
+        await expect(statusOf(req.pageDoc!)).resolves.toBeUndefined();
       });
     });
 
@@ -2070,7 +2072,7 @@ describe.skipIf(!ADMIN_URL)(
         await restrict(second.party);
 
         for (const [label, doc] of docs) {
-          expect(await statusOf(doc), label).toBe("withdrawn");
+          await expect(statusOf(doc)).resolves.toBe("withdrawn");
         }
       });
     });
@@ -2117,7 +2119,7 @@ describe.skipIf(!ADMIN_URL)(
           ]),
         );
 
-        expect(await blockedOrDone(pidC, gift.isDone)).toBe("done");
+        await expect(blockedOrDone(pidC, gift.isDone)).resolves.toBe("done");
         const gifted = await gift.promise;
         await sessC.query("rollback");
         expect(gifted.message).toMatch(/client_key_invalid/);
@@ -2129,13 +2131,15 @@ describe.skipIf(!ADMIN_URL)(
           attempt(sessB, FULFIL_SQL, fulfilParams(secondReq)),
         );
 
-        expect(await blockedOrDone(pidB, second.isDone)).toBe("blocked");
+        await expect(blockedOrDone(pidB, second.isDone)).resolves.toBe(
+          "blocked",
+        );
         await sessA.query("commit");
         const secondOutcome = await finish(sessB, await second.promise);
         expect(secondOutcome.ok, secondOutcome.message).toBe(true);
       });
-      expect(await statusOf(firstReq.pageDoc!)).toBe("live");
-      expect(await statusOf(secondReq.pageDoc!)).toBe("live");
+      await expect(statusOf(firstReq.pageDoc!)).resolves.toBe("live");
+      await expect(statusOf(secondReq.pageDoc!)).resolves.toBe("live");
     });
 
     it("fix round item 10: a list change that judged a head before a manual withdrawal of it committed leaves that withdrawal as it is", async () => {
@@ -2187,7 +2191,9 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
-        expect(await blockedOrDone(pidB, restriction.isDone)).toBe("blocked");
+        await expect(blockedOrDone(pidB, restriction.isDone)).resolves.toBe(
+          "blocked",
+        );
         await sessA.query("commit");
         await restriction.promise;
         await sessB.query("commit");

@@ -95,9 +95,9 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
     const gift = (await giftOf(db, intake.donationId))!;
 
     if (post) {
-      expect(
-        await rpc("select public.auto_post_staged_gift($1) r", [gift.id]),
-      ).toMatchObject({ outcome: "posted" });
+      await expect(
+        rpc("select public.auto_post_staged_gift($1) r", [gift.id]),
+      ).resolves.toMatchObject({ outcome: "posted" });
     }
 
     return {
@@ -138,12 +138,9 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
     });
 
     const c = await claimEvent(db, e.id);
-    expect(
-      await rpc("select public.defer_payment_event($1,$2) r", [
-        e.id,
-        c.attempt,
-      ]),
-    ).toMatchObject({ outcome: "deferred" });
+    await expect(
+      rpc("select public.defer_payment_event($1,$2) r", [e.id, c.attempt]),
+    ).resolves.toMatchObject({ outcome: "deferred" });
 
     return { event: e.id, refund: id };
   }
@@ -191,7 +188,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         { cents: -1200, actor_user_id: null },
       ]);
       await drain((await event(f.A, f.pi, 3000, a.refund)).event);
-      expect(await totals(f.A.tenant, f.donor)).toEqual({
+      await expect(totals(f.A.tenant, f.donor)).resolves.toEqual({
         given_cents: 7000,
         gift_count: 1,
       });
@@ -207,7 +204,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         "Frozen suite, strengthened only (AL-2671 lane A4, wp8c-2 #4): the totals alone cannot show that each line gets back exactly what its own reversal took",
       ).toEqual([1800, 1200]);
       await drain((await event(f.A, f.pi, 3000, a.refund)).event);
-      expect(await totals(f.A.tenant, f.donor)).toEqual({
+      await expect(totals(f.A.tenant, f.donor)).resolves.toEqual({
         given_cents: 10000,
         gift_count: 1,
       });
@@ -220,7 +217,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         await drain((await event(f.A, f.pi, amount)).event);
         const stage = await giftOf(db, f.donation);
         expect(stage?.status).toBe(amount === 10000 ? "refunded" : "posted");
-        expect(await totals(f.A.tenant, f.donor)).toEqual({
+        await expect(totals(f.A.tenant, f.donor)).resolves.toEqual({
           given_cents: 10000 - amount,
           gift_count: amount === 10000 ? 0 : 1,
         });
@@ -259,12 +256,12 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         [f.A.tenant, f.donation, f.A.account, a.refund, { [line]: 100 }],
       );
       await drain(a.event);
-      expect(await totals(f.A.tenant, f.donor)).toEqual({
+      await expect(totals(f.A.tenant, f.donor)).resolves.toEqual({
         given_cents: 3,
         gift_count: 1,
       });
       await drain((await event(f.A, f.pi, 3)).event);
-      expect(await totals(f.A.tenant, f.donor)).toEqual({
+      await expect(totals(f.A.tenant, f.donor)).resolves.toEqual({
         given_cents: 0,
         gift_count: 0,
       });
@@ -277,7 +274,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         ).rows[0],
       ).toEqual({ fact_reason: "void", cents: 0 });
       await drain((await event(f.A, f.pi, 100, a.refund, "failed")).event);
-      expect(await totals(f.A.tenant, f.donor)).toEqual({
+      await expect(totals(f.A.tenant, f.donor)).resolves.toEqual({
         given_cents: 100,
         gift_count: 1,
       });
@@ -311,9 +308,9 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         ).rows[0].task_id;
 
       const task = await taskFor(a.event);
-      expect(
-        await rpc("select public.claim_deferred_refund($1) r", [a.event]),
-      ).toMatchObject({ claimed: true });
+      await expect(
+        rpc("select public.claim_deferred_refund($1) r", [a.event]),
+      ).resolves.toMatchObject({ claimed: true });
       await expect(
         rpc("select public.reduce_deferred_refund($1,1) r", [a.event]),
       ).rejects.toThrow("55000");
@@ -336,13 +333,13 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         [task],
       );
       const b = await event(f.A, f.pi, 100);
-      expect(await taskFor(b.event)).toBe(task);
+      await expect(taskFor(b.event)).resolves.toBe(task);
       await db.query(
         "update public.mission_control_tasks set status='completed',completed_at=now() where id=$1",
         [task],
       );
       const c = await event(f.A, f.pi, 100);
-      expect(await taskFor(c.event)).not.toBe(task);
+      await expect(taskFor(c.event)).resolves.not.toBe(task);
     }));
 
   async function commit<T>(fn: () => Promise<T>) {
@@ -424,7 +421,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         });
 
         if (variant === "sent") {
-          expect(await correctionLinks()).toEqual(successor);
+          await expect(correctionLinks()).resolves.toEqual(successor);
         }
 
         release.resolve();
@@ -439,7 +436,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
           consent: before.consent,
           status: variant === "lost response" ? "unknown" : "sent",
         });
-        expect(await correctionLinks()).toEqual(successor);
+        await expect(correctionLinks()).resolves.toEqual(successor);
         expect(fake.calls).toHaveLength(1);
       } finally {
         release.resolve();
@@ -499,9 +496,9 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       await drain(
         (await event(f.A, f.pi, 4000, refunds[0]!.id, "failed")).event,
       );
-      expect(
-        await rpc("select public.auto_post_staged_gift($1) r", [f.stage]),
-      ).not.toMatchObject({ outcome: "posted" });
+      await expect(
+        rpc("select public.auto_post_staged_gift($1) r", [f.stage]),
+      ).resolves.not.toMatchObject({ outcome: "posted" });
     }));
   it.each([true, false])(
     "preserves a legacy refund when its old account is known: %s",
@@ -564,10 +561,10 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
           ).rows,
         ).toEqual([{ amount: 4000 }]);
         const e = await event(A, pi, 4000, id);
-        expect(await drain(e.event)).toMatchObject({
+        await expect(drain(e.event)).resolves.toMatchObject({
           outcome: known ? "applied" : "needs_review",
         });
-        expect(await totals(A.tenant, donor)).toEqual({
+        await expect(totals(A.tenant, donor)).resolves.toEqual({
           given_cents: 6000,
           gift_count: 1,
         });
@@ -673,7 +670,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
 
       for (let i = 0; i < 26; i++) {
         const bad = await event(f.A, f.pi, 15000);
-        expect(await drain(bad.event)).toMatchObject({
+        await expect(drain(bad.event)).resolves.toMatchObject({
           outcome: "needs_review",
         });
         parked.push(bad.event);
@@ -691,9 +688,9 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       );
 
       expect.soft(due.rows.map((r) => r.id)).toEqual([fresh.event]);
-      expect(
-        await rpc("select public.claim_deferred_refund($1) r", [parked[0]]),
-      ).toMatchObject({ claimed: false });
+      await expect(
+        rpc("select public.claim_deferred_refund($1) r", [parked[0]]),
+      ).resolves.toMatchObject({ claimed: false });
     }));
 
   it.each(["whole gift", "named line"])(
@@ -733,7 +730,9 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
           );
         }
 
-        expect(await drain(e.event)).toMatchObject({ outcome: "needs_review" });
+        await expect(drain(e.event)).resolves.toMatchObject({
+          outcome: "needs_review",
+        });
         expect(
           (
             await db.query(
@@ -821,8 +820,8 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         );
 
         expect(posted.ok, posted.message).toBe(true);
-        expect(await balance()).toBe(4000);
-        expect(await totals(f.A.tenant, f.donor)).toMatchObject({
+        await expect(balance()).resolves.toBe(4000);
+        await expect(totals(f.A.tenant, f.donor)).resolves.toMatchObject({
           given_cents: 6000,
         });
       }),
@@ -839,7 +838,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       expect((await giftOf(db, f.donation))!.status).not.toBe("posted");
       await drain(b.event);
       expect((await giftOf(db, f.donation))!.status).toBe("posted");
-      expect(await totals(f.A.tenant, f.donor)).toMatchObject({
+      await expect(totals(f.A.tenant, f.donor)).resolves.toMatchObject({
         given_cents: 5500,
       });
     }));
@@ -891,10 +890,10 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
 
       await db.query("savepoint before_refund");
       await drain((await event(f.A, f.pi, 10000)).event);
-      expect(await lines()).toEqual([{ cents: 0 }, { cents: 0 }]);
+      await expect(lines()).resolves.toEqual([{ cents: 0 }, { cents: 0 }]);
       await db.query("rollback to savepoint before_refund");
       await drain((await event(f.A, f.pi, 1000)).event);
-      expect(await lines()).toEqual([{ cents: 8910 }, { cents: 90 }]);
+      await expect(lines()).resolves.toEqual([{ cents: 8910 }, { cents: 90 }]);
 
       const policy = await asCaller(
         db,
@@ -913,7 +912,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       );
 
       expect(corrected.ok, corrected.message).toBe(true);
-      expect(await lines()).toEqual([{ cents: 5 }, { cents: 90 }]);
+      await expect(lines()).resolves.toEqual([{ cents: 5 }, { cents: 90 }]);
     }));
   it("an earlier failed refund cannot authorize a new receipt after another refund voids the gift", () =>
     inTx(db, async () => {

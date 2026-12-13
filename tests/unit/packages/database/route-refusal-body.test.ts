@@ -14,12 +14,15 @@ const answer = (body: unknown, status = 409) =>
 
 describe("pull request 2884 F9: one named runtime schema for a route's refusal body", () => {
   it("keeps a valid error and a valid code", async () => {
-    expect(
-      await readRouteRefusal(
+    await expect(
+      readRouteRefusal(
         answer({ error: "Not connected", code: "WORKER_RECORD_NOT_SET_UP" }),
         "fallback",
       ),
-    ).toEqual({ error: "Not connected", code: "WORKER_RECORD_NOT_SET_UP" });
+    ).resolves.toEqual({
+      error: "Not connected",
+      code: "WORKER_RECORD_NOT_SET_UP",
+    });
   });
 
   it("keeps the fallback where the error is missing, empty or not text, and keeps a valid code beside it", async () => {
@@ -28,23 +31,27 @@ describe("pull request 2884 F9: one named runtime schema for a route's refusal b
       { error: "", code: "WORKER_RECORD_NOT_SET_UP" },
       { error: 7, code: "WORKER_RECORD_NOT_SET_UP" },
     ]) {
-      expect(await readRouteRefusal(answer(body), "fallback")).toEqual({
-        error: "fallback",
-        code: "WORKER_RECORD_NOT_SET_UP",
-      });
+      await expect(readRouteRefusal(answer(body), "fallback")).resolves.toEqual(
+        {
+          error: "fallback",
+          code: "WORKER_RECORD_NOT_SET_UP",
+        },
+      );
     }
   });
 
   it("gives no code where the code is not text, and the fallback where the body is not JSON or not an object", async () => {
-    expect(
-      await readRouteRefusal(answer({ error: "Refused", code: 5 }), "fallback"),
-    ).toEqual({ error: "Refused", code: undefined });
+    await expect(
+      readRouteRefusal(answer({ error: "Refused", code: 5 }), "fallback"),
+    ).resolves.toEqual({ error: "Refused", code: undefined });
 
     for (const body of ["not json", "null", "[1]", '"text"']) {
-      expect(await readRouteRefusal(answer(body), "fallback")).toEqual({
-        error: "fallback",
-        code: undefined,
-      });
+      await expect(readRouteRefusal(answer(body), "fallback")).resolves.toEqual(
+        {
+          error: "fallback",
+          code: undefined,
+        },
+      );
     }
   });
 

@@ -2106,7 +2106,7 @@ describe.skipIf(!ADMIN_URL)(
           );
         }
 
-        expect(await snapshotFundsAcl()).toEqual(beforeFundsAcl);
+        await expect(snapshotFundsAcl()).resolves.toEqual(beforeFundsAcl);
 
         const correctionFundLock = async () =>
           (
@@ -2121,10 +2121,10 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0] as { fn: boolean; trg: boolean };
 
-        expect(
-          await correctionFundLock(),
-          "the Down drops the correction's fund lock trigger and its function",
-        ).toEqual({ fn: false, trg: false });
+        await expect(correctionFundLock()).resolves.toEqual({
+          fn: false,
+          trg: false,
+        });
 
         const actorId = randomUUID();
         const clientKey = randomUUID();
@@ -2183,10 +2183,10 @@ describe.skipIf(!ADMIN_URL)(
         ).rows[0].n as number;
 
         expect(reappliedStarter).toBe(2);
-        expect(
-          await correctionFundLock(),
-          "Up re-applied installs the correction's fund lock again",
-        ).toEqual({ fn: true, trg: true });
+        await expect(correctionFundLock()).resolves.toEqual({
+          fn: true,
+          trg: true,
+        });
       } finally {
         await client.end();
       }

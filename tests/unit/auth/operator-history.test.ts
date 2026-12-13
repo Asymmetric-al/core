@@ -110,7 +110,10 @@ describe("AL-2675 WP2c rest: the operator area's history with no organization", 
 
   it("answers an empty history as rows, and only then", async () => {
     const { client: c } = client(async () => ({ data: [], error: null }));
-    expect(await readPlatformHistory(c)).toEqual({ kind: "rows", rows: [] });
+    await expect(readPlatformHistory(c)).resolves.toEqual({
+      kind: "rows",
+      rows: [],
+    });
   });
 
   it("answers refused, never an empty history, when the database refuses (42501)", async () => {
@@ -122,7 +125,7 @@ describe("AL-2675 WP2c rest: the operator area's history with no organization", 
       },
     }));
 
-    expect(await readPlatformHistory(c)).toEqual({ kind: "refused" });
+    await expect(readPlatformHistory(c)).resolves.toEqual({ kind: "refused" });
   });
 
   it("answers failed, never an empty history, for any other error, a throw or a shape it does not know", async () => {
@@ -140,7 +143,7 @@ describe("AL-2675 WP2c rest: the operator area's history with no organization", 
 
     for (const answer of answers) {
       const { client: c } = client(answer);
-      expect(await readPlatformHistory(c)).toEqual({ kind: "failed" });
+      await expect(readPlatformHistory(c)).resolves.toEqual({ kind: "failed" });
     }
   });
 
@@ -153,7 +156,7 @@ describe("AL-2675 WP2c rest: the operator area's history with no organization", 
       error: null,
     }));
 
-    expect(await readPlatformHistory(c)).toEqual({ kind: "failed" });
+    await expect(readPlatformHistory(c)).resolves.toEqual({ kind: "failed" });
   });
 
   it("F8 (review of #2855): reads each field of a history row from one column table that names every field of the row", () => {

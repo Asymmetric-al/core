@@ -298,7 +298,7 @@ describe("Eve admin-memory route tenant binding", () => {
       const response = await invoke(route);
 
       expect(response.status).toBe(403);
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         error:
           "Private memory requires a tenant-bound profile matching the authenticated tenant.",
         requestId: expect.any(String),
@@ -321,7 +321,7 @@ describe("Eve admin-memory route tenant binding", () => {
       const response = await invoke(route);
 
       expect(response.status).toBe(403);
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         error:
           "Private memory requires a tenant-bound profile matching the authenticated tenant.",
         requestId: expect.any(String),

@@ -72,7 +72,7 @@ describe("recordDocumentCutoverApproval", () => {
     const verification = await verifyDocumentCutoverEnvironmentProof(proof);
     expect(verification).toEqual({ valid: true, failures: [] });
 
-    expect(await store.getById(proof.proofId)).toEqual(proof);
+    await expect(store.getById(proof.proofId)).resolves.toEqual(proof);
   });
 
   it("rejects go approval of a stopped assessment server-side even if the caller claims authorization", async () => {
@@ -92,7 +92,7 @@ describe("recordDocumentCutoverApproval", () => {
       code: "unsafe_assessment",
     });
 
-    expect(await store.list()).toEqual([]);
+    await expect(store.list()).resolves.toEqual([]);
   });
 
   it("rejects go approval of an incomplete assessment", async () => {
@@ -220,7 +220,7 @@ describe("recordDocumentCutoverApproval", () => {
     });
 
     expect(second.proofId).not.toBe(first.proofId);
-    expect(await store.list()).toHaveLength(2);
+    await expect(store.list()).resolves.toHaveLength(2);
 
     // Store rejects any overwrite of an existing proof id.
     await expect(store.append(first)).rejects.toThrow(/append-only/);
@@ -428,7 +428,7 @@ describe("approval re-derives safety from primitive evidence", () => {
       }),
     ).rejects.toMatchObject({ code: "owner_unauthorized" });
 
-    expect(await store.list()).toEqual([]);
+    await expect(store.list()).resolves.toEqual([]);
   });
 
   it("records the caller's non-authorizing provenance and proof directory", async () => {
@@ -472,7 +472,7 @@ describe("approval re-derives safety from primitive evidence", () => {
           store,
         }),
       ).rejects.toThrow(/outside/);
-      expect(await store.list()).toEqual([]);
+      await expect(store.list()).resolves.toEqual([]);
     },
   );
 });

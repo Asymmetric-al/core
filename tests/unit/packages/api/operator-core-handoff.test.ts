@@ -110,7 +110,7 @@ it.each(["invitation", "recovery"])(
     const response = await call(kind);
     expect(response.status).toBe(201);
     expect(response.headers.get("cache-control")).toContain("no-store");
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       url: expect.stringMatching(
         /^https:\/\/admin\.core\.org\/auth\/link\/[\w-]{43}#v1\.[\w-]{43}$/,
       ),

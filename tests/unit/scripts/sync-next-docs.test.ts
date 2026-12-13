@@ -90,7 +90,7 @@ describe("Next.js fallback docs sync", () => {
     expect(result.stale).toEqual(["01-app/removed.mdx"]);
     expect(result.message).toContain("node scripts/sync-next-docs.mjs --write");
     expect(result.message).toContain("0.0.0-test");
-    expect(await snapshot(fallbackRoot)).toEqual(before);
+    await expect(snapshot(fallbackRoot)).resolves.toEqual(before);
   });
 
   // A linked page would be read as missing and then written through, so the
@@ -114,9 +114,9 @@ describe("Next.js fallback docs sync", () => {
           write: true,
         }),
       ).rejects.toThrow(/not a regular file/);
-      expect(await readFile(path.join(outside, "target.txt"), "utf-8")).toBe(
-        "keep me\n",
-      );
+      await expect(
+        readFile(path.join(outside, "target.txt"), "utf-8"),
+      ).resolves.toBe("keep me\n");
     },
   );
 
@@ -141,7 +141,7 @@ describe("Next.js fallback docs sync", () => {
     });
 
     expect(written.ok).toBe(true);
-    expect(await snapshot(fallbackRoot)).toEqual([
+    await expect(snapshot(fallbackRoot)).resolves.toEqual([
       "01-app/error.mdx\nerror: unknown\n",
       "01-app/new-page.mdx\nnew\n",
       "index.mdx\n# Index\n",
@@ -167,14 +167,14 @@ describe("Next.js fallback docs sync", () => {
     const installedRoot = await tree({ "index.md": "one\r\ntwo\r\n" });
     const fallbackRoot = await tree({ "index.mdx": "one\ntwo\n" });
 
-    expect(
-      await runNextDocsSync({
+    await expect(
+      runNextDocsSync({
         installedRoot,
         fallbackRoot,
         version: "0.0.0-test",
         write: false,
       }),
-    ).toMatchObject({ ok: true });
+    ).resolves.toMatchObject({ ok: true });
 
     await writeFile(path.join(fallbackRoot, "index.mdx"), "stale\n");
     await runNextDocsSync({
@@ -183,9 +183,9 @@ describe("Next.js fallback docs sync", () => {
       version: "0.0.0-test",
       write: true,
     });
-    expect(await readFile(path.join(fallbackRoot, "index.mdx"), "utf-8")).toBe(
-      "one\ntwo\n",
-    );
+    await expect(
+      readFile(path.join(fallbackRoot, "index.mdx"), "utf-8"),
+    ).resolves.toBe("one\ntwo\n");
   });
 
   // Windows and default macOS checkouts resolve both spellings of a case-only
@@ -262,7 +262,7 @@ describe("Next.js fallback docs sync", () => {
       "write 01-app/guide.mdx",
     ]);
     expect(result.ok).toBe(true);
-    expect(await snapshot(fallbackRoot)).toEqual([
+    await expect(snapshot(fallbackRoot)).resolves.toEqual([
       "01-app/guide.mdx\nguide\n",
       "index.mdx\n# Index\n",
     ]);
@@ -292,7 +292,7 @@ describe("Next.js fallback docs sync", () => {
     });
 
     expect(result.ok).toBe(true);
-    expect(await snapshot(fallbackRoot)).toEqual([
+    await expect(snapshot(fallbackRoot)).resolves.toEqual([
       "01-app/guide.mdx\nguide\n",
       "index.mdx\n# Index\n",
     ]);
@@ -314,7 +314,9 @@ describe("Next.js fallback docs sync", () => {
     });
 
     expect(result.ok).toBe(true);
-    expect(await snapshot(fallbackRoot)).toEqual(["01-app/kept.mdx\nkept\n"]);
+    await expect(snapshot(fallbackRoot)).resolves.toEqual([
+      "01-app/kept.mdx\nkept\n",
+    ]);
   });
 
   it("fails write mode when the rewritten fallback still does not match", async () => {
@@ -351,7 +353,7 @@ describe("Next.js fallback docs sync", () => {
         write: true,
       }),
     ).rejects.toThrow(/Installed Next\.js docs not found/);
-    expect(await snapshot(fallbackRoot)).toEqual(before);
+    await expect(snapshot(fallbackRoot)).resolves.toEqual(before);
   });
 });
 

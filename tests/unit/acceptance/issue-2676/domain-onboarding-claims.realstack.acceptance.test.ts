@@ -527,7 +527,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(op.code, `operator ${badHost}: ${op.message}`).toBe("22023");
         }
 
-        expect(await snapshot(db, [id.TA!])).toEqual(before);
+        await expect(snapshot(db, [id.TA!])).resolves.toEqual(before);
 
         const attempts = await db.query(
           "select count(*)::int as n from public.site_domain_verification_attempts where tenant_id = $1",
@@ -679,7 +679,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const primaryHost = `ministry-${id.TA!.slice(0, 8)}.hope-missions.org`;
         const secondaryHost = `www.ministry-${id.TA!.slice(0, 8)}.hope-missions.org`;
-        expect(await resolveAsAnon(db, primaryHost)).toEqual([]);
+        await expect(resolveAsAnon(db, primaryHost)).resolves.toEqual([]);
 
         const blankReason = await runAs(
           "authenticated",
@@ -861,7 +861,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0]!.primary_domain,
         ).toBeNull();
 
-        expect(await resolveAsAnon(db, primaryHost)).toMatchObject([
+        await expect(resolveAsAnon(db, primaryHost)).resolves.toMatchObject([
           {
             tenant_id: freshTenant,
             site_id: freshSite,
@@ -1148,7 +1148,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(boundSite.rows[0]!.primary_domain).toBe(primaryHost);
 
-        expect(await resolveAsAnon(db, primaryHost)).toMatchObject([
+        await expect(resolveAsAnon(db, primaryHost)).resolves.toMatchObject([
           {
             tenant_id: freshTenant,
             site_id: freshSite,
@@ -3082,7 +3082,7 @@ describe.skipIf(!ADMIN_URL)(
             "authenticated=X/tenant_guard",
             "tenant_guard=X/tenant_guard",
           ]);
-          expect(await readFieldPolicySet()).toEqual([]);
+          await expect(readFieldPolicySet()).resolves.toEqual([]);
 
           const survivingTenantOverrides = (
             await db.query<{ key: string }>(
@@ -3157,10 +3157,10 @@ describe.skipIf(!ADMIN_URL)(
           ]);
 
           expect(afterFns).toEqual(beforeFns);
-          expect(await readTableAclSet("public.site_domains")).toEqual(
+          await expect(readTableAclSet("public.site_domains")).resolves.toEqual(
             beforeSiteDomainsAcl,
           );
-          expect(await readFieldPolicySet()).toEqual(beforePolicies);
+          await expect(readFieldPolicySet()).resolves.toEqual(beforePolicies);
         } finally {
           const cleanupErrors: string[] = [];
 
@@ -3311,7 +3311,7 @@ describe.skipIf(!ADMIN_URL)(
         }
       }
 
-      expect(await sharedDomainCommands()).toEqual(originalCommands);
+      await expect(sharedDomainCommands()).resolves.toEqual(originalCommands);
     }, 180_000);
   },
 );

@@ -750,7 +750,7 @@ describe("the three next.config.ts files in off and on modes", () => {
       "/invite/:path*",
       "/auth/link/:path*",
     ]);
-    expect(await adminCfg.redirects?.()).toEqual([]);
+    await expect(adminCfg.redirects?.()).resolves.toEqual([]);
     expect(adminCfg.skipTrailingSlashRedirect).toBe(true);
 
     const missionaryCfg = missionaryMod.default;
@@ -763,7 +763,7 @@ describe("the three next.config.ts files in off and on modes", () => {
       "/invite/:path*",
       "/auth/link/:path*",
     ]);
-    expect(await missionaryCfg.redirects?.()).toEqual([]);
+    await expect(missionaryCfg.redirects?.()).resolves.toEqual([]);
     expect(missionaryCfg.skipTrailingSlashRedirect).toBe(true);
 
     const donorCfg = donorMod.default;
@@ -774,7 +774,9 @@ describe("the three next.config.ts files in off and on modes", () => {
     expect(donorHeaders?.[0]?.source).not.toBe("/(.*)");
     expect(donorHeaders?.[2]?.source).not.toBe("/:all*(js|css)");
     expect(donorCfg.skipTrailingSlashRedirect).toBe(true);
-    expect(await donorCfg.rewrites?.()).toStrictEqual(EXPECTED_DONOR_REWRITES);
+    await expect(donorCfg.rewrites?.()).resolves.toStrictEqual(
+      EXPECTED_DONOR_REWRITES,
+    );
   });
 
   it.each(ORIGIN_VARIABLES)(

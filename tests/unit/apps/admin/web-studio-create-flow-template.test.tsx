@@ -217,11 +217,9 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
           }),
     );
 
-    expect(
-      await screen.findByText(
-        "The missionary directory didn't load. Try again.",
-      ),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("The missionary directory didn't load. Try again."),
+    ).resolves.toBeTruthy();
     expect(
       screen
         .getByRole("combobox", { name: "Missionary" })

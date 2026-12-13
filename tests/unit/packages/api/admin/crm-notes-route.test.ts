@@ -121,7 +121,7 @@ describe("POST /api/admin/crm/notes idempotency key validation", () => {
       );
 
       expect(response.status).toBe(400);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         error: "Idempotency-Key must be a UUID.",
       });
       expect(rpcMock).not.toHaveBeenCalled();

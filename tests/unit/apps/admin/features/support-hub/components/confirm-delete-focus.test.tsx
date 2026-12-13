@@ -196,7 +196,7 @@ it("returns focus to the Delete button after a failed delete is cancelled", asyn
   fireEvent.click(screen.getByRole("button", { name: "Delete policy" }), {
     detail: 0,
   });
-  expect(await screen.findByRole("alert")).toBeTruthy();
+  await expect(screen.findByRole("alert")).resolves.toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }), {
     detail: 0,
   });

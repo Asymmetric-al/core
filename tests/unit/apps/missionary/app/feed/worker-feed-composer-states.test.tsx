@@ -256,7 +256,7 @@ it("counts the read-only draft's words as the editor does", async () => {
     ],
   });
   const { unmount } = render(<WorkerFeed />);
-  expect(await screen.findByText("7 words")).toBeTruthy();
+  await expect(screen.findByText("7 words")).resolves.toBeTruthy();
   unmount();
 
   view.canWrite = false;
@@ -331,7 +331,7 @@ it("leaves the composer usable and undescribed while write access holds", async 
   expect(audience.hasAttribute("aria-disabled")).toBe(false);
   expect(audience.hasAttribute("aria-describedby")).toBe(false);
   fireEvent.click(audience);
-  expect(await screen.findByRole("menu")).toBeTruthy();
+  await expect(screen.findByRole("menu")).resolves.toBeTruthy();
   fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
   fireEvent.click(
     screen.getByRole("button", { name: "Remove attached photo 1" }),

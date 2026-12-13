@@ -195,11 +195,9 @@ describe("InvitationDoorway", () => {
       expect((button as HTMLButtonElement).disabled).toBe(false),
     );
     fireEvent.click(button);
-    expect(
-      await screen.findByText(
-        "This organization is busy right now. Try again.",
-      ),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("This organization is busy right now. Try again."),
+    ).resolves.toBeTruthy();
     expect(screen.queryByText(/invalid or no longer available/i)).toBeNull();
     await waitFor(() =>
       expect((button as HTMLButtonElement).disabled).toBe(false),

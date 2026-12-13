@@ -254,7 +254,7 @@ describe.skipIf(!ADMIN_URL)(
         const restrictorPid = await backendPid(restrictor);
         await mover.query("begin");
         await mover.query(MOVE, [f.author, f.ministry]);
-        expect(await stateOf(mover, post)).toEqual({
+        await expect(stateOf(mover, post)).resolves.toEqual({
           ministry_assignment_id: f.ministry,
           worker_withheld: false,
         });
@@ -272,9 +272,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await mover.query("commit");
-        expect(await restriction).toBe("done");
+        await expect(restriction).resolves.toBe("done");
         await restrictor.query("commit");
-        expect(await stateOf(observer, post)).toEqual({
+        await expect(stateOf(observer, post)).resolves.toEqual({
           ministry_assignment_id: f.ministry,
           worker_withheld: true,
         });
@@ -291,9 +291,9 @@ describe.skipIf(!ADMIN_URL)(
         const move = outcome(mover.query(MOVE, [f.author, f.ministry]));
         const waited = await waitedOn(observer, move, moverPid, restrictorPid);
         await restrictor.query("commit");
-        expect(await move).toBe("done");
+        await expect(move).resolves.toBe("done");
         await mover.query("commit");
-        expect(await stateOf(observer, post)).toEqual({
+        await expect(stateOf(observer, post)).resolves.toEqual({
           ministry_assignment_id: f.ministry,
           worker_withheld: true,
         });
@@ -357,9 +357,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await restrictor.query("commit");
-        expect(await acceptance).toBe("done");
+        await expect(acceptance).resolves.toBe("done");
         await acceptor.query("commit");
-        expect(await stateOf(observer, post)).toEqual({
+        await expect(stateOf(observer, post)).resolves.toEqual({
           ministry_assignment_id: f.ministry,
           worker_withheld: true,
         });
@@ -373,7 +373,7 @@ describe.skipIf(!ADMIN_URL)(
         const restrictorPid = await backendPid(restrictor);
         await asInvited(acceptor, f);
         await acceptor.query(ACCEPT, [link.selector, link.verifier]);
-        expect(await stateOf(acceptor, post)).toEqual({
+        await expect(stateOf(acceptor, post)).resolves.toEqual({
           ministry_assignment_id: f.ministry,
           worker_withheld: false,
         });
@@ -391,9 +391,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await acceptor.query("commit");
-        expect(await restriction).toBe("done");
+        await expect(restriction).resolves.toBe("done");
         await restrictor.query("commit");
-        expect(await stateOf(observer, post)).toEqual({
+        await expect(stateOf(observer, post)).resolves.toEqual({
           ministry_assignment_id: f.ministry,
           worker_withheld: true,
         });
@@ -412,8 +412,8 @@ describe.skipIf(!ADMIN_URL)(
 
         try {
           for (const fn of REACTIONS) {
-            expect(
-              await outcome(
+            await expect(
+              outcome(
                 settlesWithoutWaiting(
                   observer,
                   reactor.query(`select public.${fn}($1, $2, $3)`, [
@@ -425,14 +425,13 @@ describe.skipIf(!ADMIN_URL)(
                   holderPid,
                 ),
               ),
-              fn,
-            ).toBe("done");
+            ).resolves.toBe("done");
           }
         } finally {
           await holder.query("rollback");
         }
 
-        expect(await stateOf(observer, post)).toEqual({
+        await expect(stateOf(observer, post)).resolves.toEqual({
           ministry_assignment_id: f.ministry,
           worker_withheld: false,
         });
@@ -456,17 +455,17 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         await client.query("begin");
-        expect(await committed()).toBe(true);
+        await expect(committed()).resolves.toBe(true);
         const head = await source();
         expect(head).not.toBe(reviewedBody());
         await client.query(statements(downSql(FILE)));
-        expect(await source()).toBe(reviewedBody());
-        expect(await committed()).toBe(false);
+        await expect(source()).resolves.toBe(reviewedBody());
+        await expect(committed()).resolves.toBe(false);
         await client.query(migrationSql());
-        expect(await source()).toBe(head);
-        expect(await committed()).toBe(true);
+        await expect(source()).resolves.toBe(head);
+        await expect(committed()).resolves.toBe(true);
         await client.query(migrationSql());
-        expect(await source()).toBe(head);
+        await expect(source()).resolves.toBe(head);
       } finally {
         await client.query("rollback").catch(() => undefined);
         await client.end();

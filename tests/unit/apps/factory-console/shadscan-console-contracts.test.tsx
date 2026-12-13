@@ -275,13 +275,9 @@ describe("Console custom controls are named (custom-controls-have-labels)", () =
     expect(within(runs).getByRole("combobox", { name: "Status" })).toBeTruthy();
 
     const checks = await openTab("Checks & reviews");
-    expect(
-      await within(checks).findByRole(
-        "combobox",
-        { name: "Evidence" },
-        READ_TIMEOUT,
-      ),
-    ).toBeTruthy();
+    await expect(
+      within(checks).findByRole("combobox", { name: "Evidence" }, READ_TIMEOUT),
+    ).resolves.toBeTruthy();
     expect(
       within(checks).getByRole("combobox", { name: "Currency" }),
     ).toBeTruthy();
@@ -355,13 +351,9 @@ describe("Console dialogs are named (dialogs-have-accessible-names)", () => {
     fireEvent.click(
       within(health).getAllByRole("button", { name: "Open report" })[0],
     );
-    expect(
-      await screen.findByRole(
-        "dialog",
-        { name: "Analysis report" },
-        READ_TIMEOUT,
-      ),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("dialog", { name: "Analysis report" }, READ_TIMEOUT),
+    ).resolves.toBeTruthy();
   });
 });
 
@@ -751,9 +743,9 @@ describe("Console says when there is nothing to show (empty-state-present)", () 
     await live();
     const chat = await openTab("Samson");
 
-    expect(
-      await within(chat).findByText("No conversations yet.", {}, READ_TIMEOUT),
-    ).toBeTruthy();
+    await expect(
+      within(chat).findByText("No conversations yet.", {}, READ_TIMEOUT),
+    ).resolves.toBeTruthy();
     expect(
       within(chat).getByText("Send Samson a message to start one."),
     ).toBeTruthy();

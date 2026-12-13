@@ -38,7 +38,7 @@ describe("e2e auth helpers", () => {
       profileId: DEMO_PROFILE_ID,
     });
 
-    expect(await parseE2EAuthCookieValue(encoded)).toEqual({
+    await expect(parseE2EAuthCookieValue(encoded)).resolves.toEqual({
       userId: "e2e-donor-user",
       role: "donor",
       tenantId: DEMO_TENANT_ID,
@@ -47,7 +47,7 @@ describe("e2e auth helpers", () => {
   });
 
   it("returns null for malformed and unsigned payloads", async () => {
-    expect(await parseE2EAuthCookieValue("bad-value")).toBeNull();
+    await expect(parseE2EAuthCookieValue("bad-value")).resolves.toBeNull();
 
     const invalidRolePayload = btoa(
       JSON.stringify({ userId: "user", role: "not-a-role" }),
@@ -57,7 +57,9 @@ describe("e2e auth helpers", () => {
       .replace(/=+$/, "");
 
     // Unsigned single-segment token: rejected before role validation.
-    expect(await parseE2EAuthCookieValue(invalidRolePayload)).toBeNull();
+    await expect(
+      parseE2EAuthCookieValue(invalidRolePayload),
+    ).resolves.toBeNull();
   });
 
   it("enables bypass only outside production", () => {

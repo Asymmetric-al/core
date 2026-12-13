@@ -164,18 +164,18 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("a row naming another tenant's donor is refused for every writer (23503), a follower request included since AL-2671 made its key composite (the running build reads follower requests with no embed of donors); the follower functions still read and write only a request whose donor is in the selected tenant, even for a row planted past the key", async () => {
-      expect(
-        await code(
+      await expect(
+        code(
           "insert into public.donor_activities (tenant_id, donor_id, type, title) values ($1, $2, 'note', 'x')",
           [id.TB, id.dA],
         ),
-      ).toBe("23503");
-      expect(
-        await code(
+      ).resolves.toBe("23503");
+      await expect(
+        code(
           "insert into public.follower_requests (tenant_id, donor_id, missionary_id, ministry_assignment_id) values ($1, $2, $3, $4)",
           [id.TB, id.dA, id.UM, id.mB],
         ),
-      ).toBe("23503");
+      ).resolves.toBe("23503");
       await db.query("savepoint stray_request");
       await db.query("set local session_replication_role = replica");
 
@@ -200,18 +200,18 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(written.rows).toEqual([]);
       await db.query("rollback to savepoint stray_request");
-      expect(
-        await code(
+      await expect(
+        code(
           "insert into public.missionary_tasks (tenant_id, donor_id, missionary_id, ministry_assignment_id, title) values ($1, $2, $3, $4, 'x')",
           [id.TB, id.dA, id.UM, id.mB],
         ),
-      ).toBe("23503");
-      expect(
-        await code(
+      ).resolves.toBe("23503");
+      await expect(
+        code(
           "insert into public.missionary_tasks (donor_id, missionary_id, title) values ($1, $2, 'x')",
           [id.dA, id.UM],
         ),
-      ).toBe("23502");
+      ).resolves.toBe("23502");
     });
 
     it("the old task writes and reads keep their signatures: integer and fractional keys, with and without a donor, each tenant on its own (record lines 593, 594)", async () => {
@@ -267,12 +267,12 @@ describe.skipIf(!ADMIN_URL)(
         id.TB,
         7.25,
       ]);
-      expect(
-        await write(id.TA, id.mM, "create", null, {
+      await expect(
+        write(id.TA, id.mM, "create", null, {
           title: "Foreign donor",
           donor_id: id.dAB,
         }),
-      ).toEqual([]);
+      ).resolves.toEqual([]);
 
       expect(
         (await read(id.TA, id.mM)).map((t) => [t.title, t.sort_key]),
@@ -283,7 +283,7 @@ describe.skipIf(!ADMIN_URL)(
       expect((await read(id.TB, id.mMB)).map((t) => t.title)).toEqual([
         "Pray B",
       ]);
-      expect(await read(id.TA, id.mMB)).toEqual([]);
+      await expect(read(id.TA, id.mMB)).resolves.toEqual([]);
 
       const [moved] = await write(id.TA, id.mM, "update", donorlessA.id, {
         sort_key: 57.75,
@@ -295,20 +295,20 @@ describe.skipIf(!ADMIN_URL)(
         "Pray A again",
         id.TA,
       ]);
-      expect(
-        await write(id.TB, id.mMB, "update", donorlessA.id, {
+      await expect(
+        write(id.TB, id.mMB, "update", donorlessA.id, {
           title: "Across",
         }),
-      ).toEqual([]);
+      ).resolves.toEqual([]);
 
       const [cleared] = await write(id.TA, id.mM, "update", withDonor.id, {
         donor_id: null,
       });
 
       expect(cleared.donor_id).toBeNull();
-      expect(await write(id.TB, id.mMB, "delete", donorlessA.id, {})).toEqual(
-        [],
-      );
+      await expect(
+        write(id.TB, id.mMB, "delete", donorlessA.id, {}),
+      ).resolves.toEqual([]);
       expect(
         (await write(id.TA, id.mM, "delete", donorlessA.id, {})).map(
           (t) => t.id,
@@ -361,8 +361,8 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows.map((r) => r.id);
 
-      expect(await list(id.TA, id.mM)).toEqual([inA!.id]);
-      expect(await list(id.TB, id.mMB)).toEqual([inB!.id]);
+      await expect(list(id.TA, id.mM)).resolves.toEqual([inA!.id]);
+      await expect(list(id.TB, id.mMB)).resolves.toEqual([inB!.id]);
 
       const resolve = async (
         tenant: string,
@@ -377,11 +377,15 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows;
 
-      expect(await resolve(id.TA, id.mM, inB!.id, "update")).toEqual([]);
-      expect(await resolve(id.TA, id.mM, inA!.id, "update")).toEqual([
+      await expect(resolve(id.TA, id.mM, inB!.id, "update")).resolves.toEqual(
+        [],
+      );
+      await expect(resolve(id.TA, id.mM, inA!.id, "update")).resolves.toEqual([
         { id: inA!.id, status: "approved" },
       ]);
-      expect(await resolve(id.TB, id.mMB, inA!.id, "delete")).toEqual([]);
+      await expect(resolve(id.TB, id.mMB, inA!.id, "delete")).resolves.toEqual(
+        [],
+      );
     });
 
     it("the migration's preflight refuses an activity whose donor names no tenant, with counts only", async () => {

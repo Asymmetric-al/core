@@ -108,9 +108,9 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
     const stage = (await giftOf(db, intake.donationId))!.id as string;
 
     if (post) {
-      expect(
-        await command(db, "select public.auto_post_staged_gift($1) r", [stage]),
-      ).toMatchObject({ outcome: "posted" });
+      await expect(
+        command(db, "select public.auto_post_staged_gift($1) r", [stage]),
+      ).resolves.toMatchObject({ outcome: "posted" });
     }
 
     return {
@@ -264,11 +264,11 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
           )
         ).rowCount,
       ).toBe(1);
-      expect(
-        await command(db, "select public.ended_payment_comparison($1,null) r", [
+      await expect(
+        command(db, "select public.ended_payment_comparison($1,null) r", [
           f.A.binding,
         ]),
-      ).toMatchObject({ outcome: "expired" });
+      ).resolves.toMatchObject({ outcome: "expired" });
       const refund = "re_" + randomUUID().replaceAll("-", "");
 
       const r = await defer(
@@ -299,7 +299,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
           )
         ).rows,
       ).toEqual([{ status: "lost", loss_posted: true }]);
-      expect(await requestRefund()).toMatchObject({
+      await expect(requestRefund()).resolves.toMatchObject({
         ok: false,
         code: "55000",
         message: "Refund unavailable",
@@ -326,7 +326,9 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
           )
         ).rowCount,
       ).toBe(1);
-      expect(await drain(db, e.id)).toMatchObject({ outcome: "applied" });
+      await expect(drain(db, e.id)).resolves.toMatchObject({
+        outcome: "applied",
+      });
       expect((await asCaller(db, f.finance, read, [f.donation])).rows).toEqual([
         { status: "warning", amount_cents: 6500, reserved_cents: 0 },
       ]);
@@ -392,14 +394,14 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
           )
         ).rows;
 
-      expect(await ledger()).toEqual([
+      await expect(ledger()).resolves.toEqual([
         { entry_kind: "dispute_reversal", cents: -10000, n: 3 },
       ]);
       await change("won");
       await change("needs_response");
       await change("lost");
       await change("won");
-      expect(await ledger()).toEqual([
+      await expect(ledger()).resolves.toEqual([
         { entry_kind: "dispute_reinstatement", cents: 10000, n: 3 },
         { entry_kind: "dispute_reversal", cents: -10000, n: 3 },
       ]);
@@ -468,17 +470,17 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         const leftPid = await pidOf(db),
           rightPid = await pidOf(right);
 
-        expect(await drain(db, events[first], first)).toMatchObject({
+        await expect(drain(db, events[first], first)).resolves.toMatchObject({
           outcome: "applied",
         });
         other = drain(right, events[second], second);
-        expect(await blockedBy(db, rightPid)).toBe(true);
+        await expect(blockedBy(db, rightPid)).resolves.toBe(true);
         expect(
           (await db.query("select pg_blocking_pids($1) blockers", [rightPid]))
             .rows[0].blockers,
         ).toContain(leftPid);
         await db.query("commit");
-        expect(await other).toMatchObject({ outcome: "needs_review" });
+        await expect(other).resolves.toMatchObject({ outcome: "needs_review" });
         await right.query("commit");
 
         const balance = await db.query(
@@ -506,7 +508,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       const change = async (status: string) =>
         drain(db, (await defer(f.A, f.pi, id, status, 6500)).id);
 
-      expect(await change("needs_response")).toMatchObject({
+      await expect(change("needs_response")).resolves.toMatchObject({
         outcome: "applied",
       });
       expect((await db.query(read, [f.donation])).rows).toMatchObject([
@@ -522,11 +524,15 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         "refund.updated",
       );
 
-      expect(await drain(db, refund.id, "refund")).toMatchObject({
+      await expect(drain(db, refund.id, "refund")).resolves.toMatchObject({
         outcome: "needs_review",
       });
-      expect(await change("lost")).toMatchObject({ outcome: "applied" });
-      expect(await change("lost")).toMatchObject({ outcome: "applied" });
+      await expect(change("lost")).resolves.toMatchObject({
+        outcome: "applied",
+      });
+      await expect(change("lost")).resolves.toMatchObject({
+        outcome: "applied",
+      });
       expect(
         (
           await db.query(
@@ -556,13 +562,13 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         db,
         (await defer(f.A, f.pi, disputeId(), "under_review", 6500)).id,
       );
-      expect(
-        await command(
+      await expect(
+        command(
           db,
           "select to_jsonb(a) r from public.claim_contribution_refund_attempt_locked($1,$2,3500,$3) a",
           [f.A.tenant, f.donation, key],
         ),
-      ).toMatchObject({ state: "claimed" });
+      ).resolves.toMatchObject({ state: "claimed" });
     });
     const right = new pg.Client({ connectionString: ADMIN_URL });
     await right.connect();
@@ -632,8 +638,8 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
           "select to_jsonb(a) r from public.claim_contribution_refund_attempt_locked($1,$2,3500,$3) a",
           [f.A.tenant, f.donation, key],
         );
-        expect(
-          await command(
+        await expect(
+          command(
             db,
             "select to_jsonb(f) r from public.contribution_refund_attempts a cross join lateral public.finalize_contribution_refund_attempt_locked(a.tenant_id,a.idempotency_key,a.updated_at,$2::jsonb,$3) f where a.idempotency_key=$1",
             [
@@ -642,7 +648,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
               reference,
             ],
           ),
-        ).toMatchObject({ applied: true });
+        ).resolves.toMatchObject({ applied: true });
 
         if (
           evidence === "donation" ||
@@ -669,7 +675,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
             "refund.updated",
           );
 
-          expect(await drain(db, signed.id, "refund")).toMatchObject({
+          await expect(drain(db, signed.id, "refund")).resolves.toMatchObject({
             outcome:
               evidence === "signed" ? "awaiting_staff_posting" : "applied",
           });
@@ -685,7 +691,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
           available + excess,
         );
 
-        expect(await drain(db, e.id)).toMatchObject({ outcome });
+        await expect(drain(db, e.id)).resolves.toMatchObject({ outcome });
       }),
   );
 
@@ -695,9 +701,9 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         id = disputeId();
 
       for (const status of ["needs_response", "won"]) {
-        expect(
-          await drain(db, (await defer(f.A, f.pi, id, status, 2000)).id),
-        ).toMatchObject({ outcome: "applied" });
+        await expect(
+          drain(db, (await defer(f.A, f.pi, id, status, 2000)).id),
+        ).resolves.toMatchObject({ outcome: "applied" });
       }
 
       expect(
@@ -757,7 +763,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         "refund.updated",
       );
 
-      expect(await drain(db, event.id, "refund")).toMatchObject({
+      await expect(drain(db, event.id, "refund")).resolves.toMatchObject({
         outcome: "awaiting_staff_posting",
       });
       await drain(db, (await defer(f.A, f.pi, id, "prevented", 2000)).id);
@@ -836,7 +842,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         );
 
       await expect(claim(3501)).rejects.toThrow("23514");
-      expect(await claim(3500)).toMatchObject({ state: "claimed" });
+      await expect(claim(3500)).resolves.toMatchObject({ state: "claimed" });
     }));
   it.each([
     { enabled: true, held: false },
@@ -862,11 +868,9 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
               [f.A.tenant, 5000, "Review large gifts"],
             ),
           );
-          expect(
-            await command(db, "select public.auto_post_staged_gift($1) r", [
-              f.stage,
-            ]),
-          ).toMatchObject({ outcome: "held" });
+          await expect(
+            command(db, "select public.auto_post_staged_gift($1) r", [f.stage]),
+          ).resolves.toMatchObject({ outcome: "held" });
 
           const holds = await db.query(
             "select reason from public.staged_gift_holds where staged_gift_id=$1 and resolved_at is null",
@@ -878,11 +882,9 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
 
         await change(one, "needs_response");
         await change(two, "under_review");
-        expect(
-          await command(db, "select public.auto_post_staged_gift($1) r", [
-            f.stage,
-          ]),
-        ).not.toMatchObject({ outcome: "posted" });
+        await expect(
+          command(db, "select public.auto_post_staged_gift($1) r", [f.stage]),
+        ).resolves.not.toMatchObject({ outcome: "posted" });
 
         const revision = (
           await db.query(
@@ -932,11 +934,9 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
           )
         ).rows,
       ).toEqual([{ reason: "dispute_review" }]);
-      expect(
-        await command(db, "select public.auto_post_staged_gift($1) r", [
-          f.stage,
-        ]),
-      ).not.toMatchObject({ outcome: "posted" });
+      await expect(
+        command(db, "select public.auto_post_staged_gift($1) r", [f.stage]),
+      ).resolves.not.toMatchObject({ outcome: "posted" });
       expect(
         (
           await db.query(
@@ -1169,7 +1169,10 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
 
       const first = await claim();
       expect(first.claimed).toBe(true);
-      expect(await claim()).toMatchObject({ claimed: false, terminal: false });
+      await expect(claim()).resolves.toMatchObject({
+        claimed: false,
+        terminal: false,
+      });
 
       const expired = await db.query(
         `update public.stripe_connect_events set next_attempt_at=now()-interval '1 second'
@@ -1182,7 +1185,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       await expect(reduce(first.attempt)).rejects.toThrow(
         "55000 Dispute claim expired",
       );
-      expect(await disputeState()).toEqual(before);
+      await expect(disputeState()).resolves.toEqual(before);
       const second = await claim();
       expect(second).toMatchObject({
         claimed: true,
@@ -1195,7 +1198,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       await expect(reduce(first.attempt)).rejects.toThrow(
         "55000 Dispute attempt changed",
       );
-      expect(await reduce(second.attempt)).toMatchObject({
+      await expect(reduce(second.attempt)).resolves.toMatchObject({
         outcome: "applied",
       });
     }));
@@ -1329,7 +1332,9 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       const f = await gift(),
         e = await defer(f.A, f.pi, disputeId(), "under_review", 11000);
 
-      expect(await drain(db, e.id)).toMatchObject({ outcome: "needs_review" });
+      await expect(drain(db, e.id)).resolves.toMatchObject({
+        outcome: "needs_review",
+      });
       await db.query(
         "update public.stripe_connect_events set next_attempt_at=now()-interval '1 hour' where id=$1",
         [e.id],
@@ -1344,9 +1349,9 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
           ).rows,
         )
         .toEqual([]);
-      expect(
-        await command(db, "select public.claim_deferred_dispute($1) r", [e.id]),
-      ).toMatchObject({ claimed: false });
+      await expect(
+        command(db, "select public.claim_deferred_dispute($1) r", [e.id]),
+      ).resolves.toMatchObject({ claimed: false });
     }));
 
   it("books a reviewed pre-post loss once and restores the same allocation after a win", () =>

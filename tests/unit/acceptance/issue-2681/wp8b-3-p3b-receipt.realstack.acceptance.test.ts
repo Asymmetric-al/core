@@ -398,7 +398,7 @@ describe.skipIf(!ADMIN_URL)(
         status: 409,
         code: "receipt_file_not_ready",
       });
-      expect(await firstReceipts(gift)).toEqual([]);
+      await expect(firstReceipts(gift)).resolves.toEqual([]);
       expect(recorder.calls).toHaveLength(0);
       const record = await ended(gift, 15);
       await age(record.id, "submitting", 12);
@@ -427,7 +427,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(setup.calls).toHaveLength(1);
         expect(setup.answer.status).toBe("sent");
         await setReceipt(db, s.gift, "pending");
-        expect(await giftReceipt(db, s.gift)).toMatchObject({
+        await expect(giftReceipt(db, s.gift)).resolves.toMatchObject({
           receipt_status: "pending",
           receipt_send_log_id: null,
         });
@@ -600,7 +600,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("no record yet: after a correction the staff send of the first receipt answers 409 with no call, and the corrected receipt is the donor's one mail", async () => {
       const s = await side("NoRecord");
-      expect(await recordsOf(db, s.tenant)).toHaveLength(0);
+      await expect(recordsOf(db, s.tenant)).resolves.toHaveLength(0);
       const corrected = await correctWithReceipt(s, 2200);
       const staff = provider();
       await expect(
@@ -609,7 +609,7 @@ describe.skipIf(!ADMIN_URL)(
         status: 409,
         code: "corrected_receipt_file_unavailable",
       });
-      expect(await firstReceipts(s)).toEqual([]);
+      await expect(firstReceipts(s)).resolves.toEqual([]);
       expect(staff.calls).toHaveLength(0);
       await expect(
         priorBuildSend(s, mailDeps(replay.url, staff.send)),
@@ -618,7 +618,7 @@ describe.skipIf(!ADMIN_URL)(
         message: expect.stringMatching(/corrected receipt/i),
       });
       expect(staff.calls).toHaveLength(0);
-      expect(await firstReceipts(s)).toEqual([
+      await expect(firstReceipts(s)).resolves.toEqual([
         expect.objectContaining({
           status: "not_sent",
           error_code: "receipt_superseded",
@@ -662,10 +662,10 @@ describe.skipIf(!ADMIN_URL)(
 
         if (boundary === "mail_delivery_open_anchored") {
           await expect(run).rejects.toMatchObject({ code: "42501" });
-          expect(await firstReceipts(s)).toEqual([]);
+          await expect(firstReceipts(s)).resolves.toEqual([]);
         } else {
           expect((await run).status).toBe("not_sent");
-          expect(await firstReceipts(s)).toMatchObject([
+          await expect(firstReceipts(s)).resolves.toMatchObject([
             { status: "not_sent", error_code: "receipt_recipient_changed" },
           ]);
         }
@@ -864,7 +864,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         expect(denied.status).toBe("suppressed");
-        expect(await giftReceipt(db, s.gift)).toEqual(before);
+        await expect(giftReceipt(db, s.gift)).resolves.toEqual(before);
         expect(p.calls).toHaveLength(0);
       },
     );
@@ -997,7 +997,7 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual([
         ["Your donation receipt for $21.00", record!.idempotency_key],
       ]);
-      expect(await firstReceipts(s)).toMatchObject([
+      await expect(firstReceipts(s)).resolves.toMatchObject([
         { id: record!.id, status: "sent" },
       ]);
     });
@@ -1032,7 +1032,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           (await priorBuildSend(s, mailDeps(replay.url, recorder.send))).status,
         ).toBe("not_sent");
-        expect(await firstReceipts(s)).toMatchObject([
+        await expect(firstReceipts(s)).resolves.toMatchObject([
           { status: "not_sent", error_code: "gift_refunded" },
         ]);
         expect(recorder.calls).toHaveLength(0);
@@ -1102,7 +1102,7 @@ describe.skipIf(!ADMIN_URL)(
 
       await mailPart(mailDeps(replay.url, mail.send));
       expect(callsFor(mail, gift)).toHaveLength(0);
-      expect(await firstReceipts(gift)).toMatchObject([
+      await expect(firstReceipts(gift)).resolves.toMatchObject([
         { status: "not_sent", error_code: "receipt_superseded" },
       ]);
     });
@@ -1118,7 +1118,7 @@ describe.skipIf(!ADMIN_URL)(
         const adjustment = await correctIn(correction, gift, 1700, "email");
         sending = priorBuildSend(gift, mailDeps(replay.url, mail.send));
         sending.catch(() => undefined);
-        expect(await waitersOn(correction)).toBeGreaterThan(0);
+        await expect(waitersOn(correction)).resolves.toBeGreaterThan(0);
         await correction.query("COMMIT");
         await expect(sending).rejects.toMatchObject({ status: 409 });
         expect(mail.calls).toHaveLength(0);
@@ -1224,7 +1224,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(answer.status).toBe(
           change === "refund" ? "withheld" : "superseded",
         );
-        expect(await recordsOf(db, gift.tenant)).toEqual([
+        await expect(recordsOf(db, gift.tenant)).resolves.toEqual([
           expect.objectContaining({
             status: "not_sent",
             error_code:
@@ -1333,7 +1333,7 @@ describe.skipIf(!ADMIN_URL)(
           snapshot_id: snapshotId,
         },
       ]);
-      expect(await recordsOf(db, gift.tenant)).toEqual([]);
+      await expect(recordsOf(db, gift.tenant)).resolves.toEqual([]);
     });
     it("dates a new first receipt before a correction commits between its clock and adjustment query", async () => {
       const gift = await side("ReceiptCutoff");
@@ -1413,7 +1413,7 @@ describe.skipIf(!ADMIN_URL)(
         const saved = await first.query(command, [...key, "not_due"]);
         retry = contender.query(command, [...key, "follow_up"]);
         retry.catch(() => undefined);
-        expect(await waitersOn(first)).toBeGreaterThan(0);
+        await expect(waitersOn(first)).resolves.toBeGreaterThan(0);
         await first.query("COMMIT");
         const retried = await retry;
         await contender.query("COMMIT");
@@ -1547,7 +1547,7 @@ describe.skipIf(!ADMIN_URL)(
           },
         );
         sending.catch(() => undefined);
-        expect(await waitersOn(correction)).toBeGreaterThan(0);
+        await expect(waitersOn(correction)).resolves.toBeGreaterThan(0);
         expect(settled).toBe(false);
         expect(staff.calls).toHaveLength(0);
         await correction.query("COMMIT");
@@ -1559,7 +1559,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       expect(staff.calls).toHaveLength(1);
-      expect(await firstReceipts(s)).toEqual([
+      await expect(firstReceipts(s)).resolves.toEqual([
         expect.objectContaining({ status: "sent", error_code: null }),
       ]);
     });
@@ -1595,7 +1595,7 @@ describe.skipIf(!ADMIN_URL)(
       const part = provider();
       await mailPart(mailDeps(replay.url, part.send));
       expect(callsFor(part, s)).toHaveLength(0);
-      expect(await recordsOf(db, s.tenant)).toHaveLength(0);
+      await expect(recordsOf(db, s.tenant)).resolves.toHaveLength(0);
       await db.query(
         "UPDATE public.donations SET status = 'completed' WHERE id = $1",
         [s.donation],
@@ -1711,12 +1711,12 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           correcting.catch(() => undefined);
-          expect(await waitersOn(claim)).toBeGreaterThan(0);
+          await expect(waitersOn(claim)).resolves.toBeGreaterThan(0);
           expect(applied).toBe(false);
           expect(callsFor(p, s)).toHaveLength(0);
           release();
           await correcting;
-          expect(await waitersOn(correction)).toBeGreaterThan(0);
+          await expect(waitersOn(correction)).resolves.toBeGreaterThan(0);
           expect(callsFor(p, s)).toHaveLength(1);
           expect(callsFor(p, s)[0]!.options.subject).toBe(
             "Your donation receipt for $25.00",
@@ -1812,11 +1812,11 @@ describe.skipIf(!ADMIN_URL)(
         )?.[1];
 
         expect(Math.round(Number(shown) * 100)).toBe(1500);
-        expect(await correctedAmount(newer.adjustment)).toBe(1500);
+        await expect(correctedAmount(newer.adjustment)).resolves.toBe(1500);
         expect(
           (await storedContent(newer.snapshotId)).effective.amountCents,
         ).toBe(1500);
-        expect(await correctedAmount(older.adjustment)).toBe(2100);
+        await expect(correctedAmount(older.adjustment)).resolves.toBe(2100);
         expect(acceptedMails[0]!.options.text).toContain(
           "This updated receipt replaces any earlier receipt for this gift.",
         );
@@ -1988,7 +1988,7 @@ describe.skipIf(!ADMIN_URL)(
             { interval: 10 },
           );
           await db.query("COMMIT");
-          expect(await Promise.all(claims)).toEqual(
+          await expect(Promise.all(claims)).resolves.toEqual(
             ids.map((id) =>
               expect.objectContaining({
                 id,
@@ -2042,13 +2042,13 @@ describe.skipIf(!ADMIN_URL)(
             status: result.status,
             calls: p.calls.length,
           }).toEqual({ wait: true, status: "not_sent", calls: 0 });
-          expect(await firstReceipts(s)).toEqual([
+          await expect(firstReceipts(s)).resolves.toEqual([
             expect.objectContaining({
               status: "not_sent",
               error_code: "gift_refunded",
             }),
           ]);
-          expect(await giftReceipt(db, s.gift)).toMatchObject({
+          await expect(giftReceipt(db, s.gift)).resolves.toMatchObject({
             receipt_status: "pending",
             receipt_send_log_id: null,
           });
@@ -2103,13 +2103,13 @@ describe.skipIf(!ADMIN_URL)(
             }
 
             await mailPart(mailDeps(replay.url, p.send));
-            expect(await recordsOf(db, s.tenant)).toEqual([
+            await expect(recordsOf(db, s.tenant)).resolves.toEqual([
               expect.objectContaining({
                 status: sent ? "sent" : "unknown",
                 error_code: sent ? null : "gift_refunded",
               }),
             ]);
-            expect(await giftReceipt(db, s.gift)).toEqual(gift);
+            await expect(giftReceipt(db, s.gift)).resolves.toEqual(gift);
             expect(callsFor(p, s)).toHaveLength(1);
           }
         },
@@ -2173,7 +2173,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(callsFor(late, s)).toHaveLength(1);
         expect(callsFor(taken, s)).toHaveLength(1);
         expect(answer.status).toBe("in_progress");
-        expect(await firstReceipts(s)).toEqual([
+        await expect(firstReceipts(s)).resolves.toEqual([
           expect.objectContaining({ status: "submitting", retry_count: 1 }),
         ]);
         expect((await giftReceipt(db, s.gift)).receipt_status).toBe("pending");
@@ -2255,8 +2255,8 @@ describe.skipIf(!ADMIN_URL)(
               expect.objectContaining({ current_claim: false, status: "sent" }),
               expect.objectContaining({ current_claim: true, status: "sent" }),
             ]);
-            expect(await firstReceipts(s)).toEqual(delivery);
-            expect(await giftReceipt(db, s.gift)).toEqual(gift);
+            await expect(firstReceipts(s)).resolves.toEqual(delivery);
+            await expect(giftReceipt(db, s.gift)).resolves.toEqual(gift);
             expect(callsFor(newer, s)).toHaveLength(1);
           } finally {
             release.resolve(noAnswer());
@@ -2292,7 +2292,7 @@ describe.skipIf(!ADMIN_URL)(
             message_id: first.messageId,
           }),
         ]);
-        expect(await firstReceipts(s)).toEqual([
+        await expect(firstReceipts(s)).resolves.toEqual([
           expect.objectContaining({
             status: "sent",
             resend_message_id: first.messageId,
@@ -2329,7 +2329,7 @@ describe.skipIf(!ADMIN_URL)(
           expect.objectContaining({ current_claim: false }),
         ]);
         expect(answer.status).toBe("sent");
-        expect(await firstReceipts(s)).toEqual([
+        await expect(firstReceipts(s)).resolves.toEqual([
           expect.objectContaining({ status: "sent", retry_count: 1 }),
         ]);
         expect((await giftReceipt(db, s.gift)).receipt_status).toBe("sent");

@@ -218,7 +218,7 @@ describe("#2067 approval path — owners from allowlist.json, never allowedOwner
     });
 
     expect(exitCode).not.toBe(0);
-    expect(await store.list()).toHaveLength(1);
+    await expect(store.list()).resolves.toHaveLength(1);
     expect(approvalCalls.authorizations).toEqual([
       { owners: allowlist.owners },
     ]);

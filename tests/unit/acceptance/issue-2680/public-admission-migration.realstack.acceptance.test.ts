@@ -219,12 +219,12 @@ describe.skipIf(!ADMIN_URL)(
     it.each(RESERVED_HEAD_PATHS)(
       "does not admit the page at %s",
       async (path) => {
-        expect(await admit(path)).toEqual([]);
+        await expect(admit(path)).resolves.toEqual([]);
       },
     );
 
     it("still admits /about-us on the same Site (guard)", async () => {
-      expect(await admit("/about-us")).toEqual([
+      await expect(admit("/about-us")).resolves.toEqual([
         { tenant_id: id.TA, release_id: expect.any(String) },
       ]);
     });
@@ -262,7 +262,7 @@ describe.skipIf(!ADMIN_URL)(
     it.each(RESERVED_HEAD_PATHS.map((path) => path.slice(1)))(
       "a republish of the page at %s answers invalid_page_path",
       async (slug) => {
-        expect(await republish(slug)).toEqual({
+        await expect(republish(slug)).resolves.toEqual({
           code: "22023",
           message: "Page address is invalid or reserved",
           hint: "invalid_page_path",

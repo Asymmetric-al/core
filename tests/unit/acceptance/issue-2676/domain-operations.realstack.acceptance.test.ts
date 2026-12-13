@@ -232,9 +232,9 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].status;
 
-        expect(await press("a".repeat(43))).toBe("refused");
-        expect(await press("b".repeat(43))).toBe("redeemed");
-        expect(await press("b".repeat(43))).toBe("replayed");
+        await expect(press("a".repeat(43))).resolves.toBe("refused");
+        await expect(press("b".repeat(43))).resolves.toBe("redeemed");
+        await expect(press("b".repeat(43))).resolves.toBe("replayed");
       },
     );
     it("records health once for the observed attached generation", async () => {

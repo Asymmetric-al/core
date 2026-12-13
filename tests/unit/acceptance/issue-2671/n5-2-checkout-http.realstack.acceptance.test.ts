@@ -191,7 +191,7 @@ describe.skipIf(!ADMIN_URL)(
         const second = await http.give(body);
         expect(second).toMatchObject({ status: 200 });
         expect(second.body.intakeId).not.toBe(first.body.intakeId);
-        expect(await giftRow(db, second.body.intakeId)).toMatchObject({
+        await expect(giftRow(db, second.body.intakeId)).resolves.toMatchObject({
           tenant_id: w.A.tenant,
           actor_user_id: other.user,
         });
@@ -230,7 +230,7 @@ describe.skipIf(!ADMIN_URL)(
         const who: { actor: GuestActor | null } = { actor: actorOf(g) };
         const http = onDatabase(db, who);
         const body = giftBody([{ fundId: w.A.fund, amountCents: 2500 }]);
-        expect(await http.give(body)).toEqual({
+        await expect(http.give(body)).resolves.toEqual({
           status: 200,
           body: { repeatCheck: { state: "unavailable", amountCents: 2500 } },
         });
@@ -253,15 +253,15 @@ describe.skipIf(!ADMIN_URL)(
         who.actor = actorOf(other);
         const theirs = await http.give(decided);
         expect(theirs.status).toBe(200);
-        expect(await giftRow(db, theirs.body.intakeId)).toMatchObject({
+        await expect(giftRow(db, theirs.body.intakeId)).resolves.toMatchObject({
           actor_user_id: other.user,
         });
-        expect(await pauses()).toEqual(held);
+        await expect(pauses()).resolves.toEqual(held);
         who.actor = actorOf(g);
         const mine = await http.give(decided);
         expect(mine.status).toBe(200);
         expect(mine.body.intakeId).not.toBe(theirs.body.intakeId);
-        expect(await giftRow(db, mine.body.intakeId)).toMatchObject({
+        await expect(giftRow(db, mine.body.intakeId)).resolves.toMatchObject({
           actor_user_id: g.user,
         });
       }));
@@ -283,7 +283,7 @@ describe.skipIf(!ADMIN_URL)(
           status: 200,
           body: { connectedAccountId: w.A.account },
         });
-        expect(await giftRow(db, toA.body.intakeId)).toMatchObject({
+        await expect(giftRow(db, toA.body.intakeId)).resolves.toMatchObject({
           tenant_id: w.A.tenant,
           site_id: null,
         });
@@ -298,17 +298,17 @@ describe.skipIf(!ADMIN_URL)(
           status: 200,
           body: { connectedAccountId: w.B.account },
         });
-        expect(await giftRow(db, toB.body.intakeId)).toMatchObject({
+        await expect(giftRow(db, toB.body.intakeId)).resolves.toMatchObject({
           tenant_id: w.B.tenant,
           site_id: null,
         });
-        expect(
-          await http.read({
+        await expect(
+          http.read({
             targets: [{ fundId: w.A.fund }],
             surface: "donor_account",
             sourceSiteId: w.siteB.siteId,
           }),
-        ).toMatchObject({
+        ).resolves.toMatchObject({
           status: 200,
           body: { connectedAccountId: w.A.account, wayBackHost: null },
         });
@@ -320,7 +320,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(staffToA.status).toBe(200);
-        expect(await giftRow(db, staffToA.body.intakeId)).toMatchObject({
+        await expect(
+          giftRow(db, staffToA.body.intakeId),
+        ).resolves.toMatchObject({
           tenant_id: w.A.tenant,
         });
 
@@ -333,28 +335,33 @@ describe.skipIf(!ADMIN_URL)(
           body: { error: "no_donor_account", guestGivingHost: w.siteA.host },
         };
 
-        expect(
-          await http.give(giftBody([{ fundId: w.A.fund, amountCents: 2500 }])),
-        ).toEqual(refused);
-        expect(
-          await http.read({
+        await expect(
+          http.give(giftBody([{ fundId: w.A.fund, amountCents: 2500 }])),
+        ).resolves.toEqual(refused);
+        await expect(
+          http.read({
             targets: [{ fundId: w.A.fund }],
             surface: "donor_account",
           }),
-        ).toEqual(refused);
-        expect(await writes(db, [w.A.tenant, w.B.tenant])).toEqual(before);
+        ).resolves.toEqual(refused);
+        await expect(writes(db, [w.A.tenant, w.B.tenant])).resolves.toEqual(
+          before,
+        );
         expect(http.counts).toEqual(sent);
 
         who.actor = actorOf(both);
         const mixedBefore = await writes(db, [w.A.tenant, w.B.tenant]);
-        expect(
-          await http.give(
+        await expect(
+          http.give(
             giftBody([
               { fundId: w.A.fund, amountCents: 2500 },
               { fundId: w.B.fund, amountCents: 2500 },
             ]),
           ),
-        ).toEqual({ status: 400, body: { error: "target_not_found" } });
+        ).resolves.toEqual({
+          status: 400,
+          body: { error: "target_not_found" },
+        });
         expect(
           without(await writes(db, [w.A.tenant, w.B.tenant]), "attempts"),
         ).toEqual(without(mixedBefore, "attempts"));
@@ -430,9 +437,9 @@ describe.skipIf(!ADMIN_URL)(
         };
 
         const before = await writes(db, [w.A.tenant]);
-        expect(
-          await http.give(giftBody([{ fundId: w.A.fund, amountCents: 2500 }])),
-        ).toEqual({
+        await expect(
+          http.give(giftBody([{ fundId: w.A.fund, amountCents: 2500 }])),
+        ).resolves.toEqual({
           status: 403,
           body: { error: "no_donor_account", guestGivingHost: w.siteA.host },
         });

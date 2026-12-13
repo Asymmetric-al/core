@@ -527,12 +527,12 @@ describe.skipIf(!ready)(
           ).rows;
 
         const after = await inspect();
-        expect(
-          await adoptLegacyRefundForReview({
+        await expect(
+          adoptLegacyRefundForReview({
             supabaseAdmin: admin() as never,
             attempt: unknown!,
           }),
-        ).toBe(false);
+        ).resolves.toBe(false);
         expect(after).toHaveLength(26);
         expect(after.every((row) => row.review === "true")).toBe(true);
         expect(
@@ -551,7 +551,7 @@ describe.skipIf(!ready)(
           }),
         );
         await sweep();
-        expect(await inspect()).toEqual(after);
+        await expect(inspect()).resolves.toEqual(after);
       } finally {
         await db.query(
           "DELETE FROM public.contribution_refund_attempts WHERE tenant_id=$1 AND id=ANY($2::uuid[])",
@@ -685,7 +685,7 @@ describe.skipIf(!ready)(
               )
             ).rows,
           ).toEqual([{ review: "true" }]);
-          expect(await outcome()).toEqual(before);
+          await expect(outcome()).resolves.toEqual(before);
           expect(before).toMatchObject({
             attempt: initialStatus,
             correction: initialStatus,
@@ -814,7 +814,7 @@ describe.skipIf(!ready)(
         }
 
         await holder.query("COMMIT");
-        expect(await sweep).toMatchObject({
+        await expect(sweep).resolves.toMatchObject({
           action: "refund_claim_expired_uncreated",
         });
         expect(blocked).toBe(true);
@@ -1179,7 +1179,7 @@ describe.skipIf(!ready)(
               )
             ).rows;
 
-          expect(await status()).toEqual([
+          await expect(status()).resolves.toEqual([
             {
               status: "pending",
               audit_event_id: expect.any(String),
@@ -1201,7 +1201,7 @@ describe.skipIf(!ready)(
           await expect(settle()).resolves.toMatchObject({
             action: "refund_already_reconciled",
           });
-          expect(await status()).toEqual([
+          await expect(status()).resolves.toEqual([
             {
               status: "failed",
               audit_event_id: expect.any(String),

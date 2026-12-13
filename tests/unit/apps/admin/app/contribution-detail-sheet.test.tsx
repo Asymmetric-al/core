@@ -889,7 +889,7 @@ describe("ContributionDetailSheet pending action focus", () => {
         />,
       );
 
-      expect(await view.findByText("Being reissued")).toBeTruthy();
+      await expect(view.findByText("Being reissued")).resolves.toBeTruthy();
       expect(view.queryByRole("button", { name: "Download PDF" })).toBeNull();
     } finally {
       globalThis.fetch = prior;
@@ -1648,11 +1648,11 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
     expect(crmSection.getByText("twenty-parent-1")).toBeTruthy();
     expect(crmSection.getByText("twenty-child-1")).toBeTruthy();
-    expect(
-      await crmSection.findByRole("button", {
+    await expect(
+      crmSection.findByRole("button", {
         name: "Copy parent gift record ID",
       }),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(
       crmSection.getByRole("button", {
         name: "Copy Designation alloc-1 record ID",
@@ -1967,9 +1967,9 @@ describe("ContributionDetailSheet receipt file field (note 9)", () => {
 
       const [term] = receiptFileTerms(shown);
       const field = term!.nextElementSibling as HTMLElement;
-      expect(
-        await within(field).findByRole("button", { name: "Download PDF" }),
-      ).toBeTruthy();
+      await expect(
+        within(field).findByRole("button", { name: "Download PDF" }),
+      ).resolves.toBeTruthy();
       expect(fetchMock).toHaveBeenCalledWith(
         `/api/admin/contributions/${encodeURIComponent(contribution.id)}/receipt-file`,
         expect.anything(),

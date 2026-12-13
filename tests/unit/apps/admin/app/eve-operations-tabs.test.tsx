@@ -166,7 +166,9 @@ describe("Eve operations workspace tabs", () => {
     // What the browser does on Back: the URL changes, then popstate.
     window.history.replaceState(null, "", "/settings/eve?tab=connections");
     fireEvent.popState(window);
-    expect(await screen.findByText("Notifications panel")).toBeTruthy();
+    await expect(
+      screen.findByText("Notifications panel"),
+    ).resolves.toBeTruthy();
   });
 
   it("keeps the chosen tab in the URL and opens it from there", async () => {

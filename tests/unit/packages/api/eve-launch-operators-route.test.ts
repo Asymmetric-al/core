@@ -142,7 +142,7 @@ describe("GET /api/admin/eve/launch-readiness/operators (WP2c rest)", () => {
     });
     const res = await GET(request());
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({
+    await expect(res.json()).resolves.toEqual({
       operators: [
         {
           id: "00000000-0000-4000-8000-0000000000c1",
@@ -174,7 +174,7 @@ describe("GET /api/admin/eve/launch-readiness/operators (WP2c rest)", () => {
     answer(OPERATOR, { data: [], error: null });
     const res = await GET(request());
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ operators: [] });
+    await expect(res.json()).resolves.toEqual({ operators: [] });
   });
 
   it("refuses with 403, reading no list, an administrator who is not a confirmed operator", async () => {
@@ -208,7 +208,7 @@ describe("GET /api/admin/eve/launch-readiness/operators (WP2c rest)", () => {
     });
     const res = await GET(request());
     expect(res.status).toBe(403);
-    expect(await res.json()).not.toHaveProperty("operators");
+    await expect(res.json()).resolves.not.toHaveProperty("operators");
   });
 
   it("answers 500, never an empty list, when the read fails or answers an unknown shape", async () => {
@@ -220,7 +220,7 @@ describe("GET /api/admin/eve/launch-readiness/operators (WP2c rest)", () => {
       answer(OPERATOR, operators);
       const res = await GET(request());
       expect(res.status).toBe(500);
-      expect(await res.json()).not.toHaveProperty("operators");
+      await expect(res.json()).resolves.not.toHaveProperty("operators");
     }
   });
 

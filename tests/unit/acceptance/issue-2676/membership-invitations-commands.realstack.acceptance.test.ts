@@ -441,18 +441,24 @@ describe.skipIf(!ADMIN_URL)(
           return result.rows[0]!.r;
         };
 
-        expect(
-          await read(i.tenantA, first.dispatch_id!, first.invitation_id!),
-        ).toMatchObject({ inviter_user_id: i.adminA, host_remapped: false });
-        expect(
-          await read(i.tenantA, second.dispatch_id!, second.invitation_id!),
-        ).toMatchObject({ inviter_user_id: i.adminA2, host_remapped: false });
-        expect(
-          await read(i.tenantB, first.dispatch_id!, first.invitation_id!),
-        ).toBeNull();
-        expect(
-          await read(i.tenantA, first.dispatch_id!, second.invitation_id!),
-        ).toBeNull();
+        await expect(
+          read(i.tenantA, first.dispatch_id!, first.invitation_id!),
+        ).resolves.toMatchObject({
+          inviter_user_id: i.adminA,
+          host_remapped: false,
+        });
+        await expect(
+          read(i.tenantA, second.dispatch_id!, second.invitation_id!),
+        ).resolves.toMatchObject({
+          inviter_user_id: i.adminA2,
+          host_remapped: false,
+        });
+        await expect(
+          read(i.tenantB, first.dispatch_id!, first.invitation_id!),
+        ).resolves.toBeNull();
+        await expect(
+          read(i.tenantA, first.dispatch_id!, second.invitation_id!),
+        ).resolves.toBeNull();
         expect(
           (
             await db.query(
@@ -499,7 +505,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(claim.rows[0]?.r).toMatchObject({ claimed: true, attempt: 1 });
-        expect(await read()).toMatchObject({ host_remapped: false });
+        await expect(read()).resolves.toMatchObject({ host_remapped: false });
 
         await db.query("savepoint unminted_remapped");
         expect(
@@ -512,7 +518,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await worker(mintSql, [queued.dispatch_id, 1])).code).toBe(
           "42501",
         );
-        expect(await read()).toMatchObject({ host_remapped: true });
+        await expect(read()).resolves.toMatchObject({ host_remapped: true });
 
         for (const mutation of [
           "update public.membership_invitations set status='revoked', revoked_at=now() where id=$1",
@@ -523,7 +529,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(
             (await db.query(mutation, [queued.invitation_id])).rowCount,
           ).toBe(1);
-          expect(await read()).toMatchObject({ host_remapped: false });
+          await expect(read()).resolves.toMatchObject({ host_remapped: false });
           await db.query("rollback to savepoint inactive_under_remap");
         }
 
@@ -541,7 +547,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await worker(mintSql, [queued.dispatch_id, 1])).code).toBe(
           "42501",
         );
-        expect(await read()).toMatchObject({ host_remapped: false });
+        await expect(read()).resolves.toMatchObject({ host_remapped: false });
       }));
 
     it("lists only bounded delivery outcomes from the matching tenant, invitation and dispatch", () =>
@@ -752,7 +758,7 @@ describe.skipIf(!ADMIN_URL)(
           "alter table public.audit_logs add constraint fixture_refuse_invitation check (action <> 'membership_invitation_issued') not valid",
         );
         const other = randomUUID();
-        expect(await prepare(i, other)).toMatchObject({
+        await expect(prepare(i, other)).resolves.toMatchObject({
           code: "23514",
           message: expect.stringContaining(
             'relation "audit_logs" violates check constraint "fixture_refuse_invitation"',
@@ -1181,7 +1187,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rowCount,
         ).toBe(1);
-        expect(await accept(i.inviteeStaff)).toMatchObject({
+        await expect(accept(i.inviteeStaff)).resolves.toMatchObject({
           code: "42501",
           message: "Invitation is invalid or no longer available",
         });

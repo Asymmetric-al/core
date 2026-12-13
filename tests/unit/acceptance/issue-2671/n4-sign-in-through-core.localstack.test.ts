@@ -207,9 +207,9 @@ describe.skipIf(!READY)(
         PASSWORD,
       );
 
-      expect(await tryPassword(accented.toUpperCase(), PASSWORD)).toEqual(
-        unknown,
-      );
+      await expect(
+        tryPassword(accented.toUpperCase(), PASSWORD),
+      ).resolves.toEqual(unknown);
       expect(signInAccountKey(accented.toUpperCase())).toBe(
         accented.toLowerCase(),
       );
@@ -259,9 +259,11 @@ describe.skipIf(!READY)(
       );
 
       expect(unknown.status).toBe(401);
-      expect(await tryPassword(known, WRONG)).toEqual(unknown);
-      expect(await tryPassword(unconfirmed, PASSWORD)).toEqual(unknown);
-      expect(await tryPassword(limited, PASSWORD)).toEqual(unknown);
+      await expect(tryPassword(known, WRONG)).resolves.toEqual(unknown);
+      await expect(tryPassword(unconfirmed, PASSWORD)).resolves.toEqual(
+        unknown,
+      );
+      await expect(tryPassword(limited, PASSWORD)).resolves.toEqual(unknown);
       expect(unknown.body).not.toMatch(
         /invalid login credentials|not confirmed/i,
       );
@@ -499,7 +501,7 @@ describe.skipIf(!READY)(
       );
 
       expect(wrong.status).toBe(403);
-      expect(await liveSessions(userId)).toBe(before);
+      await expect(liveSessions(userId)).resolves.toBe(before);
       expect((await tryPassword(email, PASSWORD)).status).toBe(200);
       const withAnotherBrowser = await liveSessions(userId);
 
@@ -512,7 +514,7 @@ describe.skipIf(!READY)(
 
       expect(right.status).toBe(200);
       expect(withAnotherBrowser).toBe(before + 1);
-      expect(await liveSessions(userId)).toBe(1);
+      await expect(liveSessions(userId)).resolves.toBe(1);
       expect((await tryPassword(email, PASSWORD)).status).toBe(401);
       expect((await tryPassword(email, NEW_PASSWORD)).status).toBe(200);
     });
@@ -541,7 +543,7 @@ describe.skipIf(!READY)(
       );
 
       expect(refused.status).toBe(422);
-      expect(await liveSessions(userId)).toBe(before);
+      await expect(liveSessions(userId)).resolves.toBe(before);
       expect((await tryPassword(email, PASSWORD)).status).toBe(200);
     });
 

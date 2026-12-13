@@ -137,7 +137,7 @@ describe("on: an accepted invitation lands on the name's address", () => {
       const response = await accept(headers);
       expect(response.status).toBe(403);
       expect(response.headers.get("cache-control")).toBe("no-store");
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         error: "Invitation is invalid or no longer available",
         code: "INVITATION_INVALID",
       });
@@ -148,7 +148,7 @@ describe("on: an accepted invitation lands on the name's address", () => {
   it("sends an invitation of the name's organization to /", async () => {
     const response = await accept({ "x-asym-name-tenant": TA });
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       tenant_id: TA,
       redirectPath: "/",
     });
@@ -163,7 +163,7 @@ describe("on: an accepted invitation lands on the name's address", () => {
     rpc.mockImplementation(() => answering(accepted(TB)));
     const response = await accept({ "x-asym-name-tenant": TA });
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       tenant_id: TB,
       redirectPath: "/no-access",
     });
@@ -180,7 +180,9 @@ describe.each([
 
     for (const headers of [{}, { "x-asym-name-tenant": TB }]) {
       const response = await accept(headers);
-      expect(await response.json()).toMatchObject({ redirectPath: `/${TA}` });
+      await expect(response.json()).resolves.toMatchObject({
+        redirectPath: `/${TA}`,
+      });
     }
 
     expect(setHeader).not.toHaveBeenCalled();

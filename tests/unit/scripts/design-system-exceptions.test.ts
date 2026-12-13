@@ -146,13 +146,15 @@ describe("scoped design-system runtime boundaries", () => {
           (message) => message.ruleId === "shadcn/no-inline-styles",
         ),
       ).toEqual([]);
-      expect(await findings(file, styleSource(["color"]))).toEqual(
+      await expect(findings(file, styleSource(["color"]))).resolves.toEqual(
         expect.arrayContaining([
           expect.objectContaining({ ruleId: "shadcn/no-inline-styles" }),
         ]),
       );
       const neighboring = path.join(path.dirname(file), "new-consumer.tsx");
-      expect(await findings(neighboring, styleSource(properties))).toEqual(
+      await expect(
+        findings(neighboring, styleSource(properties)),
+      ).resolves.toEqual(
         expect.arrayContaining([
           expect.objectContaining({ ruleId: "shadcn/no-inline-styles" }),
         ]),
@@ -173,12 +175,14 @@ describe("scoped design-system runtime boundaries", () => {
           )
         ).filter((message) => message.ruleId === "shadcn/no-inline-styles"),
       ).toEqual([]);
-      expect(await findings(file, styleSource(["display"]))).toEqual(
+      await expect(findings(file, styleSource(["display"]))).resolves.toEqual(
         expect.arrayContaining([
           expect.objectContaining({ ruleId: "shadcn/no-inline-styles" }),
         ]),
       );
-      expect(await findings(file, styleSource(["color"], component))).toEqual(
+      await expect(
+        findings(file, styleSource(["color"], component)),
+      ).resolves.toEqual(
         expect.arrayContaining([
           expect.objectContaining({ ruleId: "shadcn/no-inline-styles" }),
         ]),
@@ -191,12 +195,12 @@ describe("scoped design-system runtime boundaries", () => {
       runtimeCases[0].file,
       "packages/ui/components/shadcn/chart.tsx",
     ]) {
-      expect(
-        await findings(
+      await expect(
+        findings(
           file,
           'export const Probe = () => <div className="bg-red-500" />;',
         ),
-      ).toEqual(
+      ).resolves.toEqual(
         expect.arrayContaining([
           expect.objectContaining({
             ruleId: "shadcn/no-raw-colors",
@@ -279,24 +283,24 @@ describe("scoped design-system runtime boundaries", () => {
           )
         ).filter((message) => message.ruleId === "shadcn/no-unknown-classes"),
       ).toEqual([]);
-      expect(
-        await findings(
+      await expect(
+        findings(
           path.join(path.dirname(file), "new-consumer.tsx"),
           `export const Probe = () => <div className="${classes}" />;`,
         ),
-      ).toEqual(
+      ).resolves.toEqual(
         expect.arrayContaining([
           expect.objectContaining({ ruleId: "shadcn/no-unknown-classes" }),
         ]),
       );
     }
 
-    expect(
-      await findings(
+    await expect(
+      findings(
         "apps/admin/src/cms-ui/root/Header.tsx",
         'export const Probe = () => <div className="payload-table-native" />;',
       ),
-    ).toEqual(
+    ).resolves.toEqual(
       expect.arrayContaining([
         expect.objectContaining({ ruleId: "shadcn/no-unknown-classes" }),
       ]),
@@ -335,22 +339,22 @@ describe("scoped design-system runtime boundaries", () => {
     }
 
     const file = "packages/ui/components/shadcn/chart.tsx";
-    expect(
-      await findings(
+    await expect(
+      findings(
         file,
         'export const Probe = () => <div className="bg-(--legend-color)" style={{ "--legend-color": "#f00" }} />;',
       ),
-    ).toEqual(
+    ).resolves.toEqual(
       expect.arrayContaining([
         expect.objectContaining({ ruleId: "shadcn/no-inline-styles" }),
       ]),
     );
-    expect(
-      await findings(
+    await expect(
+      findings(
         file,
         'export const Probe = () => <div style={{ backgroundColor: "#f00" }} />;',
       ),
-    ).toEqual(
+    ).resolves.toEqual(
       expect.arrayContaining([
         expect.objectContaining({ ruleId: "shadcn/no-inline-styles" }),
       ]),

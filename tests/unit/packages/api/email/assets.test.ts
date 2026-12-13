@@ -207,7 +207,7 @@ describe("api/email/assets/upload", () => {
       expect(response.status).toBe(status);
 
       if (status === 413) {
-        expect(await response.json()).toEqual({
+        await expect(response.json()).resolves.toEqual({
           error: "Image file must be 4 MB or smaller.",
           requestId: "uuid-1234",
         });
@@ -231,7 +231,7 @@ describe("api/email/assets/upload", () => {
       const originalParse = vi.spyOn(req, "formData");
       const response = await POST(req);
       expect(response.status).toBe(413);
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         error: "Image file must be 4 MB or smaller.",
         requestId: "uuid-1234",
       });

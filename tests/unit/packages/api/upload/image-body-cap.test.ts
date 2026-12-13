@@ -105,7 +105,7 @@ function upload(body: BodyInit, headers: Record<string, string> = {}) {
 
 async function expect413(response: Response) {
   expect(response.status).toBe(413);
-  expect(await response.json()).toEqual({ error: expect.any(String) });
+  await expect(response.json()).resolves.toEqual({ error: expect.any(String) });
   expect(h.upload).not.toHaveBeenCalled();
 }
 

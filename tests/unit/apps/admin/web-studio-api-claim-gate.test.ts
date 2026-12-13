@@ -433,7 +433,7 @@ describe("on: no Web Studio REST handler runs for a call the claim check refuses
     async (label, method, url) => {
       const { handler, gate } = gated();
       const response = await gate(requestFor(method, url, RIGHT), {});
-      expect(await response.text(), label).toBe("served");
+      await expect(response.text()).resolves.toBe("served");
       expect(handler, label).toHaveBeenCalledOnce();
     },
   );
@@ -449,7 +449,7 @@ describe("on: no Web Studio REST handler runs for a call the claim check refuses
         {},
       );
 
-      expect(await response.text(), label).toBe("served");
+      await expect(response.text()).resolves.toBe("served");
       expect(handler, label).toHaveBeenCalledOnce();
     }
   });
@@ -504,7 +504,7 @@ describe("Web Studio's REST route gates all six of its exports", () => {
         { params: Promise.resolve({ slug: ["access"] }) },
       );
 
-      expect(await response.text()).toBe("served");
+      await expect(response.text()).resolves.toBe("served");
       expect(routeHandlers[method]).toHaveBeenCalledOnce();
     },
   );

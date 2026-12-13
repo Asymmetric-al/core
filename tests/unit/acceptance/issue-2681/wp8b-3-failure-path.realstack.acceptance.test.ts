@@ -658,10 +658,10 @@ describe.skipIf(!ADMIN_URL)(
             ? { outcome: "waiting", waiting_on: "refund_reserved" }
             : { outcome: "refused", refusal: "staged_gift_refunded_or_closed" };
 
-          expect(await finish(w, run)).toMatchObject(expected);
-          expect(await failuresOf(id)).toEqual(before);
-          expect(await holdsOf(db, id)).toEqual([]);
-          expect(await heldAuditOf(id)).toEqual([]);
+          await expect(finish(w, run)).resolves.toMatchObject(expected);
+          await expect(failuresOf(id)).resolves.toEqual(before);
+          await expect(holdsOf(db, id)).resolves.toEqual([]);
+          await expect(heldAuditOf(id)).resolves.toEqual([]);
           expect((await db.query(AUTO_POST, [id])).rows[0].r).toMatchObject(
             expected,
           );
@@ -676,13 +676,15 @@ describe.skipIf(!ADMIN_URL)(
         );
         await w.query("SET lock_timeout='100ms'");
         await prepare(w, id, "P0001", false);
-        expect(await finish(w, launch(w, AUTO_POST, [id]))).toMatchObject({
+        await expect(
+          finish(w, launch(w, AUTO_POST, [id])),
+        ).resolves.toMatchObject({
           outcome: "held",
           failed_runs: 1,
         });
-        expect(await failuresOf(id)).toHaveLength(1);
-        expect(await holdsOf(db, id)).toHaveLength(1);
-        expect(await heldAuditOf(id)).toHaveLength(1);
+        await expect(failuresOf(id)).resolves.toHaveLength(1);
+        await expect(holdsOf(db, id)).resolves.toHaveLength(1);
+        await expect(heldAuditOf(id)).resolves.toHaveLength(1);
         expect((await w.query("SHOW lock_timeout")).rows[0].lock_timeout).toBe(
           "100ms",
         );
@@ -724,7 +726,7 @@ describe.skipIf(!ADMIN_URL)(
             failed_runs: 1,
           }),
         });
-        expect(await failuresOf(id)).toEqual([
+        await expect(failuresOf(id)).resolves.toEqual([
           { failed_runs: 1, last_sqlstate: "P0001" },
         ]);
       }));
@@ -789,10 +791,10 @@ describe.skipIf(!ADMIN_URL)(
           released: false,
         });
         await s.query("ROLLBACK");
-        expect(await failuresOf(id)).toEqual([
+        await expect(failuresOf(id)).resolves.toEqual([
           { failed_runs: 2, last_sqlstate: "57014" },
         ]);
-        expect(await holdsOf(db, id)).toEqual([]);
+        await expect(holdsOf(db, id)).resolves.toEqual([]);
       }));
 
     it("(c) an organization suspended after the post fails and before the hold is written: the handler reads the status under its lock and answers refused, organization_inactive, with no count, no hold and no audit row", () =>
@@ -805,20 +807,17 @@ describe.skipIf(!ADMIN_URL)(
         });
         await within("s committing the suspension", s.query("COMMIT"));
 
-        expect(
-          await within(
-            "the worker's answer once s committed",
-            finish(w, paused.run),
-          ),
-        ).toEqual({
+        await expect(
+          within("the worker's answer once s committed", finish(w, paused.run)),
+        ).resolves.toEqual({
           outcome: "refused",
           refusal: "organization_inactive",
           tenant_id: fx.A.tenant,
           staged_gift_id: id,
         });
-        expect(await holdsOf(db, id)).toEqual([]);
-        expect(await heldAuditOf(id)).toEqual([]);
-        expect(await failuresOf(id)).toEqual([]);
+        await expect(holdsOf(db, id)).resolves.toEqual([]);
+        await expect(heldAuditOf(id)).resolves.toEqual([]);
+        await expect(failuresOf(id)).resolves.toEqual([]);
       }));
 
     it("(d) with no table lock in the way, a first failure that is not transient holds the organization row for share and the donation for no-key update while it counts: another session asking for either row with NOWAIT meets the row conflict, and the gift is held", () =>
@@ -870,7 +869,7 @@ describe.skipIf(!ADMIN_URL)(
             failed_runs: 1,
           }),
         });
-        expect(await failuresOf(id)).toEqual([
+        await expect(failuresOf(id)).resolves.toEqual([
           { failed_runs: 1, last_sqlstate: "P0001" },
         ]);
       }));
@@ -894,13 +893,13 @@ describe.skipIf(!ADMIN_URL)(
           );
           const { run } = await cancelBlockedPost(w, id);
           await s.query("COMMIT");
-          expect(await finish(w, run)).toMatchObject({
+          await expect(finish(w, run)).resolves.toMatchObject({
             outcome: "refused",
             refusal: "organization_inactive",
           });
-          expect(await giftOf(db, donation)).toEqual(gift);
-          expect(await holdsOf(db, id)).toEqual([]);
-          expect(await failuresOf(id)).toEqual(before);
+          await expect(giftOf(db, donation)).resolves.toEqual(gift);
+          await expect(holdsOf(db, id)).resolves.toEqual([]);
+          await expect(failuresOf(id)).resolves.toEqual(before);
         }),
     );
 
@@ -923,20 +922,20 @@ describe.skipIf(!ADMIN_URL)(
           );
           const { run } = await cancelBlockedPost(w, id);
           await s.query("COMMIT");
-          expect(await finish(w, run)).toMatchObject({
+          await expect(finish(w, run)).resolves.toMatchObject({
             outcome: "auto_posting_off",
           });
-          expect(await giftOf(db, donation)).toEqual(gift);
-          expect(await holdsOf(db, id)).toEqual([]);
-          expect(await failuresOf(id)).toEqual(before);
+          await expect(giftOf(db, donation)).resolves.toEqual(gift);
+          await expect(holdsOf(db, id)).resolves.toEqual([]);
+          await expect(failuresOf(id)).resolves.toEqual(before);
         }),
     );
 
     it("queues a transient counter and an immediate hold for one gift", () =>
       scenario(4600, async ({ id, donation, w, s }) => {
         const before = await giftOf(db, donation);
-        expect(await failuresOf(id)).toEqual([]);
-        expect(await holdsOf(db, id)).toEqual([]);
+        await expect(failuresOf(id)).resolves.toEqual([]);
+        await expect(holdsOf(db, id)).resolves.toEqual([]);
         await pauseTheCount();
         await holdPause();
         const transientPid = await pidOf(w);
@@ -958,19 +957,19 @@ describe.skipIf(!ADMIN_URL)(
           { row: true },
         );
         await releasePause();
-        expect(
-          await within("both runs' answers", Promise.all([transient, hold])),
-        ).toEqual([
+        await expect(
+          within("both runs' answers", Promise.all([transient, hold])),
+        ).resolves.toEqual([
           expect.objectContaining({ outcome: "failed", failed_runs: 1 }),
           expect.objectContaining({ outcome: "held", failed_runs: 1 }),
         ]);
-        expect(await failuresOf(id)).toEqual([
+        await expect(failuresOf(id)).resolves.toEqual([
           { failed_runs: 1, last_sqlstate: "40001" },
         ]);
-        expect(await holdsOf(db, id)).toEqual([
+        await expect(holdsOf(db, id)).resolves.toEqual([
           expect.objectContaining({ reason: "auto_post_failed" }),
         ]);
-        expect(await giftOf(db, donation)).toMatchObject({
+        await expect(giftOf(db, donation)).resolves.toMatchObject({
           status: before!.status,
           review_reason: "held",
         });
@@ -1001,16 +1000,16 @@ describe.skipIf(!ADMIN_URL)(
           );
           const { run } = await cancelBlockedPost(w, id);
           await s.query("COMMIT");
-          expect(await finish(w, run)).toMatchObject({
+          await expect(finish(w, run)).resolves.toMatchObject({
             outcome: "held",
             recorded: [],
           });
-          expect(await giftOf(db, donation)).toEqual(gift);
-          expect(await holdsOf(db, id)).toEqual([
+          await expect(giftOf(db, donation)).resolves.toEqual(gift);
+          await expect(holdsOf(db, id)).resolves.toEqual([
             expect.objectContaining({ reason: "possible_duplicate" }),
           ]);
-          expect(await failuresOf(id)).toEqual(before);
-          expect(await heldAuditOf(id)).toEqual([]);
+          await expect(failuresOf(id)).resolves.toEqual(before);
+          await expect(heldAuditOf(id)).resolves.toEqual([]);
         }),
     );
 
@@ -1071,7 +1070,7 @@ describe.skipIf(!ADMIN_URL)(
               ok: false,
               state: "idle in transaction (aborted)",
             });
-            expect(await finish(w, run)).toEqual(
+            await expect(finish(w, run)).resolves.toEqual(
               expect.stringMatching(/^55P03 /),
             );
             expect(ended.at - recoveredAt).toBeGreaterThanOrEqual(budget - 100);
@@ -1081,9 +1080,9 @@ describe.skipIf(!ADMIN_URL)(
             await db.query("COMMIT");
           }
 
-          expect(await giftOf(db, donation)).toEqual(before);
-          expect(await failuresOf(id)).toEqual([]);
-          expect(await holdsOf(db, id)).toEqual([]);
+          await expect(giftOf(db, donation)).resolves.toEqual(before);
+          await expect(failuresOf(id)).resolves.toEqual([]);
+          await expect(holdsOf(db, id)).resolves.toEqual([]);
 
           await prepare(w, id, "40001", false);
           expect((await w.query(AUTO_POST, [id])).rows[0]!.r).toMatchObject({
@@ -1108,12 +1107,12 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           await prepare(w, id, "40001", false);
-          expect(
-            await within(
+          await expect(
+            within(
               "the first, transient failure",
               finish(w, launch(w, AUTO_POST, [id])),
             ),
-          ).toMatchObject({
+          ).resolves.toMatchObject({
             outcome: "failed",
             failed_runs: 1,
           });
@@ -1165,7 +1164,7 @@ describe.skipIf(!ADMIN_URL)(
             finish(w, paused.run),
           );
 
-          expect(await failuresOf(id)).toEqual([
+          await expect(failuresOf(id)).resolves.toEqual([
             { failed_runs: 1, last_sqlstate: "40001" },
           ]);
           expect(answer).toMatchObject({
@@ -1174,7 +1173,7 @@ describe.skipIf(!ADMIN_URL)(
             failed_sqlstate: "P0001",
             failed_runs: 1,
           });
-          expect(await holdsOf(db, id)).toEqual([
+          await expect(holdsOf(db, id)).resolves.toEqual([
             expect.objectContaining({
               id: hold,
               reason,

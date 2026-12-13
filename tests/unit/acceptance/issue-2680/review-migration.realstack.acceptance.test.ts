@@ -69,7 +69,7 @@ describe.skipIf(!ADMIN_URL)(
         const observer = await replay.db();
         await waitsOn(observer, migratorPid, restrictorPid);
         await restrictor.query("commit");
-        expect(await migrated).toBe("done");
+        await expect(migrated).resolves.toBe("done");
 
         const rows = await replay.rows(
           "select title, review_state, author_user_id, worker_withheld from public.posts where tenant_id = $1 order by title",

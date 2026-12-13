@@ -113,7 +113,7 @@ async function expectRefused() {
   state.notFound = 0;
   await expect(page.default()).rejects.toThrow("NEXT_NOT_FOUND");
   expect(state.notFound).toBe(1);
-  expect(await page.generateMetadata()).toEqual({});
+  await expect(page.generateMetadata()).resolves.toEqual({});
 }
 
 beforeEach(() => {
@@ -167,7 +167,9 @@ describe("AL-2675 WP2c part 2a, T3: the operator page's own check", () => {
   });
 
   it("admits a listed operator: the title, the heading and the client, and asks for no tenant", async () => {
-    expect(await page.generateMetadata()).toEqual({ title: "Operator area" });
+    await expect(page.generateMetadata()).resolves.toEqual({
+      title: "Operator area",
+    });
     const html = renderToStaticMarkup(await page.default());
     expect(html).toMatch(/<h1[^>]*>Operator area<\/h1>/);
     expect(html).toContain('data-testid="operator-area-client"');

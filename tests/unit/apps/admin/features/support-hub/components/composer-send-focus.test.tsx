@@ -477,7 +477,7 @@ describe("Support composer focus through a send", () => {
     await thread.findByText(EARLIER);
 
     const retry = await sendReplyFrom(requests);
-    expect(await thread.findByText(REPLY)).toBeTruthy();
+    await expect(thread.findByText(REPLY)).resolves.toBeTruthy();
     fireEvent.click(retry);
     await waitFor(() => expect(requests.sends()).toHaveLength(2));
   });
@@ -547,7 +547,7 @@ describe("Support composer focus through a send", () => {
     await waitFor(() => expect(requests.reads().length).toBeGreaterThan(1));
 
     fireEvent.click(thread.getByRole("button", { name: "Reload thread" }));
-    expect(await thread.findByText(REPLY)).toBeTruthy();
+    await expect(thread.findByText(REPLY)).resolves.toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
     await waitFor(() => expect(requests.sends()).toHaveLength(2));
   });

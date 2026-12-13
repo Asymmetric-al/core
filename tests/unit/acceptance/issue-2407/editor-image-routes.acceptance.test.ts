@@ -203,7 +203,7 @@ async function post(mount: Mount, req: Request) {
 async function rejected(mount: Mount, req: Request, status: number) {
   const response = await post(mount, req);
   expect(response.status).toBe(status);
-  expect(await response.json()).toEqual({ error: expect.any(String) });
+  await expect(response.json()).resolves.toEqual({ error: expect.any(String) });
   expect(h.upload).not.toHaveBeenCalled();
 }
 
@@ -211,7 +211,7 @@ async function stored(mount: Mount, req: Request, ext = "webp") {
   const response = await post(mount, req);
   expect(response.status).toBe(201);
   const path = `/api/media/${ASSET}`;
-  expect(await response.json()).toEqual({ path, url: path });
+  await expect(response.json()).resolves.toEqual({ path, url: path });
   const ctx = (await h.auth.mock.results[0]!.value) as AuthModule.AuthContext;
   expect(h.client).toHaveBeenCalledWith(req, requestScopeOf(ctx));
   expect(h.rpc).toHaveBeenCalledWith(
@@ -321,7 +321,7 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
     );
 
     expect(refused.status).toBe(413);
-    expect(await refused.json()).toEqual({
+    await expect(refused.json()).resolves.toEqual({
       error: "Image file must be 4 MB or smaller.",
     });
     await rejected(mount, request({ length: String(6 * 1024 * 1024) }), 413);
@@ -375,7 +375,7 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
       await stored(mount, req, ext);
       expect(h.auth).toHaveBeenCalledWith(req);
       const uploaded = h.upload.mock.calls[0]![2];
-      expect(await new Response(uploaded).arrayBuffer()).toEqual(
+      await expect(new Response(uploaded).arrayBuffer()).resolves.toEqual(
         await file.arrayBuffer(),
       );
     },

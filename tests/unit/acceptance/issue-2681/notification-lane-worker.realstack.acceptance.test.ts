@@ -174,7 +174,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(record.leaseToken).toBeTruthy();
         }
 
-        expect(await claimDue(mine)).toEqual([]);
+        await expect(claimDue(mine)).resolves.toEqual([]);
 
         const delivered = first.find((r) => r.id === pending)!;
         await completeEveNotificationAttempt({
@@ -184,13 +184,13 @@ describe.skipIf(!ADMIN_URL)(
           status: "delivered",
           supabaseAdmin: supabaseAdmin(),
         });
-        expect(await laneRow(db, pending)).toMatchObject({
+        await expect(laneRow(db, pending)).resolves.toMatchObject({
           status: "delivered",
           attempt_count: 1,
           lease_token: null,
           provider_message_id: "msg-1",
         });
-        expect(await laneAttempts(db, pending)).toEqual([
+        await expect(laneAttempts(db, pending)).resolves.toEqual([
           { tenant_id: w.tenant, attempt_number: 1, status: "delivered" },
         ]);
 
@@ -213,7 +213,7 @@ describe.skipIf(!ADMIN_URL)(
           status: "delivered",
           supabaseAdmin: supabaseAdmin(),
         });
-        expect(await laneAttempts(db, retrying)).toEqual([
+        await expect(laneAttempts(db, retrying)).resolves.toEqual([
           { tenant_id: w.tenant, attempt_number: 2, status: "delivered" },
         ]);
       } finally {
@@ -233,17 +233,17 @@ describe.skipIf(!ADMIN_URL)(
           record: claimed!,
           supabaseAdmin: supabaseAdmin(),
         });
-        expect(await laneRow(db, id)).toMatchObject({
+        await expect(laneRow(db, id)).resolves.toMatchObject({
           status: "pending",
           attempt_count: 0,
           lease_token: null,
         });
-        expect(await claimDue([id])).toEqual([]);
+        await expect(claimDue([id])).resolves.toEqual([]);
 
         await move(id, "next_attempt_at", -1);
         const [again] = await claimDue([id]);
         expect(again?.id).toBe(id);
-        expect(await laneAttempts(db, id)).toEqual([]);
+        await expect(laneAttempts(db, id)).resolves.toEqual([]);
       } finally {
         await pauseLaneOrgs(db, [w]);
       }
@@ -336,8 +336,8 @@ describe.skipIf(!ADMIN_URL)(
           ).rejects.toThrow("invalid_eve_notification_delay");
         }
 
-        expect(await laneRow(db, id)).toEqual(before);
-        expect(await laneAttempts(db, id)).toEqual([]);
+        await expect(laneRow(db, id)).resolves.toEqual(before);
+        await expect(laneAttempts(db, id)).resolves.toEqual([]);
       } finally {
         await pauseLaneOrgs(db, [w]);
       }
@@ -418,8 +418,8 @@ describe.skipIf(!ADMIN_URL)(
           expired: false,
           busy: true,
         });
-        expect(await laneRow(db, own)).toBeDefined();
-        expect(await laneRow(db, foreign)).toBeDefined();
+        await expect(laneRow(db, own)).resolves.toBeDefined();
+        await expect(laneRow(db, foreign)).resolves.toBeDefined();
       } finally {
         await mutex.query("ROLLBACK").catch(() => undefined);
         await mutex.end();
@@ -450,7 +450,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(lag).toBeGreaterThan(0);
-        expect(await laneRow(db, id)).toMatchObject({
+        await expect(laneRow(db, id)).resolves.toMatchObject({
           status: "retryable_failed",
           attempt_count: 1,
         });
@@ -485,13 +485,13 @@ describe.skipIf(!ADMIN_URL)(
             supabaseAdmin: supabaseAdmin(),
           }),
         ).rejects.toThrow("organization");
-        expect(await laneRow(db, id)).toEqual(before);
+        await expect(laneRow(db, id)).resolves.toEqual(before);
         expect(before).toMatchObject({
           status: "sending",
           attempt_count: 0,
           lease_token: claimed!.leaseToken,
         });
-        expect(await laneAttempts(db, id)).toEqual([]);
+        await expect(laneAttempts(db, id)).resolves.toEqual([]);
 
         await completeEveNotificationAttempt({
           providerResponseClass: "accepted",
@@ -499,7 +499,7 @@ describe.skipIf(!ADMIN_URL)(
           status: "delivered",
           supabaseAdmin: supabaseAdmin(),
         });
-        expect(await laneAttempts(db, id)).toEqual([
+        await expect(laneAttempts(db, id)).resolves.toEqual([
           { tenant_id: w.tenant, attempt_number: 1, status: "delivered" },
         ]);
       } finally {
@@ -522,14 +522,14 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         expect(run.expired).toBeGreaterThanOrEqual(1);
-        expect(await laneRow(db, id)).toBeUndefined();
-        expect(await claimDue([id])).toEqual([]);
-        expect(
-          await claimEveNotificationRecord({
+        await expect(laneRow(db, id)).resolves.toBeUndefined();
+        await expect(claimDue([id])).resolves.toEqual([]);
+        await expect(
+          claimEveNotificationRecord({
             notificationId: id,
             supabaseAdmin: supabaseAdmin(),
           }),
-        ).toBeNull();
+        ).resolves.toBeNull();
       } finally {
         await pauseLaneOrgs(db, [w]);
       }
@@ -581,13 +581,9 @@ describe.skipIf(!ADMIN_URL)(
           settled = true;
         });
 
-        expect(
-          await untilLockWait(
-            db,
-            "expire_eve_notification_record",
-            () => settled,
-          ),
-        ).toBe(true);
+        await expect(
+          untilLockWait(db, "expire_eve_notification_record", () => settled),
+        ).resolves.toBe(true);
         expect(settled).toBe(false);
         await holder.query("COMMIT");
 
@@ -598,7 +594,7 @@ describe.skipIf(!ADMIN_URL)(
           failed: 0,
           skipped: 1,
         });
-        expect(await laneRow(db, id)).toBeUndefined();
+        await expect(laneRow(db, id)).resolves.toBeUndefined();
         expect(
           (
             await db.query(
@@ -652,11 +648,11 @@ describe.skipIf(!ADMIN_URL)(
         expect(run.records.map((record) => record.id)).toEqual([kept]);
         expect(run.failed).toEqual([]);
         expect(run.skipped).toBe(1);
-        expect(await laneRow(db, kept)).toMatchObject({
+        await expect(laneRow(db, kept)).resolves.toMatchObject({
           status: "sending",
           lease_token: run.records[0]!.leaseToken,
         });
-        expect(await laneRow(db, gone)).toBeUndefined();
+        await expect(laneRow(db, gone)).resolves.toBeUndefined();
       } finally {
         await holder.query("ROLLBACK").catch(() => undefined);
         await holder.end();
@@ -768,13 +764,9 @@ describe.skipIf(!ADMIN_URL)(
           settled = true;
         });
 
-        expect(
-          await untilLockWait(
-            db,
-            "expire_eve_notification_record",
-            () => settled,
-          ),
-        ).toBe(true);
+        await expect(
+          untilLockWait(db, "expire_eve_notification_record", () => settled),
+        ).resolves.toBe(true);
         await holder.query("COMMIT");
 
         const answer = await expiring;
@@ -784,7 +776,7 @@ describe.skipIf(!ADMIN_URL)(
           notification_id: id,
           expired: false,
         });
-        expect(await laneRow(db, id)).toBeDefined();
+        await expect(laneRow(db, id)).resolves.toBeDefined();
         expect(
           (
             await db.query(
@@ -837,7 +829,7 @@ describe.skipIf(!ADMIN_URL)(
         });
         await holder.query("ROLLBACK");
 
-        expect(await laneRow(db, id)).toBeDefined();
+        await expect(laneRow(db, id)).resolves.toBeDefined();
 
         const { data } = await supabaseAdmin().rpc(
           "expired_eve_notification_records",
@@ -896,14 +888,14 @@ describe.skipIf(!ADMIN_URL)(
           supabaseAdmin: supabaseAdmin(),
         });
 
-        expect(await laneRow(db, aHeld)).toBeDefined();
-        expect(await laneAttempts(db, aHeld)).toHaveLength(1);
-        expect(await laneRow(db, aLive)).toBeDefined();
-        expect(await laneRow(db, bEnded)).toBeUndefined();
-        expect(await laneRow(db, bCleared)).toBeUndefined();
-        expect(await laneRow(db, bLive)).toBeDefined();
-        expect(await laneRow(db, cEnded)).toBeUndefined();
-        expect(await laneAttempts(db, cEnded)).toEqual([]);
+        await expect(laneRow(db, aHeld)).resolves.toBeDefined();
+        await expect(laneAttempts(db, aHeld)).resolves.toHaveLength(1);
+        await expect(laneRow(db, aLive)).resolves.toBeDefined();
+        await expect(laneRow(db, bEnded)).resolves.toBeUndefined();
+        await expect(laneRow(db, bCleared)).resolves.toBeUndefined();
+        await expect(laneRow(db, bLive)).resolves.toBeDefined();
+        await expect(laneRow(db, cEnded)).resolves.toBeUndefined();
+        await expect(laneAttempts(db, cEnded)).resolves.toEqual([]);
         expect(run.expired).toBeGreaterThanOrEqual(3);
         expect(run.remaining).toBe(false);
 
@@ -970,7 +962,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(all.remaining).toBe(false);
 
         for (const id of mine) {
-          expect(await laneRow(db, id)).toBeUndefined();
+          await expect(laneRow(db, id)).resolves.toBeUndefined();
         }
       } finally {
         await pauseLaneOrgs(db, [w]);

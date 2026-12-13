@@ -163,13 +163,15 @@ describe("real Resend SDK security boundaries", () => {
           { status: 200, headers: { "Content-Type": "application/json" } },
         ),
       );
-    expect(await getReceivedEmail("re_local_fixture", emailId)).toMatchObject({
+    await expect(
+      getReceivedEmail("re_local_fixture", emailId),
+    ).resolves.toMatchObject({
       success: true,
       data: { id: emailId, subject: "Local fixture" },
     });
-    expect(
-      await listReceivedEmailAttachments("re_local_fixture", emailId),
-    ).toMatchObject({
+    await expect(
+      listReceivedEmailAttachments("re_local_fixture", emailId),
+    ).resolves.toMatchObject({
       success: true,
       data: [{ id: "attachment_local", filename: "fixture.txt" }],
     });

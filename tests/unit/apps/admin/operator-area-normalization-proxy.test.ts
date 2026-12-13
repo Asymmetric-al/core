@@ -398,15 +398,14 @@ describe.each(MODES)(
           state.user = user;
 
           for (const host of [OPS, "unlisted.example"]) {
-            expect(
-              await answerOf(
+            await expect(
+              answerOf(
                 await admitOperatorArea(
                   request(mode, path, { host }),
                   process.env,
                 ),
               ),
-              `${path} on ${host}`,
-            ).toEqual(
+            ).resolves.toEqual(
               await answerOf(
                 await admitOperatorArea(
                   request(mode, plain, { host }),

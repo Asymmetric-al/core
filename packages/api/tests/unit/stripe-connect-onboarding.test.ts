@@ -748,7 +748,9 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
             );
 
       expect(response.status).toBe(401);
-      expect(await response.json()).toMatchObject({ code: "SESSION_EXPIRED" });
+      await expect(response.json()).resolves.toMatchObject({
+        code: "SESSION_EXPIRED",
+      });
       expect(response.headers.get("Cache-Control")).toContain("no-store");
       expect(createStripe).not.toHaveBeenCalled();
     },

@@ -227,12 +227,12 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
       row.facts.total_amount_cents = 6000;
       const fake = fakeClient({ rows: [row] });
       const { renderer, calls } = countingRenderer();
-      expect(
-        await runReceiptFileJob({
+      await expect(
+        runReceiptFileJob({
           client: fake.client,
           resolveRenderer: async () => renderer,
         }),
-      ).toMatchObject({ ready: 1 });
+      ).resolves.toMatchObject({ ready: 1 });
       expect(calls[0]!.html).toContain(expected);
     },
   );
@@ -431,12 +431,12 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
       finish: { outcome: "stale_claim" },
     });
 
-    expect(
-      await runReceiptFileJob({
+    await expect(
+      runReceiptFileJob({
         client: stale.client,
         resolveRenderer: async () => countingRenderer().renderer,
       }),
-    ).toMatchObject({ ready: 0, failed: 0, skipped: 1 });
+    ).resolves.toMatchObject({ ready: 0, failed: 0, skipped: 1 });
     expect(stale.rpcCalls.map((c) => c.fn)).not.toContain(
       "gift_receipt_file_fail",
     );
@@ -605,13 +605,13 @@ describe("AL-2681 WP8b P4a: the one production renderer", () => {
       { configured: true, mode: null },
     ]) {
       const getClient = vi.fn(async () => client(false) as never);
-      expect(
-        await resolveProductionReceiptRenderer({
+      await expect(
+        resolveProductionReceiptRenderer({
           runtime,
           getClient,
           env: ON,
         }),
-      ).toBeNull();
+      ).resolves.toBeNull();
       expect(getClient).not.toHaveBeenCalled();
     }
   });
@@ -625,14 +625,14 @@ describe("AL-2681 WP8b P4a: the one production renderer", () => {
       env: ON,
     });
 
-    expect(
-      await renderer!.render({
+    await expect(
+      renderer!.render({
         html: "<p>x</p>",
         title: "Gift receipt 41",
         fileId: FILE,
         tenantId: TENANT,
       }),
-    ).toEqual(RENDERED);
+    ).resolves.toEqual(RENDERED);
     expect(good.renderSync).toHaveBeenCalledWith({
       html: "<p>x</p>",
       media: "print",
@@ -696,13 +696,13 @@ describe("AL-2681 WP8b P4a fix: the receipt-file rendering switch", () => {
   it("with the switch off or unset, no renderer is built, even where the PDF provider is configured in production", async () => {
     for (const env of [{}, { RECEIPT_FILE_RENDERING_ENABLED: "false" }]) {
       const getClient = vi.fn(async () => provider() as never);
-      expect(
-        await resolveProductionReceiptRenderer({
+      await expect(
+        resolveProductionReceiptRenderer({
           runtime: PRODUCTION,
           getClient,
           env,
         }),
-      ).toBeNull();
+      ).resolves.toBeNull();
       expect(getClient).not.toHaveBeenCalled();
     }
 
@@ -710,12 +710,12 @@ describe("AL-2681 WP8b P4a fix: the receipt-file rendering switch", () => {
 
     try {
       const getClient = vi.fn(async () => provider() as never);
-      expect(
-        await resolveProductionReceiptRenderer({
+      await expect(
+        resolveProductionReceiptRenderer({
           runtime: PRODUCTION,
           getClient,
         }),
-      ).toBeNull();
+      ).resolves.toBeNull();
       expect(getClient).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllEnvs();

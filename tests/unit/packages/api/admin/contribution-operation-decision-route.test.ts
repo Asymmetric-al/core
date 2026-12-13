@@ -113,7 +113,7 @@ describe("contribution correction decision route", () => {
     });
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual(
+    await expect(response.json()).resolves.toEqual(
       expect.objectContaining({
         idempotentReplay: true,
         request: expect.objectContaining({

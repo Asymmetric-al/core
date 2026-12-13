@@ -454,7 +454,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     }
 
     it("a donor whose only tie is a claim (profile_id NULL) sees their gifts, pledges and statements through every reader (red: none found by profile)", async () => {
-      expect(await readAll("claimed")).toEqual({
+      await expect(readAll("claimed")).resolves.toEqual({
         resolver: { status: "found", donor: { id: k.dC } },
         snapshot: { gifts: [k.gC], pledges: [k.plC] },
         statements: [k.gC],
@@ -466,14 +466,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     it("a donor linked before the change still does, and a donor of A and B sees only A's in A and only B's in B (guard)", async () => {
-      expect(await readAll("linked", TA)).toMatchObject({
+      await expect(readAll("linked", TA)).resolves.toMatchObject({
         resolver: { status: "found", donor: { id: k.dLA } },
         snapshot: { gifts: [k.gLA], pledges: [] },
         portal: 200,
         portalGifts: [k.gLA],
         donations: [k.gLA],
       });
-      expect(await readAll("linked", TB)).toMatchObject({
+      await expect(readAll("linked", TB)).resolves.toMatchObject({
         resolver: { status: "found", donor: { id: k.dLB } },
         snapshot: { gifts: [k.gLB], pledges: [] },
         portal: 200,
@@ -483,11 +483,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     it("staff of A get no donor but their own, although row security lets them read every donor of A (D-18: WP4b Wave 2A enforces an active donor assignment on /api/donor/feed-preferences, refusing staff with 403)", async () => {
-      expect(await readAll("staff")).toMatchObject({
+      await expect(readAll("staff")).resolves.toMatchObject({
         resolver: { status: "none" },
         feed: 403,
       });
-      expect(await readAll("staffOwn")).toMatchObject({
+      await expect(readAll("staffOwn")).resolves.toMatchObject({
         resolver: { status: "found", donor: { id: k.dS } },
       });
     });
@@ -516,7 +516,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         await db.query("rollback");
       }
 
-      expect(await readAll("twin")).toEqual({
+      await expect(readAll("twin")).resolves.toEqual({
         resolver: { status: "found", donor: { id: k.dT1 } },
         snapshot: { gifts: [k.gT1], pledges: [] },
         statements: [k.gT1],

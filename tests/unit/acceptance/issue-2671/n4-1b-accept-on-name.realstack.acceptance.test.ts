@@ -274,8 +274,8 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(answer).toEqual({ ok: false, code: "42501" });
-      expect(await memberships(user)).toEqual([]);
-      expect(await statusOf(link.invitation_id)).toBe("issued");
+      await expect(memberships(user)).resolves.toEqual([]);
+      await expect(statusOf(link.invitation_id)).resolves.toBe("issued");
     });
 
     it("on, the invitation's own name accepts it (guard)", async () => {
@@ -283,7 +283,7 @@ describe.skipIf(!ADMIN_URL)(
       const link = await invitation(mail);
       const answer = await committed(user, onThisName, (c) => accept(c, link));
       expect(answer.ok, JSON.stringify(answer)).toBe(true);
-      expect(await memberships(user)).toEqual([
+      await expect(memberships(user)).resolves.toEqual([
         { role: "missionary", is_active: true, revoked: false },
       ]);
     });
@@ -293,7 +293,7 @@ describe.skipIf(!ADMIN_URL)(
       const link = await invitation(mail);
       const answer = await committed(user, null, (c) => accept(c, link));
       expect(answer.ok, JSON.stringify(answer)).toBe(true);
-      expect(await statusOf(link.invitation_id)).toBe("accepted");
+      await expect(statusOf(link.invitation_id)).resolves.toBe("accepted");
     });
 
     it("a retry by the login that accepted, after the first answer was lost, is answered as the first; another login's retry is refused", async () => {
@@ -303,16 +303,14 @@ describe.skipIf(!ADMIN_URL)(
       expect(first.ok, JSON.stringify(first)).toBe(true);
       const again = await committed(user, onThisName, (c) => accept(c, link));
       expect(again).toEqual(first);
-      expect(await memberships(user)).toHaveLength(1);
+      await expect(memberships(user)).resolves.toHaveLength(1);
       const { user: stranger } = await login();
-      expect(
-        await committed(stranger, onThisName, (c) => accept(c, link)),
-      ).toEqual({ ok: false, code: "42501" });
-      expect(
-        await committed(user, { "x-asym-tenant": otherName }, (c) =>
-          accept(c, link),
-        ),
-      ).toEqual({ ok: false, code: "42501" });
+      await expect(
+        committed(stranger, onThisName, (c) => accept(c, link)),
+      ).resolves.toEqual({ ok: false, code: "42501" });
+      await expect(
+        committed(user, { "x-asym-tenant": otherName }, (c) => accept(c, link)),
+      ).resolves.toEqual({ ok: false, code: "42501" });
     });
 
     it("a retry is answered as the first only while what the first granted still stands: a revoked membership or a suspended organization answers 42501 (fix round R4)", async () => {
@@ -324,9 +322,9 @@ describe.skipIf(!ADMIN_URL)(
         "update authz.memberships set is_active = false, revoked_at = now() where tenant_id = $1 and user_id = $2",
         [tenant, user],
       );
-      expect(await committed(user, onThisName, (c) => accept(c, link))).toEqual(
-        { ok: false, code: "42501" },
-      );
+      await expect(
+        committed(user, onThisName, (c) => accept(c, link)),
+      ).resolves.toEqual({ ok: false, code: "42501" });
 
       const { user: second, mail: secondMail } = await login();
       const secondLink = await invitation(secondMail);
@@ -342,9 +340,9 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       try {
-        expect(
-          await committed(second, onThisName, (c) => accept(c, secondLink)),
-        ).toEqual({ ok: false, code: "42501" });
+        await expect(
+          committed(second, onThisName, (c) => accept(c, secondLink)),
+        ).resolves.toEqual({ ok: false, code: "42501" });
       } finally {
         await admin.query(
           "update public.tenants set status = 'active' where id = $1",
@@ -352,9 +350,9 @@ describe.skipIf(!ADMIN_URL)(
         );
       }
 
-      expect(
-        await committed(second, onThisName, (c) => accept(c, secondLink)),
-      ).toEqual(secondFirst);
+      await expect(
+        committed(second, onThisName, (c) => accept(c, secondLink)),
+      ).resolves.toEqual(secondFirst);
     });
 
     it("a retry answers 42501 once the grant it would report has changed: the administrator flag cleared, or the sub-role moved, without revoking the membership (issue 2877 item 13)", async () => {
@@ -374,23 +372,23 @@ describe.skipIf(!ADMIN_URL)(
       const link = (issued as { r: Record<string, unknown> }).r;
       const first = await committed(user, onThisName, (c) => accept(c, link));
       expect(first).toMatchObject({ ok: true, r: { is_tenant_admin: true } });
-      expect(await committed(user, onThisName, (c) => accept(c, link))).toEqual(
-        first,
-      );
+      await expect(
+        committed(user, onThisName, (c) => accept(c, link)),
+      ).resolves.toEqual(first);
       await admin.query(
         "update authz.memberships set is_tenant_admin = false where tenant_id = $1 and user_id = $2",
         [tenant, user],
       );
-      expect(await committed(user, onThisName, (c) => accept(c, link))).toEqual(
-        { ok: false, code: "42501" },
-      );
+      await expect(
+        committed(user, onThisName, (c) => accept(c, link)),
+      ).resolves.toEqual({ ok: false, code: "42501" });
       await admin.query(
         "update authz.memberships set is_tenant_admin = true, staff_role = 'finance' where tenant_id = $1 and user_id = $2",
         [tenant, user],
       );
-      expect(await committed(user, onThisName, (c) => accept(c, link))).toEqual(
-        { ok: false, code: "42501" },
-      );
+      await expect(
+        committed(user, onThisName, (c) => accept(c, link)),
+      ).resolves.toEqual({ ok: false, code: "42501" });
     });
 
     it("a worker invitation's retry answers 42501 once the login is no longer tied to that worker (fix round R4)", async () => {
@@ -406,9 +404,9 @@ describe.skipIf(!ADMIN_URL)(
         "update public.missionaries set profile_id = null where tenant_id = $1 and party_id = $2",
         [tenant, link.party],
       );
-      expect(await committed(user, onThisName, (c) => accept(c, link))).toEqual(
-        { ok: false, code: "42501" },
-      );
+      await expect(
+        committed(user, onThisName, (c) => accept(c, link)),
+      ).resolves.toEqual({ ok: false, code: "42501" });
     });
 
     it("two acceptances by the same login at once: the one that waited on the first is answered as the first, never 42501 (fix round R5)", async () => {
@@ -453,7 +451,7 @@ describe.skipIf(!ADMIN_URL)(
         await finish(b);
       }
 
-      expect(await memberships(user)).toHaveLength(1);
+      await expect(memberships(user)).resolves.toHaveLength(1);
     });
 
     it("a login already holding an active plain missionary membership is tied to the worker it was invited as and keeps its one membership (D-18, AL-2678 WP5-Expand: the tie is the login's invitation account link to the worker's Party, which acceptance writes in place of the worker row's profile_id)", async () => {
@@ -468,16 +466,16 @@ describe.skipIf(!ADMIN_URL)(
       expect(answer).toMatchObject({
         r: { revived: false, party_id: link.party },
       });
-      expect(await memberships(user)).toEqual([
+      await expect(memberships(user)).resolves.toEqual([
         { role: "missionary", is_active: true, revoked: false },
       ]);
-      expect(
-        await q(
+      await expect(
+        q(
           "select al.party_id, al.linked_via from public.account_links al join public.missionaries m on m.tenant_id = al.tenant_id and m.party_id = al.party_id where al.tenant_id = $1 and al.user_id = $2",
           [tenant, user],
         ),
-      ).toEqual([{ party_id: link.party, linked_via: "invitation" }]);
-      expect(await statusOf(link.invitation_id)).toBe("accepted");
+      ).resolves.toEqual([{ party_id: link.party, linked_via: "invitation" }]);
+      await expect(statusOf(link.invitation_id)).resolves.toBe("accepted");
     });
 
     it("a login whose missionary membership was revoked is revived and tied to the worker (guard)", async () => {
@@ -490,7 +488,7 @@ describe.skipIf(!ADMIN_URL)(
       const answer = await committed(user, onThisName, (c) => accept(c, link));
       expect(answer.ok, JSON.stringify(answer)).toBe(true);
       expect(answer).toMatchObject({ r: { revived: true } });
-      expect(await memberships(user)).toEqual([
+      await expect(memberships(user)).resolves.toEqual([
         { role: "missionary", is_active: true, revoked: false },
       ]);
     });
@@ -505,12 +503,15 @@ describe.skipIf(!ADMIN_URL)(
           "update public.tenants set name = name where id = $1",
           [tenant],
         );
-        expect(await accept(c, link)).toEqual({ ok: false, code: "25001" });
+        await expect(accept(c, link)).resolves.toEqual({
+          ok: false,
+          code: "25001",
+        });
       } finally {
         await finish(c);
       }
 
-      expect(await statusOf(link.invitation_id)).toBe("issued");
+      await expect(statusOf(link.invitation_id)).resolves.toBe("issued");
     });
   },
 );

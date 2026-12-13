@@ -225,7 +225,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         await viewer(A, "missionary"),
         await viewer(A, "donor", false),
       ]) {
-        expect(await asCaller(db, who, sql, [2024])).toEqual({
+        await expect(asCaller(db, who, sql, [2024])).resolves.toEqual({
           ok: true,
           rows: [],
         });
@@ -389,9 +389,9 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       const gift = await postedLine();
       await gift.protectWorker(true);
       await gift.move(gift.workerFund);
-      expect(
-        await gift.names("worker_public_name", "Field partner", "Project"),
-      ).not.toContain("Field partner");
+      await expect(
+        gift.names("worker_public_name", "Field partner", "Project"),
+      ).resolves.not.toContain("Field partner");
     }));
   it("names the new fund after a transfer away from a do-not-publish worker", () =>
     inTx(db, async () => {
@@ -411,9 +411,9 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       const gift = await postedLine();
       await gift.designate("Former designation");
       await gift.move(gift.newFund);
-      expect(await gift.names("fund_name", "Field education")).not.toContain(
-        "Former designation",
-      );
+      await expect(
+        gift.names("fund_name", "Field education"),
+      ).resolves.not.toContain("Former designation");
     }));
   it("withdraws a worker's corrected label from the whole export when publication stops", () =>
     inTx(db, async () => {
@@ -436,9 +436,9 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       const gift = await postedLine("worker");
       await gift.designate("Field team placement");
       await gift.protectWorker(false, "restricted");
-      expect(await gift.names("fund_name", "Field partner")).not.toContain(
-        "Field team placement",
-      );
+      await expect(
+        gift.names("fund_name", "Field partner"),
+      ).resolves.not.toContain("Field team placement");
     }));
 
   it("omits an imported_void gift from rows and counts while keeping amount-corrected, fully refunded, fund-corrected, and legacy controls (D-18, AL-2681: amount_correction adjusts gross so gross - refunded matches donor_portal_login_lifetime)", () =>

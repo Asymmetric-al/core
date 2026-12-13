@@ -188,15 +188,15 @@ describe("orphaned factory runs", () => {
       throw new Error("connection refused");
     });
 
-    expect(
-      await reapOrphans({
+    await expect(
+      reapOrphans({
         port: 39190,
         fetchImpl,
         removeContainers: async () => ({ ok: true }),
         dockerExecutable: "/usr/bin/docker",
         ...probes,
       }),
-    ).toEqual({
+    ).resolves.toEqual({
       ok: false,
       error: "connection refused",
       orphans: [],

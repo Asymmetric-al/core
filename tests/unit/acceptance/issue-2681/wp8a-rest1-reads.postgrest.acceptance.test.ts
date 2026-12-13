@@ -836,23 +836,23 @@ describe.skipIf(!ready)(
         };
       };
 
-      expect(
-        await review([
+      await expect(
+        review([
           { fund_id: fx.A.fund, amount: 10100 },
           { fund_id: ids.feeFund, amount: 200 },
         ]),
-      ).toMatchObject({
+      ).resolves.toMatchObject({
         status: 409,
         body: { error: expect.stringContaining("staged_gift_fee_line_fixed") },
       });
-      expect(
-        await review([{ fund_id: fx.A.fund, amount: 10300 }]),
-      ).toMatchObject({
+      await expect(
+        review([{ fund_id: fx.A.fund, amount: 10300 }]),
+      ).resolves.toMatchObject({
         status: 409,
         body: { error: expect.stringContaining("staged_gift_fee_line_fixed") },
       });
-      expect(await allocationsOf()).toEqual(before);
-      expect(await giftState()).toEqual(stateBefore);
+      await expect(allocationsOf()).resolves.toEqual(before);
+      await expect(giftState()).resolves.toEqual(stateBefore);
       expect(
         (
           await review([
@@ -861,7 +861,7 @@ describe.skipIf(!ready)(
           ])
         ).status,
       ).toBe(200);
-      expect(await allocationsOf()).toEqual([
+      await expect(allocationsOf()).resolves.toEqual([
         {
           fund_id: fx.A.fund,
           amount: 10000,

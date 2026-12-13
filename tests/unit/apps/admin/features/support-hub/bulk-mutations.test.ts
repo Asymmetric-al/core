@@ -52,16 +52,20 @@ describe("runBulkMutations", () => {
   });
 
   it("counts the changes that may have been made apart from the refused ones", async () => {
-    expect(await outcomes("made", "unknown", "refused")).toMatchObject({
-      total: 3,
-      succeeded: 1,
-      failed: 2,
-      unknown: 1,
-    });
+    await expect(outcomes("made", "unknown", "refused")).resolves.toMatchObject(
+      {
+        total: 3,
+        succeeded: 1,
+        failed: 2,
+        unknown: 1,
+      },
+    );
   });
 
   it("counts a row never sent because an earlier change to it is held apart from the changes that may have been made (red: it was counted as a change that may have been made)", async () => {
-    expect(await outcomes("made", "unknown", "held", "refused")).toMatchObject({
+    await expect(
+      outcomes("made", "unknown", "held", "refused"),
+    ).resolves.toMatchObject({
       total: 4,
       succeeded: 1,
       failed: 3,

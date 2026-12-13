@@ -229,7 +229,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         author_user_id: user.missionary,
       });
 
-      expect(await feedIds("donor", ids.mDonor!)).not.toContain(post.id);
+      await expect(feedIds("donor", ids.mDonor!)).resolves.not.toContain(
+        post.id,
+      );
 
       s.auth = reviewer();
 
@@ -246,13 +248,17 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       expect(approved.status, JSON.stringify(await approved.json())).toBe(200);
 
-      expect(await feedIds("donor", ids.mDonor!)).toContain(post.id);
-      expect(await feedIds("giver", ids.mGiver!)).not.toContain(post.id);
+      await expect(feedIds("donor", ids.mDonor!)).resolves.toContain(post.id);
+      await expect(feedIds("giver", ids.mGiver!)).resolves.not.toContain(
+        post.id,
+      );
 
       await follow(null);
-      expect(await feedIds("donor", ids.mDonor!)).not.toContain(post.id);
+      await expect(feedIds("donor", ids.mDonor!)).resolves.not.toContain(
+        post.id,
+      );
       await follow("approved");
-      expect(await feedIds("donor", ids.mDonor!)).toContain(post.id);
+      await expect(feedIds("donor", ids.mDonor!)).resolves.toContain(post.id);
 
       s.auth = member(user.missionary, ids.mMissionary!, "missionary");
 
@@ -266,7 +272,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(withdrawn.status, JSON.stringify(await withdrawn.json())).toBe(
         200,
       );
-      expect(await feedIds("donor", ids.mDonor!)).not.toContain(post.id);
+      await expect(feedIds("donor", ids.mDonor!)).resolves.not.toContain(
+        post.id,
+      );
       await follow(null);
     });
 
@@ -306,7 +314,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(state.rows).toEqual([{ review_state: "submitted" }]);
-      expect(await feedIds("giver", ids.mGiver!)).not.toContain(post.id);
+      await expect(feedIds("giver", ids.mGiver!)).resolves.not.toContain(
+        post.id,
+      );
     });
 
     it("T5 partners.11: the feed route answers 401 to anon and leaves an approved partners-only update out for a pending follow, staff of another organization and its author once their assignment is revoked", async () => {
@@ -340,11 +350,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       expect(approved.status).toBe(200);
       const donor = member(user.donor, ids.mDonor!, "donor");
-      expect(await seenBy("donor", donor, post.id)).toBe(true);
+      await expect(seenBy("donor", donor, post.id)).resolves.toBe(true);
 
-      expect(await seenBy(null, { isAuthenticated: false }, post.id)).toBe(401);
+      await expect(
+        seenBy(null, { isAuthenticated: false }, post.id),
+      ).resolves.toBe(401);
       await follow("pending");
-      expect(await seenBy("donor", donor, post.id)).toBe(false);
+      await expect(seenBy("donor", donor, post.id)).resolves.toBe(false);
       await follow("approved");
 
       const staffB = {
@@ -367,13 +379,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         assignmentDenial: null,
       } as AuthContext;
 
-      expect(await seenBy("staffB", staffB, post.id)).toBe(false);
+      await expect(seenBy("staffB", staffB, post.id)).resolves.toBe(false);
       const author = member(user.missionary, ids.mMissionary!, "missionary");
-      expect(await seenBy("missionary", author, post.id)).toBe(true);
+      await expect(seenBy("missionary", author, post.id)).resolves.toBe(true);
       await revoke(false);
 
       try {
-        expect(await seenBy("missionary", author, post.id)).toBe(false);
+        await expect(seenBy("missionary", author, post.id)).resolves.toBe(
+          false,
+        );
       } finally {
         await revoke(true);
       }
@@ -497,25 +511,27 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(
           byMember.body.comments?.map((c) => [c.id, c.user.first_name]),
         ).toEqual([[approvedPublic.comment, "Gale Giver"]]);
-        expect(await read("staffB", staffB, approvedPublic.post)).toEqual(
-          missing,
-        );
+        await expect(
+          read("staffB", staffB, approvedPublic.post),
+        ).resolves.toEqual(missing);
 
         expect(
           (
             await read("donor", donor, approvedPartners.post)
           ).body.comments?.map((c) => c.id),
         ).toEqual([approvedPartners.comment]);
-        expect(await read("giver", giver, approvedPartners.post)).toEqual(
-          missing,
-        );
+        await expect(
+          read("giver", giver, approvedPartners.post),
+        ).resolves.toEqual(missing);
 
         expect(
           (await read("admin", reviewer(), waiting.post)).body.comments?.map(
             (c) => c.id,
           ),
         ).toEqual([waiting.comment]);
-        expect(await read("donor", donor, waiting.post)).toEqual(missing);
+        await expect(read("donor", donor, waiting.post)).resolves.toEqual(
+          missing,
+        );
 
         await fx.db!.query(
           "update public.parties set do_not_publish = true where id = $1",
@@ -531,9 +547,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               )
             ).rows,
           ).toEqual([{ worker_withheld: true }]);
-          expect(await read("donor", donor, approvedPublic.post)).toEqual(
-            missing,
-          );
+          await expect(
+            read("donor", donor, approvedPublic.post),
+          ).resolves.toEqual(missing);
         } finally {
           await fx.db!.query(
             "update public.parties set do_not_publish = false where id = $1",

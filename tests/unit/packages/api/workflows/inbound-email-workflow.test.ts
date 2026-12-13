@@ -453,7 +453,7 @@ describe("inbound email workflow adapter (#294)", () => {
       );
 
       expect(response.status).toBe(404);
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         error: "Inbound email not found.",
       });
       expect(mock.rpc).toHaveBeenCalledWith("support_request_inbound_retry", {

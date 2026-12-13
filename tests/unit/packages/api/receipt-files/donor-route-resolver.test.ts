@@ -182,7 +182,7 @@ describe("AL-2681 P4b the donor receipt-file route through the real resolver (no
       const response = await download(callerClient(input));
 
       expect(response.status).toBe(401);
-      expect(await response.json()).toEqual({ error: "Unauthorized" });
+      await expect(response.json()).resolves.toEqual({ error: "Unauthorized" });
       expect(adminReads()).toEqual([]);
       expect(h.adminRpc).not.toHaveBeenCalled();
       expect(h.adminStorage).not.toHaveBeenCalled();
@@ -195,7 +195,7 @@ describe("AL-2681 P4b the donor receipt-file route through the real resolver (no
     );
 
     expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       error: "Receipt file not found.",
     });
     expect(adminReads()).toEqual(["profiles", "account_links"]);

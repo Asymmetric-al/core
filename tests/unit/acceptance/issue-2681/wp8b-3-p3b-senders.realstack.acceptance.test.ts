@@ -80,14 +80,14 @@ describe.skipIf(!ADMIN_URL)(
         [s.tenant, asker],
       );
 
-      expect(
-        await serviceClient(ADMIN_URL).rpc("mail_prepare_test_request", {
+      await expect(
+        serviceClient(ADMIN_URL).rpc("mail_prepare_test_request", {
           p_expected_tenant_id: s.tenant,
           p_membership_id: membership.rows[0].id,
           p_settings_id: null,
           p_request_id: request,
         }),
-      ).toEqual({ data: { id: request }, error: null });
+      ).resolves.toEqual({ data: { id: request }, error: null });
 
       return {
         tenantId: s.tenant,
@@ -250,7 +250,7 @@ describe.skipIf(!ADMIN_URL)(
         status: "suppressed",
         errorCode: "do_not_contact",
       });
-      expect(await recordsOf(db, s.tenant)).toEqual([
+      await expect(recordsOf(db, s.tenant)).resolves.toEqual([
         expect.objectContaining({ purpose: "test_send", status: "suppressed" }),
       ]);
     });
@@ -554,7 +554,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(stale.error?.message).toContain(
             "stale_eve_notification_lease",
           );
-          expect(await row()).toEqual(leased);
+          await expect(row()).resolves.toEqual(leased);
 
           const before = await dbNow();
           expect((await defer(lease)).error).toBeNull();
@@ -665,11 +665,11 @@ describe.skipIf(!ADMIN_URL)(
         message: "mail_anchor_not_found",
       });
       expect(p.calls).toHaveLength(0);
-      expect(await recordsOf(db, other.tenant)).toEqual([]);
-      expect(await send(s.tenant, notification)).toMatchObject({
+      await expect(recordsOf(db, other.tenant)).resolves.toEqual([]);
+      await expect(send(s.tenant, notification)).resolves.toMatchObject({
         success: true,
       });
-      expect(await send(s.tenant, notification)).toMatchObject({
+      await expect(send(s.tenant, notification)).resolves.toMatchObject({
         success: true,
       });
       expect(p.calls).toHaveLength(1);
@@ -677,7 +677,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(p.calls[0]!.options.idempotencyKey).toBe(
         `eve-notification/${s.tenant}/${notification}`,
       );
-      expect(await recordsOf(db, s.tenant)).toEqual([
+      await expect(recordsOf(db, s.tenant)).resolves.toEqual([
         expect.objectContaining({
           purpose: "operator_notification",
           source_kind: "operator_notification",

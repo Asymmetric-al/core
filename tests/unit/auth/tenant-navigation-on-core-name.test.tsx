@@ -433,7 +433,7 @@ describe("each branch of the document's address prefix, a link's segment and a c
   ])(
     "a push to %s goes as: %s",
     async (_label, paths, loaded, target, expected) => {
-      expect(await pushFrom(paths, loaded, target)).toBe(expected);
+      await expect(pushFrom(paths, loaded, target)).resolves.toBe(expected);
     },
   );
 

@@ -379,7 +379,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
 
     expect(globalThis.confirm).not.toHaveBeenCalled();
     expect(window.confirm).not.toHaveBeenCalled();
-    expect(await view.findByRole("alertdialog")).toBeTruthy();
+    await expect(view.findByRole("alertdialog")).resolves.toBeTruthy();
     expect(view.getByText("Send receipts?")).toBeTruthy();
     expect(
       view.getByText(
@@ -1637,11 +1637,11 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
 
-    expect(
-      await view.findByRole("button", {
+    await expect(
+      view.findByRole("button", {
         name: "Processing batch... 25 of 30",
       }),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
 
     await act(async () => {
       resolveFinalProcess(okBatchResponse({ processed: 30, succeeded: 30 }));

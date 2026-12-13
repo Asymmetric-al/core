@@ -147,7 +147,7 @@ describe("Location editor save focus", () => {
       request.reject(new Error("Save failed"));
     });
 
-    expect(await screen.findByText("Save failed")).toBeTruthy();
+    await expect(screen.findByText("Save failed")).resolves.toBeTruthy();
     await waitFor(() => expect(document.activeElement).toBe(save));
     expect(save.hasAttribute("disabled")).toBe(false);
     expect(form.getAttribute("aria-busy")).not.toBe("true");

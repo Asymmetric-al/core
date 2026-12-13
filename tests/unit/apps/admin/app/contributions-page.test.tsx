@@ -1094,7 +1094,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
         { headers: { accept: "application/json" } },
       );
     });
-    expect(await view.findByText("Remote Donor")).toBeTruthy();
+    await expect(view.findByText("Remote Donor")).resolves.toBeTruthy();
     expect(routerPushMock).toHaveBeenCalledWith(
       "/contributions?gift=00000000-0000-4000-8000-000000000123",
       { scroll: false },
@@ -1216,7 +1216,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
 
     const view = renderContributionsPage();
 
-    expect(await view.findByText("Deep Link Donor")).toBeTruthy();
+    await expect(view.findByText("Deep Link Donor")).resolves.toBeTruthy();
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/admin/contribution-operations/00000000-0000-4000-8000-000000000124",
       { headers: { accept: "application/json" } },
@@ -1270,7 +1270,9 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     expect(
       within(shell).getByRole("heading", { name: "Refund gift" }),
     ).toBeTruthy();
-    expect(await within(shell).findByText("Remaining refundable")).toBeTruthy();
+    await expect(
+      within(shell).findByText("Remaining refundable"),
+    ).resolves.toBeTruthy();
     // Current amount and remaining refundable both show the $100.00 gift.
     expect(within(shell).getAllByText("$100.00").length).toBeGreaterThanOrEqual(
       2,
@@ -1423,7 +1425,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
 
     const view = renderContributionsPage();
 
-    expect(await view.findByText("Anonymous donor")).toBeTruthy();
+    await expect(view.findByText("Anonymous donor")).resolves.toBeTruthy();
     expect(view.getByText("Mail")).toBeTruthy();
   });
 
@@ -1498,7 +1500,9 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
 
     const view = renderContributionsPage();
 
-    expect(await view.findByText("Historical CRM posting")).toBeTruthy();
+    await expect(
+      view.findByText("Historical CRM posting"),
+    ).resolves.toBeTruthy();
     expect(view.getByText(/rejected the designation record/i)).toBeTruthy();
     expect(
       fetchMock.mock.calls.some(([url]) => String(url).includes("/actions")),
@@ -1546,7 +1550,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
 
     const view = renderContributionsPage();
 
-    expect(await view.findByText("Seeded Donor")).toBeTruthy();
+    await expect(view.findByText("Seeded Donor")).resolves.toBeTruthy();
     expect(routerReplaceMock).not.toHaveBeenCalled();
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain(donationId);
     const { toast } = await import("sonner");
@@ -1568,7 +1572,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     });
 
     const view = renderContributionsPage();
-    expect(await view.findByText("Smart Close Donor")).toBeTruthy();
+    await expect(view.findByText("Smart Close Donor")).resolves.toBeTruthy();
     // No processor reference: the internal donation id is never shown as a
     // transaction ID, and the copy action names what it really copies.
     expect(view.queryByText(donationId)).toBeNull();
@@ -1637,7 +1641,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     opener.focus();
     fireEvent.click(opener);
 
-    expect(await view.findByText("Focus Donor")).toBeTruthy();
+    await expect(view.findByText("Focus Donor")).resolves.toBeTruthy();
 
     fireEvent.click(
       view.getByRole("button", { name: /close contribution details/i }),
@@ -1670,7 +1674,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     });
 
     const view = renderContributionsPage();
-    expect(await view.findByText("Freshness Donor")).toBeTruthy();
+    await expect(view.findByText("Freshness Donor")).resolves.toBeTruthy();
     expect(view.queryByText("Updated just now")).toBeNull();
 
     const setTimeoutSpy = vi.spyOn(window, "setTimeout");
@@ -1713,7 +1717,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     });
 
     const view = renderContributionsPage();
-    expect(await view.findByText("Revision Donor")).toBeTruthy();
+    await expect(view.findByText("Revision Donor")).resolves.toBeTruthy();
 
     fireEvent.click(view.getByRole("button", { name: /send receipt/i }));
 
@@ -1757,7 +1761,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     });
 
     const view = renderContributionsPage();
-    expect(await view.findByText("Stay Open Donor")).toBeTruthy();
+    await expect(view.findByText("Stay Open Donor")).resolves.toBeTruthy();
 
     fireEvent.click(view.getByRole("button", { name: /send receipt/i }));
 

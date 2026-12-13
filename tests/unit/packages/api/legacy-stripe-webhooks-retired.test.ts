@@ -83,7 +83,9 @@ describe("AL-2681 part C-2b: the legacy Stripe webhook, its job and Replay Strip
       "/api/webhooks/stripe-payment-events",
     ]) {
       expect(STAFF_EXEMPT_PATHS).toContain(kept);
-      expect(await admitApiMutation(signedPost(kept), kept), kept).toBeNull();
+      await expect(
+        admitApiMutation(signedPost(kept), kept),
+      ).resolves.toBeNull();
     }
   });
 });

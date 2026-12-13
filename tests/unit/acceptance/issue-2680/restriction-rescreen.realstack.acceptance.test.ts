@@ -35,7 +35,7 @@ async function measure(headCount: number) {
   );
 
   try {
-    expect(await liveHeads(db, world.tenant)).toBe(headCount);
+    await expect(liveHeads(db, world.tenant)).resolves.toBe(headCount);
     await db.query("BEGIN");
 
     try {
@@ -58,7 +58,7 @@ async function measure(headCount: number) {
         throw error;
       }
 
-      expect(await liveHeads(db, world.tenant)).toBe(headCount - 1);
+      await expect(liveHeads(db, world.tenant)).resolves.toBe(headCount - 1);
 
       const { rows } = await db.query(
         "select status, withdrawal_cause from public.site_release_heads where tenant_id = $1 and doc_id = (select doc_id from public.site_releases where id = $2)",

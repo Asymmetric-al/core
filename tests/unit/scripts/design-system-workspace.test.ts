@@ -145,15 +145,14 @@ describe("workspace configuration under the standalone UI bridge and Oxlint", ()
           ".next/generated.js",
           "dist/generated.js",
         ]) {
-          expect(
-            await eslint.isPathIgnored(path.join(workspaceRoot, filename)),
-            `${cwd}: ${filename}`,
-          ).toBe(true);
+          await expect(
+            eslint.isPathIgnored(path.join(workspaceRoot, filename)),
+          ).resolves.toBe(true);
         }
 
-        expect(
-          await eslint.isPathIgnored(path.join(workspaceRoot, "app/page.tsx")),
-        ).toBe(false);
+        await expect(
+          eslint.isPathIgnored(path.join(workspaceRoot, "app/page.tsx")),
+        ).resolves.toBe(false);
       }
     });
   }

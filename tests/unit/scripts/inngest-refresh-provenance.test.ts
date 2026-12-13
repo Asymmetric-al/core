@@ -180,7 +180,9 @@ describe("Inngest generated provenance", () => {
       "docs/guides/features/inngest-workflows/local-development.md",
     ]) {
       expect(router).toContain(owner);
-      expect(await readFile(path.join(repoRoot, owner), "utf-8")).not.toBe("");
+      await expect(
+        readFile(path.join(repoRoot, owner), "utf-8"),
+      ).resolves.not.toBe("");
     }
 
     const apiPackage = JSON.parse(
@@ -195,12 +197,9 @@ describe("Inngest generated provenance", () => {
     );
     expect(router).toContain("out of agent-tooling-only changes");
     refresh(root);
-    expect(
-      await readFile(
-        path.join(root, "docs/ai/skills/inngest/SKILL.md"),
-        "utf-8",
-      ),
-    ).toBe(router);
+    await expect(
+      readFile(path.join(root, "docs/ai/skills/inngest/SKILL.md"), "utf-8"),
+    ).resolves.toBe(router);
   });
   it("retains the reviewed refresh note and documents every installed adapter after repeated offline refresh", async () => {
     const { root, reference } = await fixture();
@@ -246,6 +245,6 @@ describe("Inngest generated provenance", () => {
       "../../inngest-api-cli/references/cli-commands.md#insights-sql-over-execution-data",
     );
     refresh(root);
-    expect(await readFile(reference, "utf-8")).toBe(first);
+    await expect(readFile(reference, "utf-8")).resolves.toBe(first);
   });
 });

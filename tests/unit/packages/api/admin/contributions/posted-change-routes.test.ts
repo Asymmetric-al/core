@@ -81,7 +81,7 @@ it.each([
     );
 
     expect(reply.status).toBe(status);
-    expect(await reply.json()).toEqual(body);
+    await expect(reply.json()).resolves.toEqual(body);
 
     if (status === 401) {
       expect(reply.headers.get("cache-control")).toContain("no-store");

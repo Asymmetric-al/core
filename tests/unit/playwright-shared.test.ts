@@ -455,13 +455,13 @@ describe("the running dev-server check", () => {
       error: (line: string) => errors.push(line),
     };
 
-    expect(
-      await checkDevServerLock(["donor", "3005", "127.0.0.1"], options),
-    ).toBe(1);
+    await expect(
+      checkDevServerLock(["donor", "3005", "127.0.0.1"], options),
+    ).resolves.toBe(1);
     expect(errors.join("\n")).toContain("PID 4242");
-    expect(
-      await checkDevServerLock(["missionary", "4000", "localhost"], options),
-    ).toBe(0);
+    await expect(
+      checkDevServerLock(["missionary", "4000", "localhost"], options),
+    ).resolves.toBe(0);
   });
 
   it("lets the start go ahead from the command line when no server holds the lock", () => {

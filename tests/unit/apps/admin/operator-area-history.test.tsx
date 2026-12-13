@@ -168,22 +168,22 @@ describe("AL-2675 WP2c rest: the history with no organization in the operator ar
     );
 
     await act(async () => history.resolve(answer));
-    expect(
-      await screen.findByRole("list", { name: HISTORY_TITLE }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("list", { name: HISTORY_TITLE }),
+    ).resolves.toBeTruthy();
     expect(screen.getByRole("button", { name: "Sign out" })).toBe(signOut);
   });
 
   it("says so when nothing has been recorded with no organization", async () => {
     await showAreaWithHistory();
-    expect(await screen.findByText(HISTORY_EMPTY)).toBeTruthy();
+    await expect(screen.findByText(HISTORY_EMPTY)).resolves.toBeTruthy();
     expect(screen.queryByText(HISTORY_REFUSED)).toBeNull();
   });
 
   it("shows a refusal as refused, never as an empty history", async () => {
     mfa.readPlatformHistory.mockResolvedValue({ kind: "refused" });
     await showAreaWithHistory();
-    expect(await screen.findByText(HISTORY_REFUSED)).toBeTruthy();
+    await expect(screen.findByText(HISTORY_REFUSED)).resolves.toBeTruthy();
     expect(screen.queryByText(HISTORY_EMPTY)).toBeNull();
     expect(screen.queryByRole("list", { name: HISTORY_TITLE })).toBeNull();
   });
@@ -191,7 +191,7 @@ describe("AL-2675 WP2c rest: the history with no organization in the operator ar
   it("shows a failed read as failed, never as an empty history, and reads again on request", async () => {
     mfa.readPlatformHistory.mockResolvedValueOnce({ kind: "failed" });
     await showAreaWithHistory();
-    expect(await screen.findByText(HISTORY_FAILED)).toBeTruthy();
+    await expect(screen.findByText(HISTORY_FAILED)).resolves.toBeTruthy();
     expect(screen.queryByText(HISTORY_EMPTY)).toBeNull();
     mfa.readPlatformHistory.mockResolvedValueOnce({
       kind: "rows",
@@ -202,9 +202,9 @@ describe("AL-2675 WP2c rest: the history with no organization in the operator ar
     fireEvent.click(
       screen.getByRole("button", { name: "Load the history again" }),
     );
-    expect(
-      await screen.findByRole("list", { name: HISTORY_TITLE }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("list", { name: HISTORY_TITLE }),
+    ).resolves.toBeTruthy();
     expect(screen.queryByText(HISTORY_FAILED)).toBeNull();
     expect(mfa.readPlatformHistory).toHaveBeenCalledTimes(2);
   });

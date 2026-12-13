@@ -343,7 +343,7 @@ describe.skipIf(!ADMIN_URL)(
               await rows("select to_regprocedure('authz.is_super_admin()') r")
             )[0]!.r,
           ).toBeNull();
-          expect(await rows(POLICIES)).toEqual(before);
+          await expect(rows(POLICIES)).resolves.toEqual(before);
           await db.query("rollback to savepoint guard_case");
         };
 

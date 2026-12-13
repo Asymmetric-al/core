@@ -535,7 +535,7 @@ describe("Service-Worker header refusal across proxies, static assets, and redir
 
         const response = await proxies[app](request);
         expect(response.status).toBe(403);
-        expect(await response.text()).toBe("");
+        await expect(response.text()).resolves.toBe("");
         expect(response.headers.get("cache-control")).toBe("no-store");
         expect(response.headers.get("x-content-type-options")).toBe("nosniff");
       }
@@ -656,7 +656,7 @@ describe("Service-Worker header refusal across proxies, static assets, and redir
 
     expect(refused.status).toBe(403);
     expect(refused.headers.get("location")).toBeNull();
-    expect(await refused.text()).toBe("");
+    await expect(refused.text()).resolves.toBe("");
   });
 });
 
@@ -795,7 +795,7 @@ describe.each(["admin", "donor", "missionary"] as const)(
             response.status,
             `${app} routing=${routing} ${encodedPath}`,
           ).toBe(404);
-          expect(await response.text(), encodedPath).toBe("");
+          await expect(response.text()).resolves.toBe("");
           expect(response.headers.get("cache-control"), encodedPath).toBe(
             "no-store",
           );
@@ -835,7 +835,7 @@ describe.each(["admin", "donor", "missionary"] as const)(
         };
         const response = await mod.proxy(request);
         expect(response.status, `${app} initURL=${initURL}`).toBe(404);
-        expect(await response.text(), initURL).toBe("");
+        await expect(response.text()).resolves.toBe("");
         expect(response.headers.get("cache-control"), initURL).toBe("no-store");
         expect(response.headers.get("x-content-type-options"), initURL).toBe(
           "nosniff",

@@ -224,7 +224,10 @@ describe("fresh storage on the actual publication caller", () => {
     "STORAGE_PROBE_MISMATCH",
   ])("refuses %s before hook rewrites, checks or host push", async (code) => {
     state.guard.mockResolvedValue(refused(code));
-    expect(await publish()).toMatchObject({ ok: false, blocked: { code } });
+    await expect(publish()).resolves.toMatchObject({
+      ok: false,
+      blocked: { code },
+    });
     expect(state.remove).not.toHaveBeenCalled();
     expect(state.run).not.toHaveBeenCalled();
     expect(state.publish).not.toHaveBeenCalled();
@@ -234,7 +237,7 @@ describe("fresh storage on the actual publication caller", () => {
     state.guard
       .mockResolvedValueOnce(ready())
       .mockResolvedValueOnce(refused("STORAGE_BYTES_LOW"));
-    expect(await publish()).toMatchObject({
+    await expect(publish()).resolves.toMatchObject({
       ok: false,
       blocked: { code: "STORAGE_BYTES_LOW" },
     });
@@ -252,7 +255,7 @@ describe("fresh storage on the actual publication caller", () => {
   });
 
   it("keeps hook evidence and target restrictions mandatory despite storage readiness", async () => {
-    expect(await publish("develop")).toMatchObject({
+    await expect(publish("develop")).resolves.toMatchObject({
       ok: false,
       blocked: { code: "forbidden-target" },
     });
@@ -262,7 +265,7 @@ describe("fresh storage on the actual publication caller", () => {
       stdout: "no hook evidence",
       stderr: "",
     });
-    expect(await publish()).toMatchObject({
+    await expect(publish()).resolves.toMatchObject({
       ok: false,
       blocked: { code: "hooks-unverified" },
     });
@@ -282,7 +285,10 @@ describe("fresh storage on the actual publication caller", () => {
     await vi.waitFor(() => expect(state.guard).toHaveBeenCalledTimes(2));
     expect(state.publish).not.toHaveBeenCalled();
     release(ready());
-    expect(await running).toMatchObject({ ok: true, hooks: { prePush: true } });
+    await expect(running).resolves.toMatchObject({
+      ok: true,
+      hooks: { prePush: true },
+    });
     expect(state.publish).toHaveBeenCalledWith(
       expect.objectContaining({ expected: HEAD, branch: "factory/12-fixture" }),
     );
@@ -338,7 +344,7 @@ describe("storage immediately before readiness writer effects", () => {
       }),
     );
     release(ready());
-    expect(await running).toBe(WRITER);
+    await expect(running).resolves.toBe(WRITER);
     expect(state.run).toHaveBeenCalledWith(
       state.round,
       expect.objectContaining({

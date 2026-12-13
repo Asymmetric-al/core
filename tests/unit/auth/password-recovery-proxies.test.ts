@@ -145,7 +145,7 @@ describe("the donor proxy beside its recovery routes", () => {
 
     expect(response.status).toBe(404);
     expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(await response.text()).toBe("");
+    await expect(response.text()).resolves.toBe("");
     expect(response.headers.get("x-middleware-rewrite")).toBeNull();
     expect(supabase.getUser).not.toHaveBeenCalled();
   });

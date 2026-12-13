@@ -147,7 +147,7 @@ it("shows the loading list, not an empty one, while the first load waits offline
   expect(screen.queryByRole("alert")).toBeNull();
 
   setOnline(true);
-  expect(await screen.findByText("Avery Stone")).toBeTruthy();
+  await expect(screen.findByText("Avery Stone")).resolves.toBeTruthy();
   expect(screen.queryByLabelText("Loading partners")).toBeNull();
 });
 
@@ -181,7 +181,7 @@ it("keeps Try again busy while the retry waits offline, then lands on the list h
     expect(button.isConnected).toBe(false);
   });
   // The list switches to phone cards an effect after it first renders.
-  expect(await screen.findByText("Avery Stone")).toBeTruthy();
+  await expect(screen.findByText("Avery Stone")).resolves.toBeTruthy();
 });
 
 it("shows the partner totals as loading, not as zeros, while the first load waits offline", async () => {

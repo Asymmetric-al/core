@@ -206,7 +206,7 @@ describe("contribution route cache invalidation", () => {
       const response = await decide();
 
       expect(response.status).toBe(200);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         request: { id: "request-1", status: "approved" },
         result: appliedResult(),
         idempotentReplay: false,

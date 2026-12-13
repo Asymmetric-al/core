@@ -135,7 +135,7 @@ describe("Gate 2 (assignment half, criterion 9 S)", () => {
   afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
   it("resolveActiveAssignment keeps each fanned-out hat in its own tenant", async () => {
-    expect(await gate2Violations(resolveActiveAssignment)).toEqual([]);
+    await expect(gate2Violations(resolveActiveAssignment)).resolves.toEqual([]);
   });
 
   it("the committed poison (trusts a client-supplied tenant) fails the gate", async () => {
@@ -146,7 +146,9 @@ describe("Gate 2 (assignment half, criterion 9 S)", () => {
       /* @vite-ignore */ pathToFileURL(file).href
     )) as { resolveActiveAssignment: Resolve };
 
-    expect(await gate2Violations(poison.resolveActiveAssignment)).toEqual(
+    await expect(
+      gate2Violations(poison.resolveActiveAssignment),
+    ).resolves.toEqual(
       expect.arrayContaining([
         "client tenant TB accepted for the TA hat",
         "client tenant TC (no membership) accepted",

@@ -384,7 +384,7 @@ describe("the launch steps of the platform need the shared operator check", () =
       confirmed.mockResolvedValue(false);
       const response = await post(body);
       expect(response.status).toBe(403);
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         error: NOT_AN_OPERATOR,
         requestId: "request",
       });
@@ -474,7 +474,9 @@ describe("the launch steps of the platform need the shared operator check", () =
     });
     const response = await post(steps[0]![1]);
     expect(response.status).toBe(401);
-    expect(await response.json()).toMatchObject({ code: "SESSION_EXPIRED" });
+    await expect(response.json()).resolves.toMatchObject({
+      code: "SESSION_EXPIRED",
+    });
   });
 
   it("refuses a tenant administrator a manifest and emergency off (ADR-0241)", async () => {
@@ -491,7 +493,7 @@ describe("the launch steps of the platform need the shared operator check", () =
     ]) {
       const refused = await post(body);
       expect(refused.status).toBe(403);
-      expect(await refused.json()).toEqual({
+      await expect(refused.json()).resolves.toEqual({
         error: NOT_AN_OPERATOR,
         requestId: "request",
       });

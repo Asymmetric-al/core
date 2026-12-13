@@ -93,12 +93,12 @@ describe("integrated catalog Core contracts", () => {
   });
 
   it("keeps design-pack recipes within the existing UI owners", async () => {
-    expect(await read("better-ui", "icons.md")).not.toContain(
+    await expect(read("better-ui", "icons.md")).resolves.not.toContain(
       "text-zinc-500 hover:text-zinc-900 aria-pressed:text-blue-600",
     );
-    expect(
-      await read("emil-design-engineering", "component-design.md"),
-    ).toContain("nativeButton={false}");
+    await expect(
+      read("emil-design-engineering", "component-design.md"),
+    ).resolves.toContain("nativeButton={false}");
     const discovery = (await read("improve-animations")).split("---")[1];
     expect(discovery).toContain("prioritized audit");
   });
@@ -227,14 +227,14 @@ describe("integrated catalog Core contracts", () => {
   });
 
   it("keeps motion recipes and picker recommendations within Core's installed contracts", async () => {
-    expect(await read("animate", "RECIPES.md")).not.toContain(
+    await expect(read("animate", "RECIPES.md")).resolves.not.toContain(
       "var(--ease-out)",
     );
     const picker = await read("pick-ui-library");
     expect(picker).not.toContain("https://zustand.docs.pmnd.rs");
     expect(picker).toContain("`@asym/ui` `Command`");
     expect(picker).toContain("`@asym/ui`\n   `InputOTP`");
-    expect(await read("ask-sonner", "API.md")).not.toContain(
+    await expect(read("ask-sonner", "API.md")).resolves.not.toContain(
       "toast.getActiveToasts()",
     );
   });

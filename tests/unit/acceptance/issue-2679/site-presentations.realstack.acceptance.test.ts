@@ -484,7 +484,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(rows).toEqual([{ tenant: a!.tenant }]);
-      expect(await presentationsOf([site.id])).toEqual([]);
+      await expect(presentationsOf([site.id])).resolves.toEqual([]);
       const scope = { tenants: [a!.tenant], sites: [a!.site, site.id] };
       await sweepInProcess(scoped(scope));
       expect(
@@ -515,8 +515,8 @@ describe.skipIf(!ADMIN_URL)(
           actingTenantId: a!.tenant,
         }),
       ).rejects.toMatchObject({ reason: "other-organization" });
-      expect(await presentationCount()).toBe(before);
-      expect(await presentationsOf([a!.site, b!.site])).toEqual([]);
+      await expect(presentationCount()).resolves.toBe(before);
+      await expect(presentationsOf([a!.site, b!.site])).resolves.toEqual([]);
     });
 
     it("provisioning commits and the step does not run; the same request re-run answers created false with no Site; the sweep finds the default Site and writes one presentation; a second sweep writes nothing", async () => {
@@ -586,7 +586,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(defaults).toHaveLength(1);
       const site = defaults[0].id as string;
       made.sites.push(site);
-      expect(await presentationsOf([site])).toEqual([]);
+      await expect(presentationsOf([site])).resolves.toEqual([]);
       const again = await provision();
       expect(again).toEqual({ tenant_id: first.tenant_id, created: false });
       const scope = { tenants: [first.tenant_id], sites: [site] };
@@ -601,7 +601,7 @@ describe.skipIf(!ADMIN_URL)(
       const second = await sweepInProcess(scoped(scope));
       expect(second.judged.missing).toEqual([]);
       expect(second.handled).toBe(0);
-      expect(await presentationsOf([site])).toEqual(once);
+      await expect(presentationsOf([site])).resolves.toEqual(once);
     });
 
     it("two sessions run the step for one Site at once: one row, and both answer it", async () => {
@@ -622,7 +622,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(String(one.id)).toBe(a!.site);
       expect(String(two.id)).toBe(a!.site);
-      expect(await presentationsOf([a!.site])).toHaveLength(1);
+      await expect(presentationsOf([a!.site])).resolves.toHaveLength(1);
     });
 
     it("a planted presentation under another tenant for a Site, and one with no Site: the release's check refuses naming each; the step refuses the first and changes nothing", async () => {
@@ -664,7 +664,9 @@ describe.skipIf(!ADMIN_URL)(
           readSite: coreReader(),
         }),
       ).rejects.toMatchObject({ reason: "presentation-elsewhere" });
-      expect(await presentationsOf([a!.site, b!.site, loose])).toEqual(before);
+      await expect(presentationsOf([a!.site, b!.site, loose])).resolves.toEqual(
+        before,
+      );
     });
 
     it("the release's sweep, in its own process as cms_runtime, gives three organizations' Sites one presentation each, and a second sweep writes nothing", async () => {
@@ -689,7 +691,7 @@ describe.skipIf(!ADMIN_URL)(
           log: () => undefined,
         }),
       ).toEqual({ handed: 0 });
-      expect(await presentationsOf(sites)).toEqual(once);
+      await expect(presentationsOf(sites)).resolves.toEqual(once);
     });
 
     it("where one Site has its presentation, the sweep makes only the others and leaves that one as it was", async () => {
@@ -705,10 +707,10 @@ describe.skipIf(!ADMIN_URL)(
       expect(swept.judged.missing.map((site) => site.id).sort()).toEqual(
         [orgs[1]!.site, orgs[2]!.site].sort(),
       );
-      expect(await presentationsOf([orgs[0]!.site])).toEqual(kept);
-      expect(await presentationsOf(orgs.map((org) => org.site))).toHaveLength(
-        3,
-      );
+      await expect(presentationsOf([orgs[0]!.site])).resolves.toEqual(kept);
+      await expect(
+        presentationsOf(orgs.map((org) => org.site)),
+      ).resolves.toHaveLength(3);
     });
 
     it("a sweep stopped after one write and run again writes the rest, with no duplicate", async () => {
@@ -752,9 +754,9 @@ describe.skipIf(!ADMIN_URL)(
           log: () => undefined,
         }),
       ).rejects.toThrow(/stopped/);
-      expect(await presentationsOf(orgs.map((org) => org.site))).toHaveLength(
-        1,
-      );
+      await expect(
+        presentationsOf(orgs.map((org) => org.site)),
+      ).resolves.toHaveLength(1);
       const rerun = await sweepInProcess(scoped(scopeOf(orgs)));
       expect(rerun.handled).toBe(2);
       const all = await presentationsOf(orgs.map((org) => org.site));

@@ -275,9 +275,9 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(first).toEqual({ rows: [{ granted: id }], error: null });
           expect(again).toEqual({ rows: [{ granted: id }], error: null });
-          expect(await grants([id])).toBe(1);
-          expect(await decisions()).toBe(1);
-          expect(await audits()).toBe(1);
+          await expect(grants([id])).resolves.toBe(1);
+          await expect(decisions()).resolves.toBe(1);
+          await expect(audits()).resolves.toBe(1);
         }));
 
       it("applies two identities as two grants, with two decisions and two audit records", () =>
@@ -288,9 +288,9 @@ describe.skipIf(!ADMIN_URL)(
             expect((await grant(id)).error).toBeNull();
           }
 
-          expect(await grants(ids)).toBe(2);
-          expect(await decisions()).toBe(2);
-          expect(await audits()).toBe(2);
+          await expect(grants(ids)).resolves.toBe(2);
+          await expect(decisions()).resolves.toBe(2);
+          await expect(audits()).resolves.toBe(2);
         }));
 
       it("applies one identity two sessions send at once once: the second waits for the first, then answers its identity; every committed row is removed afterwards, even after a failed setup", async () => {
@@ -364,9 +364,9 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(firstAnswer.rows).toEqual([{ granted: id }]);
           expect((await secondAnswer).rows).toEqual([{ granted: id }]);
-          expect(await grants([id])).toBe(1);
-          expect(await decisions(tenant)).toBe(1);
-          expect(await audits(tenant)).toBe(1);
+          await expect(grants([id])).resolves.toBe(1);
+          await expect(decisions(tenant)).resolves.toBe(1);
+          await expect(audits(tenant)).resolves.toBe(1);
         } finally {
           await Promise.all(sessions.map((session) => session.end()));
           await removeCommitted(db, {
@@ -375,18 +375,15 @@ describe.skipIf(!ADMIN_URL)(
           });
         }
 
-        expect(await grants([id])).toBe(0);
-        expect(
-          await count(
-            "select count(*) from auth.users where id = any($1::uuid[])",
-            [[actor, granter]],
-          ),
-        ).toBe(0);
-        expect(
-          await count("select count(*) from public.tenants where id = $1", [
-            tenant,
+        await expect(grants([id])).resolves.toBe(0);
+        await expect(
+          count("select count(*) from auth.users where id = any($1::uuid[])", [
+            [actor, granter],
           ]),
-        ).toBe(0);
+        ).resolves.toBe(0);
+        await expect(
+          count("select count(*) from public.tenants where id = $1", [tenant]),
+        ).resolves.toBe(0);
       });
 
       it.each([
@@ -404,11 +401,11 @@ describe.skipIf(!ADMIN_URL)(
             expect((await grant(id, contents)).error).toMatch(
               /eve_budget_override_identity_reused/,
             );
-            expect(await grants([id])).toBe(1);
-            expect(await decisions()).toBe(1);
-            expect(await audits()).toBe(1);
-            expect(await decisions(TB)).toBe(0);
-            expect(await audits(TB)).toBe(0);
+            await expect(grants([id])).resolves.toBe(1);
+            await expect(decisions()).resolves.toBe(1);
+            await expect(audits()).resolves.toBe(1);
+            await expect(decisions(TB)).resolves.toBe(0);
+            await expect(audits(TB)).resolves.toBe(0);
           }),
       );
     });
@@ -481,8 +478,8 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(first).toEqual({ rows: [{ granted: id }], error: null });
           expect(again).toEqual({ rows: [{ granted: id }], error: null });
-          expect(await grants([id])).toBe(1);
-          expect(await audits()).toBe(1);
+          await expect(grants([id])).resolves.toBe(1);
+          await expect(audits()).resolves.toBe(1);
         }));
 
       it("returns a previously accepted grant during emergency off and audits a new identity as blocked", () =>
@@ -490,7 +487,7 @@ describe.skipIf(!ADMIN_URL)(
           const policy = await activePolicy();
           const accepted = randomUUID();
           const blocked = randomUUID();
-          expect(await grant(accepted, policy)).toEqual({
+          await expect(grant(accepted, policy)).resolves.toEqual({
             rows: [{ granted: accepted }],
             error: null,
           });
@@ -501,7 +498,7 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rowCount,
           ).toBe(1);
-          expect(await grant(accepted, policy)).toEqual({
+          await expect(grant(accepted, policy)).resolves.toEqual({
             rows: [{ granted: accepted }],
             error: null,
           });
@@ -512,15 +509,15 @@ describe.skipIf(!ADMIN_URL)(
               [TA, people.actor],
             );
 
-          expect(await blockedAudits()).toBe(0);
-          expect(await grant(blocked, policy)).toEqual({
+          await expect(blockedAudits()).resolves.toBe(0);
+          await expect(grant(blocked, policy)).resolves.toEqual({
             rows: [{ granted: null }],
             error: null,
           });
-          expect(await grants([accepted])).toBe(1);
-          expect(await grants([blocked])).toBe(0);
-          expect(await blockedAudits()).toBe(1);
-          expect(await audits()).toBe(1);
+          await expect(grants([accepted])).resolves.toBe(1);
+          await expect(grants([blocked])).resolves.toBe(0);
+          await expect(blockedAudits()).resolves.toBe(1);
+          await expect(audits()).resolves.toBe(1);
         }));
 
       it("applies one identity a platform operator sends twice, with no organization, once, and answers both with it", () =>
@@ -532,8 +529,8 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(first).toEqual({ rows: [{ granted: id }], error: null });
           expect(again).toEqual({ rows: [{ granted: id }], error: null });
-          expect(await grants([id])).toBe(1);
-          expect(await audits()).toBe(1);
+          await expect(grants([id])).resolves.toBe(1);
+          await expect(audits()).resolves.toBe(1);
         }));
 
       it("applies two identities as two allowances, with two audit records", () =>
@@ -545,8 +542,8 @@ describe.skipIf(!ADMIN_URL)(
             expect((await grant(id, policyId)).error).toBeNull();
           }
 
-          expect(await grants(ids)).toBe(2);
-          expect(await audits()).toBe(2);
+          await expect(grants(ids)).resolves.toBe(2);
+          await expect(audits()).resolves.toBe(2);
         }));
 
       it.each([
@@ -565,8 +562,8 @@ describe.skipIf(!ADMIN_URL)(
             expect((await grant(id, policyId, contents)).error).toMatch(
               /eve_model_budget_override_identity_reused/,
             );
-            expect(await grants([id])).toBe(1);
-            expect(await audits()).toBe(1);
+            await expect(grants([id])).resolves.toBe(1);
+            await expect(audits()).resolves.toBe(1);
           }),
       );
 
@@ -638,12 +635,12 @@ describe.skipIf(!ADMIN_URL)(
           await first.query("begin");
           const firstAnswer = await send(first);
           const secondAnswer = send(second);
-          expect(await waitingOn(secondPid)).toEqual(["advisory"]);
+          await expect(waitingOn(secondPid)).resolves.toEqual(["advisory"]);
           await first.query("commit");
 
           expect(firstAnswer.rows).toEqual([{ granted: id }]);
           expect((await secondAnswer).rows).toEqual([{ granted: id }]);
-          expect(await grants([id])).toBe(1);
+          await expect(grants([id])).resolves.toBe(1);
         } finally {
           await Promise.all(sessions.map((session) => session.end()));
           await removeCommitted(db, {
@@ -654,13 +651,13 @@ describe.skipIf(!ADMIN_URL)(
           });
         }
 
-        expect(await grants([id])).toBe(0);
-        expect(
-          await count(
+        await expect(grants([id])).resolves.toBe(0);
+        await expect(
+          count(
             "select count(*) from public.eve_model_policies where id = $1",
             [policy],
           ),
-        ).toBe(0);
+        ).resolves.toBe(0);
       });
     });
   },

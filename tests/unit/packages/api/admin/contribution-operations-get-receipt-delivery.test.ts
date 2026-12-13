@@ -432,7 +432,9 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
         staffRole: "communications",
       })),
     });
-    expect(await contributionOf({ receiptStatus: "pending" })).toMatchObject({
+    await expect(
+      contributionOf({ receiptStatus: "pending" }),
+    ).resolves.toMatchObject({
       receiptAttempt: null,
     });
   });
@@ -692,7 +694,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     expect(command.send).not.toHaveBeenCalled();
     const response = await send(replayFixture.key);
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       result: { idempotentReplay: true, auditEventId: "original-audit" },
     });
     expect(command.authorize).not.toHaveBeenCalled();
@@ -770,7 +772,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     );
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       result: { idempotentReplay: true, auditEventId: "original-audit" },
     });
     expect(replayFixture.auditFilters.at(-1)).toEqual({
@@ -843,7 +845,9 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
         staffRole: "communications",
       })),
     });
-    expect(await contributionOf({ receiptStatus: "sent" })).toMatchObject({
+    await expect(
+      contributionOf({ receiptStatus: "sent" }),
+    ).resolves.toMatchObject({
       receiptAttempt: null,
     });
   });
@@ -947,7 +951,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
   ])(
     "GET returns null receiptDelivery for every receipt status after snapshot retirement: %o",
     async (input) => {
-      expect(await receiptDeliveryOf(input)).toBeNull();
+      await expect(receiptDeliveryOf(input)).resolves.toBeNull();
     },
   );
 
@@ -966,7 +970,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
         viewerCanDecide,
       ]);
 
-    expect(await decidable()).toEqual([
+    await expect(decidable()).resolves.toEqual([
       ["request-own", false],
       ["request-other", false],
     ]);
@@ -988,7 +992,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       profileId: "profile-1",
       isAuthenticated: true,
     });
-    expect(await decidable()).toEqual([
+    await expect(decidable()).resolves.toEqual([
       ["request-own", false],
       ["request-other", true],
     ]);

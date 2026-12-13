@@ -184,14 +184,14 @@ describe.skipIf(!ADMIN_URL)(
       expect(http.calls).toEqual([]);
 
       for (const id of [low, critical, lapsing]) {
-        expect(await laneRow(db, id)).toMatchObject({
+        await expect(laneRow(db, id)).resolves.toMatchObject({
           status: "pending",
           attempt_count: 0,
           lease_token: null,
           provider_response_class: "budget_exhausted",
         });
-        expect(await waitsForWindow(id)).toBe(true);
-        expect(await laneAttempts(db, id)).toEqual([]);
+        await expect(waitsForWindow(id)).resolves.toBe(true);
+        await expect(laneAttempts(db, id)).resolves.toEqual([]);
       }
 
       await db.query(
@@ -209,21 +209,21 @@ describe.skipIf(!ADMIN_URL)(
       await runEveNotificationSweep();
 
       expect(http.calls).toEqual([`${WEBHOOK}?wait=true`]);
-      expect(await laneRow(db, critical)).toMatchObject({
+      await expect(laneRow(db, critical)).resolves.toMatchObject({
         status: "delivered",
         attempt_count: 1,
       });
-      expect(await laneRow(db, low)).toMatchObject({
+      await expect(laneRow(db, low)).resolves.toMatchObject({
         status: "pending",
         attempt_count: 0,
         provider_response_class: "budget_exhausted",
       });
-      expect(await waitsForWindow(low)).toBe(true);
-      expect(await laneRow(db, lapsing)).toMatchObject({
+      await expect(waitsForWindow(low)).resolves.toBe(true);
+      await expect(laneRow(db, lapsing)).resolves.toMatchObject({
         status: "pending",
         attempt_count: 0,
       });
-      expect(await laneAttempts(db, lapsing)).toEqual([]);
+      await expect(laneAttempts(db, lapsing)).resolves.toEqual([]);
     });
   },
 );

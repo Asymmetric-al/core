@@ -285,7 +285,9 @@ describe("a refused scope, answered by hand", () => {
       expect(response.headers.get("x-asym-scope-refused")).toBe(
         "not_owned_or_inactive",
       );
-      expect(await response.json()).toMatchObject({ error: "Unauthorized" });
+      await expect(response.json()).resolves.toMatchObject({
+        error: "Unauthorized",
+      });
     },
   );
 

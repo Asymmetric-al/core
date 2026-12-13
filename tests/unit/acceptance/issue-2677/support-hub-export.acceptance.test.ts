@@ -407,7 +407,9 @@ describe("AL-2677 WP4b PR 2: governed Support Hub report export", () => {
     expect(auditFail.status).toBe(500);
     expect(auditFail.headers.get("content-type")).not.toContain("csv");
     expect(auditFail.headers.get("content-disposition")).toBeNull();
-    expect(await auditFail.text()).not.toContain("audit table unavailable");
+    await expect(auditFail.text()).resolves.not.toContain(
+      "audit table unavailable",
+    );
     expect(captureError).toHaveBeenCalled();
   });
 

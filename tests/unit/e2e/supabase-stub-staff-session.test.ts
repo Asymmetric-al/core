@@ -194,9 +194,15 @@ describe("the Supabase stub answers the staff session check as the database does
       },
     };
 
-    expect(await checkStaffSession(session.access_token, null)).toEqual(active);
-    expect(await checkStaffSession(session.access_token, DEMO)).toEqual(active);
-    expect(await checkStaffSession(session.access_token, FOREIGN)).toEqual({
+    await expect(
+      checkStaffSession(session.access_token, null),
+    ).resolves.toEqual(active);
+    await expect(
+      checkStaffSession(session.access_token, DEMO),
+    ).resolves.toEqual(active);
+    await expect(
+      checkStaffSession(session.access_token, FOREIGN),
+    ).resolves.toEqual({
       status: 200,
       body: { state: "forbidden" },
     });
@@ -208,11 +214,15 @@ describe("the Supabase stub answers the staff session check as the database does
       password: "any",
     });
 
-    expect(await checkStaffSession(session.access_token, null)).toEqual({
+    await expect(
+      checkStaffSession(session.access_token, null),
+    ).resolves.toEqual({
       status: 200,
       body: { state: "unrestricted" },
     });
-    expect(await checkStaffSession(session.access_token, DEMO)).toEqual({
+    await expect(
+      checkStaffSession(session.access_token, DEMO),
+    ).resolves.toEqual({
       status: 200,
       body: { state: "forbidden" },
     });
@@ -226,7 +236,7 @@ describe("the Supabase stub answers the staff session check as the database does
       role: "authenticated",
     });
 
-    expect(await checkStaffSession(bare, null)).toEqual({
+    await expect(checkStaffSession(bare, null)).resolves.toEqual({
       status: 200,
       body: { state: "expired" },
     });
@@ -243,7 +253,7 @@ describe("the Supabase stub answers the staff session check as the database does
       await helpers.signInAs(signedIn.page, "admin", "twoTenants", base);
       const minted = signedIn.session().access_token;
       expect(claimsOf(minted).session_id).toMatch(UUID);
-      expect(await checkStaffSession(minted, null)).toEqual({
+      await expect(checkStaffSession(minted, null)).resolves.toEqual({
         status: 200,
         body: {
           state: "active",
@@ -282,7 +292,7 @@ describe("the stub keeps each staff session's last activity, on a clock of its o
 
   beforeEach(async () => {
     expect((await control("/__stub/reset")).status).toBe(200);
-    expect(await control("/__stub/clock", { at: at(0) })).toEqual({
+    await expect(control("/__stub/clock", { at: at(0) })).resolves.toEqual({
       status: 200,
       body: { now: at(0) },
     });

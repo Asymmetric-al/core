@@ -77,23 +77,23 @@ describe("the dev servers Playwright starts", () => {
   }
 
   it("starts the donor and Mission Control by default", async () => {
-    expect(await surfaces({ PLAYWRIGHT_INCLUDE_ADMIN: "1" })).toEqual([
+    await expect(surfaces({ PLAYWRIGHT_INCLUDE_ADMIN: "1" })).resolves.toEqual([
       "donor",
       "admin",
     ]);
   });
 
   it("leaves the donor out when PLAYWRIGHT_INCLUDE_DONOR is 0", async () => {
-    expect(
-      await surfaces({
+    await expect(
+      surfaces({
         PLAYWRIGHT_INCLUDE_ADMIN: "1",
         PLAYWRIGHT_INCLUDE_DONOR: "0",
       }),
-    ).toEqual(["admin"]);
+    ).resolves.toEqual(["admin"]);
   });
 
   it("starts the donor alone when Mission Control is left out", async () => {
-    expect(await surfaces({ PLAYWRIGHT_INCLUDE_ADMIN: "0" })).toEqual([
+    await expect(surfaces({ PLAYWRIGHT_INCLUDE_ADMIN: "0" })).resolves.toEqual([
       "donor",
     ]);
   });

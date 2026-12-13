@@ -169,9 +169,11 @@ describe.skipIf(!ADMIN_URL)(
         expect(JSON.stringify(rows)).not.toContain("INTERNAL CARE NOTE");
 
         const readyHost = await readyOnlyHost(db, fx.A);
-        expect(await publicOrgFunds(readyHost)).toEqual([]);
-        expect(await publicOrgFunds("unknown.give.example.test")).toEqual([]);
-        expect(await publicOrgFunds(hostsB.site)).toHaveLength(1);
+        await expect(publicOrgFunds(readyHost)).resolves.toEqual([]);
+        await expect(
+          publicOrgFunds("unknown.give.example.test"),
+        ).resolves.toEqual([]);
+        await expect(publicOrgFunds(hostsB.site)).resolves.toHaveLength(1);
 
         await role(db, null);
 
@@ -252,20 +254,18 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
-        expect(
-          await configRead(db, hostsA.site, [{ fund: listed.id as string }]),
-        ).toEqual([
+        await expect(
+          configRead(db, hostsA.site, [{ fund: listed.id as string }]),
+        ).resolves.toEqual([
           {
             connected_account_id: fx.A.account,
             way_back_host: null,
             recipient_name: "Ministry General Fund",
           },
         ]);
-        expect(
-          await configRead(db, hostsA.site, [
-            { fund: directOnly.id as string },
-          ]),
-        ).toEqual([
+        await expect(
+          configRead(db, hostsA.site, [{ fund: directOnly.id as string }]),
+        ).resolves.toEqual([
           {
             connected_account_id: fx.A.account,
             way_back_host: null,
@@ -282,7 +282,9 @@ describe.skipIf(!ADMIN_URL)(
           [{ fund: randomUUID() }],
           [{ fund: listed.id as string }, { fund: bindingless.id as string }],
         ]) {
-          expect(await configRead(db, hostsA.site, targets)).toEqual([]);
+          await expect(configRead(db, hostsA.site, targets)).resolves.toEqual(
+            [],
+          );
         }
 
         const noTarget = await begin(db, { host: hostsA.site, lines: [] });
@@ -758,34 +760,36 @@ describe.skipIf(!ADMIN_URL)(
           }
         };
 
-        expect(await checkRepeat(listed.id as string)).toEqual({
+        await expect(checkRepeat(listed.id as string)).resolves.toEqual({
           ok: true,
           r: { state: "clear" },
         });
-        expect(await checkRepeat(directOnly.id as string)).toEqual({
+        await expect(checkRepeat(directOnly.id as string)).resolves.toEqual({
           ok: true,
           r: { state: "clear" },
         });
-        expect(await checkRepeat(hidden.id as string)).toEqual({
+        await expect(checkRepeat(hidden.id as string)).resolves.toEqual({
           ok: false,
           code: "22023",
           message: "target_not_found",
         });
-        expect(await checkRepeat(closed.id as string)).toEqual({
+        await expect(checkRepeat(closed.id as string)).resolves.toEqual({
           ok: false,
           code: "22023",
           message: "target_not_found",
         });
-        expect(await checkRepeat(feeA)).toEqual({
+        await expect(checkRepeat(feeA)).resolves.toEqual({
           ok: false,
           code: "22023",
           message: "target_not_found",
         });
-        expect(await checkRepeat(listed.id as string, [feeA])).toEqual({
-          ok: false,
-          code: "22023",
-          message: "reserved_fund_line",
-        });
+        await expect(checkRepeat(listed.id as string, [feeA])).resolves.toEqual(
+          {
+            ok: false,
+            code: "22023",
+            message: "reserved_fund_line",
+          },
+        );
       }));
 
     it("R5: list_public_organization_funds orders by public name and id only, ignoring internal shortcut_rank pin order", () =>

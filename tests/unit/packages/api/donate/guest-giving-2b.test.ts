@@ -179,7 +179,9 @@ describe("AL-2681 PR 2b item zero 4: the handed-off source Site reaches the inta
     );
 
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: "source_site_not_admitted" });
+    await expect(res.json()).resolves.toEqual({
+      error: "source_site_not_admitted",
+    });
     expect(beginArgs(s.calls)).toMatchObject({
       p_site_id: SITE,
       p_entry_surface: "website",
@@ -229,7 +231,7 @@ describe("AL-2681 PR 2b item zero 6: the limit of gift attempts", () => {
     const res = await s.handler(post("/api/donate", giftBody()));
     expect(res.status).toBe(429);
     expect(res.headers.get("retry-after")).toBe("37");
-    expect(await res.json()).toEqual({
+    await expect(res.json()).resolves.toEqual({
       error: "too_many_requests",
       retryAfterSeconds: 37,
       bucket: "person",
@@ -247,7 +249,9 @@ describe("AL-2681 PR 2b item zero 6: the limit of gift attempts", () => {
 
     const refused = await host.handler(post("/api/donate", giftBody()));
     expect(refused.status).toBe(503);
-    expect(await refused.json()).toEqual({ error: "giving_unavailable" });
+    await expect(refused.json()).resolves.toEqual({
+      error: "giving_unavailable",
+    });
 
     const broken = intake({
       attempt: { data: null, error: { message: "rpc_failed" } },
@@ -255,7 +259,7 @@ describe("AL-2681 PR 2b item zero 6: the limit of gift attempts", () => {
 
     const failed = await broken.handler(post("/api/donate", giftBody()));
     expect(failed.status).toBe(503);
-    expect(await failed.json()).toEqual({
+    await expect(failed.json()).resolves.toEqual({
       error: "payment_not_started",
       retry: true,
     });
@@ -297,7 +301,7 @@ describe("AL-2681 PR 2b item zero 5: the config read says which surface asks, an
       post("/api/checkout/config", { targets: [{ fundId: FUND }] }),
     );
 
-    expect(await res.json()).toEqual({
+    await expect(res.json()).resolves.toEqual({
       publishableKey: "pk_test_51abc",
       connectedAccountId: "acct_alpha1",
       wayBackHost: null,
@@ -336,7 +340,7 @@ describe("AL-2681 PR 2b item zero 5: the config read says which surface asks, an
       ),
     );
 
-    expect(await res.json()).toMatchObject({
+    await expect(res.json()).resolves.toMatchObject({
       wayBackHost: "site.give.example.test",
     });
     expect(s.rpc).toHaveBeenCalledWith(
@@ -387,15 +391,15 @@ describe("AL-2681 PR 2b, issue 2857 item 37: a wrong server secret is the server
           ),
       );
 
-      expect(
-        await verifyGuestChallenge({
+      await expect(
+        verifyGuestChallenge({
           token: "token-1",
           remoteIp: "198.51.100.4",
           secret: "1x0000000000000000000000000000000AA",
           expectedHost: "give.example.org",
           fetchImpl,
         }),
-      ).toEqual({ ok: false, reason: "unavailable" });
+      ).resolves.toEqual({ ok: false, reason: "unavailable" });
     },
   );
 });
@@ -416,7 +420,7 @@ describe("AL-2681 PR 2b: amount_out_of_range carries the bounds the command stat
 
     const res = await s.handler(post("/api/donate", giftBody()));
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({
+    await expect(res.json()).resolves.toEqual({
       error: "amount_out_of_range",
       minCents: 50,
       maxCents: 99_999_999,

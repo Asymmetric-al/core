@@ -106,7 +106,7 @@ it("returns host_remapped when mint returns 42501 for a live unminted invitation
   });
 
   admin.mockReturnValue({ client: { rpc }, error: null });
-  expect(await mintDispatchedInvitation(ref, 1)).toEqual({
+  await expect(mintDispatchedInvitation(ref, 1)).resolves.toEqual({
     outcome: "host_remapped",
   });
   expect(rpc).toHaveBeenCalledWith("read_member_invitation_dispatch", {
@@ -151,7 +151,7 @@ it.each([
   });
 
   admin.mockReturnValue({ client: { rpc }, error: null });
-  expect(await mintDispatchedInvitation(ref, 1)).toBeNull();
+  await expect(mintDispatchedInvitation(ref, 1)).resolves.toBeNull();
 });
 
 it("throws AuthMailStoreUnavailableError when rereading after a 42501 mint refusal fails", async () => {
@@ -234,7 +234,9 @@ it("recovers and mints when a live unminted invitation remaps A -> B -> A betwee
   });
 
   admin.mockReturnValue({ client: { rpc }, error: null });
-  expect(await mintDispatchedInvitation(ref, 1)).toEqual(mintedPayload);
+  await expect(mintDispatchedInvitation(ref, 1)).resolves.toEqual(
+    mintedPayload,
+  );
   expect(mintCalls).toBe(2);
 });
 
@@ -275,7 +277,7 @@ it("returns host_remapped when a flapping host remaps A -> B -> A -> B across th
   });
 
   admin.mockReturnValue({ client: { rpc }, error: null });
-  expect(await mintDispatchedInvitation(ref, 1)).toEqual({
+  await expect(mintDispatchedInvitation(ref, 1)).resolves.toEqual({
     outcome: "host_remapped",
   });
   expect(readCalls).toBe(2);

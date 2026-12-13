@@ -213,7 +213,7 @@ describe("a change of signed-in person", () => {
 
     expect(fetchMock).not.toHaveBeenCalled();
     await expectRefusedInBrowser(response!);
-    expect(await response!.json()).toEqual({ error: "Unauthorized" });
+    await expect(response!.json()).resolves.toEqual({ error: "Unauthorized" });
     expect(mod.getDocumentScope()).toBeNull();
     expect(
       screen.queryByText("care rows of the first organization"),

@@ -163,11 +163,11 @@ it("asks before discarding a changed label from settings", async () => {
     target: { value: "Unfinished" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(
-    await screen.findByRole("alertdialog", {
+  await expect(
+    screen.findByRole("alertdialog", {
       name: "Discard unsaved changes?",
     }),
-  ).toBeTruthy();
+  ).resolves.toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
   expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe(
     "Unfinished",

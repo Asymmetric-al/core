@@ -174,7 +174,9 @@ describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
     await db.connect();
 
     try {
-      expect(await singlyGuardedCommandNames(db)).toEqual(GUARDED_COMMANDS);
+      await expect(singlyGuardedCommandNames(db)).resolves.toEqual(
+        GUARDED_COMMANDS,
+      );
     } finally {
       await db.end();
     }
@@ -190,7 +192,9 @@ describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
       await db.query(
         "CREATE FUNCTION tenant_guard.create_site() RETURNS boolean LANGUAGE sql AS 'SELECT false'",
       );
-      expect(await singlyGuardedCommandNames(db)).not.toContain("create_site");
+      await expect(singlyGuardedCommandNames(db)).resolves.not.toContain(
+        "create_site",
+      );
     } finally {
       await db.query("ROLLBACK");
       await db.end();

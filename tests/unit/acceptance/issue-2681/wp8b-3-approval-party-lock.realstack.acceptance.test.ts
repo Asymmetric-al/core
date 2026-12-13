@@ -188,12 +188,12 @@ describe.skipIf(!ADMIN_URL)(
         const restrictor = await pidOf(r);
         await r.query("BEGIN");
         const restricted = restrictIn(r, first.party);
-        expect(await blockedBy(db, restrictor)).toBe(true);
+        await expect(blockedBy(db, restrictor)).resolves.toBe(true);
         await a.query("COMMIT");
         expect((await restricted).ok).toBe(true);
         await r.query("COMMIT");
 
-        expect(await labelsOf(first.gift)).toEqual([
+        await expect(labelsOf(first.gift)).resolves.toEqual([
           { missionary_id: first.worker, label: LEGAL },
         ]);
       }));
@@ -206,13 +206,13 @@ describe.skipIf(!ADMIN_URL)(
         const approver = await pidOf(a);
         await a.query("BEGIN");
         const approved = approveIn(a, second.gift);
-        expect(await blockedBy(db, approver)).toBe(true);
+        await expect(blockedBy(db, approver)).resolves.toBe(true);
         await r.query("COMMIT");
         const stale = await approved;
         expect(stale).toMatchObject({ ok: false, code: "40001" });
         expect(stale.message).toContain("staged_gift_stale_revision");
         await a.query("ROLLBACK");
-        expect(await labelsOf(second.gift)).toEqual([]);
+        await expect(labelsOf(second.gift)).resolves.toEqual([]);
 
         await role(db, null);
 
@@ -244,7 +244,7 @@ describe.skipIf(!ADMIN_URL)(
         });
         await a.query("COMMIT");
 
-        expect(await labelsOf(second.gift)).toEqual([
+        await expect(labelsOf(second.gift)).resolves.toEqual([
           { missionary_id: second.worker, label: ALIAS },
         ]);
       }));
@@ -389,7 +389,7 @@ describe.skipIf(!ADMIN_URL)(
         const restrictPid = await pidOf(r);
         await r.query("BEGIN");
         const pendingRestrict = restrictIn(r, w3.party);
-        expect(await blockedBy(db, restrictPid)).toBe(true);
+        await expect(blockedBy(db, restrictPid)).resolves.toBe(true);
         await a.query("COMMIT");
         expect((await pendingRestrict).ok).toBe(true);
         await r.query("COMMIT");
@@ -427,7 +427,7 @@ describe.skipIf(!ADMIN_URL)(
         });
         await a.query("COMMIT");
 
-        expect(await labelsOf(giftId)).toEqual([
+        await expect(labelsOf(giftId)).resolves.toEqual([
           { missionary_id: w1.worker, label: ALIAS },
           { missionary_id: w2.worker, label: ALIAS },
         ]);

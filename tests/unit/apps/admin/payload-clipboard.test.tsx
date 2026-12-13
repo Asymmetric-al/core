@@ -106,7 +106,7 @@ describe("Payload's copy-and-paste store never passes from one person to the nex
     render(<PayloadClipboardGuard />);
     localStorage.setItem(PAYLOAD_CLIPBOARD_KEY, COPIED);
     const { redirect, result } = signOut();
-    expect(await result).toEqual({ ok: true, redirected: true });
+    await expect(result).resolves.toEqual({ ok: true, redirected: true });
     expect(localStorage.getItem(PAYLOAD_CLIPBOARD_KEY)).toBeNull();
     expect(redirect).toHaveBeenCalledWith("/login");
   });

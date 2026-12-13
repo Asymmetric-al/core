@@ -257,7 +257,7 @@ describe.skipIf(!ADMIN_URL)(
 
             expect(waited).toBe(true);
             expect(followed).toMatchObject({ ok: false, code: "23514" });
-            expect(await postedOf(gift.id)).toEqual([
+            await expect(postedOf(gift.id)).resolves.toEqual([
               expect.objectContaining({ posted_by_mode: "auto" }),
             ]);
           } else {
@@ -285,7 +285,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(answerOf(followed)).toMatchObject({
               outcome: "already_posted",
             });
-            expect(await postedOf(gift.id)).toEqual([
+            await expect(postedOf(gift.id)).resolves.toEqual([
               expect.objectContaining({ posted_by_mode: "human" }),
             ]);
           }
@@ -359,7 +359,7 @@ describe.skipIf(!ADMIN_URL)(
 
             expect(waited).toBe(true);
             expect(answerOf(followed)).toMatchObject({ outcome: "posted" });
-            expect(await postedOf(gift.id)).toEqual([
+            await expect(postedOf(gift.id)).resolves.toEqual([
               expect.objectContaining({
                 posted_by_mode: "auto",
                 donor_id: target,
@@ -434,8 +434,10 @@ describe.skipIf(!ADMIN_URL)(
 
             expect(result.waited).toBe(true);
             expect(result.followed.ok, result.followed.message).toBe(true);
-            expect(await holdReasons(gift.id)).toEqual(["restricted_worker"]);
-            expect(await postedOf(gift.id)).toEqual([]);
+            await expect(holdReasons(gift.id)).resolves.toEqual([
+              "restricted_worker",
+            ]);
+            await expect(postedOf(gift.id)).resolves.toEqual([]);
           }));
       }
     }
@@ -504,11 +506,13 @@ describe.skipIf(!ADMIN_URL)(
 
             if (first === "restrict") {
               expect(result.followed.ok).toBe(false);
-              expect(await holdReasons(gift.id)).toEqual(["restricted_worker"]);
-              expect(await postedOf(gift.id)).toEqual([]);
+              await expect(holdReasons(gift.id)).resolves.toEqual([
+                "restricted_worker",
+              ]);
+              await expect(postedOf(gift.id)).resolves.toEqual([]);
             } else {
               expect(result.followed.ok, result.followed.message).toBe(true);
-              expect(await postedOf(gift.id)).toHaveLength(1);
+              await expect(postedOf(gift.id)).resolves.toHaveLength(1);
               expect(
                 (
                   await db.query(
@@ -584,7 +588,7 @@ describe.skipIf(!ADMIN_URL)(
 
             expect(waited).toBe(true);
             expect(followed).toMatchObject({ ok: false, code: "23514" });
-            expect(await postedLines()).toEqual([
+            await expect(postedLines()).resolves.toEqual([
               { amount: 6000, missionary_id: null },
             ]);
           } else {
@@ -604,13 +608,13 @@ describe.skipIf(!ADMIN_URL)(
 
             expect(waited).toBe(true);
             expect(answerOf(followed)).toMatchObject({ outcome: "posted" });
-            expect(await postedLines()).toEqual([
+            await expect(postedLines()).resolves.toEqual([
               { amount: 3500, missionary_id: null },
               { amount: 2500, missionary_id: workerA },
             ]);
           }
 
-          expect(await postedOf(gift.id)).toHaveLength(1);
+          await expect(postedOf(gift.id)).resolves.toHaveLength(1);
         }));
     }
 
@@ -689,8 +693,10 @@ describe.skipIf(!ADMIN_URL)(
               outcome: "held",
               recorded: [],
             });
-            expect(await postedOf(gift.id)).toEqual([]);
-            expect(await holdReasons(gift.id)).toEqual(["restricted_worker"]);
+            await expect(postedOf(gift.id)).resolves.toEqual([]);
+            await expect(holdReasons(gift.id)).resolves.toEqual([
+              "restricted_worker",
+            ]);
           } else {
             const { waited, followed } = await race(
               s1,
@@ -710,10 +716,10 @@ describe.skipIf(!ADMIN_URL)(
 
             expect(waited).toBe(true);
             expect(followed.ok).toBe(true);
-            expect(await postedOf(gift.id)).toEqual([
+            await expect(postedOf(gift.id)).resolves.toEqual([
               expect.objectContaining({ posted_by_mode: "auto" }),
             ]);
-            expect(await holdReasons(gift.id)).toEqual([]);
+            await expect(holdReasons(gift.id)).resolves.toEqual([]);
           }
         }));
     }
@@ -784,8 +790,8 @@ describe.skipIf(!ADMIN_URL)(
               outcome: "waiting",
               waiting_on: "deferred_event",
             });
-            expect(await postedOf(gift.id)).toEqual([]);
-            expect(await holdReasons(gift.id)).toEqual([]);
+            await expect(postedOf(gift.id)).resolves.toEqual([]);
+            await expect(holdReasons(gift.id)).resolves.toEqual([]);
           } else {
             let claim: Awaited<ReturnType<typeof storeAndClaimRefund>>;
 
@@ -810,7 +816,7 @@ describe.skipIf(!ADMIN_URL)(
 
             expect(waited).toBe(true);
             expect(answerOf(followed)).toMatchObject({ outcome: "deferred" });
-            expect(await postedOf(gift.id)).toEqual([
+            await expect(postedOf(gift.id)).resolves.toEqual([
               expect.objectContaining({ posted_by_mode: "auto" }),
             ]);
           }
@@ -1064,7 +1070,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(answerOf(followed)).toMatchObject({
               outcome: "auto_posting_off",
             });
-            expect(await postedOf(gift.id)).toEqual([]);
+            await expect(postedOf(gift.id)).resolves.toEqual([]);
           } else {
             const { waited, followed } = await race(
               s1,
@@ -1090,7 +1096,7 @@ describe.skipIf(!ADMIN_URL)(
               auto_posting_enabled: false,
               auto_posting_version: 3,
             });
-            expect(await postedOf(gift.id)).toEqual([
+            await expect(postedOf(gift.id)).resolves.toEqual([
               expect.objectContaining({
                 posted_by_mode: "auto",
                 auto_posting_policy_version: 2,

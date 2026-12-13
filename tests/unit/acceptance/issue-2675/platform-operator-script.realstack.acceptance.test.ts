@@ -135,7 +135,7 @@ describe.skipIf(!ADMIN_URL)(
         user_id: a.id,
         changed: true,
       });
-      expect(await onList(a.id)).toEqual([
+      await expect(onList(a.id)).resolves.toEqual([
         {
           added_by: "Release owner",
           reason: "First operator for the WP2c proof",
@@ -154,13 +154,13 @@ describe.skipIf(!ADMIN_URL)(
         },
       ];
 
-      expect(await audits(a.id)).toEqual(added);
+      await expect(audits(a.id)).resolves.toEqual(added);
 
       const again = run(args);
       expect(again.status, again.stderr).toBe(0);
       expect(again.result).toMatchObject({ user_id: a.id, changed: false });
-      expect(await onList(a.id)).toHaveLength(1);
-      expect(await audits(a.id)).toEqual(added);
+      await expect(onList(a.id)).resolves.toHaveLength(1);
+      await expect(audits(a.id)).resolves.toEqual(added);
     });
 
     it("removes an operator by login id while another remains, with one audit row, and removes nothing the second time", async () => {
@@ -193,7 +193,7 @@ describe.skipIf(!ADMIN_URL)(
         user_id: a.id,
         changed: true,
       });
-      expect(await onList(a.id)).toEqual([]);
+      await expect(onList(a.id)).resolves.toEqual([]);
 
       const removed = (await audits(a.id)).filter(
         (row) => row.action === "platform_operator_removed",
@@ -211,8 +211,8 @@ describe.skipIf(!ADMIN_URL)(
       const again = run(args);
       expect(again.status, again.stderr).toBe(0);
       expect(again.result).toMatchObject({ user_id: a.id, changed: false });
-      expect(await audits(a.id)).toHaveLength(2);
-      expect(await onList(b.id)).toHaveLength(1);
+      await expect(audits(a.id)).resolves.toHaveLength(2);
+      await expect(onList(b.id)).resolves.toHaveLength(1);
     });
 
     it("lists the operators, and refuses a login that does not exist without writing", async () => {
@@ -243,8 +243,8 @@ describe.skipIf(!ADMIN_URL)(
       expect(out.stderr).toContain(
         "operators: no login matches the given user",
       );
-      expect(await onList(ghost)).toEqual([]);
-      expect(await audits(ghost)).toEqual([]);
+      await expect(onList(ghost)).resolves.toEqual([]);
+      await expect(audits(ghost)).resolves.toEqual([]);
     });
 
     /**

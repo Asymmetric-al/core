@@ -65,7 +65,7 @@ describe("AL-2681 part 2a fix round F4: the config read is anonymous", () => {
 
     const without = await POST(request());
     expect(withCookie.status).toBe(200);
-    expect(await withCookie.text()).toBe(await without.text());
+    await expect(withCookie.text()).resolves.toBe(await without.text());
     expect(withCookie.headers.get("set-cookie")).toBeNull();
     expect(doubles.cookieBound).not.toHaveBeenCalled();
     expect(doubles.anonymousRpc).toHaveBeenCalledWith(

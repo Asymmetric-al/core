@@ -180,7 +180,7 @@ describe("storage at the actual selector assignment boundary", () => {
       artifacts: "/artifacts/select-12",
     });
     release({ ok: true, code: "STORAGE_READY" });
-    expect(await running).toBe(EXIT);
+    await expect(running).resolves.toBe(EXIT);
     expect(state.put).toHaveBeenCalledOnce();
     expect(state.guard.mock.invocationCallOrder[0]).toBeLessThan(
       state.put.mock.invocationCallOrder[0],

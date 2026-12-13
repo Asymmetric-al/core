@@ -427,7 +427,9 @@ describe.skipIf(!ADMIN_URL)(
             ).rows,
           );
 
-        expect(await gifts("MORGAN", MORGAN, SECOND)).toEqual([SECOND_GIFT]);
+        await expect(gifts("MORGAN", MORGAN, SECOND)).resolves.toEqual([
+          SECOND_GIFT,
+        ]);
         const demo = await gifts("OWNER", OWNER, DEMO);
         expect(demo.length).toBeGreaterThan(0);
         expect(demo).not.toContain(SECOND_GIFT);

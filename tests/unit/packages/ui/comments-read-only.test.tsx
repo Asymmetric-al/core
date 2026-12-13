@@ -57,16 +57,16 @@ describe("comments that can only be read", () => {
       ]),
       false,
     );
-    expect(
-      await screen.findByText("Praying for the new classroom"),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("Praying for the new classroom"),
+    ).resolves.toBeTruthy();
     expect(screen.queryByRole("textbox", { name: "Comment text" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Send comment" })).toBeNull();
   });
 
   it("says plainly when there are no comments, without inviting one", async () => {
     show(transport(), false);
-    expect(await screen.findByText("No comments yet.")).toBeTruthy();
+    await expect(screen.findByText("No comments yet.")).resolves.toBeTruthy();
     expect(screen.queryByText(/Be the first/)).toBeNull();
   });
 });

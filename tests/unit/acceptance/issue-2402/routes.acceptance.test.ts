@@ -178,5 +178,5 @@ it.each([400, 403, 404, 409, 500])("13: retains HTTP %i", async (status) => {
   );
 
   expect(r.status).toBe(status);
-  expect(await r.json()).toHaveProperty("error");
+  await expect(r.json()).resolves.toHaveProperty("error");
 });

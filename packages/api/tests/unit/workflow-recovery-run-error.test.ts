@@ -41,10 +41,10 @@ it("accepts only the current deferred inbox verification instant, even within a 
     return data;
   };
 
-  expect(await mark("2026-06-11T00:00:00.123001Z")).toBe(false);
+  await expect(mark("2026-06-11T00:00:00.123001Z")).resolves.toBe(false);
   expect(table.inboxOutcomes).toEqual([]);
-  expect(await mark("2026-06-11T01:00:00.123002+01:00")).toBe(true);
-  expect(await mark("2026-06-11T00:00:00.123002Z")).toBe(false);
+  await expect(mark("2026-06-11T01:00:00.123002+01:00")).resolves.toBe(true);
+  await expect(mark("2026-06-11T00:00:00.123002Z")).resolves.toBe(false);
   expect(table.inboxOutcomes).toEqual([
     { settingsId: SETTINGS_ID, outcome: "recovered" },
   ]);

@@ -213,10 +213,10 @@ describe.skipIf(!ADMIN_URL)(
         const w = await rest2aWorld(db);
         const login = await donorLogin(db, w.A);
         const r = signed(w.hostsA.home, w.A.fund, login);
-        expect(await check(db, r)).toEqual({ state: "clear" });
-        expect(await pauseRow(db, w.A.tenant)).toEqual([]);
+        await expect(check(db, r)).resolves.toEqual({ state: "clear" });
+        await expect(pauseRow(db, w.A.tenant)).resolves.toEqual([]);
         begun(await begin(db, r));
-        expect(await check(db, r)).toEqual({ state: "existing" });
+        await expect(check(db, r)).resolves.toEqual({ state: "existing" });
       }));
 
     it("a gift of this login paid five minutes ago with the same lines pauses: paid, its amount and age, and nothing that names a gift, a donor or a Party", () =>
@@ -245,7 +245,7 @@ describe.skipIf(!ADMIN_URL)(
             "state",
           ].sort(),
         );
-        expect(await pauseRow(db, w.A.tenant)).toEqual([
+        await expect(pauseRow(db, w.A.tenant)).resolves.toEqual([
           {
             outcome: "match_found",
             prior_donation_id: paid.donation_id,
@@ -260,7 +260,7 @@ describe.skipIf(!ADMIN_URL)(
         const inside = await donorLogin(db, w.A);
         const r1 = signed(w.hostsA.home, w.A.fund, inside);
         await prior(db, w.A, r1, "succeeded", 890);
-        expect(await check(db, r1)).toMatchObject({
+        await expect(check(db, r1)).resolves.toMatchObject({
           prior_state: "paid",
           minutes_ago: 14,
         });
@@ -268,12 +268,12 @@ describe.skipIf(!ADMIN_URL)(
         const outside = await donorLogin(db, w.A);
         const r2 = signed(w.hostsA.home, w.A.fund, outside);
         await prior(db, w.A, r2, "succeeded", 910);
-        expect(await check(db, r2)).toEqual({ state: "clear" });
+        await expect(check(db, r2)).resolves.toEqual({ state: "clear" });
 
         const processing = await donorLogin(db, w.A);
         const r3 = signed(w.hostsA.home, w.A.fund, processing);
         await prior(db, w.A, r3, "processing", 60);
-        expect(await check(db, r3)).toMatchObject({
+        await expect(check(db, r3)).resolves.toMatchObject({
           outcome: "match_found",
           prior_state: "processing",
         });
@@ -285,23 +285,23 @@ describe.skipIf(!ADMIN_URL)(
         const login = await donorLogin(db, w.A);
         const r = signed(w.hostsA.home, w.A.fund, login);
         await prior(db, w.A, r, "succeeded", 60);
-        expect(
-          await check(db, {
+        await expect(
+          check(db, {
             ...r,
             lines: [{ fund: w.A.fund, amount: AMOUNT + 1 }],
           }),
-        ).toEqual({ state: "clear" });
+        ).resolves.toEqual({ state: "clear" });
         const other = await donorLogin(db, w.A);
-        expect(await check(db, signed(w.hostsA.home, w.A.fund, other))).toEqual(
-          {
-            state: "clear",
-          },
-        );
-        expect(await check(db, signed(w.hostsB.home, w.B.fund, login))).toEqual(
-          {
-            state: "clear",
-          },
-        );
+        await expect(
+          check(db, signed(w.hostsA.home, w.A.fund, other)),
+        ).resolves.toEqual({
+          state: "clear",
+        });
+        await expect(
+          check(db, signed(w.hostsB.home, w.B.fund, login)),
+        ).resolves.toEqual({
+          state: "clear",
+        });
 
         const typed = await donorLogin(db, w.A);
 
@@ -325,11 +325,11 @@ describe.skipIf(!ADMIN_URL)(
             })
           ).id,
         );
-        expect(await check(db, signed(w.hostsA.home, w.A.fund, typed))).toEqual(
-          {
-            state: "clear",
-          },
-        );
+        await expect(
+          check(db, signed(w.hostsA.home, w.A.fund, typed)),
+        ).resolves.toEqual({
+          state: "clear",
+        });
       }));
 
     it("a linked login still matches its donor's paid gift after a second donor is refused, even when the contact row names no login", () =>
@@ -364,11 +364,15 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ actor_user_id: null }]);
-        expect(await check(db, r)).toMatchObject({ prior_state: "paid" });
+        await expect(check(db, r)).resolves.toMatchObject({
+          prior_state: "paid",
+        });
 
         await role(db, null);
         await expectSecondDonorRefused(db, w.A.tenant, linked.party!);
-        expect(await check(db, { ...r, key: randomUUID() })).toMatchObject({
+        await expect(
+          check(db, { ...r, key: randomUUID() }),
+        ).resolves.toMatchObject({
           state: "paused",
           outcome: "match_found",
           prior_state: "paid",
@@ -380,18 +384,20 @@ describe.skipIf(!ADMIN_URL)(
         const w = await rest2aWorld(db);
         const linked = await donorLogin(db, w.A, { link: true, donor: true });
         const r = signed(w.hostsA.home, w.A.fund, linked);
-        expect(await check(db, r)).toEqual({ state: "clear" });
+        await expect(check(db, r)).resolves.toEqual({ state: "clear" });
         await role(db, null);
         await expectSecondDonorRefused(db, w.A.tenant, linked.party!);
-        expect(await check(db, r)).toEqual({ state: "clear" });
+        await expect(check(db, r)).resolves.toEqual({ state: "clear" });
         const sending = begun(await begin(db, { ...r, key: randomUUID() }));
         await claim(db, sending.operation_id);
         const before = await intakeCounts(db, w.A.tenant);
         expect(refusal(await checked(db, r, "clear"))).toBe(
           "22023 repeat_check_stale",
         );
-        expect(await intakeCounts(db, w.A.tenant)).toEqual(before);
-        expect(await check(db, { ...r, key: randomUUID() })).toMatchObject({
+        await expect(intakeCounts(db, w.A.tenant)).resolves.toEqual(before);
+        await expect(
+          check(db, { ...r, key: randomUUID() }),
+        ).resolves.toMatchObject({
           outcome: "check_unavailable",
           reason: "send_unknown",
         });
@@ -413,11 +419,13 @@ describe.skipIf(!ADMIN_URL)(
         ).rows[0].donor_id;
 
         expect(settled).not.toBeNull();
-        expect(await check(db, r)).toMatchObject({ prior_state: "paid" });
+        await expect(check(db, r)).resolves.toMatchObject({
+          prior_state: "paid",
+        });
         const someoneElse = await donorLogin(db, w.A);
-        expect(
-          await check(db, signed(w.hostsA.home, w.A.fund, someoneElse)),
-        ).toEqual({ state: "clear" });
+        await expect(
+          check(db, signed(w.hostsA.home, w.A.fund, someoneElse)),
+        ).resolves.toEqual({ state: "clear" });
       }));
 
     it("a PaymentIntent Core has not settled is read at the provider: the first call names it and writes nothing; the reading decides", () =>
@@ -431,7 +439,7 @@ describe.skipIf(!ADMIN_URL)(
           state: "needs_provider",
           reads: [{ payment_intent: open.pi, account: w.A.account }],
         });
-        expect(await pauseRow(db, w.A.tenant)).toEqual([]);
+        await expect(pauseRow(db, w.A.tenant)).resolves.toEqual([]);
 
         const reading = (
           status: string,
@@ -447,10 +455,12 @@ describe.skipIf(!ADMIN_URL)(
           },
         });
 
-        expect(await check(db, r, reading("succeeded"))).toMatchObject({
-          outcome: "match_found",
-          prior_state: "paid",
-        });
+        await expect(check(db, r, reading("succeeded"))).resolves.toMatchObject(
+          {
+            outcome: "match_found",
+            prior_state: "paid",
+          },
+        );
 
         for (const unclear of [
           reading("requires_action"),
@@ -459,16 +469,18 @@ describe.skipIf(!ADMIN_URL)(
           reading("succeeded", { livemode: true }),
           { [open.pi]: { fault: true } },
         ]) {
-          expect(
-            await check(db, { ...r, key: randomUUID() }, unclear),
-          ).toMatchObject({ outcome: "check_unavailable" });
+          await expect(
+            check(db, { ...r, key: randomUUID() }, unclear),
+          ).resolves.toMatchObject({ outcome: "check_unavailable" });
         }
 
         for (const none of [
           reading("requires_payment_method"),
           reading("canceled"),
         ]) {
-          expect(await check(db, { ...r, key: randomUUID() }, none)).toEqual({
+          await expect(
+            check(db, { ...r, key: randomUUID() }, none),
+          ).resolves.toEqual({
             state: "clear",
           });
         }
@@ -480,7 +492,9 @@ describe.skipIf(!ADMIN_URL)(
         const login = await donorLogin(db, w.A);
         const r = signed(w.hostsA.home, w.A.fund, login);
         const open = await prior(db, w.A, r, null);
-        expect(await check(db, r)).toMatchObject({ state: "needs_provider" });
+        await expect(check(db, r)).resolves.toMatchObject({
+          state: "needs_provider",
+        });
 
         const base = {
           id: open.pi,
@@ -510,7 +524,7 @@ describe.skipIf(!ADMIN_URL)(
             label,
             "22023 repeat_check_stale",
           ]);
-          expect(await intakeCounts(db, w.A.tenant)).toEqual(before);
+          await expect(intakeCounts(db, w.A.tenant)).resolves.toEqual(before);
         }
       }));
 
@@ -520,9 +534,11 @@ describe.skipIf(!ADMIN_URL)(
         const declined = await donorLogin(db, w.A);
         const rd = signed(w.hostsA.home, w.A.fund, declined);
         const d = await prior(db, w.A, rd, "payment_failed", 60);
-        expect(await check(db, rd)).toMatchObject({ state: "needs_provider" });
-        expect(
-          await check(db, rd, {
+        await expect(check(db, rd)).resolves.toMatchObject({
+          state: "needs_provider",
+        });
+        await expect(
+          check(db, rd, {
             [d.pi]: {
               id: d.pi,
               status: "requires_payment_method",
@@ -531,14 +547,14 @@ describe.skipIf(!ADMIN_URL)(
               livemode: false,
             },
           }),
-        ).toEqual({ state: "clear" });
+        ).resolves.toEqual({ state: "clear" });
 
         const queued = await donorLogin(db, w.A);
         const rq = signed(w.hostsA.home, w.A.fund, queued);
         const q = begun(await begin(db, { ...rq, key: randomUUID() }));
-        expect(await check(db, rq)).toEqual({ state: "clear" });
+        await expect(check(db, rq)).resolves.toEqual({ state: "clear" });
         await claim(db, q.operation_id);
-        expect(await check(db, rq)).toMatchObject({
+        await expect(check(db, rq)).resolves.toMatchObject({
           outcome: "check_unavailable",
           reason: "send_unknown",
         });
@@ -553,7 +569,7 @@ describe.skipIf(!ADMIN_URL)(
         await check(db, r);
         const made = answer(await checked(db, r, "confirmed_repeat"));
         expect(made).toMatchObject({ outcome: "created" });
-        expect(await pauseRow(db, w.A.tenant)).toEqual([]);
+        await expect(pauseRow(db, w.A.tenant)).resolves.toEqual([]);
 
         const fresh = await donorLogin(db, w.A);
         const rc = signed(w.hostsA.home, w.A.fund, fresh);
@@ -563,7 +579,7 @@ describe.skipIf(!ADMIN_URL)(
         const ru = signed(w.hostsA.home, w.A.fund, unsure);
         const u = begun(await begin(db, { ...ru, key: randomUUID() }));
         await claim(db, u.operation_id);
-        expect(await check(db, ru)).toMatchObject({
+        await expect(check(db, ru)).resolves.toMatchObject({
           outcome: "check_unavailable",
         });
         const unchecked = answer(await checked(db, ru, "confirmed_unchecked"));
@@ -639,7 +655,7 @@ describe.skipIf(!ADMIN_URL)(
           ).toBe(expected);
         }
 
-        expect(await counts()).toEqual(before);
+        await expect(counts()).resolves.toEqual(before);
 
         await role(db, null);
         await db.query(
@@ -652,8 +668,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(refusal(await checked(db, r, "confirmed_repeat"))).toBe(
           "22023 repeat_check_expired",
         );
-        expect(await counts()).toEqual(before);
-        expect(await repeatAudits(db, w.A.tenant)).toEqual([]);
+        await expect(counts()).resolves.toEqual(before);
+        await expect(repeatAudits(db, w.A.tenant)).resolves.toEqual([]);
       }));
 
     it("only service_role may call either command; no API role reads the pause table; the purge removes an expired pause", () =>
@@ -700,7 +716,7 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, "service_role");
         await db.query("SELECT public.purge_intake_attempts()");
         await role(db, null);
-        expect(await pauseRow(db, w.A.tenant)).toEqual([]);
+        await expect(pauseRow(db, w.A.tenant)).resolves.toEqual([]);
       }));
 
     const continueIn = async (
@@ -742,7 +758,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(outcomes.sort()).toEqual(["created", "replayed"]);
-        expect(await repeatAudits(db, fx.A.tenant)).toHaveLength(1);
+        await expect(repeatAudits(db, fx.A.tenant)).resolves.toHaveLength(1);
       }));
 
     it("two sessions, a Continue racing a settlement: the Continue waits for the payment that settles a matching gift and then refuses repeat_check_stale", () =>
@@ -826,7 +842,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(again.ok && (again.rows[0]!.r as Outcome).outcome).toBe(
           "created",
         );
-        expect(await repeatAudits(db, fx.A.tenant)).toHaveLength(1);
+        await expect(repeatAudits(db, fx.A.tenant)).resolves.toHaveLength(1);
       }));
 
     async function staffAbandon(
@@ -889,10 +905,10 @@ describe.skipIf(!ADMIN_URL)(
             })
           ).id,
         );
-        expect(await caseKinds(db, g.donation_id)).toEqual([
+        await expect(caseKinds(db, g.donation_id)).resolves.toEqual([
           "paid_after_abandon",
         ]);
-        expect(await check(db, r)).toMatchObject({
+        await expect(check(db, r)).resolves.toMatchObject({
           outcome: "match_found",
           prior_state: "paid",
         });
@@ -919,7 +935,7 @@ describe.skipIf(!ADMIN_URL)(
           );
         }
 
-        expect(await check(db, r)).toEqual({ state: "clear" });
+        await expect(check(db, r)).resolves.toEqual({ state: "clear" });
       }));
 
     it("fix round R4 (ruling): a gift the login made unlinked is still its own after it links; the check asks, and clear over it is stale", () =>
@@ -938,7 +954,9 @@ describe.skipIf(!ADMIN_URL)(
           "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'account_claim')",
           [w.A.tenant, login.user, party],
         );
-        expect(await check(db, { ...r, key: randomUUID() })).toMatchObject({
+        await expect(
+          check(db, { ...r, key: randomUUID() }),
+        ).resolves.toMatchObject({
           outcome: "match_found",
         });
         expect(
@@ -953,7 +971,7 @@ describe.skipIf(!ADMIN_URL)(
         const r = signed(w.hostsA.home, w.A.fund, login);
         const withFee = { ...r, fee: 150 };
         await prior(db, w.A, withFee, "succeeded", 60);
-        expect(await check(db, r)).toMatchObject({
+        await expect(check(db, r)).resolves.toMatchObject({
           prior_state: "paid",
           prior_amount: AMOUNT + 150,
         });
@@ -972,7 +990,7 @@ describe.skipIf(!ADMIN_URL)(
             })
           ).id,
         );
-        expect(await check(db, ro)).toEqual({
+        await expect(check(db, ro)).resolves.toEqual({
           state: "needs_provider",
           reads: [{ payment_intent: g.pi, account: w.A.account }],
         });
@@ -991,14 +1009,14 @@ describe.skipIf(!ADMIN_URL)(
           [w.A.binding],
         );
         await db.query("SET LOCAL session_replication_role = origin");
-        expect(await check(db, r)).toEqual({
+        await expect(check(db, r)).resolves.toEqual({
           state: "needs_provider",
           reads: [{ payment_intent: g.pi, account: w.A.account }],
         });
 
         await backdate(db, g.donation_id, 20);
-        expect(
-          await check(db, r, {
+        await expect(
+          check(db, r, {
             [g.pi]: {
               id: g.pi,
               status: "succeeded",
@@ -1007,7 +1025,7 @@ describe.skipIf(!ADMIN_URL)(
               livemode: false,
             },
           }),
-        ).toMatchObject({
+        ).resolves.toMatchObject({
           outcome: "check_unavailable",
           reason: "time_unknown",
         });
@@ -1019,7 +1037,7 @@ describe.skipIf(!ADMIN_URL)(
           await prior(db, w.A, rm, null);
         }
 
-        expect(await check(db, rm)).toMatchObject({
+        await expect(check(db, rm)).resolves.toMatchObject({
           outcome: "check_unavailable",
           reason: "scan_past_cap",
         });
@@ -1030,7 +1048,7 @@ describe.skipIf(!ADMIN_URL)(
           begun(await begin(db, { ...rc, key: randomUUID() }));
         }
 
-        expect(await check(db, rc)).toMatchObject({
+        await expect(check(db, rc)).resolves.toMatchObject({
           outcome: "check_unavailable",
           reason: "scan_past_cap",
         });
@@ -1051,7 +1069,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
         const kept = randomUUID();
-        expect(await take(kept)).toMatchObject({ admitted: true });
+        await expect(take(kept)).resolves.toMatchObject({ admitted: true });
         let refused = false;
 
         for (let n = 0; n < 40 && !refused; n += 1) {
@@ -1059,7 +1077,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         expect(refused).toBe(true);
-        expect(await take(kept)).toMatchObject({ admitted: true });
+        await expect(take(kept)).resolves.toMatchObject({ admitted: true });
       }));
 
     it("repeat checks add no donation columns, keep the audit staff-only and refuse invalid terms before any pause after a second donor is refused", () =>
@@ -1095,14 +1113,14 @@ describe.skipIf(!ADMIN_URL)(
           return a.ok ? (a.rows[0]!.n as number) : a.code;
         };
 
-        expect(await seen(admin)).toBe(1);
-        expect(await seen(otherOrg)).toBe(0);
-        expect(
-          await seen(
+        await expect(seen(admin)).resolves.toBe(1);
+        await expect(seen(otherOrg)).resolves.toBe(0);
+        await expect(
+          seen(
             { user: login.user, assignment: randomUUID(), tenant: w.A.tenant },
             null,
           ),
-        ).toBe(0);
+        ).resolves.toBe(0);
 
         await role(db, null);
         await expectSecondDonorRefused(db, w.A.tenant, login.party!);
@@ -1119,7 +1137,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(a.ok ? "answered" : a.code).toBe("22023");
         }
 
-        expect(await pauseRow(db, w.A.tenant)).toEqual([]);
+        await expect(pauseRow(db, w.A.tenant)).resolves.toEqual([]);
       }));
 
     it("fix round R2, two sessions, settlement first: a late payment settling while clear waits makes clear stale", () =>
@@ -1213,7 +1231,7 @@ describe.skipIf(!ADMIN_URL)(
           first: "committed",
           settled: "committed",
         });
-        expect(await caseKinds(db, g.donation_id)).toEqual([
+        await expect(caseKinds(db, g.donation_id)).resolves.toEqual([
           "paid_after_abandon",
         ]);
       }));
@@ -1227,7 +1245,7 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
         await db.query("COMMIT");
         await db.query("BEGIN");
-        expect(await check(db, r)).toEqual({ state: "clear" });
+        await expect(check(db, r)).resolves.toEqual({ state: "clear" });
         await db.query("COMMIT");
 
         await s1.query("BEGIN");
@@ -1253,7 +1271,7 @@ describe.skipIf(!ADMIN_URL)(
           answer2.ok ? "answered" : `${answer2.code} ${answer2.message}`,
         ).toBe("22023 repeat_check_stale");
         await db.query("BEGIN");
-        expect(await check(db, r)).toMatchObject({
+        await expect(check(db, r)).resolves.toMatchObject({
           outcome: "check_unavailable",
           reason: "send_unknown",
         });
@@ -1316,7 +1334,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           answer2.ok ? "answered" : `${answer2.code} ${answer2.message}`,
         ).toBe("22023 repeat_check_expired");
-        expect(await intakeCounts(db, fx.A.tenant)).toMatchObject({
+        await expect(intakeCounts(db, fx.A.tenant)).resolves.toMatchObject({
           intakes: 1,
         });
       }));
@@ -1443,7 +1461,7 @@ describe.skipIf(!ADMIN_URL)(
           [g.donation_id, e.id, pi],
         );
         await db.query("SET LOCAL session_replication_role = origin");
-        expect(await check(db, r)).toMatchObject({
+        await expect(check(db, r)).resolves.toMatchObject({
           outcome: "match_found",
           prior_state: "paid",
         });
@@ -1544,7 +1562,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(refusal(await asService(db, CHECK, checkArgs(r)))).toMatch(
           /^55000 organization_inactive/,
         );
-        expect(await pauseRow(db, w.A.tenant)).toEqual([]);
+        await expect(pauseRow(db, w.A.tenant)).resolves.toEqual([]);
       }));
     it("last list C4, two sessions: an account event that disconnects holds the binding first, clear holds its first lock before the event asks for the request; nothing is aborted as a deadlock; the disconnect commits, and clear then answers stale (the disconnect parked the earlier gift's first send, inside the window)", () =>
       twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {

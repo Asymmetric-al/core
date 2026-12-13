@@ -750,7 +750,9 @@ describe.skipIf(!ADMIN_URL)(
         const claimer = await opened();
         const sweeper = await opened();
         await claimer.query("BEGIN");
-        expect(await claim(claimer, op)).toMatchObject({ outcome: "claimed" });
+        await expect(claim(claimer, op)).resolves.toMatchObject({
+          outcome: "claimed",
+        });
         const swept = settle(sweepIn(sweeper, intake.donationId));
         await waitsOn(pidOf(sweeper), pidOf(claimer));
         await claimer.query("COMMIT");
@@ -762,11 +764,13 @@ describe.skipIf(!ADMIN_URL)(
             donation_id: intake.donationId,
           }),
         });
-        expect(await intakeRow(db, intake.donationId)).toMatchObject({
+        await expect(intakeRow(db, intake.donationId)).resolves.toMatchObject({
           status: "pending",
           abandoned_by: null,
         });
-        expect(await requestRow(db, op)).toMatchObject({ status: "sending" });
+        await expect(requestRow(db, op)).resolves.toMatchObject({
+          status: "sending",
+        });
       }));
 
     it("F4: the sweep and the create request's result at once: an intake the sweep closes never holds a PaymentIntent without a cancel request for it", () =>
@@ -828,7 +832,7 @@ describe.skipIf(!ADMIN_URL)(
           status: "abandoned",
           stripe_payment_intent_id: pi,
         });
-        expect(await cancelsOf(intake.donationId)).toEqual([
+        await expect(cancelsOf(intake.donationId)).resolves.toEqual([
           expect.objectContaining({ status: "queued", pi }),
         ]);
       }));
@@ -864,7 +868,7 @@ describe.skipIf(!ADMIN_URL)(
         const claimer = await opened();
         const applier = await opened();
         await claimer.query("BEGIN");
-        expect(await claim(claimer, cancel)).toMatchObject({
+        await expect(claim(claimer, cancel)).resolves.toMatchObject({
           outcome: "claimed",
         });
         const applied = settle(coreIn(applier, fx.A.tenant, event.id));
@@ -878,10 +882,10 @@ describe.skipIf(!ADMIN_URL)(
             status: "completed",
           }),
         });
-        expect(await requestRow(db, cancel)).toMatchObject({
+        await expect(requestRow(db, cancel)).resolves.toMatchObject({
           status: "sending",
         });
-        expect(await giftOf(db, intake.donationId)).toBeDefined();
+        await expect(giftOf(db, intake.donationId)).resolves.toBeDefined();
       }));
 
     it("F3: the paid apply on a swept intake and the cancel's result at once both finish (a guard of the order: the apply takes the cancel before the intake, the result takes it first too)", () =>
@@ -931,7 +935,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(done).toEqual({
           value: expect.objectContaining({ outcome: "applied" }),
         });
-        expect(await giftOf(db, intake.donationId)).toBeDefined();
+        await expect(giftOf(db, intake.donationId)).resolves.toBeDefined();
       }));
 
     it("F3: a worker's claim landing between the disconnect's read of its waiting requests and its parking of them: the disconnect parks only the requests it locked and commits (23514 provider_request_bad_move before) (D-18, AL-2681 PR 2b, issue 2857 item 18: the claim takes the binding FOR SHARE, so it waits for the disconnect and is refused binding_inactive; the disconnect parks the request it locked, and the claimed one, reported after the disconnect read, stays retry_wait and is never sent on the closed account)", () =>
@@ -991,11 +995,11 @@ describe.skipIf(!ADMIN_URL)(
         expect(claimed).toEqual({
           value: expect.objectContaining({ outcome: "binding_inactive" }),
         });
-        expect(await requestRow(db, queued)).toMatchObject({
+        await expect(requestRow(db, queued)).resolves.toMatchObject({
           status: "parked",
           park_reason: "binding_disconnected",
         });
-        expect(await requestRow(db, known)).toMatchObject({
+        await expect(requestRow(db, known)).resolves.toMatchObject({
           status: "retry_wait",
           park_reason: null,
         });

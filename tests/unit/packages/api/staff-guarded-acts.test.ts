@@ -109,7 +109,7 @@ describe.each([false, true])("no fresh proof, path routing %s", (on) => {
 
       const answer = await handler(request);
       expect(answer.status).toBe(403);
-      expect(await answer.json()).toMatchObject({
+      await expect(answer.json()).resolves.toMatchObject({
         code: "FRESH_PROOF_REQUIRED",
       });
       expect(answer.headers.get("x-asym-fresh-proof")).toBe("required");

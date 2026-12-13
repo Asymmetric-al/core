@@ -34,7 +34,7 @@ function ports() {
 
 it("checks the website, its TXT control and the four credential-free refusals", async () => {
   const io = ports();
-  expect(await checkWebsite(host, control, io)).toEqual({
+  await expect(checkWebsite(host, control, io)).resolves.toEqual({
     control: true,
     https: true,
     refusals: true,
@@ -74,7 +74,7 @@ it.each([
       cacheControl: failure === "cache" ? "public" : "no-store",
     };
   });
-  expect(await checkWebsite(host, control, io)).toEqual(expected);
+  await expect(checkWebsite(host, control, io)).resolves.toEqual(expected);
 });
 
 it("checks the proposed IP with the website name as SNI before DNS moves", async () => {
@@ -130,7 +130,9 @@ it.each([
         }),
   );
 
-  expect(await registrationExpiry("www.missions.co.uk", now, get)).toEqual({
+  await expect(
+    registrationExpiry("www.missions.co.uk", now, get),
+  ).resolves.toEqual({
     status,
     expiresAt,
   });
@@ -145,7 +147,7 @@ it("returns an unknown registration status on timeout and 404", async () => {
     vi.fn().mockRejectedValue(new Error("timeout")),
     vi.fn(async () => new Response(null, { status: 404 })),
   ]) {
-    expect(await registrationExpiry(host, now, get)).toEqual({
+    await expect(registrationExpiry(host, now, get)).resolves.toEqual({
       status: "unknown",
       expiresAt: null,
     });

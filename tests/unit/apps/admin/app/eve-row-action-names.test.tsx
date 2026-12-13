@@ -92,11 +92,11 @@ describe("Eve per-row action names", () => {
     });
     renderWithQuery(<EveApprovalBudgetPanel />);
 
-    expect(
-      await screen.findByRole("button", {
+    await expect(
+      screen.findByRole("button", {
         name: "Approve: Write engineering review artifact on review:tracer",
       }),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(
       screen.getByRole("button", {
         name: "Deny: Write engineering review artifact on review:tracer",
@@ -130,11 +130,11 @@ describe("Eve per-row action names", () => {
     });
     renderWithQuery(<EveApprovalBudgetPanel />);
 
-    expect(
-      await screen.findByRole("button", {
+    await expect(
+      screen.findByRole("button", {
         name: "Approve: constructor on review:tracer",
       }),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(
       screen.getByRole("button", {
         name: "Deny: constructor on review:tracer",
@@ -169,9 +169,9 @@ describe("Eve per-row action names", () => {
     });
     renderWithQuery(<EveAdminMemoryPanel />);
 
-    expect(
-      await screen.findByRole("button", { name: "Edit: Project convention" }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("button", { name: "Edit: Project convention" }),
+    ).resolves.toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Delete: Project convention" }),
     ).toBeTruthy();
@@ -257,11 +257,11 @@ describe("Eve per-row action names", () => {
     });
     renderWithQuery(<EveRetentionPanel />);
 
-    expect(
-      await screen.findByRole("button", {
+    await expect(
+      screen.findByRole("button", {
         name: "Clear hold: Legal · Run summary",
       }),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
   });
 
   it("names model policy version actions for their version", async () => {
@@ -296,9 +296,9 @@ describe("Eve per-row action names", () => {
     });
     renderWithQuery(<EveModelPolicyPanel />);
 
-    expect(
-      await screen.findByRole("button", { name: "Run policy eval: Policy v3" }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("button", { name: "Run policy eval: Policy v3" }),
+    ).resolves.toBeTruthy();
     expect(
       screen.getByRole("button", {
         name: "Activate eval-passed policy: Policy v3",

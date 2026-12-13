@@ -177,7 +177,7 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
       expect(res.status, label).toBe(404);
       expect(res.headers.get("cache-control"), label).toBe("no-store");
       expect(res.headers.get("set-cookie"), label).toBeNull();
-      expect(await res.text(), label).toBe("");
+      await expect(res.text()).resolves.toBe("");
     }
 
     const postProbe = await donorProxy(

@@ -111,7 +111,7 @@ it.each([
       { id: "first", ministry_assignment_id: "worker-1" },
       { id: "second", ministry_assignment_id: "worker-2" },
     ]);
-    expect(await list("?missionaryId=login-1")).toEqual(all);
+    await expect(list("?missionaryId=login-1")).resolves.toEqual(all);
 
     if (read === feed) {
       expect(all[0]).not.toHaveProperty("missionary_id");
@@ -380,7 +380,7 @@ it("T5 partners.24 (AL-2680): Mission Control writes no update of its own: its P
   );
 
   expect(response.status).toBe(403);
-  expect(await response.json()).toEqual({ error: "Read-only demo" });
+  await expect(response.json()).resolves.toEqual({ error: "Read-only demo" });
   expect(mocks.admin).not.toHaveBeenCalled();
   expect(mocks.session).not.toHaveBeenCalled();
 });

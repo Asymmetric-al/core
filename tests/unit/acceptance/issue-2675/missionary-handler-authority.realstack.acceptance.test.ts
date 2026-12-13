@@ -174,23 +174,23 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
             title: "General",
             donor_id: null,
           });
-          expect(await list()).toEqual(
+          await expect(list()).resolves.toEqual(
             expect.arrayContaining([created, originalRow]),
           );
-          expect(await list(created.id)).toEqual([created]);
-          expect(
-            await write("update", created.id, { title: "Edited" }),
-          ).toEqual([{ ...created, title: "Edited" }]);
-          expect(await write("delete", created.id)).toEqual([
+          await expect(list(created.id)).resolves.toEqual([created]);
+          await expect(
+            write("update", created.id, { title: "Edited" }),
+          ).resolves.toEqual([{ ...created, title: "Edited" }]);
+          await expect(write("delete", created.id)).resolves.toEqual([
             { ...created, title: "Edited" },
           ]);
-          expect(await list(created.id)).toEqual([]);
-          expect(await write("update", original, { donor_id: donor })).toEqual([
-            { ...originalRow, donor_id: donor },
-          ]);
-          expect(await write("update", original, { donor_id: null })).toEqual([
-            originalRow,
-          ]);
+          await expect(list(created.id)).resolves.toEqual([]);
+          await expect(
+            write("update", original, { donor_id: donor }),
+          ).resolves.toEqual([{ ...originalRow, donor_id: donor }]);
+          await expect(
+            write("update", original, { donor_id: null }),
+          ).resolves.toEqual([originalRow]);
           await db.query("reset role");
           await db.query(
             "update authz.memberships set is_active=false where id=$1",
@@ -199,16 +199,18 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
           await db.query("set local role service_role");
         }
 
-        expect(await list()).toEqual([]);
-        expect(await list(original)).toEqual([]);
-        expect(await write("create", null, { title: "Denied" })).toEqual([]);
-        expect(await write("update", original, { title: "Denied" })).toEqual(
-          [],
-        );
-        expect(await write("update", original, { donor_id: donor })).toEqual(
-          [],
-        );
-        expect(await write("delete", original)).toEqual([]);
+        await expect(list()).resolves.toEqual([]);
+        await expect(list(original)).resolves.toEqual([]);
+        await expect(
+          write("create", null, { title: "Denied" }),
+        ).resolves.toEqual([]);
+        await expect(
+          write("update", original, { title: "Denied" }),
+        ).resolves.toEqual([]);
+        await expect(
+          write("update", original, { donor_id: donor }),
+        ).resolves.toEqual([]);
+        await expect(write("delete", original)).resolves.toEqual([]);
         expect(
           (
             await db.query(
@@ -377,21 +379,21 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
         ).rows;
 
       const initialActivities = await activityIds();
-      expect(await activity(first, second.donor)).toEqual([]);
-      expect(await activityIds()).toEqual(initialActivities);
+      await expect(activity(first, second.donor)).resolves.toEqual([]);
+      await expect(activityIds()).resolves.toEqual(initialActivities);
       const activities = await activity(first, first.donor);
       expect(activities).toHaveLength(1);
       const otherActivities = await activity(first, otherDonor);
       expect(otherActivities).toHaveLength(1);
-      expect(
-        await call("missionary_activities", first, [first.donor, otherDonor]),
-      ).toHaveLength(2);
-      expect(await call("missionary_activities", first, [first.donor])).toEqual(
-        activities,
-      );
-      expect(
-        await call("missionary_activities", second, [first.donor]),
-      ).toEqual([]);
+      await expect(
+        call("missionary_activities", first, [first.donor, otherDonor]),
+      ).resolves.toHaveLength(2);
+      await expect(
+        call("missionary_activities", first, [first.donor]),
+      ).resolves.toEqual(activities);
+      await expect(
+        call("missionary_activities", second, [first.donor]),
+      ).resolves.toEqual([]);
 
       for (const [person, assignment] of [
         [randomUUID(), first.assignment],
@@ -407,10 +409,10 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
         ).toEqual([]);
       }
 
-      expect(await call("missionary_directory", first)).toEqual([
+      await expect(call("missionary_directory", first)).resolves.toEqual([
         first.missionary,
       ]);
-      expect(await call("missionary_directory", second)).toEqual([
+      await expect(call("missionary_directory", second)).resolves.toEqual([
         second.missionary,
       ]);
 
@@ -440,7 +442,7 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
         call("missionary_own_record_write", scope, { bio: "edited" });
 
       for (const row of [first, second]) {
-        expect(await reads(row)).toEqual([
+        await expect(reads(row)).resolves.toEqual([
           [row.task],
           [row.request],
           [row.missionary],
@@ -448,33 +450,35 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
       }
 
       for (const id of [orphan, second.task]) {
-        expect(await task(first, "update", id, { title: "wrong" })).toEqual([]);
-        expect(await task(first, "delete", id)).toEqual([]);
+        await expect(
+          task(first, "update", id, { title: "wrong" }),
+        ).resolves.toEqual([]);
+        await expect(task(first, "delete", id)).resolves.toEqual([]);
       }
 
       await db.query("savepoint donorless");
-      expect(
-        await task(first, "create", null, {
+      await expect(
+        task(first, "create", null, {
           title: "general",
           donor_id: null,
         }),
-      ).toHaveLength(1);
-      expect(
-        await task(first, "update", first.task, { donor_id: null }),
-      ).toEqual([first.task]);
+      ).resolves.toHaveLength(1);
+      await expect(
+        task(first, "update", first.task, { donor_id: null }),
+      ).resolves.toEqual([first.task]);
       await db.query("rollback to savepoint donorless");
 
       for (const donor_id of [second.donor]) {
-        expect(
-          await task(first, "create", null, { title: "wrong", donor_id }),
-        ).toEqual([]);
-        expect(await task(first, "update", first.task, { donor_id })).toEqual(
-          [],
-        );
+        await expect(
+          task(first, "create", null, { title: "wrong", donor_id }),
+        ).resolves.toEqual([]);
+        await expect(
+          task(first, "update", first.task, { donor_id }),
+        ).resolves.toEqual([]);
       }
 
       for (const op of ["update", "delete"]) {
-        expect(await follow(first, op, second.request)).toEqual([]);
+        await expect(follow(first, op, second.request)).resolves.toEqual([]);
       }
 
       const [created] = await task(first, "create", null, {
@@ -483,14 +487,14 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
       });
 
       expect(created).toBeTruthy();
-      expect(
-        await task(first, "update", created!, { title: "updated" }),
-      ).toEqual([created]);
-      expect(await task(first, "delete", created!)).toEqual([created]);
-      expect(await follow(first, "update", first.request)).toEqual([
+      await expect(
+        task(first, "update", created!, { title: "updated" }),
+      ).resolves.toEqual([created]);
+      await expect(task(first, "delete", created!)).resolves.toEqual([created]);
+      await expect(follow(first, "update", first.request)).resolves.toEqual([
         first.request,
       ]);
-      expect(await edit(first)).toEqual([first.missionary]);
+      await expect(edit(first)).resolves.toEqual([first.missionary]);
 
       const followerRow = async () =>
         (
@@ -503,12 +507,14 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
       expect(originalFollower).toHaveLength(1);
       const originalActivities = await activityIds();
       const wrongHat = { ...first, assignment: donorHat };
-      expect(await reads(wrongHat)).toEqual([[], [], []]);
-      expect(await task(wrongHat, "delete", first.task)).toEqual([]);
-      expect(await follow(wrongHat, "delete", first.request)).toEqual([]);
-      expect(await edit(wrongHat)).toEqual([]);
-      expect(await activity(wrongHat, first.donor)).toEqual([]);
-      expect(await call("missionary_directory", wrongHat)).toEqual([]);
+      await expect(reads(wrongHat)).resolves.toEqual([[], [], []]);
+      await expect(task(wrongHat, "delete", first.task)).resolves.toEqual([]);
+      await expect(follow(wrongHat, "delete", first.request)).resolves.toEqual(
+        [],
+      );
+      await expect(edit(wrongHat)).resolves.toEqual([]);
+      await expect(activity(wrongHat, first.donor)).resolves.toEqual([]);
+      await expect(call("missionary_directory", wrongHat)).resolves.toEqual([]);
       await db.query("reset role");
       await db.query(
         "update authz.memberships set is_active=false,revoked_at=now() where id=$1",
@@ -521,39 +527,39 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
         { ...first, assignment: donorHat },
         { ...first, assignment: second.assignment },
       ]) {
-        expect(await reads(scope)).toEqual([[], [], []]);
-        expect(await activity(scope, first.donor)).toEqual([]);
-        expect(
-          await call("missionary_activities", scope, [first.donor]),
-        ).toEqual([]);
-        expect(await call("missionary_directory", scope)).toEqual([]);
-        expect(
-          await task(scope, "create", null, {
+        await expect(reads(scope)).resolves.toEqual([[], [], []]);
+        await expect(activity(scope, first.donor)).resolves.toEqual([]);
+        await expect(
+          call("missionary_activities", scope, [first.donor]),
+        ).resolves.toEqual([]);
+        await expect(call("missionary_directory", scope)).resolves.toEqual([]);
+        await expect(
+          task(scope, "create", null, {
             title: "denied",
             donor_id: first.donor,
           }),
-        ).toEqual([]);
+        ).resolves.toEqual([]);
 
         for (const op of ["update", "delete"]) {
-          expect(
-            await task(scope, op, first.task, { title: "denied" }),
-          ).toEqual([]);
-          expect(await follow(scope, op, first.request, "rejected")).toEqual(
-            [],
-          );
+          await expect(
+            task(scope, op, first.task, { title: "denied" }),
+          ).resolves.toEqual([]);
+          await expect(
+            follow(scope, op, first.request, "rejected"),
+          ).resolves.toEqual([]);
         }
 
-        expect(await edit(scope)).toEqual([]);
+        await expect(edit(scope)).resolves.toEqual([]);
       }
 
-      expect(await reads(second)).toEqual([
+      await expect(reads(second)).resolves.toEqual([
         [second.task],
         [second.request],
         [second.missionary],
       ]);
-      expect(await activityIds()).toEqual(originalActivities);
-      expect(await followerRow()).toEqual(originalFollower);
-      expect(await follow(second, "delete", second.request)).toEqual([
+      await expect(activityIds()).resolves.toEqual(originalActivities);
+      await expect(followerRow()).resolves.toEqual(originalFollower);
+      await expect(follow(second, "delete", second.request)).resolves.toEqual([
         second.request,
       ]);
       expect(

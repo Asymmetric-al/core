@@ -160,7 +160,7 @@ describe.skipIf(!ADMIN_URL)(
         code: "42501",
         message: NOT_AN_ADMINISTRATOR,
       });
-      expect(await emailEnabled(tenant)).toEqual([{ enabled: false }]);
+      await expect(emailEnabled(tenant)).resolves.toEqual([{ enabled: false }]);
     }, 30_000);
 
     it("keeps a demotion from committing between a command's opening and its write: the demotion waits for the command to end, and the next command is refused", async () => {
@@ -212,7 +212,7 @@ describe.skipIf(!ADMIN_URL)(
         code: "42501",
         message: NOT_AN_ADMINISTRATOR,
       });
-      expect(await emailEnabled(tenant)).toEqual([{ enabled: false }]);
+      await expect(emailEnabled(tenant)).resolves.toEqual([{ enabled: false }]);
     }, 30_000);
   },
 );

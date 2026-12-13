@@ -264,7 +264,7 @@ describe("AL-2680 WP7 4e: the worker frame", () => {
 
   it("is left out, asking checkout nothing, when the frame reads nothing", async () => {
     state.worker = null;
-    expect(await WorkerFrame(PROPS)).toBeNull();
+    await expect(WorkerFrame(PROPS)).resolves.toBeNull();
     expect(state.asked).toEqual([]);
   });
 });
@@ -299,7 +299,7 @@ describe("AL-2680 WP7 4e: the project frame", () => {
 
   it("is left out, asking checkout nothing, when the frame reads nothing", async () => {
     state.project = null;
-    expect(await ProjectFrame(PROJECT)).toBeNull();
+    await expect(ProjectFrame(PROJECT)).resolves.toBeNull();
     expect(state.asked).toEqual([]);
   });
 });

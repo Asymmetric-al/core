@@ -1274,7 +1274,10 @@ describe.skipIf(!required && !configured)(
       );
 
       expect(notModifiedA.status).toBe(304);
-      expect(await notModifiedA.arrayBuffer()).toHaveProperty("byteLength", 0);
+      await expect(notModifiedA.arrayBuffer()).resolves.toHaveProperty(
+        "byteLength",
+        0,
+      );
 
       const multiBearerB = await mediaGet(
         new NextRequest(`http://127.0.0.1:3000/api/media/${assetB.id}`, {
@@ -1311,7 +1314,7 @@ describe.skipIf(!required && !configured)(
       );
 
       expect(foreignStaffRes.status).toBe(404);
-      expect(await foreignStaffRes.arrayBuffer()).toHaveProperty(
+      await expect(foreignStaffRes.arrayBuffer()).resolves.toHaveProperty(
         "byteLength",
         0,
       );
@@ -1326,7 +1329,10 @@ describe.skipIf(!required && !configured)(
       );
 
       expect(unknownRes.status).toBe(404);
-      expect(await unknownRes.arrayBuffer()).toHaveProperty("byteLength", 0);
+      await expect(unknownRes.arrayBuffer()).resolves.toHaveProperty(
+        "byteLength",
+        0,
+      );
 
       const donorRes = await mediaGet(
         new NextRequest(`http://127.0.0.1:3000/api/media/${assetA.id}`, {
@@ -1336,7 +1342,10 @@ describe.skipIf(!required && !configured)(
       );
 
       expect(donorRes.status).toBe(404);
-      expect(await donorRes.arrayBuffer()).toHaveProperty("byteLength", 0);
+      await expect(donorRes.arrayBuffer()).resolves.toHaveProperty(
+        "byteLength",
+        0,
+      );
 
       const anonRes = await mediaGet(
         new NextRequest(`http://127.0.0.1:3000/api/media/${assetA.id}`),
@@ -1344,7 +1353,10 @@ describe.skipIf(!required && !configured)(
       );
 
       expect(anonRes.status).toBe(401);
-      expect(await anonRes.arrayBuffer()).toHaveProperty("byteLength", 0);
+      await expect(anonRes.arrayBuffer()).resolves.toHaveProperty(
+        "byteLength",
+        0,
+      );
 
       const originalRefused = await mediaGet(
         new NextRequest(
@@ -1385,7 +1397,7 @@ describe.skipIf(!required && !configured)(
       );
 
       expect(missionaryMountRes.status).toBe(404);
-      expect(await missionaryMountRes.arrayBuffer()).toHaveProperty(
+      await expect(missionaryMountRes.arrayBuffer()).resolves.toHaveProperty(
         "byteLength",
         0,
       );
@@ -1429,7 +1441,10 @@ describe.skipIf(!required && !configured)(
       );
 
       expect(donorMountRes.status).toBe(404);
-      expect(await donorMountRes.arrayBuffer()).toHaveProperty("byteLength", 0);
+      await expect(donorMountRes.arrayBuffer()).resolves.toHaveProperty(
+        "byteLength",
+        0,
+      );
 
       const staffOnDonorIncoming = new NextRequest(
         `http://127.0.0.1:3000/api/media/${assetA.id}`,
@@ -1475,7 +1490,7 @@ describe.skipIf(!required && !configured)(
         );
 
         expect(staffNoCapRes.status).toBe(404);
-        expect(await staffNoCapRes.arrayBuffer()).toHaveProperty(
+        await expect(staffNoCapRes.arrayBuffer()).resolves.toHaveProperty(
           "byteLength",
           0,
         );
@@ -2264,7 +2279,7 @@ describe.skipIf(!required && !configured)(
       );
 
       expect(retried.status).toBe(200);
-      expect(await objectsUnder(tenantA)).toBe(objectsBefore);
+      await expect(objectsUnder(tenantA)).resolves.toBe(objectsBefore);
       expect(registered).toEqual([
         { id: readyA, tenantId: tenantA },
         { id: readyA, tenantId: tenantA },

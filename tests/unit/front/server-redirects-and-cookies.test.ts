@@ -123,12 +123,12 @@ describe("Item 6b: server redirects (Server Component, JS action, no-JS MPA acti
       "x-asym-address-prefix": "/~finance",
     });
 
-    expect(await catchRedirect(() => redirectInTenant("/crm"))).toBe(
+    await expect(catchRedirect(() => redirectInTenant("/crm"))).resolves.toBe(
       "/~finance/crm",
     );
-    expect(await catchRedirect(() => permanentRedirectInTenant("/crm"))).toBe(
-      "/~finance/crm",
-    );
+    await expect(
+      catchRedirect(() => permanentRedirectInTenant("/crm")),
+    ).resolves.toBe("/~finance/crm");
   });
 
   it("prefixes Web Studio organization action redirects ONLY for no-JS MPA POSTs when on, never doubling JS fetch actions (D-18, N2 part 1: on, the proxy sets the verified name the action now reads)", async () => {
@@ -308,7 +308,7 @@ describe("Item 6h: Web Studio API and sign-out origin checks use requestOrigin w
     const handler = sameOriginWrites(async () => new Response("ok"));
     const refused = await handler(stampedForeign, {});
     expect(refused.status).toBe(403);
-    expect(await refused.json()).toEqual({
+    await expect(refused.json()).resolves.toEqual({
       errors: [{ message: CROSS_ORIGIN_WRITE_MESSAGE }],
     });
 

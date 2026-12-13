@@ -1158,9 +1158,9 @@ describe("recovery compatibility proof", () => {
         await verifiedRecoveryHarness(overrides);
 
       const before = structuredClone(state.value("core/issues/12"));
-      expect(
-        await run(["issue", "12", action, "--request", REQUEST]),
-      ).toMatchObject({ ok: true });
+      await expect(
+        run(["issue", "12", action, "--request", REQUEST]),
+      ).resolves.toMatchObject({ ok: true });
       expect(verifyIdentity).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
           owner: "primary",
@@ -1278,7 +1278,7 @@ describe("recovery compatibility proof", () => {
       provider: "claude",
       profileDigest: hex("a"),
     });
-    expect(await pending).toMatchObject({ ok: true });
+    await expect(pending).resolves.toMatchObject({ ok: true });
   });
 
   it("rereads the installed policy after a CAS conflict", async () => {
@@ -1369,9 +1369,9 @@ describe("recovery compatibility proof", () => {
       "core/issues/12": workItem({ status: "BLOCKED" }),
     });
 
-    expect(
-      await run(["issue", "12", "retry", "--request", REQUEST]),
-    ).toMatchObject({ ok: true });
+    await expect(
+      run(["issue", "12", "retry", "--request", REQUEST]),
+    ).resolves.toMatchObject({ ok: true });
     writeFileSync(releaseFile, JSON.stringify({ policyRevision: hex("d") }));
     verifyIdentity.mockRejectedValue(
       new NativeIdentityRefusal("identity-drift"),
@@ -1394,9 +1394,9 @@ describe("recovery compatibility proof", () => {
       verifyIdentity.mockRejectedValue(
         new NativeIdentityRefusal("identity-drift"),
       );
-      expect(
-        await run(["issue", "12", action, "--request", REQUEST]),
-      ).toMatchObject({ ok: true });
+      await expect(
+        run(["issue", "12", action, "--request", REQUEST]),
+      ).resolves.toMatchObject({ ok: true });
       expect(verifyIdentity).not.toHaveBeenCalled();
       expect(state.value("core/issues/12")!.assignment).toEqual(
         workItem().assignment,

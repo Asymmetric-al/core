@@ -143,9 +143,9 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(deleted.ok, collection).toBe(false);
-          expect(await row(collection.replace("-", "_"), doc.id)).toEqual(
-            before,
-          );
+          await expect(
+            row(collection.replace("-", "_"), doc.id),
+          ).resolves.toEqual(before);
         }
       });
 
@@ -263,8 +263,10 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).ok,
         ).toBe(false);
-        expect(await row("site_presentations", siteA.id)).toBeDefined();
-        expect(await row("media", mediaA.id)).toBeDefined();
+        await expect(
+          row("site_presentations", siteA.id),
+        ).resolves.toBeDefined();
+        await expect(row("media", mediaA.id)).resolves.toBeDefined();
       });
 
       it("staff of A update A's media alt, credit and folder", async () => {
@@ -534,14 +536,16 @@ describe.skipIf(!ADMIN_URL)(
 
         s.created.push(["navigation", viaPort.id]);
         expect(viaPort.id).not.toBe(supplied);
-        expect(await row("pages", supplied)).toBeUndefined();
+        await expect(row("pages", supplied)).resolves.toBeUndefined();
       });
 
       it("the service port keeps a supplied id for presentations, media and principal-links, never for pages or navigation", async () => {
         const presentation = await s.site(A);
         const record = await s.media(A);
-        expect(await row("site_presentations", presentation.id)).toBeDefined();
-        expect(await row("media", record.id)).toBeDefined();
+        await expect(
+          row("site_presentations", presentation.id),
+        ).resolves.toBeDefined();
+        await expect(row("media", record.id)).resolves.toBeDefined();
         const login = randomUUID();
 
         const link = await s.service.ensurePrincipalLink(s.payload as never, {
@@ -593,8 +597,8 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(updated.status).toBe(200);
-        expect(await row("navigation", navA.id)).toBeDefined();
-        expect(await row("navigation", other)).toBeUndefined();
+        await expect(row("navigation", navA.id)).resolves.toBeDefined();
+        await expect(row("navigation", other)).resolves.toBeUndefined();
       });
     });
 
@@ -722,7 +726,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(drafted.paths).toContain("site");
         }
 
-        expect(await versionsOf(pageA.id)).toBe(before);
+        await expect(versionsOf(pageA.id)).resolves.toBe(before);
       });
     });
 
@@ -836,7 +840,7 @@ describe.skipIf(!ADMIN_URL)(
                 expect(outcome.status).toBe(400);
               }
 
-              expect(await versionsOf(pageA.id)).toBe(before);
+              await expect(versionsOf(pageA.id)).resolves.toBe(before);
             },
           );
         }
@@ -900,7 +904,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(response.status).toBe(400);
-          expect(await versionsOf(pageA.id)).toBe(before);
+          await expect(versionsOf(pageA.id)).resolves.toBe(before);
         },
       );
 
@@ -1180,7 +1184,7 @@ describe.skipIf(!ADMIN_URL)(
                   expect(outcome.status).toBe(400);
                 }
 
-                expect(await slugCount(slug)).toBe(0);
+                await expect(slugCount(slug)).resolves.toBe(0);
 
                 return;
               }
@@ -1206,8 +1210,8 @@ describe.skipIf(!ADMIN_URL)(
                 expect(outcome.status).toBe(400);
               }
 
-              expect(await versionsOf(target.id)).toBe(before);
-              expect(await stored(target.id)).toEqual(rowBefore);
+              await expect(versionsOf(target.id)).resolves.toBe(before);
+              await expect(stored(target.id)).resolves.toEqual(rowBefore);
             },
           );
         }
@@ -1234,7 +1238,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         expect(response.status).toBe(400);
-        expect(await slugCount(slug)).toBe(0);
+        await expect(slugCount(slug)).resolves.toBe(0);
       });
 
       it.each([
@@ -1314,7 +1318,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(outcome.paths).toContain("site");
           }
 
-          expect(await versionsOf(target.id)).toBe(before);
+          await expect(versionsOf(target.id)).resolves.toBe(before);
           expect((await row("pages", target.id))?.site_id).toBe(siteA.id);
         },
       );
@@ -1331,7 +1335,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(response.status).toBe(400);
-        expect(await versionsOf(target.id)).toBe(before);
+        await expect(versionsOf(target.id)).resolves.toBe(before);
 
         const latest = await s.admin.query(
           "select version_site_id from cms._pages_v where parent_id = $1 order by created_at desc limit 1",
@@ -1440,8 +1444,8 @@ describe.skipIf(!ADMIN_URL)(
               ),
             )
             .toMatchObject(refused);
-          expect(
-            await s.settle(
+          await expect(
+            s.settle(
               s.payload.restoreVersion(
                 asA({
                   collection: "pages",
@@ -1450,7 +1454,7 @@ describe.skipIf(!ADMIN_URL)(
                 }),
               ),
             ),
-          ).toMatchObject(refused);
+          ).resolves.toMatchObject(refused);
         },
       );
 
@@ -1510,7 +1514,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(response.status).toBe(400);
-        expect(await row("pages", live.id)).toMatchObject({
+        await expect(row("pages", live.id)).resolves.toMatchObject({
           _status: "published",
           title: "Live title",
         });
@@ -1526,7 +1530,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(response.status).toBeGreaterThanOrEqual(400);
-        expect(await row("pages", live.id)).toMatchObject({
+        await expect(row("pages", live.id)).resolves.toMatchObject({
           _status: "published",
           title: "Live title",
         });
@@ -1552,8 +1556,8 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(restored.status).toBe(200);
-        expect(await versionsOf(live.id)).toBeGreaterThan(before);
-        expect(await row("pages", live.id)).toMatchObject({
+        await expect(versionsOf(live.id)).resolves.toBeGreaterThan(before);
+        await expect(row("pages", live.id)).resolves.toMatchObject({
           _status: "published",
           title: "Live title",
         });
@@ -1588,8 +1592,12 @@ describe.skipIf(!ADMIN_URL)(
         const expectUnchanged = async (
           state: Awaited<ReturnType<typeof publishedWithSnapshot>>,
         ) => {
-          expect(await versionRows(state.live.id)).toEqual(state.versions);
-          expect(await row("pages", state.live.id)).toEqual(state.page);
+          await expect(versionRows(state.live.id)).resolves.toEqual(
+            state.versions,
+          );
+          await expect(row("pages", state.live.id)).resolves.toEqual(
+            state.page,
+          );
         };
 
         it("by id: PATCH ?draft=true&unpublishAllLocales=true is refused, and the published snapshot and the page are unchanged", async () => {
@@ -1668,7 +1676,9 @@ describe.skipIf(!ADMIN_URL)(
             version_title: "Plain draft",
             latest: true,
           });
-          expect(await row("pages", state.live.id)).toEqual(state.page);
+          await expect(row("pages", state.live.id)).resolves.toEqual(
+            state.page,
+          );
         });
       });
     });
@@ -1699,7 +1709,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(outcome.ok).toBe(false);
-        expect(await row("media", mediaA.id)).toEqual(before);
+        await expect(row("media", mediaA.id)).resolves.toEqual(before);
       });
 
       it("two concurrent first creations of one presentation return the one row", async () => {
@@ -1831,7 +1841,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(outcome.ok).toBe(false);
-        expect(await row("media", mediaB.id)).toEqual(before);
+        await expect(row("media", mediaB.id)).resolves.toEqual(before);
       });
 
       it("deleteMediaRecord deletes the organization's own row by a non-RFC id in upper case, and a second call does nothing", async () => {
@@ -1842,7 +1852,7 @@ describe.skipIf(!ADMIN_URL)(
           id.toUpperCase(),
           A,
         );
-        expect(await row("media", id)).toBeUndefined();
+        await expect(row("media", id)).resolves.toBeUndefined();
         await expect(
           s.service.deleteMediaRecord(s.payload as never, id, A),
         ).resolves.toBeUndefined();
@@ -1881,7 +1891,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect([ended.status, ended.refusal]).toEqual([401, "no_session"]);
-          expect(await row("media", assetId)).toBeUndefined();
+          await expect(row("media", assetId)).resolves.toBeUndefined();
         },
       );
     });
@@ -1947,7 +1957,7 @@ describe.skipIf(!ADMIN_URL)(
         const before = await row("pages", page.id);
         const outcome = await restoreAs(editorA);
         expect(outcome.ok).toBe(false);
-        expect(await row("pages", page.id)).toEqual(before);
+        await expect(row("pages", page.id)).resolves.toEqual(before);
         await unlock();
       });
 

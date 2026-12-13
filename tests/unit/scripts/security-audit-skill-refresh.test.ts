@@ -159,18 +159,15 @@ describe("reviewed security-audit refresh", () => {
     const { root, canonical, marker } = await fixture();
     const result = run(root);
     expect(result.status, result.stdout + result.stderr).toBe(0);
-    expect(await readFile(path.join(canonical, "SKILL.md"), "utf-8")).toContain(
-      "Fixture Core overlay.",
-    );
-    expect(
-      await readFile(
-        path.join(canonical, "VALIDATION-AND-REPORTING.md"),
-        "utf-8",
-      ),
-    ).toContain("findings");
-    expect(
-      await readFile(path.join(canonical, "references/LICENSE.md"), "utf-8"),
-    ).toBe("MIT fixture license\n");
+    await expect(
+      readFile(path.join(canonical, "SKILL.md"), "utf-8"),
+    ).resolves.toContain("Fixture Core overlay.");
+    await expect(
+      readFile(path.join(canonical, "VALIDATION-AND-REPORTING.md"), "utf-8"),
+    ).resolves.toContain("findings");
+    await expect(
+      readFile(path.join(canonical, "references/LICENSE.md"), "utf-8"),
+    ).resolves.toBe("MIT fixture license\n");
     await expect(
       readFile(path.join(canonical, "obsolete.md")),
     ).rejects.toMatchObject({ code: "ENOENT" });
@@ -188,9 +185,9 @@ describe("reviewed security-audit refresh", () => {
     const first = await readFile(path.join(canonical, "SKILL.md"), "utf-8");
     const repeated = run(root);
     expect(repeated.status, repeated.stderr).toBe(0);
-    expect(await readFile(path.join(canonical, "SKILL.md"), "utf-8")).toBe(
-      first,
-    );
+    await expect(
+      readFile(path.join(canonical, "SKILL.md"), "utf-8"),
+    ).resolves.toBe(first);
   });
 
   it.each([
@@ -212,15 +209,15 @@ describe("reviewed security-audit refresh", () => {
             ? "regular files"
             : "inventory",
       );
-      expect(await readFile(path.join(canonical, "SKILL.md"), "utf-8")).toBe(
-        before,
-      );
-      expect(await readFile(path.join(canonical, "obsolete.md"), "utf-8")).toBe(
-        "old companion",
-      );
-      expect(await readFile(path.join(root, "skills-lock.json"), "utf-8")).toBe(
-        lock,
-      );
+      await expect(
+        readFile(path.join(canonical, "SKILL.md"), "utf-8"),
+      ).resolves.toBe(before);
+      await expect(
+        readFile(path.join(canonical, "obsolete.md"), "utf-8"),
+      ).resolves.toBe("old companion");
+      await expect(
+        readFile(path.join(root, "skills-lock.json"), "utf-8"),
+      ).resolves.toBe(lock);
     },
   );
 
@@ -250,14 +247,14 @@ describe("reviewed security-audit refresh", () => {
     const result = run(root);
     expect(result.stderr).toContain("REACHED_LOCK_WRITE_FAILURE");
     expect(result.status).not.toBe(0);
-    expect(await readFile(path.join(canonical, "SKILL.md"), "utf-8")).toBe(
-      before,
-    );
-    expect(await readFile(path.join(canonical, "obsolete.md"), "utf-8")).toBe(
-      "old companion",
-    );
-    expect(await readFile(path.join(root, "skills-lock.json"), "utf-8")).toBe(
-      lock,
-    );
+    await expect(
+      readFile(path.join(canonical, "SKILL.md"), "utf-8"),
+    ).resolves.toBe(before);
+    await expect(
+      readFile(path.join(canonical, "obsolete.md"), "utf-8"),
+    ).resolves.toBe("old companion");
+    await expect(
+      readFile(path.join(root, "skills-lock.json"), "utf-8"),
+    ).resolves.toBe(lock);
   });
 });

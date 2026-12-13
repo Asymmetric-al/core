@@ -293,7 +293,9 @@ describe("a payment account write whose outcome is unknown is never offered agai
         json(accounts([{ ...entity, currentBinding: pendingBinding }])),
       );
 
-      expect(await screen.findByText("Onboarding pending (v1)")).toBeTruthy();
+      await expect(
+        screen.findByText("Onboarding pending (v1)"),
+      ).resolves.toBeTruthy();
       await waitFor(() =>
         expect(
           unavailable(
@@ -607,7 +609,9 @@ describe("a payment account write whose outcome is unknown is never offered agai
     render(<PaymentAccountsPage />);
     await saveTaxId("98-7654321");
 
-    expect(await screen.findByText("Accounts are unavailable.")).toBeTruthy();
+    await expect(
+      screen.findByText("Accounts are unavailable."),
+    ).resolves.toBeTruthy();
     expect(screen.getByText(UNKNOWN_CHANGE)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
@@ -632,11 +636,13 @@ describe("a payment account write whose outcome is unknown is never offered agai
       .mockResolvedValueOnce(json({ error: "Accounts are unavailable." }, 503));
     render(<PaymentAccountsPage />);
     await saveTaxId("98-7654321");
-    expect(await screen.findByText(UNKNOWN_CHANGE)).toBeTruthy();
+    await expect(screen.findByText(UNKNOWN_CHANGE)).resolves.toBeTruthy();
     await waitFor(() => expect(mocks.ownApiFetch).toHaveBeenCalledTimes(3));
 
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
-    expect(await screen.findByText("Accounts are unavailable.")).toBeTruthy();
+    await expect(
+      screen.findByText("Accounts are unavailable."),
+    ).resolves.toBeTruthy();
 
     await act(async () => {
       older.answer(json(accounts([{ ...entity, tax_id: "98-7654321" }])));
@@ -659,7 +665,9 @@ describe("a payment account write whose outcome is unknown is never offered agai
       );
     const first = render(<PaymentAccountsPage />);
     await saveTaxId("98-7654321");
-    expect(await screen.findByText("Accounts are unavailable.")).toBeTruthy();
+    await expect(
+      screen.findByText("Accounts are unavailable."),
+    ).resolves.toBeTruthy();
     first.unmount();
 
     render(<PaymentAccountsPage />);
@@ -681,7 +689,7 @@ describe("The payment accounts screen reads each answer through the route's sche
   it("says an answer of the wrong shape couldn't be read", async () => {
     mocks.ownApiFetch.mockResolvedValueOnce(json({ legalEntities: "x" }));
     render(<PaymentAccountsPage />);
-    expect(await screen.findByText(UNREAD)).toBeTruthy();
+    await expect(screen.findByText(UNREAD)).resolves.toBeTruthy();
   });
 
   it("says the same of an account status this screen does not know, never a blank badge", async () => {
@@ -707,7 +715,7 @@ describe("The payment accounts screen reads each answer through the route's sche
       ),
     );
     render(<PaymentAccountsPage />);
-    expect(await screen.findByText(UNREAD)).toBeTruthy();
+    await expect(screen.findByText(UNREAD)).resolves.toBeTruthy();
   });
 
   it("says onboarding may have started when its answer cannot be read", async () => {

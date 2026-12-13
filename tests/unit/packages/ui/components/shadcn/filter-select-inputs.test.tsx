@@ -91,7 +91,7 @@ describe("filter comboboxes", () => {
       await screen.findByRole("combobox", { name: "Search Status" }),
       { target: { value: "missing" } },
     );
-    expect(await screen.findByText("No options found.")).toBeTruthy();
+    await expect(screen.findByText("No options found.")).resolves.toBeTruthy();
     expect(screen.queryAllByRole("option")).toHaveLength(0);
   });
 

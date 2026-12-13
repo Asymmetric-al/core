@@ -1377,7 +1377,7 @@ describe("serve", () => {
       params: { protocolVersion: "2025-03-26" },
     });
 
-    expect(await received(1)).toEqual([
+    await expect(received(1)).resolves.toEqual([
       {
         jsonrpc: "2.0",
         id: 1,
@@ -1404,7 +1404,7 @@ describe("serve", () => {
 
     send({ jsonrpc: "2.0", id: "p-1", method: "ping" });
 
-    expect(await received(1)).toEqual([
+    await expect(received(1)).resolves.toEqual([
       { jsonrpc: "2.0", id: "p-1", result: {} },
     ]);
   });
@@ -1448,7 +1448,7 @@ describe("serve", () => {
 
     send({ jsonrpc: "2.0", id: 3, method: "resources/list" });
 
-    expect(await received(1)).toEqual([
+    await expect(received(1)).resolves.toEqual([
       {
         jsonrpc: "2.0",
         id: 3,
@@ -1467,7 +1467,7 @@ describe("serve", () => {
       params: { name: "shell", arguments: {} },
     });
 
-    expect(await received(1)).toEqual([
+    await expect(received(1)).resolves.toEqual([
       {
         jsonrpc: "2.0",
         id: 4,
@@ -1486,7 +1486,7 @@ describe("serve", () => {
       params: { name: "run_check", arguments: ARGS },
     });
 
-    expect(await received(1)).toEqual([
+    await expect(received(1)).resolves.toEqual([
       {
         jsonrpc: "2.0",
         id: 5,
@@ -1538,7 +1538,9 @@ describe("serve", () => {
     send({ jsonrpc: "2.0", method: "notifications/initialized" });
     send({ jsonrpc: "2.0", id: 8, method: "ping" });
 
-    expect(await received(1)).toEqual([{ jsonrpc: "2.0", id: 8, result: {} }]);
+    await expect(received(1)).resolves.toEqual([
+      { jsonrpc: "2.0", id: 8, result: {} },
+    ]);
   });
 
   it("ignores lines that are not JSON", async () => {
@@ -1547,7 +1549,9 @@ describe("serve", () => {
     send("this is not json");
     send({ jsonrpc: "2.0", id: 9, method: "ping" });
 
-    expect(await received(1)).toEqual([{ jsonrpc: "2.0", id: 9, result: {} }]);
+    await expect(received(1)).resolves.toEqual([
+      { jsonrpc: "2.0", id: 9, result: {} },
+    ]);
   });
 
   it("prefers CORE_FACTORY_CONFIG over the default configuration path", async () => {

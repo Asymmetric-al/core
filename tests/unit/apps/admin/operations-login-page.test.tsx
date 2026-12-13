@@ -94,7 +94,7 @@ describe("on: the sign-in page on an operations address", () => {
   });
 
   it("lands on /operator whatever next says, and shows the password form even with DEMO_ONLY_LOGIN=true", async () => {
-    expect(await render("/donors")).toEqual({
+    await expect(render("/donors")).resolves.toEqual({
       nextPath: "/operator",
       demoOnly: false,
     });
@@ -119,7 +119,7 @@ describe("on: the sign-in page on an operations address", () => {
     "keeps next and DEMO_ONLY_LOGIN for %s, as today (guard)",
     async (_label, extra) => {
       state.headers = new Headers({ host: OPS, ...extra });
-      expect(await render("/donors")).toEqual({
+      await expect(render("/donors")).resolves.toEqual({
         nextPath: "/donors",
         demoOnly: true,
       });
@@ -135,7 +135,7 @@ describe.each([
   it("keeps next and DEMO_ONLY_LOGIN on an operations name", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
     vi.stubEnv("CORE_APP_BASE_PATH", "");
-    expect(await render("/donors")).toEqual({
+    await expect(render("/donors")).resolves.toEqual({
       nextPath: "/donors",
       demoOnly: true,
     });

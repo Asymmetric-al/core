@@ -269,18 +269,22 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
       return answer.inboundProof;
     };
 
-    expect(await read()).toEqual({ status: "unproved", domain });
+    await expect(read()).resolves.toEqual({ status: "unproved", domain });
     const when = "2026-10-20T09:00:00.000Z";
     await db.query(
       "UPDATE public.tenant_email_settings SET inbound_domain_proven=$2, inbound_domain_proven_at=$3 WHERE tenant_id=$1",
       [owner, domain, when],
     );
-    expect(await read()).toEqual({ status: "proved", domain, provedAt: when });
+    await expect(read()).resolves.toEqual({
+      status: "proved",
+      domain,
+      provedAt: when,
+    });
     await db.query(
       "UPDATE public.tenant_email_settings SET default_from_email=$2 WHERE tenant_id=$1",
       [owner, "team@replacement.example.test"],
     );
-    expect(await read()).toEqual({
+    await expect(read()).resolves.toEqual({
       status: "unproved",
       domain: "replacement.example.test",
     });
@@ -427,7 +431,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
         "fixture-shared",
         expect.any(Number),
       );
-      expect(await rows()).toEqual([
+      await expect(rows()).resolves.toEqual([
         { resend_email_id: mine, tenant_id: owner },
       ]);
       expect(
@@ -471,16 +475,16 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
         ).rowCount,
       ).toBe(0);
       await connect(other, otherDomain, "fixture-other");
-      expect(await rows()).toHaveLength(1);
+      await expect(rows()).resolves.toHaveLength(1);
       await connect(other, otherDomain, "fixture-shared");
       await connect(owner, domain, "fixture-shared");
-      expect(await rows()).toEqual(
+      await expect(rows()).resolves.toEqual(
         expect.arrayContaining([
           { resend_email_id: mine, tenant_id: owner },
           { resend_email_id: theirs, tenant_id: other },
         ]),
       );
-      expect(await rows()).toHaveLength(2);
+      await expect(rows()).resolves.toHaveLength(2);
       expect(sender).toHaveBeenCalledTimes(2);
       expect(
         (
@@ -791,12 +795,12 @@ it.runIf(ADMIN_URL)(
         if (matched && sendable) {
           const key = await suppressionKey(reader as never, address);
           expect.soft(before.rewritten, label).toBe(key);
-          expect(await compare(before.rewritten, address, label)).toMatchObject(
-            {
-              matched: true,
-              rewritten: key,
-            },
-          );
+          await expect(
+            compare(before.rewritten, address, label),
+          ).resolves.toMatchObject({
+            matched: true,
+            rewritten: key,
+          });
         }
       }
     } finally {
@@ -1243,7 +1247,7 @@ describe.skipIf(!ADMIN_URL)(
         }),
       ).rejects.toThrow("the address has no key");
       expect(p.calls).toHaveLength(0);
-      expect(await recordsOf(db, s.tenant)).toEqual([]);
+      await expect(recordsOf(db, s.tenant)).resolves.toEqual([]);
     });
 
     it.each(["not a mailbox", "", null])(
@@ -1265,10 +1269,10 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(bounced.status).toBe(200);
-          expect(await recordsOf(db, s.tenant)).toContainEqual(
+          await expect(recordsOf(db, s.tenant)).resolves.toContainEqual(
             expect.objectContaining({ id: sent.record.id, status: "bounced" }),
           );
-          expect(await suppressionsOf(s.tenant)).toEqual([]);
+          await expect(suppressionsOf(s.tenant)).resolves.toEqual([]);
           expect(warning).toHaveBeenCalledWith(
             expect.stringMatching(/suppression skipped/i),
             expect.objectContaining({ messageId: sent.messageId }),
@@ -1282,7 +1286,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(same.status).toBe(200);
-          expect(await suppressionsOf(s.tenant)).toEqual([
+          await expect(suppressionsOf(s.tenant)).resolves.toEqual([
             { email: s.email, suppression_type: "bounce" },
           ]);
         } finally {
@@ -1423,16 +1427,16 @@ describe.skipIf(!ADMIN_URL)(
         tenantId: s.tenant,
         recordId: r.record.id,
       });
-      expect(await suppressionsOf(s.tenant)).toEqual([
+      await expect(suppressionsOf(s.tenant)).resolves.toEqual([
         { email: s.email, suppression_type: "bounce" },
       ]);
-      expect(
-        await authMailConsent({
+      await expect(
+        authMailConsent({
           tenantId: s.tenant,
           purpose: "auth_recovery",
           email: s.email,
         }),
-      ).toMatchObject({
+      ).resolves.toMatchObject({
         allowed: false,
         reason: "suppressed",
         suppression_type: "bounce",
@@ -1488,16 +1492,16 @@ describe.skipIf(!ADMIN_URL)(
         expect(again.body).toMatchObject({ held: true, duplicate: true });
 
         for (const s of [named, untouched]) {
-          expect(await eventsOf(s.tenant)).toBe(0);
-          expect(await suppressionsOf(s.tenant)).toEqual([]);
+          await expect(eventsOf(s.tenant)).resolves.toBe(0);
+          await expect(suppressionsOf(s.tenant)).resolves.toEqual([]);
         }
 
-        expect(await recordsOf(db, named.tenant)).toEqual([]);
+        await expect(recordsOf(db, named.tenant)).resolves.toEqual([]);
         expect((await recordsOf(db, untouched.tenant))[0]).toMatchObject({
           id: kept.record.id,
           status: "sent",
         });
-        expect(await holdsOf("message_id", lost)).toEqual([
+        await expect(holdsOf("message_id", lost)).resolves.toEqual([
           {
             provider_event_id: lostId,
             message_id: lost,
@@ -1543,7 +1547,9 @@ describe.skipIf(!ADMIN_URL)(
         const early = await deliver(event, lateId);
         expect(early.status).toBe(503);
         expect(early.body).toMatchObject({ code: "mail_record_not_found" });
-        expect(await holdsOf("provider_event_id", lateId)).toHaveLength(1);
+        await expect(
+          holdsOf("provider_event_id", lateId),
+        ).resolves.toHaveLength(1);
         await db.query(
           "UPDATE public.email_send_logs SET resend_message_id = $2 WHERE id = $1",
           [sent.record.id, late],
@@ -1555,8 +1561,8 @@ describe.skipIf(!ADMIN_URL)(
           tenantId: s.tenant,
           recordId: sent.record.id,
         });
-        expect(await holdsOf("provider_event_id", lateId)).toEqual([]);
-        expect(await eventRows(late)).toHaveLength(1);
+        await expect(holdsOf("provider_event_id", lateId)).resolves.toEqual([]);
+        await expect(eventRows(late)).resolves.toHaveLength(1);
       } finally {
         warn.mockRestore();
       }
@@ -1614,10 +1620,10 @@ describe.skipIf(!ADMIN_URL)(
         purpose: null,
       });
       expect(String(stored.error_message)).not.toMatch(/@|auth\/link|def/);
-      expect(await suppressionsOf(legacy.tenant)).toEqual([
+      await expect(suppressionsOf(legacy.tenant)).resolves.toEqual([
         { email: legacy.email, suppression_type: "bounce" },
       ]);
-      expect(await eventRows(legacyMessage)).toEqual([
+      await expect(eventRows(legacyMessage)).resolves.toEqual([
         expect.objectContaining({
           tenant_id: legacy.tenant,
           event_type: "email.bounced",
@@ -1626,8 +1632,8 @@ describe.skipIf(!ADMIN_URL)(
           ...CLEAN,
         }),
       ]);
-      expect(await eventsOf(elsewhere.tenant)).toBe(0);
-      expect(await suppressionsOf(elsewhere.tenant)).toEqual([]);
+      await expect(eventsOf(elsewhere.tenant)).resolves.toBe(0);
+      await expect(suppressionsOf(elsewhere.tenant)).resolves.toEqual([]);
     });
 
     it("an older build's direct insert under an organization other than its message's record, or for a message no record carries, is refused and not stored", async () => {
@@ -1652,8 +1658,8 @@ describe.skipIf(!ADMIN_URL)(
       expect(
         (await c.from("email_events").insert(row(message()))).error,
       ).toMatchObject({ code: "42501" });
-      expect(await eventsOf(named.tenant)).toBe(0);
-      expect(await eventsOf(owner.tenant)).toBe(0);
+      await expect(eventsOf(named.tenant)).resolves.toBe(0);
+      await expect(eventsOf(owner.tenant)).resolves.toBe(0);
     });
 
     it("an older build's direct insert for a receipt's message is refused, and the owner's insert keeps the bounce type and only the SMTP codes of its text, and nothing else of the address", async () => {
@@ -1679,7 +1685,7 @@ describe.skipIf(!ADMIN_URL)(
         (await serviceClient(ADMIN_URL).from("email_events").insert(event))
           .error,
       ).toMatchObject({ code: "42501" });
-      expect(await eventRows(sent.messageId)).toEqual([]);
+      await expect(eventRows(sent.messageId)).resolves.toEqual([]);
       await db.query(
         `INSERT INTO public.email_events
            (tenant_id, resend_event_id, resend_message_id, event_type, recipient_email,
@@ -1689,7 +1695,7 @@ describe.skipIf(!ADMIN_URL)(
            FROM pg_catalog.jsonb_populate_record(NULL::public.email_events, $1::jsonb)`,
         [JSON.stringify(event)],
       );
-      expect(await eventRows(sent.messageId)).toEqual([
+      await expect(eventRows(sent.messageId)).resolves.toEqual([
         expect.objectContaining({
           bounce_type: "Permanent",
           bounce_reason: "550",
@@ -1733,13 +1739,13 @@ describe.skipIf(!ADMIN_URL)(
             .eq("tenant_id", s.tenant)
         ).error,
       ).toMatchObject({ code: "42501" });
-      expect(
-        await asRole(
+      await expect(
+        asRole(
           "service_role",
           "DELETE FROM public.email_suppressions WHERE tenant_id = $1",
           [s.tenant],
         ),
-      ).toMatchObject({ code: "42501" });
+      ).resolves.toMatchObject({ code: "42501" });
 
       const read = await c
         .from("email_suppressions")
@@ -1751,12 +1757,12 @@ describe.skipIf(!ADMIN_URL)(
 
     it("holds are read by no anon, authenticated or service caller, and the address scrub runs for none of them", async () => {
       for (const role of ["anon", "authenticated", "service_role"]) {
-        expect(
-          await asRole(role, "SELECT count(*) FROM private.mail_event_holds"),
-        ).toMatchObject({ code: "42501" });
-        expect(
-          await asRole(role, "SELECT private.mail_addresses_scrub(1, 1)"),
-        ).toMatchObject({ code: "42501" });
+        await expect(
+          asRole(role, "SELECT count(*) FROM private.mail_event_holds"),
+        ).resolves.toMatchObject({ code: "42501" });
+        await expect(
+          asRole(role, "SELECT private.mail_addresses_scrub(1, 1)"),
+        ).resolves.toMatchObject({ code: "42501" });
       }
     });
 
@@ -1788,7 +1794,7 @@ describe.skipIf(!ADMIN_URL)(
                  pg_catalog.now() - INTERVAL '89 days', pg_catalog.now() - INTERVAL '89 days')`,
         [young],
       );
-      expect(await purgeExpiredHolds()).toBe(before + 502);
+      await expect(purgeExpiredHolds()).resolves.toBe(before + 502);
       expect(
         Number(
           (
@@ -1799,7 +1805,9 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0].n,
         ),
       ).toBe(0);
-      expect(await holdsOf("provider_event_id", young)).toHaveLength(1);
+      await expect(holdsOf("provider_event_id", young)).resolves.toHaveLength(
+        1,
+      );
     });
 
     it("the address scrub empties old event rows and old test sends of addresses, leaves other old rows for an independent release count, and a second run finds nothing", async () => {
@@ -1877,7 +1885,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(first).not.toHaveProperty("others_left");
       expect(Number(first.events)).toBeGreaterThanOrEqual(1);
       expect(Number(first.test_sends)).toBeGreaterThanOrEqual(1);
-      expect(await eventRows(oldMessage)).toEqual([
+      await expect(eventRows(oldMessage)).resolves.toEqual([
         expect.objectContaining({
           event_type: "email.bounced",
           bounce_type: null,
@@ -1894,11 +1902,11 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0].metadata as Row;
 
-      expect(await metadata(testSend)).toEqual({
+      await expect(metadata(testSend)).resolves.toEqual({
         source: "admin_test_send",
         fromName: "Org Scrub",
       });
-      expect(await metadata(other)).toEqual({
+      await expect(metadata(other)).resolves.toEqual({
         source: "imported",
         note: `kept ${s.email}`,
       });
@@ -1941,14 +1949,14 @@ describe.skipIf(!ADMIN_URL)(
         tenantId: s.tenant,
         recordId: sent.record.id,
       });
-      expect(await suppressionsOf(s.tenant)).toEqual([
+      await expect(suppressionsOf(s.tenant)).resolves.toEqual([
         { email: s.email, suppression_type: "spam" },
       ]);
       expect((await recordsOf(db, s.tenant))[0]).toMatchObject({
         id: sent.record.id,
         status: "complained",
       });
-      expect(await eventRows(sent.messageId)).toHaveLength(1);
+      await expect(eventRows(sent.messageId)).resolves.toHaveLength(1);
 
       const before = JSON.stringify([
         await recordsOf(db, s.tenant),
@@ -1985,7 +1993,7 @@ describe.skipIf(!ADMIN_URL)(
         accepted: true,
         recordId: sent.record.id,
       });
-      expect(await suppressionsOf(s.tenant)).toEqual([
+      await expect(suppressionsOf(s.tenant)).resolves.toEqual([
         { email: s.email, suppression_type: "bounce" },
       ]);
       expect(
@@ -2053,25 +2061,25 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows;
 
-      expect(await stored(named.tenant)).toEqual([
+      await expect(stored(named.tenant)).resolves.toEqual([
         { email: bare, suppression_type: "bounce" },
       ]);
-      expect(await stored(padded.tenant)).toEqual([
+      await expect(stored(padded.tenant)).resolves.toEqual([
         { email: bare, suppression_type: "bounce" },
       ]);
-      expect(await stored(merged.tenant)).toEqual([
+      await expect(stored(merged.tenant)).resolves.toEqual([
         { email: bare, suppression_type: "bounce" },
         { email: unreadable, suppression_type: "spam" },
       ]);
 
       for (const s of [named, padded, merged]) {
-        expect(
-          await authMailConsent({
+        await expect(
+          authMailConsent({
             tenantId: s.tenant,
             purpose: "auth_recovery",
             email: bare,
           }),
-        ).toMatchObject({
+        ).resolves.toMatchObject({
           allowed: false,
           reason: "suppressed",
           suppression_type: "bounce",
@@ -2104,18 +2112,20 @@ describe.skipIf(!ADMIN_URL)(
         ).rows[0].email as string;
 
         expect(written).toBe(key);
-        expect(await suppressionKey(c as never, spelling)).toBe(written);
-        expect(await suppressionKey(c as never, key)).toBe(written);
+        await expect(suppressionKey(c as never, spelling)).resolves.toBe(
+          written,
+        );
+        await expect(suppressionKey(c as never, key)).resolves.toBe(written);
       }
 
-      expect(
-        await asRole(
+      await expect(
+        asRole(
           "postgres",
           `INSERT INTO public.email_suppressions (tenant_id, email, suppression_type, source)
            VALUES ($1, 'Name <not an address>', 'bounce', 'resend')`,
           [s.tenant],
         ),
-      ).toMatchObject({ code: "22023" });
+      ).resolves.toMatchObject({ code: "22023" });
     });
 
     it("treats omitted and null recipient lists as empty when deciding ownership", async () => {
@@ -2183,8 +2193,8 @@ describe.skipIf(!ADMIN_URL)(
         cause: "inbound_no_organization",
       });
       expect(result.data).not.toHaveProperty("tenant_id");
-      expect(await inboundRows(id)).toEqual([]);
-      expect(await holdsOf("provider_event_id", signed)).toEqual([
+      await expect(inboundRows(id)).resolves.toEqual([]);
+      await expect(holdsOf("provider_event_id", signed)).resolves.toEqual([
         expect.objectContaining({
           message_id: id,
           cause: "inbound_no_organization",
@@ -2224,7 +2234,7 @@ describe.skipIf(!ADMIN_URL)(
             ? { stored: true, tenant_id: owner.tenant }
             : { held: true, cause: "inbound_no_organization" },
         );
-        expect(await inboundRows(email)).toHaveLength(valid ? 1 : 0);
+        await expect(inboundRows(email)).resolves.toHaveLength(valid ? 1 : 0);
       }
     });
 
@@ -2253,8 +2263,8 @@ describe.skipIf(!ADMIN_URL)(
         cause: "inbound_other_organization",
         duplicate: false,
       });
-      expect(await inboundRows(id)).toEqual([]);
-      expect(await holdsOf("provider_event_id", signed)).toEqual([
+      await expect(inboundRows(id)).resolves.toEqual([]);
+      await expect(holdsOf("provider_event_id", signed)).resolves.toEqual([
         expect.objectContaining({
           message_id: id,
           cause: "inbound_other_organization",
@@ -2286,8 +2296,8 @@ describe.skipIf(!ADMIN_URL)(
         inboundEmailRowId: stored!.id,
         dispatch: "dispatched",
       });
-      expect(await inboundRows(mail.emailId)).toEqual([stored]);
-      expect(await holdsOf("message_id", mail.emailId)).toEqual([]);
+      await expect(inboundRows(mail.emailId)).resolves.toEqual([stored]);
+      await expect(holdsOf("message_id", mail.emailId)).resolves.toEqual([]);
       expect(dispatched()).toEqual([owner.tenant, owner.tenant]);
       expect(
         dispatchMock.mock.calls.map(([, request]) => request.idempotencyKey),
@@ -2325,8 +2335,8 @@ describe.skipIf(!ADMIN_URL)(
 
         if (data.held === true) {
           expect(data.cause).toBe("inbound_no_organization");
-          expect(await inboundRows(email)).toEqual([]);
-          expect(await holdsOf("message_id", email)).toEqual([
+          await expect(inboundRows(email)).resolves.toEqual([]);
+          await expect(holdsOf("message_id", email)).resolves.toEqual([
             expect.objectContaining({ cause: "inbound_no_organization" }),
           ]);
 
@@ -2334,7 +2344,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         expect(data).toMatchObject({ stored: true });
-        expect(await inboundRows(email)).toEqual([
+        await expect(inboundRows(email)).resolves.toEqual([
           expect.objectContaining({ tenant_id: data.tenant_id }),
         ]);
 
@@ -2348,7 +2358,7 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.tenant_email_settings SET is_connected = tenant_id=$2 WHERE tenant_id IN ($1,$2)",
           [first.tenant, next.tenant],
         );
-        expect(await store()).toBe(first.tenant);
+        await expect(store()).resolves.toBe(first.tenant);
         const [racing] = await Promise.all([store(), db.query("COMMIT")]);
         expect([first.tenant, next.tenant]).toContain(racing);
       } catch (error) {
@@ -2356,7 +2366,7 @@ describe.skipIf(!ADMIN_URL)(
         throw error;
       }
 
-      expect(await store()).toBe(next.tenant);
+      await expect(store()).resolves.toBe(next.tenant);
       await db.query("BEGIN");
 
       try {
@@ -2364,7 +2374,7 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.tenant_email_settings SET is_connected=false WHERE tenant_id=$1",
           [next.tenant],
         );
-        expect(await store()).toBe(next.tenant);
+        await expect(store()).resolves.toBe(next.tenant);
         const [racing] = await Promise.all([store(), db.query("COMMIT")]);
         expect([next.tenant, null]).toContain(racing);
       } catch (error) {
@@ -2372,7 +2382,7 @@ describe.skipIf(!ADMIN_URL)(
         throw error;
       }
 
-      expect(await store()).toBeNull();
+      await expect(store()).resolves.toBeNull();
     });
 
     it("AL-2681 P3b-2b fix 4: inbound mail to a domain whose only setting has no proof is held with a cause of its own, stored nowhere and dispatched nowhere", async () => {
@@ -2394,7 +2404,7 @@ describe.skipIf(!ADMIN_URL)(
           eventType: "email.received",
           emailId: mail.emailId,
         });
-        expect(await holdsOf("provider_event_id", svix)).toEqual([
+        await expect(holdsOf("provider_event_id", svix)).resolves.toEqual([
           {
             provider_event_id: svix,
             message_id: mail.emailId,
@@ -2402,7 +2412,7 @@ describe.skipIf(!ADMIN_URL)(
             cause: "inbound_domain_unproved",
           },
         ]);
-        expect(await inboundRows(mail.emailId)).toEqual([]);
+        await expect(inboundRows(mail.emailId)).resolves.toEqual([]);
         expect(dispatched()).toEqual([]);
       } finally {
         warn.mockRestore();
@@ -2424,7 +2434,7 @@ describe.skipIf(!ADMIN_URL)(
         tenantId: proved.tenant,
         emailId: mail.emailId,
       });
-      expect(await inboundRows(mail.emailId)).toEqual([
+      await expect(inboundRows(mail.emailId)).resolves.toEqual([
         expect.objectContaining({ tenant_id: proved.tenant }),
       ]);
       expect(dispatched()).toEqual([proved.tenant]);
@@ -2439,10 +2449,10 @@ describe.skipIf(!ADMIN_URL)(
         const held = await deliver(contested.event, svix);
         expect(held.status).toBe(200);
         expect(held.body).toMatchObject({ accepted: true, held: true });
-        expect(await holdsOf("provider_event_id", svix)).toEqual([
+        await expect(holdsOf("provider_event_id", svix)).resolves.toEqual([
           expect.objectContaining({ cause: "inbound_many_organizations" }),
         ]);
-        expect(await inboundRows(contested.emailId)).toEqual([]);
+        await expect(inboundRows(contested.emailId)).resolves.toEqual([]);
       } finally {
         warn.mockRestore();
       }
@@ -2486,8 +2496,8 @@ describe.skipIf(!ADMIN_URL)(
         inboundEmailRowId: row!.id,
       });
       expect(dispatched()).toEqual([first.tenant]);
-      expect(await inboundRows(mail.emailId)).toEqual([row]);
-      expect(await holdsOf("message_id", mail.emailId)).toEqual([]);
+      await expect(inboundRows(mail.emailId)).resolves.toEqual([row]);
+      await expect(holdsOf("message_id", mail.emailId)).resolves.toEqual([]);
     });
 
     it("AL-2681 P3b-2b fix 5: a held inbound message replayed after its mapping is repaired is stored and its hold is gone", async () => {
@@ -2501,7 +2511,9 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const held = await deliver(mail.event, svix);
         expect(held.body).toMatchObject({ held: true });
-        expect(await holdsOf("message_id", mail.emailId)).toHaveLength(1);
+        await expect(holdsOf("message_id", mail.emailId)).resolves.toHaveLength(
+          1,
+        );
       } finally {
         warn.mockRestore();
       }
@@ -2515,10 +2527,10 @@ describe.skipIf(!ADMIN_URL)(
         tenantId: s.tenant,
         emailId: mail.emailId,
       });
-      expect(await inboundRows(mail.emailId)).toEqual([
+      await expect(inboundRows(mail.emailId)).resolves.toEqual([
         expect.objectContaining({ tenant_id: s.tenant }),
       ]);
-      expect(await holdsOf("message_id", mail.emailId)).toEqual([]);
+      await expect(holdsOf("message_id", mail.emailId)).resolves.toEqual([]);
       expect(dispatched()).toEqual([s.tenant]);
     });
 
@@ -2535,7 +2547,7 @@ describe.skipIf(!ADMIN_URL)(
         const answer = await deliver(mail.event, svix);
         expect(answer.status).toBe(200);
         expect(answer.body).toMatchObject({ accepted: true, held: true });
-        expect(await holdsOf("provider_event_id", svix)).toEqual([
+        await expect(holdsOf("provider_event_id", svix)).resolves.toEqual([
           {
             provider_event_id: svix,
             message_id: null,
@@ -2584,12 +2596,12 @@ describe.skipIf(!ADMIN_URL)(
       const move =
         "UPDATE public.email_inbound_messages SET tenant_id = $2 WHERE id = $1";
 
-      expect(
-        await asRole("service_role", move, [row!.id, other.tenant]),
-      ).toMatchObject({ code: "42501" });
-      expect(
-        await asRole("authenticated", move, [row!.id, other.tenant]),
-      ).toMatchObject({ code: "42501" });
+      await expect(
+        asRole("service_role", move, [row!.id, other.tenant]),
+      ).resolves.toMatchObject({ code: "42501" });
+      await expect(
+        asRole("authenticated", move, [row!.id, other.tenant]),
+      ).resolves.toMatchObject({ code: "42501" });
       expect(
         (
           await serviceClient(ADMIN_URL).from("email_inbound_messages").upsert(
@@ -2603,16 +2615,16 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).error,
       ).toMatchObject({ code: "42501" });
-      expect(
-        await asRole("postgres", move + " RETURNING tenant_id", [
+      await expect(
+        asRole("postgres", move + " RETURNING tenant_id", [
           row!.id,
           other.tenant,
         ]),
-      ).toEqual({
+      ).resolves.toEqual({
         rows: [{ tenant_id: other.tenant }],
         code: null,
       });
-      expect(await inboundRows(mail.emailId)).toEqual([row]);
+      await expect(inboundRows(mail.emailId)).resolves.toEqual([row]);
     });
 
     it("a short scrub reaches dirty reasons after already-clean unreadable addresses", async () => {
@@ -2676,8 +2688,10 @@ describe.skipIf(!ADMIN_URL)(
         const answer = await scrub(1);
         expect(answer).toMatchObject({ done: false, failed: 0 });
         expect(Number(answer.locked)).toBeGreaterThanOrEqual(1);
-        expect(await eventRows(free)).toEqual([expect.objectContaining(CLEAN)]);
-        expect(await eventRows(locked)).toEqual([
+        await expect(eventRows(free)).resolves.toEqual([
+          expect.objectContaining(CLEAN),
+        ]);
+        await expect(eventRows(locked)).resolves.toEqual([
           expect.objectContaining({ recipient_email: s.email }),
         ]);
       } finally {
@@ -2687,7 +2701,9 @@ describe.skipIf(!ADMIN_URL)(
 
       const after = await scrub();
       expect(after).toMatchObject({ done: true, locked: 0, failed: 0 });
-      expect(await eventRows(locked)).toEqual([expect.objectContaining(CLEAN)]);
+      await expect(eventRows(locked)).resolves.toEqual([
+        expect.objectContaining(CLEAN),
+      ]);
     });
 
     it("AL-2681 P3b-2b fix 6: a row that makes its batch fail stops only that batch: the call returns with the error's SQLSTATE and rows left, and the statements around it stand", async () => {
@@ -2718,8 +2734,10 @@ describe.skipIf(!ADMIN_URL)(
         expect(answer).toMatchObject({ done: false, sqlstate: "U0001" });
         expect(Number(answer.failed)).toBeGreaterThanOrEqual(1);
         expect(still).toBe(1);
-        expect(await eventRows(good)).toEqual([expect.objectContaining(CLEAN)]);
-        expect(await eventRows(bad)).toEqual([
+        await expect(eventRows(good)).resolves.toEqual([
+          expect.objectContaining(CLEAN),
+        ]);
+        await expect(eventRows(bad)).resolves.toEqual([
           expect.objectContaining({ recipient_email: s.email }),
         ]);
       } finally {
@@ -2730,7 +2748,9 @@ describe.skipIf(!ADMIN_URL)(
 
       const after = await scrub();
       expect(after).toMatchObject({ done: true, failed: 0 });
-      expect(await eventRows(bad)).toEqual([expect.objectContaining(CLEAN)]);
+      await expect(eventRows(bad)).resolves.toEqual([
+        expect.objectContaining(CLEAN),
+      ]);
     });
 
     it("AL-2681 P3b-2b fix 7: the verified svix-id is the event's id: one notification delivered twice makes one row, two notifications with equal bodies make two, and a hold carries the svix-id", async () => {
@@ -2766,7 +2786,7 @@ describe.skipIf(!ADMIN_URL)(
         warn.mockRestore();
       }
 
-      expect(await holdsOf("message_id", lost)).toEqual([
+      await expect(holdsOf("message_id", lost)).resolves.toEqual([
         {
           provider_event_id: lostSvix,
           message_id: lost,
@@ -2796,7 +2816,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(answer.status).toBe(200);
       const tokens = "Permanent General 550 5.1.1";
-      expect(await eventRows(sent.messageId)).toEqual([
+      await expect(eventRows(sent.messageId)).resolves.toEqual([
         expect.objectContaining({
           bounce_type: "Permanent",
           bounce_reason: tokens,
@@ -2833,7 +2853,7 @@ describe.skipIf(!ADMIN_URL)(
           },
         }),
       );
-      expect(await eventRows(oddSent.messageId)).toEqual([
+      await expect(eventRows(oddSent.messageId)).resolves.toEqual([
         expect.objectContaining({ bounce_type: null, bounce_reason: null }),
       ]);
     });
@@ -2852,7 +2872,7 @@ describe.skipIf(!ADMIN_URL)(
           `452 4.2.2 mailbox full for ${s.email} MailboxFull`,
         ],
       );
-      expect(await eventRows(sent.messageId)).toEqual([
+      await expect(eventRows(sent.messageId)).resolves.toEqual([
         expect.objectContaining({
           bounce_type: "Transient",
           bounce_reason: "452 4.2.2 MailboxFull",
@@ -2899,7 +2919,7 @@ describe.skipIf(!ADMIN_URL)(
         throw error;
       }
 
-      expect(await scrub()).toMatchObject({ done: true, failed: 0 });
+      await expect(scrub()).resolves.toMatchObject({ done: true, failed: 0 });
       expect(
         (
           await db.query(
@@ -2947,13 +2967,13 @@ describe.skipIf(!ADMIN_URL)(
             .eq("tenant_id", s.tenant)
         ).error,
       ).toMatchObject({ code: "42501" });
-      expect(
-        await asRole(
+      await expect(
+        asRole(
           "service_role",
           "DELETE FROM public.email_events WHERE tenant_id = $1",
           [s.tenant],
         ),
-      ).toMatchObject({ code: "42501" });
+      ).resolves.toMatchObject({ code: "42501" });
 
       const read = await c
         .from("email_events")
@@ -2985,7 +3005,7 @@ describe.skipIf(!ADMIN_URL)(
                  pg_catalog.now() - INTERVAL '89 days', pg_catalog.now() - INTERVAL '89 days')`,
         [young],
       );
-      expect(await purgeExpiredHolds()).toBeGreaterThanOrEqual(1203);
+      await expect(purgeExpiredHolds()).resolves.toBeGreaterThanOrEqual(1203);
       expect(
         Number(
           (
@@ -2996,7 +3016,9 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0].n,
         ),
       ).toBe(0);
-      expect(await holdsOf("provider_event_id", young)).toHaveLength(1);
+      await expect(holdsOf("provider_event_id", young)).resolves.toHaveLength(
+        1,
+      );
     });
   },
 );

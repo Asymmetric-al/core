@@ -174,7 +174,9 @@ describe("verify-skills-sync drift reporting", () => {
     }
 
     expect(failed).toBe(true);
-    expect(await readFile(driftedPath, "utf-8")).toBe("# Drifted skill\n");
+    await expect(readFile(driftedPath, "utf-8")).resolves.toBe(
+      "# Drifted skill\n",
+    );
     expect(listVerifyTempDirs(isolatedTmp)).toEqual([]);
   }, 60_000);
 
@@ -204,7 +206,9 @@ describe("verify-skills-sync drift reporting", () => {
 
     expect(failed).toBe(true);
     expect(existsSync(orphanPath)).toBe(true);
-    expect(await readFile(orphanPath, "utf-8")).toBe("# Orphan skill\n");
+    await expect(readFile(orphanPath, "utf-8")).resolves.toBe(
+      "# Orphan skill\n",
+    );
     expect(listVerifyTempDirs(isolatedTmp)).toEqual([]);
   }, 60_000);
 

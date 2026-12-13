@@ -131,7 +131,9 @@ describe("production readiness for serving under paths", () => {
     );
     expect(health?.releaseCommit).toBe("built");
     request.mockClear();
-    expect(await readHealth(admin, true, true, {}, request)).toBeNull();
+    await expect(
+      readHealth(admin, true, true, {}, request),
+    ).resolves.toBeNull();
     expect(request).not.toHaveBeenCalled();
   });
 });

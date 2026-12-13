@@ -276,7 +276,7 @@ describe.skipIf(!ADMIN_URL)(
       const upSql = extractUpBodySql(PR2_MIGRATION);
 
       await db.query(extractDownSql(WAVE3_MIGRATION));
-      expect(await wave3PolicyName(db)).toEqual([
+      await expect(wave3PolicyName(db)).resolves.toEqual([
         "member_invitation_dispatch_insert",
       ]);
       await db.query(downSql);
@@ -321,7 +321,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       await db.query(extractUpBodySql(WAVE3_MIGRATION));
-      expect(await wave3PolicyName(db)).toEqual([
+      await expect(wave3PolicyName(db)).resolves.toEqual([
         "tenant_guard_dispatch_insert_allowlist",
       ]);
     });
@@ -449,19 +449,23 @@ describe.skipIf(!ADMIN_URL)(
 
       await db.query(extractDownSql(PR1_MIGRATION));
       const afterDownKey = randomUUID();
-      expect(await command(afterDownKey)).toBeNull();
-      expect(await notes("idempotency_key", afterDownKey)).toEqual(written);
+      await expect(command(afterDownKey)).resolves.toBeNull();
+      await expect(notes("idempotency_key", afterDownKey)).resolves.toEqual(
+        written,
+      );
       const afterDownTitle = `Direct ${randomUUID()}`;
-      expect(await direct(afterDownTitle)).toBeNull();
-      expect(await notes("title", afterDownTitle)).toEqual(written);
+      await expect(direct(afterDownTitle)).resolves.toBeNull();
+      await expect(notes("title", afterDownTitle)).resolves.toEqual(written);
 
       await db.query(extractUpBodySql(PR1_MIGRATION));
       const afterUpKey = randomUUID();
-      expect(await command(afterUpKey)).toBeNull();
-      expect(await notes("idempotency_key", afterUpKey)).toEqual(written);
+      await expect(command(afterUpKey)).resolves.toBeNull();
+      await expect(notes("idempotency_key", afterUpKey)).resolves.toEqual(
+        written,
+      );
       const afterUpTitle = `Direct ${randomUUID()}`;
-      expect(await direct(afterUpTitle)).toBe("42501");
-      expect(await notes("title", afterUpTitle)).toEqual([]);
+      await expect(direct(afterUpTitle)).resolves.toBe("42501");
+      await expect(notes("title", afterUpTitle)).resolves.toEqual([]);
     });
 
     it("executes stacked Wave 3 Down -> #3129 Down -> #3128 Down -> #3128 Up -> #3129 Up -> Wave 3 Up round-trip cleanly inside one rolled-back transaction", async () => {
@@ -471,7 +475,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query(extractUpBodySql(PR1_MIGRATION));
       await db.query(extractUpBodySql(PR2_MIGRATION));
       await db.query(extractUpBodySql(WAVE3_MIGRATION));
-      expect(await wave3PolicyName(db)).toEqual([
+      await expect(wave3PolicyName(db)).resolves.toEqual([
         "tenant_guard_dispatch_insert_allowlist",
       ]);
 

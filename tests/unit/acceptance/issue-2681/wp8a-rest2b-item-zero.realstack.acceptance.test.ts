@@ -90,11 +90,13 @@ describe.skipIf(!ADMIN_URL)(
             "UPDATE public.tenants SET status = 'suspended' WHERE id = $1",
             [fx.A.tenant],
           );
-          expect(await claim(db, gift.operation_id)).toMatchObject({
+          await expect(claim(db, gift.operation_id)).resolves.toMatchObject({
             outcome: "organization_inactive",
             organization_status: "suspended",
           });
-          expect(await requestRow(db, gift.operation_id)).toMatchObject({
+          await expect(
+            requestRow(db, gift.operation_id),
+          ).resolves.toMatchObject({
             status: "queued",
             attempt_count: 0,
           });
@@ -128,7 +130,9 @@ describe.skipIf(!ADMIN_URL)(
             waited: true,
             outcome: "organization_inactive",
           });
-          expect(await requestRow(db, gift.operation_id)).toMatchObject({
+          await expect(
+            requestRow(db, gift.operation_id),
+          ).resolves.toMatchObject({
             status: "queued",
             attempt_count: 0,
           });
@@ -176,7 +180,9 @@ describe.skipIf(!ADMIN_URL)(
             waited: true,
             outcome: "binding_inactive",
           });
-          expect(await requestRow(db, gift.operation_id)).toMatchObject({
+          await expect(
+            requestRow(db, gift.operation_id),
+          ).resolves.toMatchObject({
             status: "retry_wait",
             outcome_unknown: true,
             attempt_count: 1,
@@ -234,12 +240,14 @@ describe.skipIf(!ADMIN_URL)(
               status: "retry_wait",
             },
           ]);
-          expect(await requestRow(db, gift.operation_id)).toMatchObject({
+          await expect(
+            requestRow(db, gift.operation_id),
+          ).resolves.toMatchObject({
             status: "retry_wait",
             outcome_unknown: true,
           });
           await makeDue(db, gift.operation_id);
-          expect(await claim(db, gift.operation_id)).toMatchObject({
+          await expect(claim(db, gift.operation_id)).resolves.toMatchObject({
             outcome: "binding_inactive",
           });
         }));
@@ -293,7 +301,9 @@ describe.skipIf(!ADMIN_URL)(
               status: "sending",
             },
           ]);
-          expect(await requestRow(db, gift.operation_id)).toMatchObject({
+          await expect(
+            requestRow(db, gift.operation_id),
+          ).resolves.toMatchObject({
             status: "sending",
             attempt_count: 1,
           });
@@ -348,7 +358,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           for (const id of refused) {
-            expect(await claim(db, id)).toMatchObject({
+            await expect(claim(db, id)).resolves.toMatchObject({
               outcome: "organization_inactive",
             });
           }

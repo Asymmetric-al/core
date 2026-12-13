@@ -86,7 +86,7 @@ function violation(effectiveDirective: string, blockedURL: string) {
 
 async function expectNoBody(response: Response, status: number) {
   expect(response.status).toBe(status);
-  expect(await response.text()).toBe("");
+  await expect(response.text()).resolves.toBe("");
   expect(response.headers.get("cache-control")).toBe("no-store");
 }
 

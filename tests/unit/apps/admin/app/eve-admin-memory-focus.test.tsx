@@ -198,7 +198,9 @@ describe("Eve memory entry inline edit focus", () => {
         json: async () => ({ error: "Synthetic delete failure" }),
       });
     });
-    expect(await screen.findByText("Synthetic delete failure")).toBeTruthy();
+    await expect(
+      screen.findByText("Synthetic delete failure"),
+    ).resolves.toBeTruthy();
     expect(document.activeElement).toBe(remove);
   });
 

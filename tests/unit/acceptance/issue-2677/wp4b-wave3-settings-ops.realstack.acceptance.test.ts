@@ -415,14 +415,12 @@ describe.skipIf(!ADMIN_URL)(
           };
 
           for (const subrole of subroles) {
-            expect(
-              await rowsFor(await member(A, "staff", subrole)),
-              `${subrole} staff of the organization`,
-            ).toEqual([{ tenant: A }]);
-            expect(
-              await rowsFor(await member(B, "staff", subrole)),
-              `${subrole} staff of another organization`,
-            ).toEqual([]);
+            await expect(
+              rowsFor(await member(A, "staff", subrole)),
+            ).resolves.toEqual([{ tenant: A }]);
+            await expect(
+              rowsFor(await member(B, "staff", subrole)),
+            ).resolves.toEqual([]);
           }
 
           for (const role of ["donor", "missionary"] as const) {
@@ -430,10 +428,9 @@ describe.skipIf(!ADMIN_URL)(
               [A, "the organization"],
               [B, "another organization"],
             ] as const) {
-              expect(
-                await rowsFor(await member(tenant, role)),
-                `${role} of ${where}`,
-              ).toEqual([]);
+              await expect(
+                rowsFor(await member(tenant, role)),
+              ).resolves.toEqual([]);
             }
           }
         }),
@@ -1207,20 +1204,20 @@ describe.skipIf(!ADMIN_URL)(
           ),
           "40001",
         );
-        expect(
-          await detailOf(
+        await expect(
+          detailOf(
             admin,
             "SELECT public.restore_email_template_version($1::uuid, $2::uuid, 42, 1, NULL, false)",
             [T, template.id],
           ),
-        ).toEqual({ code: "P0002", detail: "version_not_found" });
-        expect(
-          await detailOf(
+        ).resolves.toEqual({ code: "P0002", detail: "version_not_found" });
+        await expect(
+          detailOf(
             admin,
             "SELECT public.update_email_template($1::uuid, $2::uuid, 1, '{}'::jsonb, NULL, false)",
             [T, randomUUID()],
           ),
-        ).toEqual({ code: "P0002", detail: "template_not_found" });
+        ).resolves.toEqual({ code: "P0002", detail: "template_not_found" });
 
         const missing = await asCaller(
           db,
@@ -1756,7 +1753,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
             "42501",
           );
-          expect(await state()).toEqual(before);
+          await expect(state()).resolves.toEqual(before);
         }));
 
       it("admin/comments/index.ts: the comment list returns nothing, and its author reader refuses with 42501", () =>
@@ -1865,7 +1862,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
             "42501",
           );
-          expect(await state()).toEqual(before);
+          await expect(state()).resolves.toEqual(before);
         }));
 
       it("admin/mission-control-automations/route.ts: the rule and activity reads return nothing, and the rule save leaves the rules as they were", () =>
@@ -1919,7 +1916,7 @@ describe.skipIf(!ADMIN_URL)(
             await asCaller(db, admin, save, [T, "Second"]),
             "42501",
           );
-          expect(await state()).toEqual(before);
+          await expect(state()).resolves.toEqual(before);
         }));
 
       it("admin/workflows/notification-policy.ts: the policy read returns nothing, and the policy upsert leaves the policy as it was", () =>
@@ -1966,7 +1963,7 @@ describe.skipIf(!ADMIN_URL)(
             ]),
             "42501",
           );
-          expect(await state()).toEqual(before);
+          await expect(state()).resolves.toEqual(before);
         }));
 
       it("admin/workflows/summaries.ts: the run summaries refuse with 42501, and the policy they read returns nothing", () =>
@@ -2067,7 +2064,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
             "42501",
           );
-          expect(await rowsOf(SETTINGS_ROW, [T])).toEqual(before);
+          await expect(rowsOf(SETTINGS_ROW, [T])).resolves.toEqual(before);
         }));
 
       it("email/template-store.ts: the template and version reads return nothing, and create, update, delete, duplicate and restore leave the templates as they were", () =>
@@ -2139,7 +2136,7 @@ describe.skipIf(!ADMIN_URL)(
             expectRefused(await asCaller(db, admin, sql, params), "42501");
           }
 
-          expect(await state()).toEqual(before);
+          await expect(state()).resolves.toEqual(before);
         }));
 
       for (const handler of [
@@ -2231,7 +2228,7 @@ describe.skipIf(!ADMIN_URL)(
             expectRefused(await asCaller(db, admin, sql, params), "42501");
           }
 
-          expect(await state()).toEqual(before);
+          await expect(state()).resolves.toEqual(before);
         }));
     });
   },

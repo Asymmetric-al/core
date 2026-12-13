@@ -447,7 +447,7 @@ describe.skipIf(!READY)(
         message: GENERIC_INVITE_REFUSAL,
       });
 
-      expect(await mailCountFor(invitee.email)).toBe(0);
+      await expect(mailCountFor(invitee.email)).resolves.toBe(0);
     });
 
     it("refuses suspended tenants with 55000 and refuses once the tenant has a live administrator", async () => {
@@ -494,8 +494,8 @@ describe.skipIf(!READY)(
       expect(afterAdmin.status).toBe(403);
       expect(afterAdmin.json?.code).toBe("42501");
 
-      expect(await mailCountFor(invitee.email)).toBe(0);
-      expect(await mailCountFor(outsider.email)).toBe(0);
+      await expect(mailCountFor(invitee.email)).resolves.toBe(0);
+      await expect(mailCountFor(outsider.email)).resolves.toBe(0);
     });
   },
 );

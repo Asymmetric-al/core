@@ -121,11 +121,9 @@ describe("the shared JSON reader", () => {
   });
 
   it("reads a JSON body typed as JSON", async () => {
-    expect(
-      await ensureJsonBody(
-        write("POST", json, "application/json; charset=utf-8"),
-      ),
-    ).toEqual({ content: "Edited" });
+    await expect(
+      ensureJsonBody(write("POST", json, "application/json; charset=utf-8")),
+    ).resolves.toEqual({ content: "Edited" });
   });
 
   it.each(["POST", "DELETE"])(
@@ -135,8 +133,8 @@ describe("the shared JSON reader", () => {
         status: 400,
         message: "Invalid JSON body",
       });
-      expect(await readJsonBodyOrNull(write(method))).toBeNull();
-      expect(await readJsonBodyOrNull(write(method, ""))).toBeNull();
+      await expect(readJsonBodyOrNull(write(method))).resolves.toBeNull();
+      await expect(readJsonBodyOrNull(write(method, ""))).resolves.toBeNull();
     },
   );
 });
@@ -177,7 +175,7 @@ describe("a handler that reads through the shared reader", () => {
   it("answers an untyped JSON body with 415 and changes nothing (D-18: AL-2677 WP4b Wave 3: the refusal now carries withOperation's request id)", async () => {
     const response = await edit(write("PATCH", json));
     expect(response.status).toBe(415);
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       error: "Unsupported mutation content type.",
       requestId: expect.any(String),
     });

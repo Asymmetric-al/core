@@ -336,7 +336,7 @@ describe("Audit 3 H3 + M5: donor structured name separation and atomic settings 
     );
 
     expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({
+    await expect(res.json()).resolves.toMatchObject({
       error: "Choose a profile photo from your uploads.",
     });
 
@@ -519,7 +519,9 @@ describe("Audit C1 G3: a display label is never written to the personal full nam
       });
 
       try {
-        expect(await save({ displayName: "The Lee Household" })).toEqual([
+        await expect(
+          save({ displayName: "The Lee Household" }),
+        ).resolves.toEqual([
           [
             "update_donor_portal_profile",
             {
@@ -536,9 +538,9 @@ describe("Audit C1 G3: a display label is never written to the personal full nam
   );
 
   it("a patch with a label and a personal name part sends the part and the label, never full_name", async () => {
-    expect(
-      await save({ displayName: "The Lee Household", firstName: "Ada" }),
-    ).toEqual([
+    await expect(
+      save({ displayName: "The Lee Household", firstName: "Ada" }),
+    ).resolves.toEqual([
       [
         "update_donor_portal_profile",
         {

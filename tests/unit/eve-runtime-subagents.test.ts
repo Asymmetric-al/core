@@ -58,12 +58,12 @@ describe("Eve declared specialist runtime", () => {
         "web_fetch",
         "web_search",
       ]) {
-        expect(
-          await readFile(
+        await expect(
+          readFile(
             path.join(specialistRoot, `tools/${disabledTool}.ts`),
             "utf-8",
           ),
-        ).toContain("disableTool");
+        ).resolves.toContain("disableTool");
       }
 
       await expect(

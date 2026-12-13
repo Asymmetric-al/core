@@ -199,9 +199,9 @@ describe("shadcn-ui ecosystem example preservation", () => {
     const result = sync(directory);
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain("review upstream drift");
-    expect(
-      await readFile(path.join(directory, ".agents/skills", example), "utf-8"),
-    ).toBe(source);
+    await expect(
+      readFile(path.join(directory, ".agents/skills", example), "utf-8"),
+    ).resolves.toBe(source);
   });
 
   it("detects removed Groups and reintroduced asChild in the copied example", async () => {

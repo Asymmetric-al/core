@@ -161,7 +161,7 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
     );
 
     expect(listEmpty.status).toBe(200);
-    expect(await listEmpty.json()).toEqual([]);
+    await expect(listEmpty.json()).resolves.toEqual([]);
 
     mocks.fromMock.mockImplementation(() =>
       makeQuery({ data: null, error: null }),

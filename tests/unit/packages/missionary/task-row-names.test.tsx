@@ -55,9 +55,9 @@ it("names each row's actions menu for its own task", async () => {
   expect(screen.queryByRole("button", { name: "Open actions" })).toBeNull();
 
   fireEvent.click(ben);
-  expect(
-    await screen.findByRole("menuitem", { name: "Edit task" }),
-  ).toBeTruthy();
+  await expect(
+    screen.findByRole("menuitem", { name: "Edit task" }),
+  ).resolves.toBeTruthy();
 });
 
 // A real checkbox: the name stays put and the checked state says whether the

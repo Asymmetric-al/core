@@ -901,11 +901,11 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       for (const dbRole of ["anon", "service_role"] as const) {
-        expect(
-          await asCaller({ role: dbRole }, (db) =>
+        await expect(
+          asCaller({ role: dbRole }, (db) =>
             db.query("select * from public.admin_missionary_directory_rows()"),
           ),
-        ).toEqual({ ok: false, code: "42501" });
+        ).resolves.toEqual({ ok: false, code: "42501" });
       }
     });
 
@@ -987,13 +987,13 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       for (const dbRole of ["anon", "service_role"] as const) {
-        expect(
-          await asCaller({ role: dbRole }, (db) =>
+        await expect(
+          asCaller({ role: dbRole }, (db) =>
             db.query("select * from public.staff_post_authors($1::uuid[])", [
               [publishablePostA],
             ]),
           ),
-        ).toEqual({ ok: false, code: "42501" });
+        ).resolves.toEqual({ ok: false, code: "42501" });
       }
     });
 

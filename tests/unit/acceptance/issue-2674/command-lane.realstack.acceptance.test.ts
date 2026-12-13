@@ -506,8 +506,8 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
           "platform",
         );
 
-        expect(await commands()).toEqual(platformCommands);
-        expect(await everyCommandRefuses()).toEqual(platformCommands);
+        await expect(commands()).resolves.toEqual(platformCommands);
+        await expect(everyCommandRefuses()).resolves.toEqual(platformCommands);
 
         const usage = await one(
           `select has_schema_privilege('authenticated', 'platform', 'USAGE') a,
@@ -729,31 +729,33 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
           }
         };
 
-        expect(
-          await step("select platform.advance_environment('disposable')"),
-        ).toBe("22023");
-        expect(
-          await step("select platform.advance_environment('shared')"),
-        ).toBeNull();
+        await expect(
+          step("select platform.advance_environment('disposable')"),
+        ).resolves.toBe("22023");
+        await expect(
+          step("select platform.advance_environment('shared')"),
+        ).resolves.toBeNull();
         expect((await one("select platform.environment_kind() k")).k).toBe(
           "shared",
         );
-        expect(
-          await step("update platform.environment set kind = 'disposable'"),
-        ).toBe("42501");
-        expect(
-          await step("select platform.advance_environment('production')"),
-        ).toBeNull();
-        expect(
-          await step("update platform.environment set kind = 'shared'"),
-        ).toBe("42501");
-        expect(await step("delete from platform.environment")).toBe("42501");
-        expect(await step("truncate platform.environment")).toBe("42501");
-        expect(
-          await step(
-            "insert into platform.environment (kind) values ('production')",
-          ),
-        ).toBe("23505");
+        await expect(
+          step("update platform.environment set kind = 'disposable'"),
+        ).resolves.toBe("42501");
+        await expect(
+          step("select platform.advance_environment('production')"),
+        ).resolves.toBeNull();
+        await expect(
+          step("update platform.environment set kind = 'shared'"),
+        ).resolves.toBe("42501");
+        await expect(step("delete from platform.environment")).resolves.toBe(
+          "42501",
+        );
+        await expect(step("truncate platform.environment")).resolves.toBe(
+          "42501",
+        );
+        await expect(
+          step("insert into platform.environment (kind) values ('production')"),
+        ).resolves.toBe("23505");
         expect((await one("select platform.environment_kind() k")).k).toBe(
           "production",
         );
@@ -798,12 +800,12 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
         await dropMarker();
         // The fixture's auth users got profiles through the sign-up trigger.
         await db.query(migrationBody(PLATFORM_MIGRATION));
-        expect(await kind()).toBeNull();
-        expect(
-          await attempt(
+        await expect(kind()).resolves.toBeNull();
+        await expect(
+          attempt(
             "insert into platform.environment (kind) values ('disposable')",
           ),
-        ).toBe("42501");
+        ).resolves.toBe("42501");
         expect(
           (await one("select platform.advance_environment('shared') k")).k,
         ).toBe("shared");
@@ -822,7 +824,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
           false,
         );
         await db.query(migrationBody(PLATFORM_MIGRATION));
-        expect(await kind()).toBe("disposable");
+        await expect(kind()).resolves.toBe("disposable");
       }));
 
     it.each<[string, string]>([
@@ -846,12 +848,12 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
             (await one("select platform.holds_people_or_gifts() h")).h,
           ).toBe(true);
           await db.query(migrationBody(PLATFORM_MIGRATION));
-          expect(await kind()).toBeNull();
-          expect(
-            await attempt(
+          await expect(kind()).resolves.toBeNull();
+          await expect(
+            attempt(
               "insert into platform.environment (kind) values ('disposable')",
             ),
-          ).toBe("42501");
+          ).resolves.toBe("42501");
         }),
     );
 
@@ -869,13 +871,17 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
         ]);
         await db.query("select platform.advance_environment('shared')");
         await db.query("set local session_replication_role = replica");
-        expect(
-          await attempt("update platform.environment set kind = 'disposable'"),
-        ).toBe("42501");
-        expect(await attempt("delete from platform.environment")).toBe("42501");
-        expect(await attempt("truncate platform.environment")).toBe("42501");
+        await expect(
+          attempt("update platform.environment set kind = 'disposable'"),
+        ).resolves.toBe("42501");
+        await expect(attempt("delete from platform.environment")).resolves.toBe(
+          "42501",
+        );
+        await expect(attempt("truncate platform.environment")).resolves.toBe(
+          "42501",
+        );
         await db.query("set local session_replication_role = origin");
-        expect(await kind()).toBe("shared");
+        await expect(kind()).resolves.toBe("shared");
       }));
 
     it("no role but the owner can read or change the marker or the heads (D-18: AL-2676 WP3a part 2a adds platform.tenant_provisioning, the step record, forced and closed like the other two)", () =>
@@ -1087,9 +1093,9 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
       (_name, claim, claims, expected) =>
         tx(async () => {
           await setClaims("", claims, claim);
-          expect(
-            await outcome("select tenant_guard.request_claims() v"),
-          ).toEqual(expected);
+          await expect(
+            outcome("select tenant_guard.request_claims() v"),
+          ).resolves.toEqual(expected);
         }),
     );
 

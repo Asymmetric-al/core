@@ -241,7 +241,7 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
   });
 
   it("does not use a proof from another organization, another session, or more than ten minutes ago", async () => {
-    expect(await reads(first)).toEqual([1, 1, 1]);
+    await expect(reads(first)).resolves.toEqual([1, 1, 1]);
 
     const record = await db.query(
       "select public.record_staff_proof($1,$2,$3,'password') proved",
@@ -278,7 +278,7 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
       code: "42501",
       hint: "FRESH_PROOF_REQUIRED",
     });
-    expect(await writes()).toEqual(before);
+    await expect(writes()).resolves.toEqual(before);
   });
 
   it.each(["absolute", "idle", "unseen", "ended", "signed out"])(
@@ -381,8 +381,8 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
         });
       }
 
-      expect(await reads(first)).toEqual([0, 0, 0]);
-      expect(await writes()).toEqual(before);
+      await expect(reads(first)).resolves.toEqual([0, 0, 0]);
+      await expect(writes()).resolves.toEqual(before);
     },
   );
 
@@ -429,7 +429,7 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
         hint: null,
         message: "Member care writes require an active tenant assignment.",
       });
-      expect(await state(), name).toEqual(before);
+      await expect(state()).resolves.toEqual(before);
     }
   });
 

@@ -294,9 +294,9 @@ describe.skipIf(!ADMIN_URL)(
       await c1.query("commit");
       await moving;
       await c2.query("commit");
-      expect(
-        await keysOf({ posts: post, missionary_tasks: task, donors: donor }),
-      ).toEqual({ posts: null, missionary_tasks: null, donors: null });
+      await expect(
+        keysOf({ posts: post, missionary_tasks: task, donors: donor }),
+      ).resolves.toEqual({ posts: null, missionary_tasks: null, donors: null });
       expect(
         (
           await admin.query(
@@ -343,7 +343,7 @@ describe.skipIf(!ADMIN_URL)(
       await c2.query("commit");
       const post = (await writing).rows[0].r.post_id as string;
       await c1.query("commit");
-      expect(await keysOf({ posts: post })).toEqual({ posts: null });
+      await expect(keysOf({ posts: post })).resolves.toEqual({ posts: null });
       expect(
         (
           await admin.query(
@@ -398,7 +398,7 @@ describe.skipIf(!ADMIN_URL)(
               await c1.query("commit");
             }
 
-            expect(await keysOf(rows)).toEqual(
+            await expect(keysOf(rows)).resolves.toEqual(
               Object.fromEntries(CHILDREN.map(([table]) => [table, expected])),
             );
             expect(waited).toBe(true);
@@ -542,7 +542,9 @@ describe.skipIf(!ADMIN_URL)(
         ),
       );
 
-      expect(await blockedOrSettled(admin, relink, c2pid, c1pid)).toBe(true);
+      await expect(blockedOrSettled(admin, relink, c2pid, c1pid)).resolves.toBe(
+        true,
+      );
 
       const move = codeOf(
         c1.query(
@@ -595,13 +597,15 @@ describe.skipIf(!ADMIN_URL)(
         ),
       );
 
-      expect(await blockedOrSettled(admin, relink, c2pid, c1pid)).toBe(true);
+      await expect(blockedOrSettled(admin, relink, c2pid, c1pid)).resolves.toBe(
+        true,
+      );
       await c1.query(
         "update public.missionary_tasks set missionary_id = $2 where id = $1",
         [m.task, m.L],
       );
       await c1.query("commit");
-      expect(await relink).toBe("ok");
+      await expect(relink).resolves.toBe("ok");
       await c2.query("commit");
       const after = await m.child();
       expect([after.missionary_id, after.key, after.derived]).toEqual([
@@ -653,7 +657,9 @@ describe.skipIf(!ADMIN_URL)(
         })(),
       );
 
-      expect(await blockedOrSettled(admin, move, c1pid, c2pid)).toBe(true);
+      await expect(blockedOrSettled(admin, move, c1pid, c2pid)).resolves.toBe(
+        true,
+      );
       expect(
         (
           await admin.query(
@@ -663,7 +669,7 @@ describe.skipIf(!ADMIN_URL)(
         ).rows,
       ).toEqual([{ locktype: "advisory" }]);
       await c2.query("commit");
-      expect(await move).toBe("ok");
+      await expect(move).resolves.toBe("ok");
       await c1.query("commit");
       const after = await m.child();
       expect([

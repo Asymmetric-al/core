@@ -279,7 +279,7 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("the Site's own name and menu, to anyone", () => {
       it("is a postgres-owned STABLE definer with an empty search path, one host argument and two columns, executable by anon, authenticated and service_role and not by PUBLIC", async () => {
-        expect(await shape(SITE_READ)).toEqual([
+        await expect(shape(SITE_READ)).resolves.toEqual([
           {
             owner: "postgres",
             volatility: "s",
@@ -304,28 +304,28 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it("answers the Site's name and its live menu for the name admission answers", async () => {
-        expect(await site(hosts.a)).toEqual({
+        await expect(site(hosts.a)).resolves.toEqual({
           rows: [{ name: "Hope A", navigation: MENU_A }],
         });
       });
 
       it("reads the name as admission does, whatever its case or port", async () => {
-        expect(await site(`${hosts.a.toUpperCase()}:443`)).toEqual({
+        await expect(site(`${hosts.a.toUpperCase()}:443`)).resolves.toEqual({
           rows: [{ name: "Hope A", navigation: MENU_A }],
         });
       });
 
       it("answers each name for its own Site: a second Site of the same organization has its own name and menu", async () => {
-        expect(await site(hosts.a2)).toEqual({
+        await expect(site(hosts.a2)).resolves.toEqual({
           rows: [{ name: "A second", navigation: MENU_A2 }],
         });
       });
 
       it("never answers one organization's Site for another's name, and nothing for an unknown name", async () => {
-        expect(await site(hosts.b)).toEqual({
+        await expect(site(hosts.b)).resolves.toEqual({
           rows: [{ name: "Mission B", navigation: MENU_B }],
         });
-        expect(await site(hosts.unknown)).toEqual({ rows: [] });
+        await expect(site(hosts.unknown)).resolves.toEqual({ rows: [] });
       });
 
       it("drops the menu, not the name, on the next call after the menu is withdrawn", async () => {
@@ -393,7 +393,9 @@ describe.skipIf(!ADMIN_URL)(
       ])(
         "answers nothing, name and menu included, on the next call once %s",
         async (_, change, host) => {
-          expect(await after([change()], () => site(host()), true)).toEqual({
+          await expect(
+            after([change()], () => site(host()), true),
+          ).resolves.toEqual({
             rows: [],
           });
         },
@@ -571,7 +573,7 @@ describe.skipIf(!ADMIN_URL)(
         ["about-us", "/about-us"],
         ["home", "/"],
       ])("the page path of %s is %s", async (slug, want) => {
-        expect(await pagePath(slug)).toBe(want);
+        await expect(pagePath(slug)).resolves.toBe(want);
       });
 
       it("reserves exactly the first segments TypeScript reserves", async () => {
@@ -641,12 +643,12 @@ describe.skipIf(!ADMIN_URL)(
         ["/donate/monthly", "a /donate/monthly"],
         ["/give/monthly", null],
       ])("admission answers a live page at %s: %s", async (path, key) => {
-        expect(
-          await asAnon(
-            "select release_id from public.admit_public_request($1, $2)",
-            [hosts.a, path],
-          ),
-        ).toEqual({
+        await expect(
+          asAnon("select release_id from public.admit_public_request($1, $2)", [
+            hosts.a,
+            path,
+          ]),
+        ).resolves.toEqual({
           rows: key === null ? [] : [{ release_id: releases[key] }],
         });
       });
@@ -699,9 +701,9 @@ describe.skipIf(!ADMIN_URL)(
             await db.query(statement);
           }
 
-          expect(await shape(SITE_READ)).toEqual([]);
-          expect(await pagePath("give")).toBeNull();
-          expect(await pagePath("donate")).toBeNull();
+          await expect(shape(SITE_READ)).resolves.toEqual([]);
+          await expect(pagePath("give")).resolves.toBeNull();
+          await expect(pagePath("donate")).resolves.toBeNull();
 
           const shown = await db.query<{
             field_key: string;
@@ -755,8 +757,8 @@ describe.skipIf(!ADMIN_URL)(
             counted.freed,
             counted.refused,
           ]);
-          expect(await pagePath("give")).toBe("/give");
-          expect(await site(hosts.a)).toEqual({
+          await expect(pagePath("give")).resolves.toBe("/give");
+          await expect(site(hosts.a)).resolves.toEqual({
             rows: [{ name: "Hope A", navigation: MENU_A }],
           });
         } finally {

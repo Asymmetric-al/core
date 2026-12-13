@@ -128,18 +128,13 @@ describe.skipIf(!ADMIN_URL)(
           const w = await world();
           const rows = await configFor(db, w.hostsA.site, [{ fund: w.A.fund }]);
           expect(rows).toEqual([{ connected_account_id: w.A.account }]);
-          expect(
-            await configFor(
-              db,
-              w.hostsA.home,
-              [{ fund: w.A.fund }],
-              "donor_account",
-            ),
-          ).toEqual([]);
+          await expect(
+            configFor(db, w.hostsA.home, [{ fund: w.A.fund }], "donor_account"),
+          ).resolves.toEqual([]);
           const both = await dualHost(db, w.A, w.hostsA);
-          expect(await configFor(db, both, [{ fund: w.A.fund }])).toEqual([
-            { connected_account_id: w.A.account },
-          ]);
+          await expect(
+            configFor(db, both, [{ fund: w.A.fund }]),
+          ).resolves.toEqual([{ connected_account_id: w.A.account }]);
         }));
 
       it("a Site switched off, a name not yet active, another organization's worker and an inactive fund get the same nothing (outcome 2 of 27 November)", () =>
@@ -157,24 +152,26 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].id as string;
 
-          expect(
-            await configFor(db, w.hostsA.site, [{ missionary: aWorker }]),
-          ).toEqual([{ connected_account_id: w.A.account }]);
-          expect(await configFor(db, ready, [{ fund: w.A.fund }])).toEqual([]);
-          expect(
-            await configFor(db, w.hostsA.site, [{ missionary: bWorker }]),
-          ).toEqual([]);
-          expect(
-            await configFor(db, w.hostsA.site, [{ fund: closed }]),
-          ).toEqual([]);
+          await expect(
+            configFor(db, w.hostsA.site, [{ missionary: aWorker }]),
+          ).resolves.toEqual([{ connected_account_id: w.A.account }]);
+          await expect(
+            configFor(db, ready, [{ fund: w.A.fund }]),
+          ).resolves.toEqual([]);
+          await expect(
+            configFor(db, w.hostsA.site, [{ missionary: bWorker }]),
+          ).resolves.toEqual([]);
+          await expect(
+            configFor(db, w.hostsA.site, [{ fund: closed }]),
+          ).resolves.toEqual([]);
           await role(db, null);
           await db.query(
             "UPDATE public.sites SET status = 'inactive' WHERE id = $1",
             [w.hostsA.siteId],
           );
-          expect(
-            await configFor(db, w.hostsA.site, [{ fund: w.A.fund }]),
-          ).toEqual([]);
+          await expect(
+            configFor(db, w.hostsA.site, [{ fund: w.A.fund }]),
+          ).resolves.toEqual([]);
         }));
 
       it("every other case gets the same nothing: unclaimed host, inactive organization, two entities, a reserved fund, another organization's target, no target, a binding not active", () =>
@@ -189,38 +186,36 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].id as string;
 
-          expect(
-            await configFor(db, "nowhere.give.example.test", [
-              { fund: w.A.fund },
-            ]),
-          ).toEqual([]);
-          expect(
-            await configFor(db, w.hostsA.site, [
+          await expect(
+            configFor(db, "nowhere.give.example.test", [{ fund: w.A.fund }]),
+          ).resolves.toEqual([]);
+          await expect(
+            configFor(db, w.hostsA.site, [
               { fund: w.A.fund },
               { fund: otherFund },
             ]),
-          ).toEqual([]);
-          expect(
-            await configFor(db, w.hostsA.site, [{ fund: otherFund }]),
-          ).toEqual([]);
-          expect(
-            await configFor(db, w.hostsA.site, [{ fund: w.feeA }]),
-          ).toEqual([]);
-          expect(
-            await configFor(db, w.hostsA.site, [{ fund: w.B.fund }]),
-          ).toEqual([]);
-          expect(await configFor(db, w.hostsA.site, [])).toEqual([]);
-          expect(
-            await configFor(db, w.hostsA.site, [{ fund: randomUUID() }]),
-          ).toEqual([]);
+          ).resolves.toEqual([]);
+          await expect(
+            configFor(db, w.hostsA.site, [{ fund: otherFund }]),
+          ).resolves.toEqual([]);
+          await expect(
+            configFor(db, w.hostsA.site, [{ fund: w.feeA }]),
+          ).resolves.toEqual([]);
+          await expect(
+            configFor(db, w.hostsA.site, [{ fund: w.B.fund }]),
+          ).resolves.toEqual([]);
+          await expect(configFor(db, w.hostsA.site, [])).resolves.toEqual([]);
+          await expect(
+            configFor(db, w.hostsA.site, [{ fund: randomUUID() }]),
+          ).resolves.toEqual([]);
           await role(db, null);
           await db.query(
             "UPDATE public.tenants SET status = 'suspended' WHERE id = $1",
             [w.A.tenant],
           );
-          expect(
-            await configFor(db, w.hostsA.site, [{ fund: w.A.fund }]),
-          ).toEqual([]);
+          await expect(
+            configFor(db, w.hostsA.site, [{ fund: w.A.fund }]),
+          ).resolves.toEqual([]);
           await db.query(
             "UPDATE public.tenants SET status = 'active' WHERE id = $1",
             [w.A.tenant],
@@ -232,10 +227,9 @@ describe.skipIf(!ADMIN_URL)(
               "UPDATE public.payment_account_bindings SET status = $2 WHERE id = $1",
               [w.A.binding, status],
             );
-            expect(
-              await configFor(db, w.hostsA.site, [{ fund: w.A.fund }]),
-              status,
-            ).toEqual([]);
+            await expect(
+              configFor(db, w.hostsA.site, [{ fund: w.A.fund }]),
+            ).resolves.toEqual([]);
           }
         }));
 
@@ -521,7 +515,7 @@ describe.skipIf(!ADMIN_URL)(
           { pi, amount: 3000, metadata },
         );
 
-        expect(await work(db, onSecond.id)).toMatchObject({
+        await expect(work(db, onSecond.id)).resolves.toMatchObject({
           outcome: "unmatched",
         });
         await role(db, null);
@@ -547,10 +541,10 @@ describe.skipIf(!ADMIN_URL)(
           livemode: true,
         });
 
-        expect(await work(db, inLive.id)).toMatchObject({
+        await expect(work(db, inLive.id)).resolves.toMatchObject({
           outcome: "unmatched",
         });
-        expect(await moneyOnly()).toBe(before);
+        await expect(moneyOnly()).resolves.toBe(before);
         await role(db, null);
         expect(
           (
@@ -620,7 +614,7 @@ describe.skipIf(!ADMIN_URL)(
             });
           }
 
-          expect(await moneyOnly()).toBe(before);
+          await expect(moneyOnly()).resolves.toBe(before);
           await role(db, null);
 
           const statuses = (
@@ -672,9 +666,9 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           const claimed = await claimEvent(db, stray.id);
-          expect(
-            await defer(stray.id, claimed.attempt as number),
-          ).toMatchObject({
+          await expect(
+            defer(stray.id, claimed.attempt as number),
+          ).resolves.toMatchObject({
             ok: true,
             r: { outcome: "deferred", donation_id: null },
           });
@@ -683,9 +677,9 @@ describe.skipIf(!ADMIN_URL)(
           ]);
           const payment = await storeEvent(db, w.A, { pi: paymentIntent() });
           const paymentClaim = await claimEvent(db, payment.id);
-          expect(
-            await defer(payment.id, paymentClaim.attempt as number),
-          ).toEqual({
+          await expect(
+            defer(payment.id, paymentClaim.attempt as number),
+          ).resolves.toEqual({
             ok: false,
             refusal: "22023 not_a_deferred_event",
           });
@@ -704,7 +698,7 @@ describe.skipIf(!ADMIN_URL)(
             }),
           });
 
-          expect(await defer(unclaimed.id, 1)).toEqual({
+          await expect(defer(unclaimed.id, 1)).resolves.toEqual({
             ok: false,
             refusal: "55000 event_not_claimed",
           });
@@ -760,12 +754,14 @@ describe.skipIf(!ADMIN_URL)(
             "UPDATE public.stripe_connect_events SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE id = $1",
             [refund.id],
           );
-          expect(await defer(refund.id, claimed.attempt as number)).toEqual({
+          await expect(
+            defer(refund.id, claimed.attempt as number),
+          ).resolves.toEqual({
             ok: false,
             refusal: "55000 lease_lost",
           });
           await role(db, null);
-          expect(await state()).toEqual({
+          await expect(state()).resolves.toEqual({
             processing_status: "processing",
             tasks: 0,
           });
@@ -779,12 +775,14 @@ describe.skipIf(!ADMIN_URL)(
               WHERE tenant_id = $1 AND provider_account_id = $2 AND livemode = false`,
             [w.A.tenant, w.A.account, other.id],
           );
-          expect(await defer(refund.id, claimed.attempt as number)).toEqual({
+          await expect(
+            defer(refund.id, claimed.attempt as number),
+          ).resolves.toEqual({
             ok: false,
             refusal: "55000 lease_lost",
           });
           await role(db, null);
-          expect(await state()).toEqual({
+          await expect(state()).resolves.toEqual({
             processing_status: "processing",
             tasks: 0,
           });

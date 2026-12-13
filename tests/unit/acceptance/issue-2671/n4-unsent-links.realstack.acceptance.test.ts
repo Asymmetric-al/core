@@ -50,16 +50,21 @@ describe.skipIf(!ADMIN_URL)(
     const newAddress = () => `n4-unsent-new-${randomUUID()}@example.test`;
 
     async function endedAndNotLive(link: Link, kind: string, who: Login) {
-      expect(await end(link, randomBytes(32))).toMatchObject({ ended: false });
+      await expect(end(link, randomBytes(32))).resolves.toMatchObject({
+        ended: false,
+      });
       expect((await stored(link)).status).toBe("issued");
-      expect(await end(link)).toEqual({ ended: true, tenant_id: tenantA });
-      expect(await stored(link)).toMatchObject({
+      await expect(end(link)).resolves.toEqual({
+        ended: true,
+        tenant_id: tenantA,
+      });
+      await expect(stored(link)).resolves.toMatchObject({
         status: "replaced",
         sealed_credential: null,
         seal_version: null,
       });
-      expect(await liveLinks(kind, who.email)).toBe(0);
-      expect(await end(link)).toMatchObject({ ended: false });
+      await expect(liveLinks(kind, who.email)).resolves.toBe(0);
+      await expect(end(link)).resolves.toMatchObject({ ended: false });
     }
 
     it("a recovery link is ended, not live, sealed to nothing, and a second request for the same person issues a live link as a first", async () => {
@@ -67,11 +72,13 @@ describe.skipIf(!ADMIN_URL)(
       const link = await issue(who);
       expect(link.answer).toMatchObject({ issued: true });
       await endedAndNotLive(link, "recovery", who);
-      expect(await press(link, landing())).toEqual({ status: "refused" });
+      await expect(press(link, landing())).resolves.toEqual({
+        status: "refused",
+      });
       const second = await issue(who);
       expect(second.answer).toMatchObject({ issued: true });
       expect((await stored(second)).status).toBe("issued");
-      expect(await liveLinks("recovery", who.email)).toBe(1);
+      await expect(liveLinks("recovery", who.email)).resolves.toBe(1);
     });
 
     it("a registration link is ended and not live, and a second request for the same address issues a live link as a first", async () => {
@@ -85,7 +92,7 @@ describe.skipIf(!ADMIN_URL)(
       await endedAndNotLive(link, "registration", who);
       const second = await registration();
       expect(second.answer).toMatchObject({ issued: true });
-      expect(await liveLinks("registration", who.email)).toBe(1);
+      await expect(liveLinks("registration", who.email)).resolves.toBe(1);
     });
 
     it("an invitation's link is ended and not live, and a second link for the same invitation is issued live as a first", async () => {
@@ -96,7 +103,7 @@ describe.skipIf(!ADMIN_URL)(
       await endedAndNotLive(link, "invitation", who);
       const second = await f.issueInvitation(who, invitation);
       expect(second.answer).toMatchObject({ issued: true });
-      expect(await liveLinks("invitation", who.email)).toBe(1);
+      await expect(liveLinks("invitation", who.email)).resolves.toBe(1);
     });
 
     it("an ended link for a new sign-in address no longer holds that address: another login's request for it is then mailed (the same class)", async () => {
@@ -109,7 +116,7 @@ describe.skipIf(!ADMIN_URL)(
         issued: true,
         deliver_new: false,
       });
-      expect(await end(held.fresh)).toEqual({
+      await expect(end(held.fresh)).resolves.toEqual({
         ended: true,
         tenant_id: tenantA,
       });
@@ -120,18 +127,18 @@ describe.skipIf(!ADMIN_URL)(
     it("ends only a link still waiting to be pressed: a pressed link, an unknown selector and a wrong verifier end nothing", async () => {
       const who = await staff();
       const link = await issue(who);
-      expect(
-        await press(link, landing(), { sealed: randomBytes(70) }),
-      ).toMatchObject({ status: "redeemed" });
+      await expect(
+        press(link, landing(), { sealed: randomBytes(70) }),
+      ).resolves.toMatchObject({ status: "redeemed" });
       const before = await stored(link);
-      expect(await end(link)).toMatchObject({ ended: false });
-      expect(await stored(link)).toEqual(before);
-      expect(
-        await call("select public.end_unsent_protected_link($1, $2) as r", [
+      await expect(end(link)).resolves.toMatchObject({ ended: false });
+      await expect(stored(link)).resolves.toEqual(before);
+      await expect(
+        call("select public.end_unsent_protected_link($1, $2) as r", [
           "x".repeat(43),
           digest("v:unknown"),
         ]),
-      ).toEqual({ ended: false });
+      ).resolves.toEqual({ ended: false });
     });
 
     it("the guard ends nothing for another organization's id, nor for a missing verifier digest, and leaves the link as it was (review of the auth pull request, note 3)", async () => {
@@ -139,24 +146,21 @@ describe.skipIf(!ADMIN_URL)(
       const link = await issue(who);
       expect(link.answer).toMatchObject({ issued: true });
       const before = await stored(link);
-      expect(
-        await call(
-          "select tenant_guard.end_unsent_protected_link($1, $2, $3) as r",
-          [
-            f.tenantB,
-            link.selector,
-            digest(`v:${link.verifier.toString("hex")}`),
-          ],
-        ),
-      ).toEqual({ ended: false, tenant_id: f.tenantB });
-      expect(await stored(link)).toEqual(before);
-      expect(
-        await call("select public.end_unsent_protected_link($1, $2) as r", [
+      await expect(
+        call("select tenant_guard.end_unsent_protected_link($1, $2, $3) as r", [
+          f.tenantB,
+          link.selector,
+          digest(`v:${link.verifier.toString("hex")}`),
+        ]),
+      ).resolves.toEqual({ ended: false, tenant_id: f.tenantB });
+      await expect(stored(link)).resolves.toEqual(before);
+      await expect(
+        call("select public.end_unsent_protected_link($1, $2) as r", [
           link.selector,
           null,
         ]),
-      ).toEqual({ ended: false, tenant_id: tenantA });
-      expect(await stored(link)).toEqual(before);
+      ).resolves.toEqual({ ended: false, tenant_id: tenantA });
+      await expect(stored(link)).resolves.toEqual(before);
       expect(before.status).toBe("issued");
     });
 

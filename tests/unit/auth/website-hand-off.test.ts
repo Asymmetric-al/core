@@ -100,9 +100,9 @@ it("hands claim over to a fixed Core path with only a verified entry Site", asyn
   );
 
   expectCoreRedirect(response, "/auth/claim");
-  expect(
-    await handOff.readEntrySite(get(CORE, "/auth/claim", cookiePair(response))),
-  ).toEqual({ siteId: SITE_A, tenantId: TENANT_A });
+  await expect(
+    handOff.readEntrySite(get(CORE, "/auth/claim", cookiePair(response))),
+  ).resolves.toEqual({ siteId: SITE_A, tenantId: TENANT_A });
 
   const foreignReturn = await handOff.handOffGET(
     get(CORE, handOffPath(SITE_A, `https://${B_NAME}/about`, "claim")),
@@ -252,9 +252,9 @@ describe("GET /auth/hand-off binds the entry Site on Core's donor name", () => {
     );
 
     const pair = cookiePair(response);
-    expect(
-      await handOff.readEntrySite(get(CORE, "/forgot-password", pair)),
-    ).toEqual({ siteId: SITE_A, tenantId: TENANT_A });
+    await expect(
+      handOff.readEntrySite(get(CORE, "/forgot-password", pair)),
+    ).resolves.toEqual({ siteId: SITE_A, tenantId: TENANT_A });
     expect(
       Buffer.from(pair.split(".")[2]!, "base64url").toString("utf-8"),
     ).toBe("");
@@ -417,8 +417,8 @@ describe("GET /auth/hand-off keeps an earlier binding", () => {
     );
 
     expect(entryCookie(refused)).toBeNull();
-    expect(
-      await handOff.readEntrySite(get(CORE, "/forgot-password", pair)),
-    ).toEqual({ siteId: SITE_A, tenantId: TENANT_A });
+    await expect(
+      handOff.readEntrySite(get(CORE, "/forgot-password", pair)),
+    ).resolves.toEqual({ siteId: SITE_A, tenantId: TENANT_A });
   });
 });

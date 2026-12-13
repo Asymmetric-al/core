@@ -311,7 +311,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
     const response = await settingsGET(getRequest());
     expect(response.status).toBe(200);
     expectNoStore(response, "read");
-    expect(await bodyOf(response)).toEqual(answer);
+    await expect(bodyOf(response)).resolves.toEqual(answer);
     expect(rpc).toHaveBeenCalledTimes(1);
     expect(rpc).toHaveBeenCalledWith("tenant_site_settings_v2", {
       p_tenant_id: TENANT,
@@ -323,7 +323,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
     sessionAnswering(() => ({ data: { sites: [], brand: null }, error: null }));
     const response = await settingsGET(getRequest());
     expect(response.status).toBe(200);
-    expect(await bodyOf(response)).toEqual({ sites: [], brand: null });
+    await expect(bodyOf(response)).resolves.toEqual({ sites: [], brand: null });
   });
 
   it("creates a Site by calling create_site exactly once and no other RPC, 201 with the command's five fields", async () => {
@@ -340,7 +340,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
 
     expect(response.status).toBe(201);
     expectNoStore(response, "create");
-    expect(await bodyOf(response)).toEqual({
+    await expect(bodyOf(response)).resolves.toEqual({
       site: {
         id: SITE,
         name: "Spanish site (stored)",
@@ -373,7 +373,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
 
     expect(response.status).toBe(200);
     expectNoStore(response, "status");
-    expect(await bodyOf(response)).toEqual({
+    await expect(bodyOf(response)).resolves.toEqual({
       site: {
         id: SEEDED_SITE,
         name: "Stored",
@@ -835,7 +835,7 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
 
     expect(response.status).toBe(201);
     expectNoStore(response, "create");
-    expect(await bodyOf(response)).toEqual({
+    await expect(bodyOf(response)).resolves.toEqual({
       site: {
         id: SITE,
         name: "Spanish site (stored)",
@@ -873,7 +873,9 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
     );
 
     expect(response.status).toBe(201);
-    expect(await bodyOf(response)).toMatchObject({ site: { id: SITE } });
+    await expect(bodyOf(response)).resolves.toMatchObject({
+      site: { id: SITE },
+    });
     expect(h.captureError).toHaveBeenCalledTimes(1);
     expect(
       consoleError.mock.calls.filter((call: unknown[]) =>
@@ -949,7 +951,7 @@ it.each([
     );
 
     expect(response.status).toBe(status);
-    expect(await bodyOf(response)).toMatchObject({ code: hint });
+    await expect(bodyOf(response)).resolves.toMatchObject({ code: hint });
     expect(response.headers.get("x-asym-fresh-proof")).toBe(challenge);
     expectNoStore(response, hint);
   },

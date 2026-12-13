@@ -384,12 +384,14 @@ describe.skipIf(!ADMIN_URL)(
       for (const badId of [setting, randomUUID()]) {
         const response = await submit(badId);
         expect(response.status).toBe(503);
-        expect(await response.json()).not.toHaveProperty("correlationId");
+        await expect(response.json()).resolves.not.toHaveProperty(
+          "correlationId",
+        );
       }
 
       expect(recorder.calls).toHaveLength(0);
-      expect(await recordsOf(db, own.tenant)).toEqual([]);
-      expect(await recordsOf(db, other.tenant)).toEqual([]);
+      await expect(recordsOf(db, own.tenant)).resolves.toEqual([]);
+      await expect(recordsOf(db, other.tenant)).resolves.toEqual([]);
 
       const requests = () =>
         db.query(
@@ -399,7 +401,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect((await requests()).rows).toEqual([]);
       const template = await submit();
-      expect(await template.json()).toMatchObject({
+      await expect(template.json()).resolves.toMatchObject({
         success: true,
         messageId: expect.any(String),
       });
@@ -425,7 +427,7 @@ describe.skipIf(!ADMIN_URL)(
       expect((await requests()).rows).toEqual(before);
       expect(recorder.calls).toHaveLength(1);
       const session = await submit(null);
-      expect(await session.json()).toMatchObject({
+      await expect(session.json()).resolves.toMatchObject({
         success: true,
         messageId: expect.any(String),
       });
@@ -447,7 +449,7 @@ describe.skipIf(!ADMIN_URL)(
         { email: typed },
         { email: typed },
       ]);
-      expect(await recordsOf(db, other.tenant)).toEqual([]);
+      await expect(recordsOf(db, other.tenant)).resolves.toEqual([]);
     });
 
     it("refuses a non-admin staff member and a revoked administrator before preparing a test email", async () => {
@@ -499,7 +501,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([]);
-        expect(await recordsOf(db, own.tenant)).toEqual([]);
+        await expect(recordsOf(db, own.tenant)).resolves.toEqual([]);
         expect(recorder.calls).toHaveLength(0);
       }
     });
@@ -535,7 +537,7 @@ describe.skipIf(!ADMIN_URL)(
       const recorder = useProvider();
 
       for (const request of requests) {
-        expect(await refuseIssuedMail(request)).toBeNull();
+        await expect(refuseIssuedMail(request)).resolves.toBeNull();
       }
 
       for (const request of requests) {
@@ -557,8 +559,8 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       expect(recorder.calls).toEqual([]);
-      expect(await recordsOf(db, own.tenant)).toEqual([]);
-      expect(await recordsOf(db, other.tenant)).toEqual([]);
+      await expect(recordsOf(db, own.tenant)).resolves.toEqual([]);
+      await expect(recordsOf(db, other.tenant)).resolves.toEqual([]);
     });
 
     it("a recovery link makes one auth_recovery record naming the login, holding no address, and one call under the record's key", async () => {
@@ -641,13 +643,13 @@ describe.skipIf(!ADMIN_URL)(
         const p = useProvider();
 
         for (const purpose of SELF_SERVICE) {
-          expect(
-            await authMailConsent({
+          await expect(
+            authMailConsent({
               tenantId: s.tenant,
               purpose,
               email: ` ${s.email} `,
             }),
-          ).toMatchObject({
+          ).resolves.toMatchObject({
             allowed: false,
             reason: "suppressed",
             suppression_type: type,
@@ -655,7 +657,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         expect(p.calls).toHaveLength(0);
-        expect(await recordsOf(db, s.tenant)).toEqual([]);
+        await expect(recordsOf(db, s.tenant)).resolves.toEqual([]);
         expect(JSON.stringify(await auditsOf(s.tenant))).not.toContain(s.email);
       },
     );
@@ -670,13 +672,13 @@ describe.skipIf(!ADMIN_URL)(
       const p = useProvider();
 
       for (const purpose of SELF_SERVICE) {
-        expect(
-          await authMailConsent({
+        await expect(
+          authMailConsent({
             tenantId: s.tenant,
             purpose,
             email: s.email,
           }),
-        ).toMatchObject({ allowed: true });
+        ).resolves.toMatchObject({ allowed: true });
       }
 
       const outcome = await deliverIssuedMail(
@@ -759,7 +761,7 @@ describe.skipIf(!ADMIN_URL)(
           email: s.email,
         });
 
-        expect(await refuseIssuedMail(again)).toBeNull();
+        await expect(refuseIssuedMail(again)).resolves.toBeNull();
 
         const sent = await deliverIssuedMail(
           again,
@@ -768,7 +770,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(sent).toMatchObject({ status: "sent", called: true });
         expect(p.calls).toHaveLength(1);
-        expect(await recordsOf(db, s.tenant)).toHaveLength(2);
+        await expect(recordsOf(db, s.tenant)).resolves.toHaveLength(2);
       },
     );
 
@@ -805,7 +807,7 @@ describe.skipIf(!ADMIN_URL)(
         email: address,
       });
 
-      expect(await refuseIssuedMail(request)).toBeNull();
+      await expect(refuseIssuedMail(request)).resolves.toBeNull();
 
       const withLogin = await authMailConsent({
         tenantId: here.tenant,
@@ -821,7 +823,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(withLogin).toEqual(noDonor);
       expect(JSON.stringify(withLogin)).not.toContain(user);
-      expect(await recordsOf(db, here.tenant)).toEqual([]);
+      await expect(recordsOf(db, here.tenant)).resolves.toEqual([]);
     });
 
     it("fix 1: a recipient that is not one bare mailbox never reaches the provider, typed or login, sign-in or gift, and nothing stored keeps any part of it", async () => {
@@ -854,15 +856,18 @@ describe.skipIf(!ADMIN_URL)(
             anchor: { selector: "unused" },
           };
 
-          expect(await refuseIssuedMail(request), email).toMatchObject({
+          await expect(refuseIssuedMail(request)).resolves.toMatchObject({
             status: "not_sent",
             called: false,
             recordId: "",
           });
-          expect(
-            await deliverIssuedMail(request, recoveryMail("Org Bare", LINK)),
-            email,
-          ).toMatchObject({ status: "not_sent", called: false, recordId: "" });
+          await expect(
+            deliverIssuedMail(request, recoveryMail("Org Bare", LINK)),
+          ).resolves.toMatchObject({
+            status: "not_sent",
+            called: false,
+            recordId: "",
+          });
         }
 
         const gift = await deliverMail(
@@ -941,20 +946,20 @@ describe.skipIf(!ADMIN_URL)(
         recipient: { kind: "typed", id: user, email: fresh },
       };
 
-      expect(await refuseIssuedMail(current)).toBeNull();
-      expect(await refuseIssuedMail(next)).toMatchObject({
+      await expect(refuseIssuedMail(current)).resolves.toBeNull();
+      await expect(refuseIssuedMail(next)).resolves.toMatchObject({
         status: "suppressed",
         errorCode: "suppressed",
       });
-      expect(
-        await deliverIssuedMail(
+      await expect(
+        deliverIssuedMail(
           { ...current, anchor: { selector: source.current.selector } },
           addressChangeCurrentMail("Org", LINK),
         ),
-      ).toMatchObject({ status: "sent" });
-      expect(
-        await deliverIssuedMail(next, addressChangeNewMail("Org", LINK)),
-      ).toMatchObject({ status: "suppressed", called: false });
+      ).resolves.toMatchObject({ status: "sent" });
+      await expect(
+        deliverIssuedMail(next, addressChangeNewMail("Org", LINK)),
+      ).resolves.toMatchObject({ status: "suppressed", called: false });
       const records = await recordsOf(db, s.tenant);
       expect(
         records.map((r) => [r.purpose, r.recipient_kind, r.status]),
@@ -1030,17 +1035,17 @@ describe.skipIf(!ADMIN_URL)(
         called: true,
       });
       expect(again.recordId).not.toBe(first.recordId);
-      expect(await press(failedOnce)).toMatchObject({
+      await expect(press(failedOnce)).resolves.toMatchObject({
         status: "sent",
         called: false,
         recordId: again.recordId,
       });
 
-      expect(await press(unanswered)).toMatchObject({
+      await expect(press(unanswered)).resolves.toMatchObject({
         status: "submitting",
         called: true,
       });
-      expect(await press(unanswered)).toMatchObject({
+      await expect(press(unanswered)).resolves.toMatchObject({
         status: "submitting",
         called: false,
       });
@@ -1078,7 +1083,7 @@ describe.skipIf(!ADMIN_URL)(
         created: true,
         called: true,
       });
-      expect(await press()).toMatchObject({
+      await expect(press()).resolves.toMatchObject({
         status: "submitting",
         created: false,
         called: false,
@@ -1091,7 +1096,7 @@ describe.skipIf(!ADMIN_URL)(
         "UPDATE public.email_send_logs SET claimed_at = pg_catalog.clock_timestamp() - INTERVAL '11 minutes' WHERE id = $1",
         [first.recordId],
       );
-      expect(await press()).toMatchObject({
+      await expect(press()).resolves.toMatchObject({
         status: "sent",
         created: false,
         called: true,
@@ -1113,7 +1118,10 @@ describe.skipIf(!ADMIN_URL)(
         request_digest: before!.request_digest,
         retry_count: Number(before!.retry_count) + 1,
       });
-      expect(await press()).toMatchObject({ status: "sent", called: false });
+      await expect(press()).resolves.toMatchObject({
+        status: "sent",
+        called: false,
+      });
       expect(p.calls).toHaveLength(2);
     });
 
@@ -1294,23 +1302,25 @@ describe.skipIf(!ADMIN_URL)(
         ask(s, "auth_invitation", { kind: "typed", id: inviter, email });
 
       for (const email of [after, after.toUpperCase()]) {
-        expect(await consentAt(email)).toMatchObject({
+        await expect(consentAt(email)).resolves.toMatchObject({
           allowed: false,
           reason: "do_not_contact",
           flags: { donor_found: true },
         });
       }
 
-      expect(await refuseIssuedMail(await invite(after))).toMatchObject({
+      await expect(
+        refuseIssuedMail(await invite(after)),
+      ).resolves.toMatchObject({
         status: "suppressed",
         called: false,
         errorCode: "do_not_contact",
       });
 
-      expect(await consentAt(before)).toEqual(
+      await expect(consentAt(before)).resolves.toEqual(
         await consentAt(`p3b2a-none-${tag}@example.test`),
       );
-      expect(await refuseIssuedMail(await invite(before))).toBeNull();
+      await expect(refuseIssuedMail(await invite(before))).resolves.toBeNull();
       expect(p.calls).toHaveLength(0);
       expect(JSON.stringify(await recordsOf(db, s.tenant))).not.toContain(user);
     });

@@ -423,7 +423,7 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         const state = await seed(seeded);
-        expect(await statuses(seeded, state)).toEqual({
+        await expect(statuses(seeded, state)).resolves.toEqual({
           state2: "live:-:1",
           state7: "live:-:1",
           page12: "live:-:1",
@@ -441,7 +441,7 @@ describe.skipIf(!ADMIN_URL)(
         await (await seeded.db()).query(sql);
 
         expect((await seeded.rows(check))[0]!.committed).toBe(true);
-        expect(await statuses(seeded, state)).toEqual({
+        await expect(statuses(seeded, state)).resolves.toEqual({
           state2: "withdrawn:worker_restriction:2",
           state7: "withdrawn:manual:2",
           page12: "live:-:1",
@@ -508,7 +508,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(down.error).toBeUndefined();
         expect(down.status, down.stderr).toBe(0);
         expect((await seeded.rows(check))[0]!.committed).toBe(false);
-        expect(await statuses(seeded, state)).toEqual({
+        await expect(statuses(seeded, state)).resolves.toEqual({
           state2: "withdrawn:worker_restriction:2",
           state7: "withdrawn:manual:2",
           page12: "live:-:1",
@@ -518,12 +518,12 @@ describe.skipIf(!ADMIN_URL)(
           encodedA: "withdrawn:worker_restriction:2",
           unreadableB: "withdrawn:manual:2",
         });
-        expect(
-          await seeded.rows(
+        await expect(
+          seeded.rows(
             "select version from supabase_migrations.schema_migrations where version = $1",
             [VERSION],
           ),
-        ).toEqual([]);
+        ).resolves.toEqual([]);
         expect(
           releaseDatabase.reportRescreenWithdrawals({
             databaseUrl: seeded.url,
@@ -589,12 +589,12 @@ describe.skipIf(!ADMIN_URL)(
         expect((await clean.rows(CATALOG_SQL))[0]!.catalog).toEqual(
           baseCatalog,
         );
-        expect(
-          await clean.rows(
+        await expect(
+          clean.rows(
             "select version from supabase_migrations.schema_migrations where version = $1",
             [VERSION],
           ),
-        ).toEqual([]);
+        ).resolves.toEqual([]);
 
         await (await clean.db()).query(sql);
         expect(

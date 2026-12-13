@@ -507,9 +507,9 @@ describe("a run that had both a loop and a budget cut does not say which change 
       [LOOP]: { exitCode: 0, doneLine: DONE, report: undefined },
     };
 
-    expect(await settleCuts(mixed, async (id: string) => answers[id])).toEqual(
-      [],
-    );
+    await expect(
+      settleCuts(mixed, async (id: string) => answers[id]),
+    ).resolves.toEqual([]);
 
     const survived = {
       ...alone(LOOP, { budget: 0, spin: 1 }),
@@ -519,11 +519,11 @@ describe("a run that had both a loop and a budget cut does not say which change 
       }),
     };
 
-    expect(
-      await settleCuts(mixed, async (id: string) =>
+    await expect(
+      settleCuts(mixed, async (id: string) =>
         id === LOOP ? survived : alone(id, { budget: 1, spin: 0 }),
       ),
-    ).toEqual([]);
+    ).resolves.toEqual([]);
   });
 
   it.each([
@@ -859,7 +859,7 @@ describe("the gate's exit status", () => {
   it("is 1 when the repository holds no oracle workspace", async () => {
     const errors = quietConsole();
     const root = repository({ "packages/p/package.json": "{}\n" });
-    expect(await main([], { root })).toBe(1);
+    await expect(main([], { root })).resolves.toBe(1);
     expect(errors.mock.calls).toEqual([
       ["oracle gaps: no oracle workspace found"],
     ]);
@@ -895,7 +895,7 @@ describe("the gate stops before the tool runs when a workspace is not ready", ()
     ],
   ])("fails a workspace that %s", async (_case, files, message) => {
     const errors = quietConsole();
-    expect(await main([], { root: repository(files) })).toBe(1);
+    await expect(main([], { root: repository(files) })).resolves.toBe(1);
     expect(errors.mock.calls.flat()).toContain(
       `oracle gaps packages/p: FAIL ${message}`,
     );

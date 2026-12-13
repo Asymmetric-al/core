@@ -283,7 +283,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         hasLegalIdentity: false,
       });
       expect(before[id.wK!]).toMatchObject({ hasLegalIdentity: true });
-      expect(await count(who)).toBe(1);
+      await expect(count(who)).resolves.toBe(1);
       const k = await answer(await record(who, id.wK!), 200);
       expect(k.worker).toMatchObject({
         assignmentId: id.wK,
@@ -303,19 +303,19 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         securityLevel: "standard",
         securityLevelSource: "manual",
       });
-      expect(await count(who)).toBe(0);
+      await expect(count(who)).resolves.toBe(0);
       expect((await directory(who))[id.wU!]).toMatchObject({
         securityLevelSource: "manual",
       });
-      expect(
-        await answer(
+      await expect(
+        answer(
           await command(who, "confirm", id.wU!, {
             level: "standard",
             reason: "Again",
           }),
           409,
         ),
-      ).toMatchObject({
+      ).resolves.toMatchObject({
         error: "This worker's level has changed. Reload to see it.",
         code: "LEVEL_CHANGED",
       });
@@ -361,7 +361,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         securityLevel: "restricted",
       });
 
-      expect(await reveals(id.pK!)).toEqual([]);
+      await expect(reveals(id.pK!)).resolves.toEqual([]);
 
       const revealed = await answer(
         await command(who, "reveal", id.wK!, { reason: "Visa paperwork" }),
@@ -412,8 +412,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         seen.push(refused);
       }
 
-      expect(await parties()).toEqual(state);
-      expect(await reveals(id.pK!)).toHaveLength(revealedBefore);
+      await expect(parties()).resolves.toEqual(state);
+      await expect(reveals(id.pK!)).resolves.toHaveLength(revealedBefore);
       seen.push(rows, k);
     });
 
@@ -431,13 +431,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         }),
         await command(who, "reveal", id.wK!, { reason: "x" }),
       ]) {
-        expect(await answer(response, 404)).toMatchObject({
+        await expect(answer(response, 404)).resolves.toMatchObject({
           error: "Worker not found.",
           code: "NOT_FOUND",
         });
       }
 
-      expect(await parties()).toEqual(state);
+      await expect(parties()).resolves.toEqual(state);
       as("DSA");
       const inA = Object.keys(await directory("DS"));
       as("DSB");
@@ -541,8 +541,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         seen.push(refused);
       }
 
-      expect(await parties()).toEqual(state);
-      expect(await reveals(id.pU!)).toEqual([]);
+      await expect(parties()).resolves.toEqual(state);
+      await expect(reveals(id.pU!)).resolves.toEqual([]);
     });
 
     it("T4 a restriction through the route holds at once on every surface r1, r2a and r2s cover: the donor portal, the feed, comments, GET /api/donations, a stored receipt rendered again, and the colleague's Partners; none shows the legal identity, the profile name or the Party name (AL-2680: the feed leaves the restricted worker's update out altogether and the comments route answers it as a missing post (round 3, R1), and its fix round T6 first shows both there; D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, so its myDonations read leaves the surfaces. AL-2671 gives a member comment text and display names without commenter login ids)", async () => {
@@ -707,7 +707,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         securityLevel: "standard",
         publicAlias: "Wren",
       });
-      expect(await publicName()).toEqual(["Wren", "Wren"]);
+      await expect(publicName()).resolves.toEqual(["Wren", "Wren"]);
 
       as("A");
 
@@ -725,7 +725,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         publicAlias: "Wren",
         doNotPublish: true,
       });
-      expect(await publicName()).toEqual(["Wren", undefined]);
+      await expect(publicName()).resolves.toEqual(["Wren", undefined]);
 
       as("A");
 
@@ -750,7 +750,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         publicAlias: "Wren",
         doNotPublish: false,
       });
-      expect(await publicName()).toEqual(["Wren", "Wren"]);
+      await expect(publicName()).resolves.toEqual(["Wren", "Wren"]);
       seen.push(lowered, updated, afterReveal, cleared);
     });
 
@@ -794,7 +794,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(raised.status, `${label}: ${JSON.stringify(raised.body)}`).toBe(
           200,
         );
-        expect(await partyRow(id.pS!), label).toEqual({
+        await expect(partyRow(id.pS!)).resolves.toEqual({
           security_level: "sensitive",
           public_alias: "Ash",
           do_not_publish: false,
@@ -816,7 +816,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           },
           label,
         ).toEqual({ status: 400, code: "22023", message: "Nothing to change" });
-        expect(await partyRow(id.pN!), label).toEqual({
+        await expect(partyRow(id.pN!)).resolves.toEqual({
           security_level: "standard",
           public_alias: "Ash",
           do_not_publish: false,
@@ -829,7 +829,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         const label = codePoints(alias);
         const kept = await restrictRpc(id.pX!, null, alias, true);
         expect(kept.status, `${label}: ${JSON.stringify(kept.body)}`).toBe(200);
-        expect(await partyRow(id.pX!), label).toEqual({
+        await expect(partyRow(id.pX!)).resolves.toEqual({
           security_level: "restricted",
           public_alias: "Elm",
           do_not_publish: true,
@@ -842,7 +842,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     it("A1 (d) through PostgREST a real alias between invisible characters is stored normalized", async () => {
       const real = await restrictRpc(id.pY!, null, REAL_ALIAS, null);
       expect(real.status, JSON.stringify(real.body)).toBe(200);
-      expect(await partyRow(id.pY!)).toEqual({
+      await expect(partyRow(id.pY!)).resolves.toEqual({
         security_level: "standard",
         public_alias: "Oak Two",
         do_not_publish: false,
@@ -930,7 +930,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(listed.status).toBe(200);
-      expect(await listed.json()).toEqual({
+      await expect(listed.json()).resolves.toEqual({
         legalEntities: [{ id: TA, name: "A" }],
       });
 
@@ -956,11 +956,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(refused.status).toBe(404);
-      expect(await refused.json()).toMatchObject({
+      await expect(refused.json()).resolves.toMatchObject({
         error: "That legal entity is not this organization's.",
         code: "LEGAL_ENTITY_NOT_FOUND",
       });
-      expect(await workers()).toEqual(before);
+      await expect(workers()).resolves.toEqual(before);
     });
 
     async function newWorker(name: string) {
@@ -1080,13 +1080,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect.soft((await refused.json()).code).toBe("FRESH_PROOF_REQUIRED");
         expect.soft(refused.headers.get("x-asym-fresh-proof")).toBe("required");
         expect.soft(refused.headers.get("cache-control")).toContain("no-store");
-        expect(await issued()).toBe(0);
+        await expect(issued()).resolves.toBe(0);
       } finally {
         await proveOnlyProviderSession(db, user.A, TA);
       }
 
       expect((await invite(w.worker, email)).status).toBe(201);
-      expect(await issued()).toBe(1);
+      await expect(issued()).resolves.toBe(1);
     });
 
     it("W7 (fix round of 2869; AL-2671: the link is mailed in both modes, never answered): through the invite route with A's real token, a worker with no login is invited: 201 with the link mailed, no-store and no referrer, and one issued missionary invitation naming the worker's Party; R, who has a login, is refused 409 HAS_LOGIN and nothing is issued (guard: the route was proven against mocks only)", async () => {
@@ -1126,11 +1126,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(refused.status).toBe(409);
-      expect(await refused.json()).toMatchObject({
+      await expect(refused.json()).resolves.toMatchObject({
         error: "This worker already has a login.",
         code: "HAS_LOGIN",
       });
-      expect(await issuedCount()).toBe(before);
+      await expect(issuedCount()).resolves.toBe(before);
     });
 
     it("W7 (fix round of 2869): two people invited to one worker accept through POST /api/invitations/accept with their real tokens: the first becomes the worker's login; the second reads 409 WORKER_HAS_LOGIN (55006) with its sentence, and nothing is written for them: no membership, no link, the worker's login unchanged, their invitation still issued (guard: the route's mapping was proven against a mock only) (D-18, AL-2678 WP5-Expand: accepting writes the account link and no longer missionaries.profile_id, so the worker's login is read from its Party's sole account link)", async () => {
@@ -1151,7 +1151,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const refused = await accept(second.bearer, two.link);
       expect(refused.status).toBe(409);
       expect(refused.headers.get("cache-control")).toBe("no-store");
-      expect(await refused.json()).toEqual({
+      await expect(refused.json()).resolves.toEqual({
         error:
           "This worker already has a login. Ask your organization for help.",
         code: "WORKER_HAS_LOGIN",
@@ -1182,7 +1182,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           error: "Invitation is invalid or no longer available",
           code: "INVITATION_INVALID",
         });
-        expect(await ties(w.party, person.userId)).toEqual(before);
+        await expect(ties(w.party, person.userId)).resolves.toEqual(before);
         expect(before).toMatchObject({ invitations: ["issued"], links: [] });
         const accepted = await accept(person.bearer, link, TA);
         const body: unknown = await accepted.json();
@@ -1213,12 +1213,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const refused = await accept(token.D, link);
       expect(refused.status).toBe(409);
       expect(refused.headers.get("cache-control")).toBe("no-store");
-      expect(await refused.json()).toEqual({
+      await expect(refused.json()).resolves.toEqual({
         error:
           "This account already belongs to another person in this organization. Ask your organization for help.",
         code: "LOGIN_TIED_ELSEWHERE",
       });
-      expect(await ties(w.party, user.D)).toEqual(before);
+      await expect(ties(w.party, user.D)).resolves.toEqual(before);
     });
 
     it("W8 (fix round of 2869): on the local stack, connected as postgres with the hosted role's attributes (no superuser, BYPASSRLS), 090300's Down UPDATE, run as written, revokes an issued worker invitation although membership_invitations forces row security and its one policy is tenant_guard's; in a transaction rolled back", async () => {
@@ -1259,12 +1259,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         });
         const changed = await db.query(statement!);
         expect(changed.rowCount).toBeGreaterThanOrEqual(1);
-        expect(await status()).toEqual(["revoked"]);
+        await expect(status()).resolves.toEqual(["revoked"]);
       } finally {
         await db.query("rollback");
       }
 
-      expect(await status()).toEqual(["issued"]);
+      await expect(status()).resolves.toEqual(["issued"]);
     });
   },
 );

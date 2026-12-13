@@ -259,7 +259,7 @@ describe("ADR-0241 / AL-2910: every /api/admin/eve route is a verified platform 
       h.auth = caller(true);
       const response = await call(path, method);
       expect(response.status).toBe(403);
-      expect(await errorOf(response)).toBe(NOT_AN_OPERATOR);
+      await expect(errorOf(response)).resolves.toBe(NOT_AN_OPERATOR);
       expect(h.calls).toEqual([]);
     },
   );
@@ -288,7 +288,7 @@ describe("ADR-0241 / AL-2910: every /api/admin/eve route is a verified platform 
       expect(h.calls[0] ?? null).toBe(expected.firstCall);
 
       if (expected.error !== null) {
-        expect(await errorOf(response)).toBe(expected.error);
+        await expect(errorOf(response)).resolves.toBe(expected.error);
       }
     },
   );
@@ -301,7 +301,7 @@ describe("ADR-0241 / AL-2910: every /api/admin/eve route is a verified platform 
       h.operatorCheckFails = true;
       const response = await call(path, method);
       expect(response.status).toBe(500);
-      expect(await errorOf(response)).toBe("Internal error");
+      await expect(errorOf(response)).resolves.toBe("Internal error");
       expect(h.calls).toEqual([]);
     },
   );

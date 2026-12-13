@@ -54,7 +54,7 @@ it("maps the atomic shortcode index conflict to a safe typed API error", async (
   );
   const response = toApiErrorResponse(error, "Could not save.");
   expect(response.status).toBe(409);
-  expect(await response.json()).toEqual({
+  await expect(response.json()).resolves.toEqual({
     error: "This shortcode is already in use.",
   });
 });
@@ -78,5 +78,5 @@ it("does not misclassify unrelated database errors as shortcode collisions", asy
 
   const response = toApiErrorResponse(error, "Could not save.");
   expect(response.status).toBe(500);
-  expect(await response.json()).toEqual({ error: "Could not save." });
+  await expect(response.json()).resolves.toEqual({ error: "Could not save." });
 });

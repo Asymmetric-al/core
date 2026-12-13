@@ -758,7 +758,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         await db.query<{ ts: string }>("select now()::text as ts")
       ).rows[0]!.ts;
 
-      expect(await scopedAuditCounts(auditMarker)).toEqual({
+      await expect(scopedAuditCounts(auditMarker)).resolves.toEqual({
         audit: 0,
         crm: 0,
       });
@@ -914,7 +914,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           );
 
           expect(nonJsonRes.status, `${spec.name} 415`).toBe(415);
-          expect(await nonJsonRes.json()).toMatchObject({
+          await expect(nonJsonRes.json()).resolves.toMatchObject({
             error: expect.any(String),
             requestId: expect.any(String),
           });
@@ -931,7 +931,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           expect(malformedRes.status, `${spec.name} malformed`).toBe(
             spec.malformedStatus,
           );
-          expect(await malformedRes.json()).toMatchObject({
+          await expect(malformedRes.json()).resolves.toMatchObject({
             error: expect.any(String),
             requestId: expect.any(String),
           });
@@ -946,7 +946,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           );
 
           expect(invalidRes.status, `${spec.name} 422`).toBe(422);
-          expect(await invalidRes.json()).toMatchObject({
+          await expect(invalidRes.json()).resolves.toMatchObject({
             error: "Invalid request payload.",
             details: expect.any(Object),
             requestId: expect.any(String),
@@ -978,7 +978,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           );
 
           expect(foreignRes.status, `${spec.name} foreign 404`).toBe(404);
-          expect(await foreignRes.json()).toEqual({
+          await expect(foreignRes.json()).resolves.toEqual({
             error: "Not found",
             requestId: expect.any(String),
           });
@@ -999,7 +999,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         );
 
         expect(foreignGoalRes.status).toBe(404);
-        expect(await foreignGoalRes.json()).toEqual({
+        await expect(foreignGoalRes.json()).resolves.toEqual({
           error: "Not found",
           requestId: expect.any(String),
         });
@@ -1019,7 +1019,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         );
 
         expect(foreignReqRes.status).toBe(404);
-        expect(await foreignReqRes.json()).toEqual({
+        await expect(foreignReqRes.json()).resolves.toEqual({
           error: "Not found",
           requestId: expect.any(String),
         });
@@ -1034,7 +1034,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         consoleErrorSpy.mockRestore();
       }
 
-      expect(await scopedAuditCounts(auditMarker)).toEqual({
+      await expect(scopedAuditCounts(auditMarker)).resolves.toEqual({
         audit: 0,
         crm: 0,
       });

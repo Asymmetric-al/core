@@ -149,7 +149,7 @@ it.each([" ", "  "])(
       headers: { authorization: "Bearer" + space + "direct-token" },
     });
 
-    expect(await resolveAdminEveSessionIdentity(req)).toEqual({
+    await expect(resolveAdminEveSessionIdentity(req)).resolves.toEqual({
       ok: false,
       reason: "unauthenticated",
     });

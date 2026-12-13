@@ -106,12 +106,12 @@ describe.skipIf(!ADMIN_URL)(
               ? "55000 organization_inactive"
               : "55000 binding_unavailable",
           );
-          expect(await intakeCounts(db, w.A.tenant)).toEqual(before);
+          await expect(intakeCounts(db, w.A.tenant)).resolves.toEqual(before);
 
-          expect(await paid(w.A, pi)).toMatchObject({
+          await expect(paid(w.A, pi)).resolves.toMatchObject({
             outcome: "applied",
           });
-          expect(await recorded(first.donation_id)).toEqual({
+          await expect(recorded(first.donation_id)).resolves.toEqual({
             observations: [{ effect_kind: "succeeded", amount: AMOUNT }],
             staged: [{ status: "needs_review", amount: AMOUNT }],
           });
@@ -130,7 +130,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(refusal(await begin(db, guest(w.hostsA.site, w.A)))).toBe(
           "55000 binding_unavailable",
         );
-        expect(await intakeCounts(db, w.A.tenant)).toEqual(before);
+        await expect(intakeCounts(db, w.A.tenant)).resolves.toEqual(before);
       }));
 
     it("a signed-in gift whose confirmed email matches one donor is attributed to that donor and links no account: no account link, no profile on the donor, memberships unchanged (plan:1157 row 4)", () =>
@@ -159,7 +159,7 @@ describe.skipIf(!ADMIN_URL)(
         const before = await identityRows(db, w.A.tenant);
         const pi = paymentIntent();
         await recordReference(db, g.donation_id, pi);
-        expect(await paid(w.A, pi)).toMatchObject({
+        await expect(paid(w.A, pi)).resolves.toMatchObject({
           outcome: "applied",
           donor_id: donorId,
         });
@@ -188,7 +188,7 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.stripe_connect_events SET max_attempts = 1 WHERE id = $1",
           [event.id],
         );
-        expect(await claimEvent(db, event.id)).toMatchObject({
+        await expect(claimEvent(db, event.id)).resolves.toMatchObject({
           outcome: "claimed",
           attempt: 1,
         });
@@ -197,7 +197,7 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.stripe_connect_events SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE id = $1",
           [event.id],
         );
-        expect(await claimEvent(db, event.id)).toMatchObject({
+        await expect(claimEvent(db, event.id)).resolves.toMatchObject({
           outcome: "dead_letter",
         });
         await role(db, null);
@@ -284,7 +284,7 @@ describe.skipIf(!ADMIN_URL)(
             [id, attempt],
           );
 
-        expect(await claim()).toMatchObject({
+        await expect(claim()).resolves.toMatchObject({
           value: { claimed: true, attempt: 1 },
         });
         await replica(
@@ -292,10 +292,13 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.workflow_dispatch_requests SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE id = $1",
           [id],
         );
-        expect(await claim()).toMatchObject({
+        await expect(claim()).resolves.toMatchObject({
           value: { claimed: true, attempt: 2 },
         });
-        expect(await complete(1)).toEqual({ ok: false, code: "55000" });
+        await expect(complete(1)).resolves.toEqual({
+          ok: false,
+          code: "55000",
+        });
         await role(db, null);
 
         const row = async () =>
@@ -306,13 +309,13 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows;
 
-        expect(await row()).toEqual([
+        await expect(row()).resolves.toEqual([
           { status: "processing", dispatch_attempts: 2 },
         ]);
-        expect(await complete(2)).toMatchObject({
+        await expect(complete(2)).resolves.toMatchObject({
           value: { outcome: "dispatched" },
         });
-        expect(await row()).toEqual([
+        await expect(row()).resolves.toEqual([
           { status: "dispatched", dispatch_attempts: 2 },
         ]);
       }));
@@ -410,7 +413,7 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(async () => {
       try {
         await removeTenantsAndLogins(db, made);
-        expect(await leftovers(db, made)).toEqual({});
+        await expect(leftovers(db, made)).resolves.toEqual({});
       } finally {
         await db.end();
       }
@@ -589,14 +592,14 @@ describe.skipIf(!ADMIN_URL)(
         const old = begun(await begin(db, guest()));
         await backdate(db, young.donation_id, SEVEN_DAYS - 1);
         await backdate(db, old.donation_id, SEVEN_DAYS + 1);
-        expect(await sweep(young.donation_id)).toMatchObject({
+        await expect(sweep(young.donation_id)).resolves.toMatchObject({
           outcome: "not_due",
         });
-        expect(await status(young.donation_id)).toBe("pending");
-        expect(await sweep(old.donation_id)).toMatchObject({
+        await expect(status(young.donation_id)).resolves.toBe("pending");
+        await expect(sweep(old.donation_id)).resolves.toMatchObject({
           outcome: "abandoned",
         });
-        expect(await status(old.donation_id)).toBe("abandoned");
+        await expect(status(old.donation_id)).resolves.toBe("abandoned");
       }));
 
     it("the check pauses on this login's matching gift begun 24 hours less a minute ago and paid a minute ago, and is clear when that gift began 24 hours and a minute ago", () =>
@@ -616,12 +619,12 @@ describe.skipIf(!ADMIN_URL)(
           return a.rows[0]!.r as Outcome;
         };
 
-        expect(await check(DAY - 1)).toMatchObject({
+        await expect(check(DAY - 1)).resolves.toMatchObject({
           state: "paused",
           outcome: "match_found",
           prior_state: "paid",
         });
-        expect(await check(DAY + 1)).toEqual({ state: "clear" });
+        await expect(check(DAY + 1)).resolves.toEqual({ state: "clear" });
       }));
 
     it("Continue answers repeat_check_stale for this login's matching gift begun 24 hours less a minute ago and paid a minute ago, and begins a gift when that gift began 24 hours and a minute ago", () =>
@@ -642,8 +645,8 @@ describe.skipIf(!ADMIN_URL)(
             : `${a.code} ${a.message}`;
         };
 
-        expect(await clear(DAY - 1)).toBe("22023 repeat_check_stale");
-        expect(await clear(DAY + 1)).toBe("created");
+        await expect(clear(DAY - 1)).resolves.toBe("22023 repeat_check_stale");
+        await expect(clear(DAY + 1)).resolves.toBe("created");
       }));
   },
 );

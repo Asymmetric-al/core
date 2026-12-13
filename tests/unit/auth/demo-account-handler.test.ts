@@ -98,7 +98,7 @@ describe("api/auth/demo-account", () => {
 
     const response = await POST(request);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true });
+    await expect(response.json()).resolves.toEqual({ ok: true });
     expect(response.headers.get("set-cookie")).toContain("sb-");
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(response.headers.get("expires")).toBe("0");
@@ -120,7 +120,7 @@ describe("api/auth/demo-account", () => {
 
     const response = await POST(request);
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       ok: true,
       role: "donor",
       bypass: true,
@@ -161,7 +161,7 @@ describe("api/auth/demo-account", () => {
 
     const response = await POST(request);
     expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       ok: false,
       code: "DEMO_ROLE_UNSUPPORTED_FOR_BYPASS",
     });
@@ -309,7 +309,7 @@ describe("api/auth/demo-account E2E bypass without a canonical E2E_AUTH_TENANT_I
       for (const role of ["donor", "delivery"]) {
         const response = await POST(bypassPost(role));
         expect(response.status).toBe(503);
-        expect(await response.json()).toMatchObject({
+        await expect(response.json()).resolves.toMatchObject({
           ok: false,
           code: "DEMO_E2E_BYPASS_MISCONFIGURED",
         });

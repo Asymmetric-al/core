@@ -275,7 +275,9 @@ describe.skipIf(!ADMIN_URL)(
           code: "42501",
           message: NOT_AN_OPERATOR,
         });
-        expect(await emailEnabled(tenant)).toEqual([{ enabled: false }]);
+        await expect(emailEnabled(tenant)).resolves.toEqual([
+          { enabled: false },
+        ]);
       }, 30_000);
 
       it("makes a command that opens while a removal is in flight wait for it, then refuses it, and it writes nothing", async () => {
@@ -303,7 +305,9 @@ describe.skipIf(!ADMIN_URL)(
           code: "42501",
           message: NOT_AN_OPERATOR,
         });
-        expect(await emailEnabled(tenant)).toEqual([{ enabled: false }]);
+        await expect(emailEnabled(tenant)).resolves.toEqual([
+          { enabled: false },
+        ]);
       }, 30_000);
     });
 
@@ -368,8 +372,8 @@ describe.skipIf(!ADMIN_URL)(
           code: "42501",
           message: NOT_AN_OPERATOR,
         });
-        expect(await governance()).toEqual(before);
-        expect(await auditRows(audit)).toBe(0);
+        await expect(governance()).resolves.toEqual(before);
+        await expect(auditRows(audit)).resolves.toBe(0);
       }, 30_000);
 
       it("makes a command that starts while a removal is in flight wait for it, then refuses it, and it writes nothing", async () => {
@@ -405,8 +409,8 @@ describe.skipIf(!ADMIN_URL)(
           code: "42501",
           message: NOT_AN_OPERATOR,
         });
-        expect(await governance()).toEqual(before);
-        expect(await auditRows(audit)).toBe(0);
+        await expect(governance()).resolves.toEqual(before);
+        await expect(auditRows(audit)).resolves.toBe(0);
       }, 30_000);
     });
 
@@ -510,7 +514,9 @@ describe.skipIf(!ADMIN_URL)(
           endedBeforeTheHolder: true,
           outcome: { ok: false, code: "55P03" },
         });
-        expect(await emailEnabled(tenant)).toEqual([{ enabled: false }]);
+        await expect(emailEnabled(tenant)).resolves.toEqual([
+          { enabled: false },
+        ]);
       }, 30_000);
 
       it("refuses a tenant Eve command behind its operator's uncommitted removal", async () => {
@@ -527,7 +533,9 @@ describe.skipIf(!ADMIN_URL)(
           endedBeforeTheHolder: true,
           outcome: { ok: false, code: "55P03" },
         });
-        expect(await emailEnabled(tenant)).toEqual([{ enabled: false }]);
+        await expect(emailEnabled(tenant)).resolves.toEqual([
+          { enabled: false },
+        ]);
       }, 30_000);
 
       it("refuses a platform Eve command behind its operator's uncommitted removal", async () => {
@@ -553,8 +561,8 @@ describe.skipIf(!ADMIN_URL)(
           endedBeforeTheHolder: true,
           outcome: { ok: false, code: "55P03" },
         });
-        expect(await governance()).toEqual(before);
-        expect(await auditRows(audit)).toBe(0);
+        await expect(governance()).resolves.toEqual(before);
+        await expect(auditRows(audit)).resolves.toBe(0);
       }, 30_000);
     });
   },

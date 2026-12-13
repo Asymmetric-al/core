@@ -476,7 +476,7 @@ describe.skipIf(!ADMIN_URL)(
           }
         }
 
-        expect(await captureState(f)).toEqual(before);
+        await expect(captureState(f)).resolves.toEqual(before);
       }
 
       it("(a) refuses x-asym-tenant: A with B's assignment named through public and tenant_guard and writes nothing", () =>
@@ -762,7 +762,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(acceptOtherTenant.message).toBe(
           "Invitation is invalid or no longer available",
         );
-        expect(await captureState(f)).toEqual(before);
+        await expect(captureState(f)).resolves.toEqual(before);
 
         const invitee2Memberships = await db.query(
           "select count(*)::int as n from authz.memberships where user_id = $1",

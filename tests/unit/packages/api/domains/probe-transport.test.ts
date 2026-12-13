@@ -537,10 +537,12 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
       resolveCname: enodata,
     });
 
-    expect(
-      await missingPort.resolveTxt("_asym-verify.hope-missions.org"),
-    ).toEqual([]);
-    expect(await missingPort.resolveAddress("hope-missions.org")).toEqual({
+    await expect(
+      missingPort.resolveTxt("_asym-verify.hope-missions.org"),
+    ).resolves.toEqual([]);
+    await expect(
+      missingPort.resolveAddress("hope-missions.org"),
+    ).resolves.toEqual({
       a: [],
       aaaa: [],
       cname: [],

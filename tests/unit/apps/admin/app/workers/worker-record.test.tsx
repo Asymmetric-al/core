@@ -190,9 +190,9 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
   it("with safety.restrict_publication shows the fields, the Legal name row, every control that applies and gate (e)'s text (AL-2680, WP7 pull request 1 and its fix round C5: a restriction or do-not-publish takes the worker's updates out of every feed but their own and a reviewer's, and off the public site)", async () => {
     current = worker({ doNotPublish: true });
     show();
-    expect(
-      await screen.findByRole("heading", { name: "Worker Kestrel" }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("heading", { name: "Worker Kestrel" }),
+    ).resolves.toBeTruthy();
     expect(screen.getByText("Recorded, hidden")).toBeTruthy();
     expect(screen.getByText("Legal name")).toBeTruthy();
 
@@ -266,7 +266,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       }),
     );
     show();
-    expect(await screen.findByText(NOT_PERMITTED)).toBeTruthy();
+    await expect(screen.findByText(NOT_PERMITTED)).resolves.toBeTruthy();
   });
 
   it("a dialog stays open with its button disabled while pending, sends one POST for a double click and for a double submit, and closes only on success", async () => {
@@ -467,11 +467,11 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       target: { value: "\u200b\u2060 " },
     });
     fireEvent.click(within(dialog).getByRole("button", { name: "Restrict" }));
-    expect(
-      await within(dialog).findByText(
+    await expect(
+      within(dialog).findByText(
         "A restricted or high-risk worker needs a public alias.",
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(posts).toEqual([]);
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -656,9 +656,9 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
 
     expect(submit.disabled).toBe(false);
     fireEvent.submit(submit.closest("form")!);
-    expect(
-      await within(dialog).findByText("Choose what to change."),
-    ).toBeTruthy();
+    await expect(
+      within(dialog).findByText("Choose what to change."),
+    ).resolves.toBeTruthy();
     expect(posts).toEqual([]);
     expect(
       (within(dialog).getByLabelText("Reason") as HTMLTextAreaElement).value,
@@ -726,7 +726,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       );
     });
     show();
-    expect(await screen.findByText("Public alias: Kite")).toBeTruthy();
+    await expect(screen.findByText("Public alias: Kite")).resolves.toBeTruthy();
     const restrict = await openDialog(/Restrict Worker Kestrel/);
     expect(
       within(restrict).getByText("Leave empty to keep Kite."),
@@ -736,7 +736,9 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       within(restrict).getByRole("checkbox", { name: "Do not publish" }),
     );
     fireEvent.click(within(restrict).getByRole("button", { name: "Restrict" }));
-    expect(await within(restrict).findByText(READ_FAILED_TOO)).toBeTruthy();
+    await expect(
+      within(restrict).findByText(READ_FAILED_TOO),
+    ).resolves.toBeTruthy();
 
     expect(screen.queryByText("Public alias: Kite")).toBeNull();
     expect(screen.getByText(`Public alias: ${NOT_CONFIRMED}`)).toBeTruthy();
@@ -915,9 +917,9 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       }),
     );
     show();
-    expect(
-      await screen.findByText("Workers could not be loaded."),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("Workers could not be loaded."),
+    ).resolves.toBeTruthy();
     expect(document.body.textContent).not.toContain("Half Kestrel");
   });
   it("with people.manage_members and safety.restrict_publication, a worker with no login offers Invite to sign in: the form validates on submit (address and reason marked, focus on the first), sends the address and reason to the worker's invite route, then says the invitation was emailed, with no link and no Copy, with the switch off as with it on; a worker with a login, or a caller without people.manage_members, has no Invite (WP5 rest 2b, worker invitations; red: no Invite)", async () => {
@@ -965,7 +967,9 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Create invitation" }),
     );
-    expect(await within(dialog).findByText("Invitation sent")).toBeTruthy();
+    await expect(
+      within(dialog).findByText("Invitation sent"),
+    ).resolves.toBeTruthy();
     expect(
       within(dialog).queryByRole("textbox", { name: /invitation/i }),
     ).toBeNull();
@@ -981,7 +985,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     client.clear();
     current = worker({ hasLogin: true });
     const linked = show();
-    expect(await screen.findByText("Linked")).toBeTruthy();
+    await expect(screen.findByText("Linked")).resolves.toBeTruthy();
     expect(
       screen.queryByRole("button", {
         name: "Invite to sign in: Worker Kestrel",
@@ -1045,7 +1049,9 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
         fireEvent.click(
           within(dialog).getByRole("button", { name: "Create invitation" }),
         );
-        expect(await within(dialog).findByText("Invitation sent")).toBeTruthy();
+        await expect(
+          within(dialog).findByText("Invitation sent"),
+        ).resolves.toBeTruthy();
         expect(
           within(dialog).getByText(
             "We’ve emailed heron@example.org a link to accept the invitation. It works once, until the invitation expires.",
@@ -1133,9 +1139,9 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
         delivery = "not-mailed";
         const again = await ask();
         send(again);
-        expect(
-          await within(again).findByText("Invitation created"),
-        ).toBeTruthy();
+        await expect(
+          within(again).findByText("Invitation created"),
+        ).resolves.toBeTruthy();
         expect(again.textContent).not.toContain("accept from the email");
         expect(again.textContent).toContain(
           "We couldn’t confirm its email was sent.",
@@ -1203,7 +1209,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       fireEvent.click(
         within(dialog).getByRole("button", { name: "Create invitation" }),
       );
-      expect(await within(dialog).findByText(title)).toBeTruthy();
+      await expect(within(dialog).findByText(title)).resolves.toBeTruthy();
       expect((await within(dialog).findByRole("alert")).textContent).toBe(
         sentence,
       );
@@ -1374,11 +1380,9 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
 
     async function expectStillHeld(dialog: HTMLElement) {
       await waitFor(() => expect(invitationReads()).toBeGreaterThan(0));
-      expect(
-        await within(dialog).findByText(
-          /invitation list cannot show which worker/i,
-        ),
-      ).toBeTruthy();
+      await expect(
+        within(dialog).findByText(/invitation list cannot show which worker/i),
+      ).resolves.toBeTruthy();
       expect(
         within(dialog).queryByRole("button", { name: "Read again" }),
       ).toBeNull();
@@ -1464,11 +1468,9 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       ]);
 
       await waitFor(() => expect(invitationReads()).toBeGreaterThan(0));
-      expect(
-        await within(dialog).findByText(
-          /invitation list cannot show which worker/i,
-        ),
-      ).toBeTruthy();
+      await expect(
+        within(dialog).findByText(/invitation list cannot show which worker/i),
+      ).resolves.toBeTruthy();
       expect(
         within(dialog).queryByRole("button", { name: "Read again" }),
       ).toBeNull();
@@ -1501,7 +1503,9 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Create invitation" }),
     );
-    expect(await within(dialog).findByText("Invitation sent")).toBeTruthy();
+    await expect(
+      within(dialog).findByText("Invitation sent"),
+    ).resolves.toBeTruthy();
     expect(within(dialog).queryByRole("button", { name: "Copy" })).toBeNull();
   });
 
@@ -1664,7 +1668,9 @@ describe("AL-2674: a worker's command reads its route's answer through the route
     });
     const dialog = await restrict();
 
-    expect(await within(dialog).findByText(READ_FAILED_TOO)).toBeTruthy();
+    await expect(
+      within(dialog).findByText(READ_FAILED_TOO),
+    ).resolves.toBeTruthy();
     const alert = within(dialog).getByRole("alert");
     expect(within(alert).getByText("Change may have been saved")).toBeTruthy();
     expect(within(alert).getByText(UNKNOWN)).toBeTruthy();
@@ -1734,9 +1740,9 @@ describe("AL-2674: a worker's command reads its route's answer through the route
     }) as HTMLButtonElement;
 
     fireEvent.click(create);
-    expect(
-      await within(invite).findByText("Invitation may have been created"),
-    ).toBeTruthy();
+    await expect(
+      within(invite).findByText("Invitation may have been created"),
+    ).resolves.toBeTruthy();
     await waitFor(() => expect(create.disabled).toBe(true));
     fireEvent.click(within(invite).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

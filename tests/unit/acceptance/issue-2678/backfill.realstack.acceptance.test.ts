@@ -186,7 +186,7 @@ describe.skipIf(!ADMIN_URL)(
         await missionaryRow(u, TA);
         const task = await donorlessTask(u);
         await q(body(KEYS));
-        expect(await placement(task)).toEqual({
+        await expect(placement(task)).resolves.toEqual({
           placed: [],
           aside: [SET_ASIDE],
         });
@@ -199,7 +199,10 @@ describe.skipIf(!ADMIN_URL)(
         await member(u, TA);
         const task = await donorlessTask(u);
         await q(body(KEYS));
-        expect(await placement(task)).toEqual({ placed: [TA], aside: [] });
+        await expect(placement(task)).resolves.toEqual({
+          placed: [TA],
+          aside: [],
+        });
       }));
 
     it("F-A1: a profile whose user_id names another login is refused by 050000's preflight, with a count only, before anything is written", () =>
@@ -219,7 +222,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(error?.message).toBe(
           "preflight failed: 1 profiles name another login in user_id than their id; nothing was changed",
         );
-        expect(await nothingWrittenBy050000()).toEqual({
+        await expect(nothingWrittenBy050000()).resolves.toEqual({
           no_table: true,
           no_column: true,
         });
@@ -249,7 +252,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(error?.message).toBe(
           "preflight failed: 0 donor activities, 3 follower requests and 1 tasks name no tenant by evidence; nothing was changed",
         );
-        expect(await nothingWrittenBy050000()).toEqual({
+        await expect(nothingWrittenBy050000()).resolves.toEqual({
           no_table: true,
           no_column: true,
         });
@@ -275,9 +278,15 @@ describe.skipIf(!ADMIN_URL)(
         const single = await donorlessTask(one);
         const ambiguous = await donorlessTask(both);
         await q(body(KEYS));
-        expect(await placement(withDonor)).toEqual({ placed: [TB], aside: [] });
-        expect(await placement(single)).toEqual({ placed: [TA], aside: [] });
-        expect(await placement(ambiguous)).toEqual({
+        await expect(placement(withDonor)).resolves.toEqual({
+          placed: [TB],
+          aside: [],
+        });
+        await expect(placement(single)).resolves.toEqual({
+          placed: [TA],
+          aside: [],
+        });
+        await expect(placement(ambiguous)).resolves.toEqual({
           placed: [],
           aside: [SET_ASIDE],
         });

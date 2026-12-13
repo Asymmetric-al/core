@@ -167,7 +167,7 @@ describe("verifySessionSelects", () => {
   it("handles listed 42501, stale passes, unlisted 42501, phantom columns, and broad matches", async () => {
     const ok = async () => null;
     const run = verifySessionSelects;
-    expect(await run([rev], [item], ok)).toEqual({
+    await expect(run([rev], [item], ok)).resolves.toEqual({
       failures: [],
       verified: [rev.sites],
       stale: [],

@@ -117,7 +117,7 @@ describe.skipIf(!ADMIN_URL)(
           `${f.siteNameA}.`,
           `${f.siteNameA}:443`,
         ]) {
-          expect(await homeAsAnon(db, spelling), spelling).toEqual(
+          await expect(homeAsAnon(db, spelling)).resolves.toEqual(
             home(f.homeA),
           );
         }
@@ -153,7 +153,7 @@ describe.skipIf(!ADMIN_URL)(
           long,
           null,
         ]) {
-          expect(await homeAsAnon(db, asked), String(asked)).toEqual([]);
+          await expect(homeAsAnon(db, asked)).resolves.toEqual([]);
         }
       }));
 
@@ -168,16 +168,14 @@ describe.skipIf(!ADMIN_URL)(
             surfaces: ["website"],
           }),
         );
-        expect(await homeAsAnon(db, ascii)).toEqual(home(f.homeA));
+        await expect(homeAsAnon(db, ascii)).resolves.toEqual(home(f.homeA));
 
         for (const asked of [
           "",
           "bücher.example.org",
           ascii.replace("xn--bcher-kva", "bücher"),
         ]) {
-          expect(await homeAsAnon(db, asked), JSON.stringify(asked)).toEqual(
-            [],
-          );
+          await expect(homeAsAnon(db, asked)).resolves.toEqual([]);
         }
       }));
 
@@ -187,25 +185,29 @@ describe.skipIf(!ADMIN_URL)(
           "update public.donor_portal_hosts set primary_domain=null where id=$1",
           [f.homeRecordA],
         );
-        expect(await homeAsAnon(db, f.siteNameA)).toEqual([]);
+        await expect(homeAsAnon(db, f.siteNameA)).resolves.toEqual([]);
       });
       await fixture(async (f) => {
         await db.query(setProofsSql(f.homeA, 5));
-        expect(await homeAsAnon(db, f.siteNameA)).toEqual([]);
+        await expect(homeAsAnon(db, f.siteNameA)).resolves.toEqual([]);
       });
       await fixture(async (f) => {
         await db.query(
           "update public.site_domains set surfaces=array['staff','missionary'] where host=$1",
           [f.homeA],
         );
-        expect(await homeAsAnon(db, f.siteNameA)).toEqual([]);
+        await expect(homeAsAnon(db, f.siteNameA)).resolves.toEqual([]);
       });
     });
 
     it("keeps each organization's Site names on its own home", () =>
       fixture(async (f) => {
-        expect(await homeAsAnon(db, f.siteNameA)).toEqual(home(f.homeA));
-        expect(await homeAsAnon(db, f.siteNameB)).toEqual(home(f.homeB));
+        await expect(homeAsAnon(db, f.siteNameA)).resolves.toEqual(
+          home(f.homeA),
+        );
+        await expect(homeAsAnon(db, f.siteNameB)).resolves.toEqual(
+          home(f.homeB),
+        );
       }));
 
     it("still gives the home for a suspended organization and an inactive Site (no status is read, ruling Q6)", () =>
@@ -229,8 +231,10 @@ describe.skipIf(!ADMIN_URL)(
           [f.ta],
         );
         await db.query("set constraints all immediate");
-        expect(await homeAsAnon(db, name)).toEqual(home(f.homeA));
-        expect(await homeAsAnon(db, f.siteNameA)).toEqual(home(f.homeA));
+        await expect(homeAsAnon(db, name)).resolves.toEqual(home(f.homeA));
+        await expect(homeAsAnon(db, f.siteNameA)).resolves.toEqual(
+          home(f.homeA),
+        );
       }));
 
     it("answers exactly when the verified-host lookup answers an active website name that is not home (note 5: one normalization)", () =>
@@ -265,7 +269,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(homeRows.length === 1, spelling).toBe(answers);
         }
 
-        expect(await homeAsAnon(db, null)).toEqual([]);
+        await expect(homeAsAnon(db, null)).resolves.toEqual([]);
         await db.query("savepoint null_lookup");
 
         try {

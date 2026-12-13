@@ -233,7 +233,7 @@ describe.skipIf(!required && ![url, database, service].some(Boolean))(
       const key = `worker-${randomUUID()}`;
       const answer = await begin("worker", key);
       expect(answer).toMatchObject({ ok: false, code: "PGRST202" });
-      expect(await stored(key)).toEqual([]);
+      await expect(stored(key)).resolves.toEqual([]);
     });
 
     it("begin_donation_saga, dropped by WP8b, is not found through PostgREST for a login whose Party has no donor while it holds one on another Party (PGRST202) and stores nothing (21000 at the base, fix round F5)", async () => {

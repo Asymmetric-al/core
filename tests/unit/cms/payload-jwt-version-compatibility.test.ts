@@ -86,7 +86,7 @@ function authenticationFixture(disableLocalStrategy = false) {
 describe("public Payload JWT compatibility", () => {
   it("rejects a correctly signed legacy token before reading an identity", async () => {
     const fixture = authenticationFixture();
-    expect(await fixture.authenticate(previousFormatToken())).toEqual({
+    await expect(fixture.authenticate(previousFormatToken())).resolves.toEqual({
       user: null,
     });
     expect(fixture.findByID).not.toHaveBeenCalled();
@@ -94,9 +94,9 @@ describe("public Payload JWT compatibility", () => {
 
   it("rejects an unsupported protected authentication version", async () => {
     const fixture = authenticationFixture();
-    expect(
-      await fixture.authenticate(previousFormatToken(JWT_AUTH_VERSION + 1)),
-    ).toEqual({ user: null });
+    await expect(
+      fixture.authenticate(previousFormatToken(JWT_AUTH_VERSION + 1)),
+    ).resolves.toEqual({ user: null });
     expect(fixture.findByID).not.toHaveBeenCalled();
   });
 
@@ -122,7 +122,7 @@ describe("public Payload JWT compatibility", () => {
     expect(header).toEqual(
       expect.objectContaining({ authVersion: JWT_AUTH_VERSION }),
     );
-    expect(await fixture.authenticate(token)).toEqual({
+    await expect(fixture.authenticate(token)).resolves.toEqual({
       user: { ...userFields, _strategy: "local-jwt" },
     });
     expect(fixture.findByID).toHaveBeenCalledOnce();
@@ -140,7 +140,7 @@ describe("public Payload JWT compatibility", () => {
       tokenExpiration: 60,
     });
 
-    expect(await fixture.authenticate(token)).toEqual({ user: null });
+    await expect(fixture.authenticate(token)).resolves.toEqual({ user: null });
     expect(fixture.findByID).not.toHaveBeenCalled();
   });
 });

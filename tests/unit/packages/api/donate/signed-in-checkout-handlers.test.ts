@@ -179,7 +179,9 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         );
 
         expect(response.status, fund).toBe(401);
-        expect(await response.json()).toEqual({ error: "sign_in_required" });
+        await expect(response.json()).resolves.toEqual({
+          error: "sign_in_required",
+        });
         expect(t.rpc).not.toHaveBeenCalled();
       }
 
@@ -194,7 +196,9 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
       );
 
       expect(asGuest.status).toBe(400);
-      expect(await asGuest.json()).toEqual({ error: "invalid_request" });
+      await expect(asGuest.json()).resolves.toEqual({
+        error: "invalid_request",
+      });
       expect(guest.resolveActor).not.toHaveBeenCalled();
       expect(guest.rpc).not.toHaveBeenCalled();
     });
@@ -217,7 +221,9 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
 
       const response = await failing(post(CORE, "/api/donate", intakeBody()));
       expect(response.status).toBe(400);
-      expect(await response.json()).toEqual({ error: "challenge_failed" });
+      await expect(response.json()).resolves.toEqual({
+        error: "challenge_failed",
+      });
       expect(t.resolveActor).not.toHaveBeenCalled();
       expect(t.rpc).not.toHaveBeenCalled();
     });
@@ -226,7 +232,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
       const t = intake(SIGNED_IN_FLOW, ACTOR);
       const response = await t.handler(post(CORE, "/api/donate", intakeBody()));
       expect(response.status).toBe(200);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         intakeId: INTAKE,
         clientSecret: "pi_first1_secret_abc",
         connectedAccountId: "acct_alpha1",
@@ -348,7 +354,9 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         );
 
         expect(badRes.status, JSON.stringify(badName)).toBe(400);
-        expect(await badRes.json()).toEqual({ error: "invalid_request" });
+        await expect(badRes.json()).resolves.toEqual({
+          error: "invalid_request",
+        });
         expect(bad.rpc).not.toHaveBeenCalled();
       }
     });
@@ -368,7 +376,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         );
 
         expect(response.status, at).toBe(403);
-        expect(await response.json(), at).toEqual({
+        await expect(response.json()).resolves.toEqual({
           error: "no_donor_account",
           guestGivingHost: ORGANIZATION,
         });
@@ -497,7 +505,9 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         );
 
         expect(response.status, JSON.stringify(body)).toBe(503);
-        expect(await response.json()).toEqual({ error: "giving_unavailable" });
+        await expect(response.json()).resolves.toEqual({
+          error: "giving_unavailable",
+        });
         expect(t.resolveActor).not.toHaveBeenCalled();
         expect(t.rpc).not.toHaveBeenCalled();
       }
@@ -524,7 +534,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
       );
 
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         publishableKey: "pk_test_abc123",
         connectedAccountId: "acct_alpha1",
         wayBackHost: ORGANIZATION,
@@ -684,7 +694,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
       );
 
       expect(response.status).toBe(403);
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         error: "no_donor_account",
         guestGivingHost: ORGANIZATION,
       });
@@ -757,7 +767,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         );
 
         expect(response.status, String(flag)).toBe(200);
-        expect(await response.json(), String(flag)).toEqual({
+        await expect(response.json()).resolves.toEqual({
           publishableKey: "pk_test_abc123",
           connectedAccountId: "acct_alpha1",
           wayBackHost: ORGANIZATION,
@@ -785,7 +795,9 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
       );
 
       expect(legacyRes.status).toBe(200);
-      expect(await legacyRes.json()).not.toHaveProperty("needsLegalName");
+      await expect(legacyRes.json()).resolves.not.toHaveProperty(
+        "needsLegalName",
+      );
     });
   });
 });

@@ -38,11 +38,11 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
     async () => {
       await s.apply();
       expect((await s.as("anon", null, select("*"))).code).toBe("42501");
-      expect(
-        await s.rows(
+      await expect(
+        s.rows(
           "select has_table_privilege('anon','public.missionaries','SELECT') as allowed",
         ),
-      ).toEqual([{ allowed: false }]);
+      ).resolves.toEqual([{ allowed: false }]);
       const state = await s.catalog();
       expect(
         state.table.filter((r) => ["anon", "PUBLIC"].includes(String(r.role))),
@@ -65,11 +65,11 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
     async () => {
       await s.apply();
       expect((await auth("*")).code).toBe("42501");
-      expect(
-        await s.rows(
+      await expect(
+        s.rows(
           "select has_table_privilege('authenticated','public.missionaries','SELECT') as allowed",
         ),
-      ).toEqual([{ allowed: false }]);
+      ).resolves.toEqual([{ allowed: false }]);
       const result = await auth("id, profile_id");
       expect(result.code).toBeNull();
       expect(result.rows).toEqual([{ id: s.id.mA, profile_id: s.id.pM }]);
@@ -108,7 +108,7 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
         );
       }
 
-      expect(await all()).toEqual(original);
+      await expect(all()).resolves.toEqual(original);
     },
   );
 
@@ -193,13 +193,13 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
       }
 
       for (const actor of ["missionary", "pM"]) {
-        expect(await auth("id, profile_id", "", actor)).toEqual({
+        await expect(auth("id, profile_id", "", actor)).resolves.toEqual({
           code: null,
           rows: [{ id: s.id.mA, profile_id: s.id.pM }],
         });
       }
 
-      expect(await auth("id, profile_id", "", "donor")).toEqual({
+      await expect(auth("id, profile_id", "", "donor")).resolves.toEqual({
         code: null,
         rows: [],
       });
@@ -220,9 +220,9 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
         'drop policy if exists "public read" on public.missionaries; revoke select on public.missionaries from anon',
       );
       await s.apply();
-      expect(await s.catalog()).toEqual(clean);
+      await expect(s.catalog()).resolves.toEqual(clean);
       await s.apply();
-      expect(await s.catalog()).toEqual(clean);
+      await expect(s.catalog()).resolves.toEqual(clean);
     },
   );
   check(

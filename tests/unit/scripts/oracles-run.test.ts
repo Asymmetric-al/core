@@ -243,7 +243,9 @@ describe("the run's exit status", () => {
   it("is 0 when every workspace passes, each run with the repository seed", async () => {
     quietConsole();
     const { runs, run } = runner();
-    expect(await main([], { root: twoWorkspaces(), env: {}, run })).toBe(0);
+    await expect(
+      main([], { root: twoWorkspaces(), env: {}, run }),
+    ).resolves.toBe(0);
     expect(runs).toEqual([
       { dir: "packages/a", seed: "20261204", passthrough: [] },
       { dir: "packages/b", seed: "20261204", passthrough: [] },
@@ -253,7 +255,9 @@ describe("the run's exit status", () => {
   it("is 1 when one workspace fails, and the later one still runs", async () => {
     quietConsole();
     const { runs, run } = runner(["packages/a"]);
-    expect(await main([], { root: twoWorkspaces(), env: {}, run })).toBe(1);
+    await expect(
+      main([], { root: twoWorkspaces(), env: {}, run }),
+    ).resolves.toBe(1);
     expect(runs.map((one) => one.dir)).toEqual(["packages/a", "packages/b"]);
   });
 
@@ -293,7 +297,9 @@ describe("the run's exit status", () => {
   it("is 1 when the repository holds no oracle workspace", async () => {
     const errors = quietConsole();
     const { run } = runner();
-    expect(await main([], { root: repository({}), env: {}, run })).toBe(1);
+    await expect(
+      main([], { root: repository({}), env: {}, run }),
+    ).resolves.toBe(1);
     expect(errors.mock.calls).toEqual([["oracles: no oracle workspace found"]]);
   });
 
@@ -306,7 +312,7 @@ describe("the run's exit status", () => {
       "packages/b": ["b.oracle.ts"],
     });
 
-    expect(await main([], { root, env: {}, run })).toBe(1);
+    await expect(main([], { root, env: {}, run })).resolves.toBe(1);
     expect(runs.map((one) => one.dir)).toEqual(["packages/b"]);
     expect(errors.mock.calls).toEqual([
       [

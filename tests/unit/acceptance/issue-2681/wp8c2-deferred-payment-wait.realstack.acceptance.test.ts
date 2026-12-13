@@ -75,19 +75,22 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
           jsonb_build_object('outcome',$2::text||'_claimed',$2::text||'_attempt',8) where id=$1`,
           [event.id, kind],
         );
-        expect(await claim(event)).toMatchObject({
+        await expect(claim(event)).resolves.toMatchObject({
           claimed: false,
           terminal: true,
         });
-        expect(await due([event.id])).toEqual([event.id]);
-        expect(await claim(event)).toMatchObject({ claimed: true, attempt: 9 });
+        await expect(due([event.id])).resolves.toEqual([event.id]);
+        await expect(claim(event)).resolves.toMatchObject({
+          claimed: true,
+          attempt: 9,
+        });
         await expect(reduce(event, 8)).rejects.toThrow(/55000/);
         await age(event);
-        expect(await claim(event)).toMatchObject({
+        await expect(claim(event)).resolves.toMatchObject({
           claimed: false,
           terminal: true,
         });
-        expect(await due([event.id])).toEqual([]);
+        await expect(due([event.id])).resolves.toEqual([]);
       }),
   );
 
@@ -101,9 +104,12 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
 
         for (let n = 2; n <= 7; n++) {
           expect((await drain(first)).outcome).toBe("waiting_for_evidence");
-          expect(await fields(first)).toMatchObject({ attempts: n, budget: 8 });
-          expect(await cases(A)).toEqual([]);
-          expect(await claim(first)).toMatchObject({
+          await expect(fields(first)).resolves.toMatchObject({
+            attempts: n,
+            budget: 8,
+          });
+          await expect(cases(A)).resolves.toEqual([]);
+          await expect(claim(first)).resolves.toMatchObject({
             claimed: false,
             terminal: false,
           });
@@ -127,7 +133,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
           ),
           third = await defer(A, pi, kind);
 
-        expect(await openTasks(A)).toHaveLength(1);
+        await expect(openTasks(A)).resolves.toHaveLength(1);
 
         for (const extra of [second, third]) {
           await age(extra, 7);
@@ -136,11 +142,11 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
 
         for (const e of [first, second, third]) {
           await age(e);
-          expect(await claim(e)).toMatchObject({
+          await expect(claim(e)).resolves.toMatchObject({
             claimed: false,
             terminal: true,
           });
-          expect(await fields(e)).toMatchObject({
+          await expect(fields(e)).resolves.toMatchObject({
             attempts: 8,
             outcome: "needs_review",
             case_id: parked.id,
@@ -148,11 +154,11 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
           });
         }
 
-        expect(await cases(A)).toHaveLength(1);
-        expect(await openTasks(A)).toEqual([
+        await expect(cases(A)).resolves.toHaveLength(1);
+        await expect(openTasks(A)).resolves.toEqual([
           { id: parked.task, description: parked.description },
         ]);
-        expect(await due([first.id, second.id, third.id])).toEqual([]);
+        await expect(due([first.id, second.id, third.id])).resolves.toEqual([]);
       }),
   );
   it("retires overdue attempt 41 rows on their next pass without consuming the next pass's refund slots", () =>
@@ -163,11 +169,11 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
       for (let i = 0; i < 30; i++) {
         const e = await defer(A, paymentIntent(), "refund");
         await age(e, 41);
-        expect(await claim(e)).toMatchObject({
+        await expect(claim(e)).resolves.toMatchObject({
           claimed: false,
           terminal: true,
         });
-        expect(await fields(e)).toMatchObject({
+        await expect(fields(e)).resolves.toMatchObject({
           attempts: 41,
           outcome: "needs_review",
           evidence: e.objectId,
@@ -175,10 +181,10 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         ids.push(e.id);
       }
 
-      expect(await cases(A)).toHaveLength(30);
+      await expect(cases(A)).resolves.toHaveLength(30);
       const { pi } = await pay(db, await intake(A));
       const real = await defer(A, pi, "refund");
-      expect(await due([...ids, real.id])).toEqual([real.id]);
+      await expect(due([...ids, real.id])).resolves.toEqual([real.id]);
       expect((await drain(real)).outcome).toBe("applied");
     }));
   it.each(["dispute", "refund"] as const)(
@@ -207,11 +213,11 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         expect(got).toMatchObject({ claimed: true, attempt: 8 });
         await inTx(db, async () => {
           await age(event);
-          expect(await claim(event)).toMatchObject({
+          await expect(claim(event)).resolves.toMatchObject({
             claimed: false,
             terminal: true,
           });
-          expect(await due([event.id])).toEqual([]);
+          await expect(due([event.id])).resolves.toEqual([]);
         });
       }),
   );
@@ -223,13 +229,19 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
       await age(e, 7);
       const got = await claim(e);
       expect(got.attempt).toBe(8);
-      expect(await claim(e)).toMatchObject({ claimed: false, terminal: false });
+      await expect(claim(e)).resolves.toMatchObject({
+        claimed: false,
+        terminal: false,
+      });
       await age(e);
-      expect(await due([e.id])).toEqual([e.id]);
-      expect(await claim(e)).toMatchObject({ claimed: false, terminal: true });
-      expect(await cases(A)).toHaveLength(1);
+      await expect(due([e.id])).resolves.toEqual([e.id]);
+      await expect(claim(e)).resolves.toMatchObject({
+        claimed: false,
+        terminal: true,
+      });
+      await expect(cases(A)).resolves.toHaveLength(1);
       await expect(reduce(e, 8)).rejects.toThrow(/55000/);
-      expect(await due([e.id])).toEqual([]);
+      await expect(due([e.id])).resolves.toEqual([]);
     }));
   it("keeps verified live evidence outside the test tenant and every work queue", () =>
     inTx(db, async () => {
@@ -256,13 +268,13 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
       ).rows[0].id;
 
       await role(db, null);
-      expect(await claimEvent(db, id)).toMatchObject({
+      await expect(claimEvent(db, id)).resolves.toMatchObject({
         claimed: false,
         terminal: true,
       });
-      expect(await due([id])).toEqual([]);
-      expect(await openTasks(A)).toEqual([]);
-      expect(await cases(A)).toEqual([]);
+      await expect(due([id])).resolves.toEqual([]);
+      await expect(openTasks(A)).resolves.toEqual([]);
+      await expect(cases(A)).resolves.toEqual([]);
     }));
   it("recovers a payment staged between an old exhausted wait and its first upgrade pass", () =>
     inTx(db, async () => {
@@ -277,16 +289,19 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
       await age(e, 41);
       const success = await storeEvent(db, A, { pi, amount: 10000 });
       expect((await work(db, success.id)).outcome).toBe("applied");
-      expect(await claim(e)).toMatchObject({ claimed: false, terminal: true });
-      expect(await fields(e)).toMatchObject({
+      await expect(claim(e)).resolves.toMatchObject({
+        claimed: false,
+        terminal: true,
+      });
+      await expect(fields(e)).resolves.toMatchObject({
         attempts: 41,
         outcome: "awaiting_stage",
         task_status: "open",
       });
-      expect(await due([e.id])).toEqual([e.id]);
+      await expect(due([e.id])).resolves.toEqual([e.id]);
       expect((await drain(e)).outcome).toBe("applied");
       expect((await amounts(A)).facts).toEqual([10000, 6000]);
-      expect(await cases(A)).toEqual([]);
+      await expect(cases(A)).resolves.toEqual([]);
     }));
   it.each(["refund", "dispute"] as const)(
     "recovers a linked %s staged during a lost final ordinary lease just once",
@@ -304,51 +319,57 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         });
 
         await age(e, 7);
-        expect(await claim(e)).toMatchObject({ claimed: true, attempt: 8 });
+        await expect(claim(e)).resolves.toMatchObject({
+          claimed: true,
+          attempt: 8,
+        });
         const stage = await stageLinkedGift(A, pi, gift.donationId);
-        expect(await claim(e)).toMatchObject({
+        await expect(claim(e)).resolves.toMatchObject({
           claimed: false,
           terminal: false,
         });
-        expect(await post(stage)).toMatchObject({
+        await expect(post(stage)).resolves.toMatchObject({
           waiting_on: "deferred_event",
         });
         await age(e);
-        expect(await claim(e)).toMatchObject({
+        await expect(claim(e)).resolves.toMatchObject({
           claimed: false,
           terminal: true,
         });
-        expect(await fields(e)).toMatchObject({
+        await expect(fields(e)).resolves.toMatchObject({
           attempts: 8,
           task: e.task,
           task_status: "open",
         });
-        expect(await due([e.id])).toEqual([e.id]);
-        expect(await claim(e)).toMatchObject({ claimed: true, attempt: 9 });
+        await expect(due([e.id])).resolves.toEqual([e.id]);
+        await expect(claim(e)).resolves.toMatchObject({
+          claimed: true,
+          attempt: 9,
+        });
         await expect(reduce(e, 8)).rejects.toThrow(/55000/);
         expect((await reduce(e, 9)).outcome).toBe("applied");
-        expect(await fields(e)).toMatchObject({
+        await expect(fields(e)).resolves.toMatchObject({
           status: "processed",
           attempts: 9,
           budget: 9,
           recovery: "9",
         });
-        expect(await cases(A)).toEqual([]);
-        expect(await due([e.id])).toEqual([]);
-        expect(await claim(e)).toMatchObject({
+        await expect(cases(A)).resolves.toEqual([]);
+        await expect(due([e.id])).resolves.toEqual([]);
+        await expect(claim(e)).resolves.toMatchObject({
           claimed: false,
           terminal: true,
         });
 
         if (kind === "refund") {
-          expect(await amounts(A)).toMatchObject({
+          await expect(amounts(A)).resolves.toMatchObject({
             posted: 10000,
             refunded: 4000,
             entries: ["refund_reversal:-4000"],
             facts: [10000, 6000],
           });
         } else {
-          expect(await disputes(A)).toMatchObject([
+          await expect(disputes(A)).resolves.toMatchObject([
             {
               dispute_id: e.objectId,
               status: "lost",
@@ -378,12 +399,12 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         await age(e, 7);
         expect((await claim(e)).attempt).toBe(8);
         await age(e);
-        expect(await claim(e)).toMatchObject({
+        await expect(claim(e)).resolves.toMatchObject({
           claimed: false,
           terminal: true,
         });
-        expect(await due([e.id])).toEqual([]);
-        expect(await fields(e)).toMatchObject({
+        await expect(due([e.id])).resolves.toEqual([]);
+        await expect(fields(e)).resolves.toMatchObject({
           attempts: 8,
           outcome: "needs_review",
           task_status: "open",
@@ -416,7 +437,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
           [e.id],
         );
         const stage = await stageLinkedGift(A, pi, gift.donationId);
-        expect(await claim(e)).toMatchObject({
+        await expect(claim(e)).resolves.toMatchObject({
           claimed: false,
           terminal: false,
         });
@@ -433,23 +454,26 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
           "update public.stripe_connect_events set next_attempt_at=now()-interval '1 minute' where id=$1",
           [e.id],
         );
-        expect(await claim(e)).toMatchObject({
+        await expect(claim(e)).resolves.toMatchObject({
           claimed: false,
           terminal: true,
         });
-        expect(await post(stage)).toMatchObject({
+        await expect(post(stage)).resolves.toMatchObject({
           waiting_on: "deferred_event",
         });
-        expect(await due([e.id])).toEqual([e.id]);
-        expect(await claim(e)).toMatchObject({ claimed: true, attempt: 9 });
+        await expect(due([e.id])).resolves.toEqual([e.id]);
+        await expect(claim(e)).resolves.toMatchObject({
+          claimed: true,
+          attempt: 9,
+        });
         await expect(reduce(e, 8)).rejects.toThrow(/55000/);
         expect((await reduce(e, 9)).outcome).toBe("applied");
-        expect(await fields(e)).toMatchObject({
+        await expect(fields(e)).resolves.toMatchObject({
           status: "processed",
           recovery: "9",
         });
-        expect(await due([e.id])).toEqual([]);
-        expect(await claim(e)).toMatchObject({
+        await expect(due([e.id])).resolves.toEqual([]);
+        await expect(claim(e)).resolves.toMatchObject({
           claimed: false,
           terminal: true,
         });
@@ -496,7 +520,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
 
         if (timing === "duplicate success") {
           const duplicate = await storeEvent(db, A, { pi, amount: 10000 });
-          expect(await work(db, duplicate.id)).toMatchObject({
+          await expect(work(db, duplicate.id)).resolves.toMatchObject({
             outcome: "no_change",
           });
           expect(
@@ -530,16 +554,16 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
             where id=$1`,
           [e.id, timing === "wrong generation" ? 7 : 8],
         );
-        expect(await claim(e)).toMatchObject({
+        await expect(claim(e)).resolves.toMatchObject({
           claimed: false,
           terminal: true,
         });
-        expect(await due([e.id])).toEqual([]);
-        expect(await claim(e)).toMatchObject({
+        await expect(due([e.id])).resolves.toEqual([]);
+        await expect(claim(e)).resolves.toMatchObject({
           claimed: false,
           terminal: true,
         });
-        expect(await fields(e)).toMatchObject({
+        await expect(fields(e)).resolves.toMatchObject({
           attempts: 8,
           outcome: "needs_review",
           task_status: "open",
@@ -559,9 +583,12 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
       expect(got).toMatchObject({ claimed: true, attempt: 9 });
       await expect(reduce(e, 8)).rejects.toThrow(/55000/);
       await age(e);
-      expect(await claim(e)).toMatchObject({ claimed: false, terminal: true });
-      expect(await due([e.id])).toEqual([]);
-      expect(await fields(e)).toMatchObject({
+      await expect(claim(e)).resolves.toMatchObject({
+        claimed: false,
+        terminal: true,
+      });
+      await expect(due([e.id])).resolves.toEqual([]);
+      await expect(fields(e)).resolves.toMatchObject({
         attempts: 9,
         outcome: "needs_review",
         task_status: "open",
@@ -586,8 +613,10 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         if (when !== "inside") {
           await age(e, 7);
           await drain(e);
-          expect(await due([e.id])).toEqual([]);
-          expect(await cases(A)).toHaveLength(when === "after" ? 1 : 0);
+          await expect(due([e.id])).resolves.toEqual([]);
+          await expect(cases(A)).resolves.toHaveLength(
+            when === "after" ? 1 : 0,
+          );
         }
 
         if (when === "bound before success") {
@@ -598,19 +627,20 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         }
 
         const stage = (await giftOf(db, gift.donationId))!;
-        expect(
-          await service(db, "select public.auto_post_staged_gift($1) r", [
-            stage.id,
-          ]),
-        ).toMatchObject({ outcome: "waiting", waiting_on: "deferred_event" });
+        await expect(
+          service(db, "select public.auto_post_staged_gift($1) r", [stage.id]),
+        ).resolves.toMatchObject({
+          outcome: "waiting",
+          waiting_on: "deferred_event",
+        });
 
         if (when === "inside") {
           await age(e);
         }
 
-        expect(await due([e.id])).toEqual([e.id]);
+        await expect(due([e.id])).resolves.toEqual([e.id]);
         expect((await drain(e)).outcome).toBe("applied");
-        expect(await amounts(A)).toEqual({
+        await expect(amounts(A)).resolves.toEqual({
           refunded: 4000,
           posted: 10000,
           entries: ["refund_reversal:-4000"],
@@ -623,7 +653,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         );
 
         if (when === "after") {
-          expect(await cases(A)).toMatchObject([
+          await expect(cases(A)).resolves.toMatchObject([
             {
               status: "completed",
               resolved_at: expect.any(Date),
@@ -632,7 +662,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
           ]);
         }
 
-        expect(await claim(e)).toMatchObject({
+        await expect(claim(e)).resolves.toMatchObject({
           claimed: false,
           terminal: true,
         });
@@ -650,7 +680,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
             objectId: e.objectId,
           }),
         );
-        expect(await amounts(A)).toEqual({
+        await expect(amounts(A)).resolves.toEqual({
           refunded: 0,
           posted: 10000,
           entries: ["refund_reinstatement:4000", "refund_reversal:-4000"],

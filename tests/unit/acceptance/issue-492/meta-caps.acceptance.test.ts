@@ -47,7 +47,7 @@ describe("#492 criterion 10: dormant tenantOverrides", () => {
     "criterion 10: %s — omitted = undefined = exactly the platform defaults",
     async (s) => {
       const omitted = await H.resolveFor(s);
-      expect(await H.resolveFor(s, undefined)).toEqual(omitted);
+      await expect(H.resolveFor(s, undefined)).resolves.toEqual(omitted);
       expect([...omitted]).toEqual(H.expected(s));
     },
   );

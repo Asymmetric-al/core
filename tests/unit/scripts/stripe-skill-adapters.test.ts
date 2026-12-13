@@ -149,12 +149,12 @@ describe("current official Stripe bundle adapters", () => {
 
     const second = run();
     expect(second.status, second.stdout + second.stderr).toBe(0);
-    expect(
-      await readFile(
+    await expect(
+      readFile(
         path.join(root, ".agents/skills/stripe-best-practices/SKILL.md"),
         "utf-8",
       ),
-    ).toBe(before);
+    ).resolves.toBe(before);
   });
   it("restores the credential and provisioning boundary when only upgrade-stripe is installed", async () => {
     const root = await fixture();
@@ -203,6 +203,6 @@ describe("current official Stripe bundle adapters", () => {
     await expect(restoreStripeCoreGuidance(root)).rejects.toThrow(
       "Core Stripe adapter no longer matches",
     );
-    expect(await readFile(file, "utf-8")).toBe(before);
+    await expect(readFile(file, "utf-8")).resolves.toBe(before);
   });
 });

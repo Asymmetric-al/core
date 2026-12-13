@@ -110,27 +110,43 @@ describe.skipIf(!ADMIN_URL)(
         `eve-replay-artifacts/${a.tenant}/${a.profile}/${artifactA}.json`,
       );
       expect(removed.some((path) => path.includes(b.tenant))).toBe(false);
-      expect(await rowOf(db, "eve_replay_artifacts", artifactA)).toMatchObject({
+      await expect(
+        rowOf(db, "eve_replay_artifacts", artifactA),
+      ).resolves.toMatchObject({
         status: "expired",
       });
-      expect(await rowOf(db, "eve_replay_artifacts", failingA)).toMatchObject({
+      await expect(
+        rowOf(db, "eve_replay_artifacts", failingA),
+      ).resolves.toMatchObject({
         status: "delete_pending",
         deletion_started_at: null,
       });
-      expect(await rowOf(db, "eve_replay_artifacts", artifactB)).toMatchObject({
+      await expect(
+        rowOf(db, "eve_replay_artifacts", artifactB),
+      ).resolves.toMatchObject({
         status: "available",
       });
 
-      expect(await rowOf(db, "eve_audit_events", eventA)).toBeUndefined();
-      expect(await rowOf(db, "eve_run_summaries", summaryA)).toBeUndefined();
-      expect(await rowOf(db, "eve_audit_events", eventB)).toBeDefined();
-      expect(await rowOf(db, "eve_run_summaries", summaryB)).toBeDefined();
-      expect(await rowOf(db, "eve_audit_events", lonelyEvent)).toBeUndefined();
-      expect(
-        await rowOf(db, "eve_run_summaries", lonelySummary),
-      ).toBeUndefined();
+      await expect(
+        rowOf(db, "eve_audit_events", eventA),
+      ).resolves.toBeUndefined();
+      await expect(
+        rowOf(db, "eve_run_summaries", summaryA),
+      ).resolves.toBeUndefined();
+      await expect(
+        rowOf(db, "eve_audit_events", eventB),
+      ).resolves.toBeDefined();
+      await expect(
+        rowOf(db, "eve_run_summaries", summaryB),
+      ).resolves.toBeDefined();
+      await expect(
+        rowOf(db, "eve_audit_events", lonelyEvent),
+      ).resolves.toBeUndefined();
+      await expect(
+        rowOf(db, "eve_run_summaries", lonelySummary),
+      ).resolves.toBeUndefined();
 
-      expect(await unownedLifecycleCount(db)).toBe(unowned);
+      await expect(unownedLifecycleCount(db)).resolves.toBe(unowned);
 
       const rows = await lifecycleOf(db, [
         artifactA,

@@ -478,7 +478,7 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
     );
 
     expect(conflict.status).toBe(409);
-    expect(await conflict.json()).toMatchObject({
+    await expect(conflict.json()).resolves.toMatchObject({
       code: "CONCURRENT_MODIFICATION",
     });
   });
@@ -655,7 +655,7 @@ describe.each([
         error: null,
       });
       const response = await invite();
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         invitation: summary,
         delivery: "queued",
       });
@@ -696,7 +696,7 @@ describe.each([
         copy.handoffUrl ===
           `https://staff.asymmetric.al${value ? "/admin" : ""}/invite/${selector}#${verifier}`,
       ).toBe(true);
-      expect(await (await invite()).json()).toEqual({
+      await expect((await invite()).json()).resolves.toEqual({
         invitation: summary,
         delivery: "already_issued",
       });
@@ -711,7 +711,7 @@ describe.each([
         });
         const answer = await invite();
         expect(answer.status).toBeGreaterThanOrEqual(400);
-        expect(await answer.json()).toEqual({
+        await expect(answer.json()).resolves.toEqual({
           requestId: expect.any(String),
           error:
             "Could not create the invitation. Check pending invitations before trying again.",
@@ -835,7 +835,7 @@ describe("AL-2676: GET /api/admin/members/invitations expand-only reader and rol
     expect(rpc).toHaveBeenCalledWith("tenant_membership_invitations_list", {
       p_tenant_id: TENANT,
     });
-    expect(await res.json()).toEqual({
+    await expect(res.json()).resolves.toEqual({
       invitations: [
         expect.objectContaining({
           id: INV_ID,

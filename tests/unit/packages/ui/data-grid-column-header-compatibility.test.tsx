@@ -264,9 +264,9 @@ describe("DataGridColumnHeader builder compatibility", () => {
         }}
       />,
     );
-    expect(
-      await screen.findByRole("menuitemcheckbox", { name: "Ascending now" }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("menuitemcheckbox", { name: "Ascending now" }),
+    ).resolves.toBeTruthy();
     expect(
       screen.queryByRole("menuitemcheckbox", { name: "Asc", exact: true }),
     ).toBeNull();

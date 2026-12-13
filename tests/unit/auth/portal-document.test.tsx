@@ -79,7 +79,7 @@ describe("readPortalDocumentScope", () => {
     const { readPortalDocumentScope } =
       await import("../../../packages/auth/tenant-server");
 
-    expect(await readPortalDocumentScope(donorContext())).toEqual({
+    await expect(readPortalDocumentScope(donorContext())).resolves.toEqual({
       userId: USER,
       tenantId: TENANT,
       assignmentId: ASSIGNMENT,
@@ -116,7 +116,9 @@ describe("readPortalDocumentScope", () => {
     const { readPortalDocumentScope } =
       await import("../../../packages/auth/tenant-server");
 
-    expect(await readPortalDocumentScope(donorContext(overrides))).toBeNull();
+    await expect(
+      readPortalDocumentScope(donorContext(overrides)),
+    ).resolves.toBeNull();
   });
 });
 

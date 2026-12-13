@@ -271,7 +271,7 @@ describe("on: copied links carry no sub-role and no ID", () => {
         />,
       ),
     );
-    expect(await copyContribution()).toBe(
+    await expect(copyContribution()).resolves.toBe(
       `${window.location.origin}/admin/contributions/donation-1`,
     );
   });
@@ -279,7 +279,7 @@ describe("on: copied links carry no sub-role and no ID", () => {
   it("copies a saved view's link from a /~finance document without the sub-role (base: /admin/~finance/…)", async () => {
     const mod = await load();
     render(inDocument(mod, "/~finance", <mod.SavedViewsList />));
-    expect(await copySavedView()).toBe(
+    await expect(copySavedView()).resolves.toBe(
       `${window.location.origin}/admin/support?view=mine&layout=table&status=open`,
     );
   });
@@ -302,13 +302,13 @@ describe("off: copied links keep the document's prefix (guard)", () => {
       ),
     );
 
-    expect(await copyContribution()).toBe(
+    await expect(copyContribution()).resolves.toBe(
       `${window.location.origin}/${TA}~finance/contributions/donation-1`,
     );
     view.unmount();
     writeText.mockClear();
     render(inDocument(mod, `/${TA}~finance`, <mod.SavedViewsList />));
-    expect(await copySavedView()).toBe(
+    await expect(copySavedView()).resolves.toBe(
       `${window.location.origin}/${TA}~finance/support?view=mine&layout=table&status=open`,
     );
   });

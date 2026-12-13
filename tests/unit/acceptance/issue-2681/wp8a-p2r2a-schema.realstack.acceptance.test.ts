@@ -172,7 +172,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0].n as number;
 
         expect(first.rowCount).toBeGreaterThanOrEqual(3);
-        expect(await without()).toBe(0);
+        await expect(without()).resolves.toBe(0);
         expect((await db.query(backfill)).rowCount).toBe(0);
         expect(
           (
@@ -187,7 +187,7 @@ describe.skipIf(!ADMIN_URL)(
         const preflight =
           /DO \$\$\nDECLARE\n  v_inactive[\s\S]*?\nEND\n\$\$;/.exec(text)![0];
 
-        expect(await code(preflight)).toBe("ok");
+        await expect(code(preflight)).resolves.toBe("ok");
         await db.query(
           "UPDATE public.funds SET is_active = false WHERE id = $1",
           [fee],
@@ -451,12 +451,12 @@ describe.skipIf(!ADMIN_URL)(
           "23514 donation_line_intake_sealed",
           "23514 donation_line_intake_sealed",
         ]);
-        expect(
-          await code(
+        await expect(
+          code(
             "INSERT INTO public.donations (tenant_id, amount, currency, payment_method) VALUES ($1, 1, 'usd', 'cheque')",
             [fx.A.tenant],
           ),
-        ).toBe("ok");
+        ).resolves.toBe("ok");
         const other = await lineIntake(db, fx.A);
         const user = randomUUID();
         await db.query("INSERT INTO auth.users (id) VALUES ($1)", [user]);
@@ -469,12 +469,12 @@ describe.skipIf(!ADMIN_URL)(
         ).rows[0].id as string;
 
         await role(db, "service_role");
-        expect(
-          await code(
+        await expect(
+          code(
             "UPDATE public.donations SET status = 'completed', donor_id = $2 WHERE id = $1",
             [other.donationId, donor],
           ),
-        ).toBe("ok");
+        ).resolves.toBe("ok");
         await role(db, null);
         expect(
           (

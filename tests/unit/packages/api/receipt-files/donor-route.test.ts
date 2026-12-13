@@ -520,7 +520,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
     });
 
     expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       code: "receipt_file_not_ready",
     });
     expect(client.downloads).toEqual([]);
@@ -688,7 +688,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
       });
 
       expect(response.status).toBe(409);
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         error: "The receipt file is not ready yet.",
         code: "receipt_file_not_ready",
       });

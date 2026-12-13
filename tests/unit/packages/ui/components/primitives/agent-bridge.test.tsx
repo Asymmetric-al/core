@@ -170,7 +170,7 @@ describe("AgentBridge loads the SDK bridge only on demand, once per document", (
 
     await waitFor(() => expect(webMcp.names()).toEqual(TOOL_NAMES));
     expect(sdk).toEqual({ loads: 1, bridges: 1 });
-    expect(await webMcp.call("snapshot", {})).toEqual([
+    await expect(webMcp.call("snapshot", {})).resolves.toEqual([
       expect.objectContaining({ label: "Rendered first", value: "4" }),
     ]);
   });
@@ -190,7 +190,7 @@ describe("AgentBridge loads the SDK bridge only on demand, once per document", (
       </StrictMode>,
     );
     await settle();
-    expect(await getAgentBridge()).toBe(first);
+    await expect(getAgentBridge()).resolves.toBe(first);
 
     // Hot reload evaluates the module again; the document keeps its bridge.
     vi.resetModules();
@@ -199,7 +199,7 @@ describe("AgentBridge loads the SDK bridge only on demand, once per document", (
       await import("../../../../../../packages/ui/components/primitives/agent-bridge");
 
     expect(reloaded.getAgentBridge).not.toBe(getAgentBridge);
-    expect(await reloaded.getAgentBridge()).toBe(first);
+    await expect(reloaded.getAgentBridge()).resolves.toBe(first);
     expect(sdk.bridges).toBe(1);
   });
 
@@ -250,8 +250,10 @@ describe("AgentBridge reads the page", () => {
       screen.getByRole("switch", { name: "Notify the team" }),
     ).toBeTruthy();
     expect(labelled(bridge, "Notify the team")).toEqual([]);
-    expect(await bridge.query({ text: "Notify the team" })).toEqual([]);
-    expect(await bridge.query({ kind: "switch" })).toEqual([]);
+    await expect(bridge.query({ text: "Notify the team" })).resolves.toEqual(
+      [],
+    );
+    await expect(bridge.query({ kind: "switch" })).resolves.toEqual([]);
   });
 
   it("keeps what sits under data-agent-hidden out of snapshot, query and act", async () => {
@@ -266,7 +268,9 @@ describe("AgentBridge reads the page", () => {
     const bridge = await getAgentBridge();
 
     expect(labelled(bridge, "Private appraisal")).toEqual([]);
-    expect(await bridge.query({ text: "Private appraisal" })).toEqual([]);
+    await expect(bridge.query({ text: "Private appraisal" })).resolves.toEqual(
+      [],
+    );
 
     const result = await run([
       { ref: "Private appraisal", action: "setValue", args: [5] },
@@ -328,7 +332,7 @@ describe("AgentBridge reads the page", () => {
     expect(snapshot.at(-1)?.more).toBeGreaterThanOrEqual(5);
     expect(labelled(bridge, "Row 1")).toHaveLength(1);
     expect(labelled(bridge, "Row 105")).toEqual([]);
-    expect(await bridge.query({ text: "Row 105" })).toEqual([
+    await expect(bridge.query({ text: "Row 105" })).resolves.toEqual([
       expect.objectContaining({
         component: "rating",
         label: "Row 105",
@@ -367,7 +371,7 @@ describe("AgentBridge reads the page", () => {
       actions: [],
     };
 
-    expect(await bridge.query({ text: "Departing mark" })).toEqual([
+    await expect(bridge.query({ text: "Departing mark" })).resolves.toEqual([
       remembered,
     ]);
     await waitFor(() =>
@@ -857,7 +861,7 @@ describe("AgentBridge and the sortable list", () => {
     expect(screen.getAllByRole("listitem")[1].getAttribute("aria-label")).toBe(
       null,
     );
-    expect(await macroItems()).toEqual(labels);
+    await expect(macroItems()).resolves.toEqual(labels);
 
     let byText: unknown;
     let byList: unknown;
@@ -885,7 +889,7 @@ describe("AgentBridge and the sortable list", () => {
       ["second", "first", "third", "fourth"],
       expect.objectContaining({ source: "agent" }),
     );
-    expect(await macroItems()).toEqual([
+    await expect(macroItems()).resolves.toEqual([
       labels[1],
       labels[0],
       labels[2],
@@ -970,21 +974,23 @@ describe("AgentBridge and WebMCP (mocked document.modelContext)", () => {
     );
     await waitFor(() => expect(webMcp.names()).toEqual(TOOL_NAMES));
 
-    expect(
-      await webMcp.call("act", {
+    await expect(
+      webMcp.call("act", {
         steps: [{ ref: "Browser mark", action: "setValue", args: [5] }],
       }),
-    ).toMatchObject({ ok: true });
+    ).resolves.toMatchObject({ ok: true });
     expect(score("Browser mark")).toBe("5 stars");
 
-    expect(
-      await webMcp.call("act", {
+    await expect(
+      webMcp.call("act", {
         steps: [{ ref: "Guarded mark", action: "setValue", args: [5] }],
       }),
-    ).toMatchObject({ ok: false, steps: [] });
+    ).resolves.toMatchObject({ ok: false, steps: [] });
     expect(score("Guarded mark")).toBe("2 stars");
 
-    expect(await webMcp.call("query", { text: "Browser mark" })).toEqual([
+    await expect(
+      webMcp.call("query", { text: "Browser mark" }),
+    ).resolves.toEqual([
       expect.objectContaining({ label: "Browser mark", value: "5" }),
     ]);
   });

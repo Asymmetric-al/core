@@ -34,7 +34,7 @@ async function expectRefused(response: Response, message = MESSAGE) {
   expect(response.status).toBe(403);
   expect(response.headers.get("content-type")).toContain("application/json");
   expect(response.headers.get("cache-control")).toBe("no-store");
-  expect(await response.json()).toEqual({ errors: [{ message }] });
+  await expect(response.json()).resolves.toEqual({ errors: [{ message }] });
 }
 
 describe("Payload's REST route module under /web-studio/api after WP6 part 2a retires GraphQL and refuses overrideLock", () => {

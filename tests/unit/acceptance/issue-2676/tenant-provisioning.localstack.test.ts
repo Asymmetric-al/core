@@ -434,7 +434,7 @@ describe.skipIf(!READY)(
       expect(again.status, JSON.stringify(again.json)).toBe(200);
       expect(again.json).toEqual({ tenant_id: tenant, created: false });
 
-      expect(await mailCountFor(request.p_admin_email)).toBe(0);
+      await expect(mailCountFor(request.p_admin_email)).resolves.toBe(0);
     });
   },
 );

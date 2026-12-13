@@ -550,7 +550,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     );
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({
+    await expect(res.json()).resolves.toMatchObject({
       ok: false,
       code: "PROBE_UNAVAILABLE",
       missingProof: "https",

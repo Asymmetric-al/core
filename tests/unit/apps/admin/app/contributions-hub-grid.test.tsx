@@ -263,7 +263,7 @@ describe("Contributions hub grid", () => {
     expect(screen.getAllByText("Credit card").length).toBeGreaterThan(0);
     expect(screen.queryByText("Credit Card")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /^Payment/ }));
-    expect(await screen.findByText("Bank transfer")).toBeTruthy();
+    await expect(screen.findByText("Bank transfer")).resolves.toBeTruthy();
     expect(screen.queryByText("Bank Transfer")).toBeNull();
   });
 

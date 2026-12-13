@@ -541,11 +541,11 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
         </QueryProvider>,
       );
 
-      expect(
-        await view.findByRole("button", {
+      await expect(
+        view.findByRole("button", {
           name: `Open gift detail for ${display} to Clean Water Initiative`,
         }),
-      ).toBeTruthy();
+      ).resolves.toBeTruthy();
       expect(view.getByText(`+${display}`)).toBeTruthy();
     },
   );
@@ -582,7 +582,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
         </QueryProvider>,
       );
 
-      expect(await view.findByText("Call logged")).toBeTruthy();
+      await expect(view.findByText("Call logged")).resolves.toBeTruthy();
       expect(view.queryByText(/^\+\$/)).toBeNull();
     },
   );
@@ -614,7 +614,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       </QueryProvider>,
     );
 
-    expect(await view.findByText("$12.34")).toBeTruthy();
+    await expect(view.findByText("$12.34")).resolves.toBeTruthy();
     // Its payment state is unknown, so it does not read as money received.
     expect(view.queryByText("+$12.34")).toBeNull();
   });
@@ -656,7 +656,9 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       { scroll: false },
     );
 
-    expect(await view.findByText("Clean Water Initiative")).toBeTruthy();
+    await expect(
+      view.findByText("Clean Water Initiative"),
+    ).resolves.toBeTruthy();
     expect(view.getAllByText("Alice Johnson").length).toBeGreaterThan(0);
   });
 
@@ -780,15 +782,15 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     );
 
     // One server-computed next-best action per row (#270).
-    expect(
-      await view.findByRole("button", { name: "Resend receipt" }),
-    ).toBeTruthy();
+    await expect(
+      view.findByRole("button", { name: "Resend receipt" }),
+    ).resolves.toBeTruthy();
 
     const trigger = view.getByRole("button", { name: /^More actions for / });
     fireEvent.click(trigger);
 
     // Capability/state-filtered entries grouped by operation category.
-    expect(await view.findByText("Correction")).toBeTruthy();
+    await expect(view.findByText("Correction")).resolves.toBeTruthy();
     expect(view.getByText("Receipt")).toBeTruthy();
     expect(view.getByText("Correct gift amount")).toBeTruthy();
     expect(view.getByText("Correct fund designation")).toBeTruthy();
@@ -835,13 +837,13 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       </QueryProvider>,
     );
 
-    expect(await view.findByText("Gift history")).toBeTruthy();
+    await expect(view.findByText("Gift history")).resolves.toBeTruthy();
     expect(view.getAllByText("Alice Johnson").length).toBeGreaterThan(0);
-    expect(
-      await view.findByRole("button", {
+    await expect(
+      view.findByRole("button", {
         name: /open gift detail for \$250\.00/i,
       }),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
   });
 
   it("submits inline operations through the shared contract and stays in CRM", async () => {
@@ -926,7 +928,9 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     });
 
     // The result stays in CRM — no navigation away.
-    expect(await view.findByTestId("operation-result-panel")).toBeTruthy();
+    await expect(
+      view.findByTestId("operation-result-panel"),
+    ).resolves.toBeTruthy();
     expect(view.getByText(/audit event: audit-9/i)).toBeTruthy();
     expect(routerPushMock).not.toHaveBeenCalled();
 
@@ -1024,7 +1028,9 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     });
     fireEvent.click(submit);
 
-    expect(await within(shell).findByText("Operation completed.")).toBeTruthy();
+    await expect(
+      within(shell).findByText("Operation completed."),
+    ).resolves.toBeTruthy();
     const warning = await within(shell).findByRole("alert");
     expect(warning.textContent).toMatch(/displayed gift data may be stale/i);
     expect(view.queryByText("Updated just now")).toBeNull();
@@ -1190,7 +1196,9 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     fireEvent.click(submit);
 
     // The correction request lands through the shared operation contract.
-    expect(await view.findByTestId("operation-result-panel")).toBeTruthy();
+    await expect(
+      view.findByTestId("operation-result-panel"),
+    ).resolves.toBeTruthy();
     expect(
       view.getByText(/correction request submitted for approval/i),
     ).toBeTruthy();
@@ -1288,7 +1296,9 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     });
     fireEvent.click(submit);
 
-    expect(await view.findByTestId("operation-result-panel")).toBeTruthy();
+    await expect(
+      view.findByTestId("operation-result-panel"),
+    ).resolves.toBeTruthy();
     expect(
       view.getByText(/correction request submitted for approval/i),
     ).toBeTruthy();
@@ -1381,7 +1391,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     await waitFor(() => {
       expect(view.queryByTestId("contribution-operation-shell")).toBeNull();
     });
-    expect(await view.findByText("Contribution details")).toBeTruthy();
+    await expect(view.findByText("Contribution details")).resolves.toBeTruthy();
 
     // The only navigation is the CRM gift deep link — never a route away.
     expect(routerPushMock).toHaveBeenCalledTimes(1);
@@ -1492,9 +1502,9 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     );
 
     // The pin replaces the system next-best (Send receipt) as the row action.
-    expect(
-      await view.findByRole("button", { name: /correct gift amount/i }),
-    ).toBeTruthy();
+    await expect(
+      view.findByRole("button", { name: /correct gift amount/i }),
+    ).resolves.toBeTruthy();
     expect(
       view.queryByRole("button", { name: /^(re)?send receipt$/i }),
     ).toBeNull();
@@ -1531,9 +1541,9 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       </QueryProvider>,
     );
 
-    expect(
-      await view.findByRole("button", { name: /correct fund designation/i }),
-    ).toBeTruthy();
+    await expect(
+      view.findByRole("button", { name: /correct fund designation/i }),
+    ).resolves.toBeTruthy();
     // The fallback is explained, never silent (#271).
     expect(view.getByRole("note").textContent).toMatch(
       /pinned action .* isn't available to you/i,
@@ -1769,7 +1779,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     fireEvent.click(trigger);
 
     // The rest of the menu renders; the tenant-default section does not.
-    expect(await view.findByText("Reset view settings")).toBeTruthy();
+    await expect(view.findByText("Reset view settings")).resolves.toBeTruthy();
     expect(
       view.queryByText(/set current settings as organization default/i),
     ).toBeNull();

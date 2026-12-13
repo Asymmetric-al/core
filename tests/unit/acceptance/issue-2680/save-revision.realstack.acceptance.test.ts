@@ -101,7 +101,7 @@ describe.skipIf(!ADMIN_URL)(
       const created = await save(saveSql(id.TA, null, "Revision one"));
       expect(created.id).toMatch(/^[0-9a-f-]{36}$/);
       expect(created.revision).toBe((await stored(created.id)).revision);
-      expect(await audits(created.id)).toBe(1);
+      await expect(audits(created.id)).resolves.toBe(1);
 
       await moveRevision(created.id);
       const before = (await stored(created.id)).revision;
@@ -115,7 +115,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(after.title).toBe("Revision two");
       expect(edited.revision).toBe(after.revision);
       expect(edited.revision).not.toBe(before);
-      expect(await audits(created.id)).toBe(2);
+      await expect(audits(created.id)).resolves.toBe(2);
     });
 
     it("refuses (40001) an edit whose stored revision moved and an autosave of an update that is no longer a draft, and changes nothing", async () => {
@@ -143,7 +143,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(autosave.code).toBe("40001");
-      expect(await stored(published.id)).toMatchObject({
+      await expect(stored(published.id)).resolves.toMatchObject({
         title: "Published",
         status: "published",
       });
@@ -167,7 +167,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       expect((await stored(own.id)).title).toBe("Only mine");
-      expect(await audits(own.id)).toBe(1);
+      await expect(audits(own.id)).resolves.toBe(1);
     });
 
     it("every stored update has a revision: updated_at is not null, an insert naming none takes now(), and one naming null is refused (23502)", async () => {

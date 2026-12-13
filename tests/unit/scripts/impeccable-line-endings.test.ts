@@ -98,16 +98,14 @@ describe("reviewed Impeccable launcher line endings", () => {
 
         for (const prefix of ["docs/ai", ".agents", ".cursor", ".claude"]) {
           const skill = path.join(root, prefix, "skills/impeccable");
-          expect(
-            await readFile(path.join(skill, "scripts/impeccable.cmd")),
-            prefix,
-          ).toEqual(expected);
+          await expect(
+            readFile(path.join(skill, "scripts/impeccable.cmd")),
+          ).resolves.toEqual(expected);
 
           for (const [relative, bytes] of unchanged) {
-            expect(
-              await readFile(path.join(skill, relative)),
-              prefix + "/" + relative,
-            ).toEqual(bytes);
+            await expect(readFile(path.join(skill, relative))).resolves.toEqual(
+              bytes,
+            );
           }
         }
       }

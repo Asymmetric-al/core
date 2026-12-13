@@ -76,9 +76,9 @@ describe("PDF Studio clipboard feedback", () => {
     );
     expect(screen.queryByText("Setting copied to clipboard.")).toBeNull();
     await act(async () => resolveCopy());
-    expect(
-      await screen.findByText("Setting copied to clipboard."),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("Setting copied to clipboard."),
+    ).resolves.toBeTruthy();
   });
 
   it("reports clipboard failure without a successful copy announcement", async () => {

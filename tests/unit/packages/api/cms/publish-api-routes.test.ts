@@ -334,7 +334,7 @@ describe("AL-2680 publish API routes & fulfilment", () => {
 
     expect(ok.status).toBe(200);
     expect(ok.headers.get("cache-control")).toBe("private, no-store");
-    expect(await ok.json()).toEqual({
+    await expect(ok.json()).resolves.toEqual({
       assetId: assetA,
       status: "contained",
       containedAt,
@@ -379,7 +379,7 @@ describe("AL-2680 publish API routes & fulfilment", () => {
 
     expect(getRes.status).toBe(200);
     expect(getRes.headers.get("cache-control")).toBe("private, no-store");
-    expect(await getRes.json()).toEqual({
+    await expect(getRes.json()).resolves.toEqual({
       defaultReach: "link_only",
       reason: "Sensitive region organization",
       setAt: "2026-12-01T07:00:00.000Z",
@@ -443,7 +443,7 @@ describe("AL-2680 publish API routes & fulfilment", () => {
 
     expect(putRes.status).toBe(200);
     expect(putRes.headers.get("cache-control")).toBe("private, no-store");
-    expect(await putRes.json()).toEqual({
+    await expect(putRes.json()).resolves.toEqual({
       defaultReach: "listed",
       setAt,
     });

@@ -11,7 +11,7 @@ describe("session refusal response headers", () => {
     async (error, status, message) => {
       const response = toErrorResponse(error, undefined, "request-1");
       expect(response.status).toBe(status);
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         error: message,
         requestId: "request-1",
       });
@@ -31,7 +31,7 @@ describe("session refusal response headers", () => {
     );
 
     expect(response.status).toBe(401);
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       error: "Unauthorized",
       code: "SCOPE_REFUSED",
     });

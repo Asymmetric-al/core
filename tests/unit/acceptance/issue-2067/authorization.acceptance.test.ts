@@ -117,7 +117,7 @@ describe("issue #2067 — DC3 owner authorization comes only from the repo allow
     });
 
     expect(result.exitCode).toBe(1);
-    expect(await store.list()).toEqual([]);
+    await expect(store.list()).resolves.toEqual([]);
   });
 
   it("DC3: `rg 'DOCUMENT_CUTOVER_(OWNER|APPROVER)_ALLOWLIST' scripts packages` finds no runtime read (and parseIdentityAllowlist is gone)", () => {
@@ -203,7 +203,9 @@ describe("issue #2067 — DC11 non-production classification comes only from the
   });
 
   it("DC11 (addendum 2 item 4): a loopback target classifies as non_production", async () => {
-    expect(await classificationFor(LOCAL_TARGET_ENV)).toBe("non_production");
+    await expect(classificationFor(LOCAL_TARGET_ENV)).resolves.toBe(
+      "non_production",
+    );
   });
 
   it("DC11: passing --allow-non-production-project is rejected (exit 1) and records no proof", async () => {

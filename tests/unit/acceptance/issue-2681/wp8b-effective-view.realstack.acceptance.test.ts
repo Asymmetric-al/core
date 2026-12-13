@@ -3343,17 +3343,17 @@ describe.skipIf(!ADMIN_URL)(
         outbox_col: false,
       };
 
-      expect(await readLeak()).toEqual(clean);
+      await expect(readLeak()).resolves.toEqual(clean);
 
       await withTwoSessionsLineGift(async () => undefined);
-      expect(await readLeak()).toEqual(clean);
+      await expect(readLeak()).resolves.toEqual(clean);
 
       await expect(
         withTwoSessionsLineGift(async () => {
           throw new Error("k8-simulated-failure");
         }),
       ).rejects.toThrow("k8-simulated-failure");
-      expect(await readLeak()).toEqual(clean);
+      await expect(readLeak()).resolves.toEqual(clean);
     });
 
     for (const order of ["pending_first", "reclaim_first"] as const) {
@@ -3728,8 +3728,8 @@ describe.skipIf(!ADMIN_URL)(
             ).rows[0]!.n,
           ).toBe(1);
           await beginStaffTx(s1, finance);
-          expect(
-            await runQueryCatching(
+          await expect(
+            runQueryCatching(
               s1,
               "SELECT public.approve_and_post_staged_gift($1,$2,$3,$4,$5)",
               [
@@ -3740,7 +3740,7 @@ describe.skipIf(!ADMIN_URL)(
                 "Refund still needs finance",
               ],
             ),
-          ).toMatchObject({
+          ).resolves.toMatchObject({
             ok: false,
             message: "staged_gift_refund_reserved",
           });
@@ -3932,7 +3932,7 @@ describe.skipIf(!ADMIN_URL)(
                 ],
               );
 
-              expect(await blockedBy(db, posterPid)).toBe(true);
+              await expect(blockedBy(db, posterPid)).resolves.toBe(true);
               await beginServiceTx(s2);
 
               const changing = runQueryCatching(
@@ -4092,7 +4092,7 @@ describe.skipIf(!ADMIN_URL)(
                 ],
               );
 
-              expect(await blockedBy(db, posterPid)).toBe(true);
+              await expect(blockedBy(db, posterPid)).resolves.toBe(true);
               await beginServiceTx(s2);
 
               const changing = runQueryCatching(
@@ -4903,7 +4903,9 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           "INSERT INTO supabase_migrations.schema_migrations (version) VALUES ('20991231000000')",
         );
-        expect(await downRefusal()).toBe("55000 wp8b_2b_readers_down_refused");
+        await expect(downRefusal()).resolves.toBe(
+          "55000 wp8b_2b_readers_down_refused",
+        );
         expect(
           (
             await db.query(
@@ -4922,10 +4924,12 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0]!.r,
         ).toBeNull();
-        expect(await downRefusal()).toBe("55000 wp8b_2b_readers_down_refused");
+        await expect(downRefusal()).resolves.toBe(
+          "55000 wp8b_2b_readers_down_refused",
+        );
 
         for (const sig of addedFns) {
-          expect(await fnState(sig), `${sig} should be dropped`).toBeNull();
+          await expect(fnState(sig)).resolves.toBeNull();
         }
 
         for (const item of restored) {

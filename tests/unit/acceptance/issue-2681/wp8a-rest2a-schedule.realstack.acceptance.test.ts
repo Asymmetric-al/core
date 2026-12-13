@@ -82,7 +82,7 @@ describe.skipIf(!ADMIN_URL)(
             card_payments_status: "active",
           };
 
-          expect(await reconcile(accountRow, reading)).toMatchObject({
+          await expect(reconcile(accountRow, reading)).resolves.toMatchObject({
             outcome: "in_line",
             binding_status: "active",
           });
@@ -97,12 +97,12 @@ describe.skipIf(!ADMIN_URL)(
             observed: "disconnected",
             binding_status: "active",
           });
-          expect(
-            await reconcile(accountRow, {
+          await expect(
+            reconcile(accountRow, {
               ...reading,
               card_payments_status: "inactive",
             }),
-          ).toMatchObject({
+          ).resolves.toMatchObject({
             outcome: "already_flagged",
             task_id: closed.task_id,
           });
@@ -147,22 +147,22 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].id as string;
 
-          expect(
-            await reconcile(accountRow, {
+          await expect(
+            reconcile(accountRow, {
               id: w.B.account,
               livemode: false,
               closed: true,
             }),
-          ).toEqual({
+          ).resolves.toEqual({
             refusal: "22023 snapshot_mismatch",
           });
-          expect(
-            await reconcile(accountRow, {
+          await expect(
+            reconcile(accountRow, {
               id: w.A.account,
               livemode: true,
               closed: true,
             }),
-          ).toEqual({
+          ).resolves.toEqual({
             refusal: "22023 snapshot_mismatch",
           });
           await role(db, null);
@@ -250,13 +250,16 @@ describe.skipIf(!ADMIN_URL)(
 
           const failedRow = await rowOf(w.A.tenant);
           const freshRow = await rowOf(w.B.tenant);
-          expect(
-            await reconcile(failedRow, {
+          await expect(
+            reconcile(failedRow, {
               id: w.A.account,
               livemode: false,
               read_failed: true,
             }),
-          ).toMatchObject({ outcome: "read_failed", binding_status: "active" });
+          ).resolves.toMatchObject({
+            outcome: "read_failed",
+            binding_status: "active",
+          });
           await role(db, null);
 
           const drift = (

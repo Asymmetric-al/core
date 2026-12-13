@@ -625,7 +625,7 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(extra.ok, show(extra)).toBe(true);
           expect(extra.rows).toEqual([{ cents: 1 }]);
-          expect(await commitChecks()).toBe(
+          await expect(commitChecks()).resolves.toBe(
             "23514 staged_gift_allocations_unbalanced",
           );
         } finally {

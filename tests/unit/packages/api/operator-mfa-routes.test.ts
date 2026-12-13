@@ -186,7 +186,7 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
   it("answers the factor state read now from the provider, uncached", async () => {
     const response = await readState(get("/api/operator/mfa"));
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       kind: "challenge",
       factorIds: ["f-1"],
     });
@@ -196,7 +196,7 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
   it("answers the area only at aal2 with the operator's own session confirmed", async () => {
     h.level = "aal2";
     const response = await readState(get("/api/operator/mfa"));
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       kind: "area",
       factors: [
         {
@@ -222,7 +222,7 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
     const response = await readState(get("/api/operator/mfa"));
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toContain("no-store");
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       kind: "failed",
       message: "Something went wrong. Try again.",
     });
@@ -238,7 +238,7 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
     const response = await readState(get("/api/operator/mfa"));
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toContain("no-store");
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       kind: "failed",
       message: "Something went wrong. Try again.",
     });
@@ -259,7 +259,7 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
     const response = await enrolPOST(post("/api/operator/mfa/enrol", {}));
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toContain("no-store");
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       ok: true,
       factorId: "f-2",
       qrCode: "<svg/>",
@@ -287,7 +287,7 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
     );
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true });
+    await expect(response.json()).resolves.toEqual({ ok: true });
     expect(h.take).toHaveBeenCalledWith({
       account: `operator-totp:${OPERATOR.id}`,
       address: `operator-totp:${VISITOR}`,
@@ -338,7 +338,7 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
     );
 
     expect(response.status).toBe(429);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       ok: false,
       message:
         "Too many attempts from this network. Wait a minute, then enter a new code.",
@@ -367,21 +367,21 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
       post("/api/operator/mfa/remove", { factorId: "f-3" }),
     );
 
-    expect(await response.json()).toEqual({ ok: true });
+    await expect(response.json()).resolves.toEqual({ ok: true });
     expect(h.unenroll).toHaveBeenCalledWith({ factorId: "f-3" });
     expect(h.refreshSession).toHaveBeenCalledTimes(1);
   });
 
   it("the platform history is read on the server only at aal2", async () => {
     const below = await readHistory(get("/api/operator/history"));
-    expect(await below.json()).toEqual({ kind: "refused" });
+    await expect(below.json()).resolves.toEqual({ kind: "refused" });
     expect(h.rpc).not.toHaveBeenCalledWith("platform_eve_history", {
       p_limit: 50,
     });
     h.level = "aal2";
     const at = await readHistory(get("/api/operator/history"));
     expect(at.headers.get("cache-control")).toContain("no-store");
-    expect(await at.json()).toEqual({ kind: "rows", rows: [] });
+    await expect(at.json()).resolves.toEqual({ kind: "rows", rows: [] });
     expect(h.rpc).toHaveBeenCalledWith("platform_eve_history", {
       p_limit: 50,
     });

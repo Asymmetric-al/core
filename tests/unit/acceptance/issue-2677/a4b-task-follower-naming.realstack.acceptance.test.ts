@@ -1176,7 +1176,7 @@ describe.skipIf(!ADMIN_URL)(
           (await requests()).get(id.requestNamed),
           "follower-request reader",
         ).toMatchObject(nameless);
-        expect(await decided(id.requestNamed), "decision").toMatchObject({
+        await expect(decided(id.requestNamed)).resolves.toMatchObject({
           ...nameless,
           status: "approved",
         });

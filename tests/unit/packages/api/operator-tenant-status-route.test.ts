@@ -247,7 +247,7 @@ describe("AL-2676 WP3a part 2b: operator tenant status route", () => {
       p_status: "suspended",
       p_reason: "Compliance hold pending review",
     });
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       tenantId: TENANT_A,
       previousStatus: "active",
       status: "suspended",

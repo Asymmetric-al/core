@@ -232,7 +232,9 @@ it("answers 404 when the command finds no location in the caller's tenant", asyn
   );
 
   expect(updated.status).toBe(404);
-  expect(await updated.json()).toMatchObject({ error: "Location not found" });
+  await expect(updated.json()).resolves.toMatchObject({
+    error: "Location not found",
+  });
 
   const deleted = await DELETE(
     jsonRequest("DELETE", { id: "66666666-6666-4666-8666-666666666666" }),

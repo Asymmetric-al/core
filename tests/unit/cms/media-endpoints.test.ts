@@ -333,7 +333,7 @@ describe("the media library's registration and removal under /web-studio/api (WP
     store.remove.mockRejectedValueOnce(
       new Error("The media row belongs to another organization."),
     );
-    expect(await call(remove, { assetId: ASSET })).toEqual({
+    await expect(call(remove, { assetId: ASSET })).resolves.toEqual({
       status: 200,
       body: { id: ASSET },
     });

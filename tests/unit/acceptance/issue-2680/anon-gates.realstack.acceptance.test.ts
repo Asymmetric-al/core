@@ -114,7 +114,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("the tenant RLS catalog gate passes with the six tables closed", async () => {
-      expect(await catalogGate()).toEqual([]);
+      await expect(catalogGate()).resolves.toEqual([]);
     });
 
     it("the catalog gate fails when posts is given back to anon (probe)", async () => {

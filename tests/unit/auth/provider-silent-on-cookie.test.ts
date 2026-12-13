@@ -197,7 +197,9 @@ describe("a page with a session cookie", () => {
       );
 
       expect(response.status).toBe(503);
-      expect(await response.json()).toEqual({ code: "SESSION_UNAVAILABLE" });
+      await expect(response.json()).resolves.toEqual({
+        code: "SESSION_UNAVAILABLE",
+      });
       expect(response.headers.get("cache-control")).toBe(
         "private, no-cache, no-store, must-revalidate, max-age=0",
       );

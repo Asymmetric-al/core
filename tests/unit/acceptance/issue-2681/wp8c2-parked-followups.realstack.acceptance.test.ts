@@ -172,19 +172,19 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
         [event.id],
       );
 
-      expect(
-        await workerCommand("select public.reduce_deferred_dispute($1,$2) r", [
+      await expect(
+        workerCommand("select public.reduce_deferred_dispute($1,$2) r", [
           event.id,
           claim.attempt,
         ]),
-      ).toMatchObject({ outcome: "applied" });
+      ).resolves.toMatchObject({ outcome: "applied" });
       const paid = await success(f, pi);
       const before = await balance(f.A);
-      expect(await decide(f, "adopt", paid.id, 7800)).toMatchObject({
+      await expect(decide(f, "adopt", paid.id, 7800)).resolves.toMatchObject({
         ok: false,
         code: "55000",
       });
-      expect(await balance(f.A)).toEqual(before);
+      await expect(balance(f.A)).resolves.toEqual(before);
       expect(
         (
           await db.query(
@@ -235,7 +235,9 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
           )
         ).rows;
 
-      expect(await state()).toEqual([{ status: "parked", open: true }]);
+      await expect(state()).resolves.toEqual([
+        { status: "parked", open: true },
+      ]);
       expect(
         (
           await db.query(
@@ -244,12 +246,14 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
           )
         ).rowCount,
       ).toBe(1);
-      expect(await decide(f, "retry")).toMatchObject({
+      await expect(decide(f, "retry")).resolves.toMatchObject({
         ok: false,
         code: "55000",
         hint: "PARKED_BINDING_INACTIVE",
       });
-      expect(await state()).toEqual([{ status: "parked", open: true }]);
+      await expect(state()).resolves.toEqual([
+        { status: "parked", open: true },
+      ]);
       expect(
         (
           await db.query(
@@ -266,7 +270,9 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
         outcome: "retried",
         replayed: true,
       });
-      expect(await state()).toEqual([{ status: "retry_wait", open: false }]);
+      await expect(state()).resolves.toEqual([
+        { status: "retry_wait", open: false },
+      ]);
     }));
   it("identifies the parked create that owns a case decision and leaves an independent case actionable", () =>
     inTx(db, async () => {
@@ -358,7 +364,7 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
           first = await deliver(pi);
 
         const finding = { donationId: f.donationId, reason: "paid_not_staged" };
-        expect(await reconcile()).toMatchObject({
+        await expect(reconcile()).resolves.toMatchObject({
           checkedCounts: { paid: 1 },
           findings: [finding],
         });
@@ -379,7 +385,7 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
             )
           ).ok,
         ).toBe(true);
-        expect(await reconcile()).toMatchObject({
+        await expect(reconcile()).resolves.toMatchObject({
           checkedCounts: { paid: secondCapture ? 2 : 1, staged: 1 },
           findings: secondCapture ? [finding] : [],
         });
@@ -457,7 +463,7 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
       expect((await eligible(f.admin, "fund", candidates)).rows[0].ids).toEqual(
         [],
       );
-      expect(await decide(f, "adopt", e.id, 7800)).toMatchObject({
+      await expect(decide(f, "adopt", e.id, 7800)).resolves.toMatchObject({
         ok: false,
         code: "22023",
       });
@@ -482,7 +488,9 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
         return r.rows[0].reason;
       };
 
-      expect(await hint(0, "retry")).toBe("PARKED_GENERATION_CHANGED");
-      expect(await hint(1, "abandon")).not.toBe("PARKED_GENERATION_CHANGED");
+      await expect(hint(0, "retry")).resolves.toBe("PARKED_GENERATION_CHANGED");
+      await expect(hint(1, "abandon")).resolves.not.toBe(
+        "PARKED_GENERATION_CHANGED",
+      );
     }));
 });

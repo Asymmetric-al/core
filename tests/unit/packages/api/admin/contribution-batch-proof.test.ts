@@ -113,7 +113,7 @@ it.each(["create", "process"])(
       routeContext: { params: { batchId: "fixture" } },
     });
 
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       code: "FRESH_PROOF_REQUIRED",
     });
     expect(response.status).toBe(403);

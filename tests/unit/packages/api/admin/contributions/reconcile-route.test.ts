@@ -49,7 +49,7 @@ describe("staff reconciliation POST", () => {
       );
 
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         reconciliation: page,
         requestId: "review",
       });
@@ -71,7 +71,7 @@ describe("staff reconciliation POST", () => {
 
     const response = await run();
     expect(response.status).toBe(401);
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       code: "SESSION_EXPIRED",
       error: "Sign in again.",
     });

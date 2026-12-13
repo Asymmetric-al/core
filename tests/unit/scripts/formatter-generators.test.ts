@@ -58,7 +58,7 @@ it("formats extracted currency rows before replacing the generated file", async 
   const bytes = await readFile(target, "utf-8");
   expect(bytes).toContain("  currency_metadata: { Row: { code: string } };\n");
   expect(run().status).toBe(0);
-  expect(await readFile(target, "utf-8")).toBe(bytes);
+  await expect(readFile(target, "utf-8")).resolves.toBe(bytes);
   const shadow = path.join(root, "node_modules/oxfmt");
   await mkdir(shadow, { recursive: true });
   await writeFile(
@@ -68,7 +68,7 @@ it("formats extracted currency rows before replacing the generated file", async 
   const missing = run();
   expect(missing.status).toBe(1);
   expect(missing.stderr).toMatch(/oxfmt/i);
-  expect(await readFile(target, "utf-8")).toBe(bytes);
+  await expect(readFile(target, "utf-8")).resolves.toBe(bytes);
 });
 
 it("removes only the obsolete Payload header, once, and validates both maps before publishing", async () => {
@@ -96,7 +96,7 @@ it("removes only the obsolete Payload header, once, and validates both maps befo
     );
 
   expect(run().status).toBe(1);
-  expect(await readFile(maps[0], "utf-8")).toBe(source);
+  await expect(readFile(maps[0], "utf-8")).resolves.toBe(source);
   await writeFile(maps[1], "/* keep */\nexport const importMap = {a:1}\n");
 
   for (let pass = 0; pass < 2; pass++) {
@@ -104,7 +104,7 @@ it("removes only the obsolete Payload header, once, and validates both maps befo
     expect(result.status, result.stderr).toBe(0);
 
     for (const file of maps) {
-      expect(await readFile(file, "utf-8")).toBe(
+      await expect(readFile(file, "utf-8")).resolves.toBe(
         "/* keep */\n/** @type {Record<string, unknown>} */\nexport const importMap = { a: 1 };\n",
       );
     }

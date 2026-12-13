@@ -211,10 +211,10 @@ describe.skipIf(!ADMIN_URL)(
         const { fx, adminA, adminB, fee, hidden, closed, listed } =
           await world();
 
-        expect(await subject(adminA, fx.A.tenant, hidden)).toEqual([]);
-        expect(await subject(adminA, fx.A.tenant, closed)).toEqual([]);
-        expect(await subject(adminA, fx.A.tenant, fee)).toEqual([]);
-        expect(await subject(adminB, fx.B.tenant, listed)).toEqual([]);
+        await expect(subject(adminA, fx.A.tenant, hidden)).resolves.toEqual([]);
+        await expect(subject(adminA, fx.A.tenant, closed)).resolves.toEqual([]);
+        await expect(subject(adminA, fx.A.tenant, fee)).resolves.toEqual([]);
+        await expect(subject(adminB, fx.B.tenant, listed)).resolves.toEqual([]);
       }));
 
     it("web_studio_fund_subject leaves a missionary's fund as it was: its own description, whatever its visibility", () =>
@@ -251,7 +251,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const { fx, fee } = await world();
 
-        expect(await publishCheck(fx.A.tenant, [fee])).toMatchObject({
+        await expect(publishCheck(fx.A.tenant, [fee])).resolves.toMatchObject({
           ok: false,
           code: "42501",
           hint: "fund_unavailable",
@@ -381,7 +381,7 @@ describe.skipIf(!ADMIN_URL)(
           await beginAs(waiter, null);
           const waiterPid = await pidOf(waiter);
           const pending = send(waiter, PUBLISH, [fx.A.tenant, [fund]]);
-          expect(await blockedBy(db, waiterPid)).toBe(true);
+          await expect(blockedBy(db, waiterPid)).resolves.toBe(true);
 
           await blocker.query("COMMIT");
           const published = await pending;
@@ -393,7 +393,7 @@ describe.skipIf(!ADMIN_URL)(
             hint: "fund_closed_or_hidden",
             detail: `fund_id=${fund}`,
           });
-          expect(await fundState(fund)).toEqual(
+          await expect(fundState(fund)).resolves.toEqual(
             change === "close"
               ? { is_active: false, public_visibility: "listed" }
               : { is_active: true, public_visibility: "hidden" },
@@ -420,8 +420,8 @@ describe.skipIf(!ADMIN_URL)(
           await beginAs(waiter, adminA);
           const waiterPid = await pidOf(waiter);
           const pending = send(waiter, CHANGES[change], [fx.A.tenant, fund]);
-          expect(await blockedBy(db, waiterPid)).toBe(true);
-          expect(await fundState(fund)).toEqual({
+          await expect(blockedBy(db, waiterPid)).resolves.toBe(true);
+          await expect(fundState(fund)).resolves.toEqual({
             is_active: true,
             public_visibility: "listed",
           });
@@ -431,7 +431,7 @@ describe.skipIf(!ADMIN_URL)(
           await waiter.query(changed.ok ? "COMMIT" : "ROLLBACK");
 
           expect(changed.ok).toBe(true);
-          expect(await fundState(fund)).toEqual(
+          await expect(fundState(fund)).resolves.toEqual(
             change === "close"
               ? { is_active: false, public_visibility: "listed" }
               : { is_active: true, public_visibility: "hidden" },

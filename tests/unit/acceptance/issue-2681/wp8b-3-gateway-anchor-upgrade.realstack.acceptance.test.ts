@@ -50,9 +50,9 @@ it.runIf(ADMIN_URL)(
       const before = await inventory(db);
       expect(before).toContain("column staged_gifts.updated_at UPDATE");
       replay.apply(migration);
-      expect(await inventory(db)).not.toEqual(before);
+      await expect(inventory(db)).resolves.not.toEqual(before);
       await db.query(commands);
-      expect(await inventory(db)).toEqual(before);
+      await expect(inventory(db)).resolves.toEqual(before);
     } finally {
       await db.end();
       await replay.close();

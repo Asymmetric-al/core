@@ -84,7 +84,7 @@ ${originalRequirement}`);
         message: expect.stringContaining("delta Purpose ignored"),
       }),
     ]);
-    expect(await readFile(deltaPath, "utf-8")).toBe(before);
+    await expect(readFile(deltaPath, "utf-8")).resolves.toBe(before);
   });
 
   it("reports a MODIFIED target renamed out of the durable base", async () => {
@@ -133,15 +133,12 @@ ${originalRequirement.replaceAll("Keep Records", "Export Records")}`);
       readFile(deltaPath, "utf-8"),
     ]);
 
-    expect(await verifyOpenSpecDeltaCompatibility(root)).toEqual({
+    await expect(verifyOpenSpecDeltaCompatibility(root)).resolves.toEqual({
       checked: 1,
       failures: [],
     });
-    expect(
-      await Promise.all([
-        readFile(basePath, "utf-8"),
-        readFile(deltaPath, "utf-8"),
-      ]),
-    ).toEqual(before);
+    await expect(
+      Promise.all([readFile(basePath, "utf-8"), readFile(deltaPath, "utf-8")]),
+    ).resolves.toEqual(before);
   });
 });

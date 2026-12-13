@@ -71,7 +71,7 @@ describe.skipIf(!ADMIN_URL)(
     it.each(ADMITTED_PATHS)(
       "admits %s on the Site its name serves, with the live release and whether it is listed",
       async (path) => {
-        expect(await admit(id.hosts.a, path)).toEqual([
+        await expect(admit(id.hosts.a, path)).resolves.toEqual([
           {
             tenant_id: id.TA,
             release_id: seeded.releases[path],
@@ -82,9 +82,9 @@ describe.skipIf(!ADMIN_URL)(
     );
 
     it("reads the same spelling of the name the verified-name lookup reads", async () => {
-      expect(
-        await admit(`${id.hosts.a.toUpperCase()}.:443`, "/about-us"),
-      ).toEqual([
+      await expect(
+        admit(`${id.hosts.a.toUpperCase()}.:443`, "/about-us"),
+      ).resolves.toEqual([
         {
           tenant_id: id.TA,
           release_id: seeded.releases["/about-us"],
@@ -94,17 +94,17 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("answers status alone with no path, and gives no release and no listing", async () => {
-      expect(await admit(id.hosts.a, null)).toEqual([
+      await expect(admit(id.hosts.a, null)).resolves.toEqual([
         { tenant_id: id.TA, release_id: null, listed: null },
       ]);
-      expect(await admit(id.hosts.a3, null)).toEqual([
+      await expect(admit(id.hosts.a3, null)).resolves.toEqual([
         { tenant_id: id.TA, release_id: null, listed: null },
       ]);
     });
 
     it("answers the same to authenticated and service_role", async () => {
       for (const role of ["authenticated", "service_role"]) {
-        expect(await admit(id.hosts.a, "/about-us", role), role).toEqual([
+        await expect(admit(id.hosts.a, "/about-us", role)).resolves.toEqual([
           {
             tenant_id: id.TA,
             release_id: seeded.releases["/about-us"],
@@ -141,13 +141,13 @@ describe.skipIf(!ADMIN_URL)(
       ["an over-long path", () => id.hosts.a, `/${"a".repeat(400)}`],
       ["a path with no page", () => id.hosts.a, "/nothing-here"],
     ])("refuses %s with no row", async (_label, host, path) => {
-      expect(await admit(host(), path)).toEqual([]);
+      await expect(admit(host(), path)).resolves.toEqual([]);
     });
 
     it.each(REFUSED_PATHS)(
       "refuses %s with no row: withdrawn, or a subject the publish check refuses",
       async (path) => {
-        expect(await admit(id.hosts.a, path)).toEqual([]);
+        await expect(admit(id.hosts.a, path)).resolves.toEqual([]);
       },
     );
 
@@ -166,7 +166,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("refuses a closed project, then admits it once the fund reopens, with no republish", async () => {
-      expect(await admit(id.hosts.a, "/p-closed")).toEqual([]);
+      await expect(admit(id.hosts.a, "/p-closed")).resolves.toEqual([]);
       await db.query("savepoint reopen");
 
       try {
@@ -174,7 +174,7 @@ describe.skipIf(!ADMIN_URL)(
           "update public.funds set is_active = true where id = $1",
           [id.funds.closed],
         );
-        expect(await admit(id.hosts.a, "/p-closed")).toEqual([
+        await expect(admit(id.hosts.a, "/p-closed")).resolves.toEqual([
           {
             tenant_id: id.TA,
             release_id: seeded.releases["/p-closed"],

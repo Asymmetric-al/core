@@ -77,7 +77,7 @@ describe("native React Email upstream contract", () => {
     );
 
     await act(async () => ref.current?.loadDesign(JSON.stringify(saved)));
-    expect(await ref.current?.exportDesign()).toEqual(saved);
+    await expect(ref.current?.exportDesign()).resolves.toEqual(saved);
     expect((await ref.current?.exportEmail())?.text).toContain(
       "{{first_name}}",
     );

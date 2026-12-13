@@ -260,7 +260,9 @@ describe("POST /api/admin/posts/[postId]/review: approve, reject or withdraw ano
         );
 
         expect(refused.status, `${decision} ${String(reason)}`).toBe(400);
-        expect(await body(refused)).toEqual({ error: "Give a reason." });
+        await expect(body(refused)).resolves.toEqual({
+          error: "Give a reason.",
+        });
       }
     }
 
@@ -333,7 +335,7 @@ describe("POST /api/admin/posts/[postId]/review: approve, reject or withdraw ano
     );
 
     expect(own.status).toBe(403);
-    expect(await body(own)).toEqual({
+    await expect(body(own)).resolves.toEqual({
       error: "You can’t review this update.",
     });
 
@@ -355,7 +357,7 @@ describe("POST /api/admin/posts/[postId]/review: approve, reject or withdraw ano
     );
 
     expect(stale.status).toBe(409);
-    expect(await body(stale)).toEqual({
+    await expect(body(stale)).resolves.toEqual({
       error: "Only a submitted update can be approved",
     });
   });
@@ -378,7 +380,7 @@ describe("POST /api/admin/posts/[postId]/review: approve, reject or withdraw ano
     );
 
     expect(lost.status).toBe(503);
-    expect(await body(lost)).toEqual({
+    await expect(body(lost)).resolves.toEqual({
       error:
         "Couldn’t confirm whether that went through. Check the update before you try again.",
       code: "UNCONFIRMED",
@@ -403,7 +405,7 @@ describe("POST /api/admin/posts/[postId]/review: approve, reject or withdraw ano
     );
 
     expect(failed.status).toBe(500);
-    expect(await body(failed)).toEqual({
+    await expect(body(failed)).resolves.toEqual({
       error: "Something went wrong. Nothing was changed.",
     });
   });
@@ -436,7 +438,7 @@ describe("POST /api/admin/posts/[postId]/review: approve, reject or withdraw ano
       "PGRST001",
       "XX000",
     ]) {
-      expect(await decide(code)).toEqual([
+      await expect(decide(code)).resolves.toEqual([
         code,
         503,
         {
@@ -448,7 +450,7 @@ describe("POST /api/admin/posts/[postId]/review: approve, reject or withdraw ano
     }
 
     for (const code of ["40P01", "40001", "55P03", "57014", "P0001", "23505"]) {
-      expect(await decide(code)).toEqual([
+      await expect(decide(code)).resolves.toEqual([
         code,
         500,
         { error: "Something went wrong. Nothing was changed." },
@@ -508,7 +510,7 @@ describe("/api/admin/publication-policies: one policy per missionary path, set w
     );
 
     expect(blank.status).toBe(400);
-    expect(await body(blank)).toEqual({ error: "Give a reason." });
+    await expect(body(blank)).resolves.toEqual({ error: "Give a reason." });
     expect(rpc).not.toHaveBeenCalled();
   });
 
@@ -530,7 +532,7 @@ describe("/api/admin/publication-policies: one policy per missionary path, set w
     );
 
     expect(lost.status).toBe(503);
-    expect(await body(lost)).toEqual({
+    await expect(body(lost)).resolves.toEqual({
       error:
         "Couldn’t confirm whether that went through. Check the policy before you try again.",
       code: "UNCONFIRMED",
@@ -558,7 +560,7 @@ describe("/api/admin/publication-policies: one policy per missionary path, set w
     };
 
     for (const code of ["57P01", "08006", "PGRST001", "XX000"]) {
-      expect(await change(code)).toEqual([
+      await expect(change(code)).resolves.toEqual([
         code,
         503,
         {
@@ -570,7 +572,7 @@ describe("/api/admin/publication-policies: one policy per missionary path, set w
     }
 
     for (const code of ["40P01", "55P03", "57014", "P0001"]) {
-      expect(await change(code)).toEqual([
+      await expect(change(code)).resolves.toEqual([
         code,
         500,
         { error: "Something went wrong. Nothing was changed." },
@@ -598,7 +600,7 @@ describe("/api/admin/publication-policies: one policy per missionary path, set w
     );
 
     expect(response.status).toBe(200);
-    expect(await body(response)).toEqual({ policies: rows });
+    await expect(body(response)).resolves.toEqual({ policies: rows });
     expect(rpc.reads).toContainEqual(["from", "publication_policies"]);
     expect(rpc.reads).toContainEqual(["eq", "tenant_id", TENANT]);
   });
@@ -638,7 +640,7 @@ describe("POST /api/posts/[postId]/withdraw: a missionary withdraws their own up
     );
 
     expect(other.status).toBe(404);
-    expect(await body(other)).toEqual({ error: "Update not found" });
+    await expect(body(other)).resolves.toEqual({ error: "Update not found" });
 
     h.auth.mockResolvedValue(makeAuth("donor"));
     const rpc = stubSession({});
@@ -669,7 +671,7 @@ describe("POST /api/posts/[postId]/withdraw: a missionary withdraws their own up
     );
 
     expect(late.status).toBe(409);
-    expect(await body(late)).toEqual({
+    await expect(body(late)).resolves.toEqual({
       error: "Only a submitted or approved update can be withdrawn",
     });
   });
@@ -694,7 +696,10 @@ describe("profile revision review", () => {
     expect(rpc.reads).toContainEqual(["from", "ministry_profile_revisions"]);
     expect(rpc.reads).toContainEqual(["eq", "tenant_id", TENANT]);
     expect(rpc.reads).toContainEqual(["range", 20, 40]);
-    expect(await body(response)).toEqual({ revisions: [], hasMore: false });
+    await expect(body(response)).resolves.toEqual({
+      revisions: [],
+      hasMore: false,
+    });
   });
   it("attaches Mission Control worker identity from worker_records on the reviewer session without service-role reads (R3)", async () => {
     const { GET } = await routes();
@@ -738,7 +743,7 @@ describe("profile revision review", () => {
     expect(response.status).toBe(200);
     expect(rpc).toHaveBeenCalledWith("worker_records", {});
     expect(h.serviceKeyUsed).not.toHaveBeenCalled();
-    expect(await body(response)).toEqual({
+    await expect(body(response)).resolves.toEqual({
       revisions: [
         {
           id: POST_ID,
@@ -809,6 +814,8 @@ describe("profile revision review", () => {
     expect(rpc).not.toHaveBeenCalled();
     const response = await POST(send(path, "POST", payload));
     expect(response.status).toBe(503);
-    expect(await body(response)).toMatchObject({ code: "UNCONFIRMED" });
+    await expect(body(response)).resolves.toMatchObject({
+      code: "UNCONFIRMED",
+    });
   });
 });

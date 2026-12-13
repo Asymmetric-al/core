@@ -259,12 +259,12 @@ describe.skipIf(!ADMIN_URL)(
         };
 
         await db.query("SAVEPOINT gate_apply");
-        expect(
-          await apply(db, event.id, firstClaim.attempt as number),
-        ).toMatchObject({ outcome: "applied" });
-        expect(await stagedCount()).toBe(1);
+        await expect(
+          apply(db, event.id, firstClaim.attempt as number),
+        ).resolves.toMatchObject({ outcome: "applied" });
+        await expect(stagedCount()).resolves.toBe(1);
         await db.query("ROLLBACK TO SAVEPOINT gate_apply");
-        expect(await stagedCount()).toBe(0);
+        await expect(stagedCount()).resolves.toBe(0);
         await expireEventLease(event.id);
         expect((await work(db, event.id)).outcome).toBe("applied");
 
@@ -281,20 +281,20 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
         expect(second.code).toBe("23505");
-        expect(await claimEvent(db, event.id)).toMatchObject({
+        await expect(claimEvent(db, event.id)).resolves.toMatchObject({
           claimed: false,
           terminal: true,
         });
 
         await role(db, null);
-        expect(
-          await effects(
+        await expect(
+          effects(
             db,
             fx.A.tenant,
             first.donation_id,
             String(request.contact!.email),
           ),
-        ).toEqual({
+        ).resolves.toEqual({
           intakes: 1,
           creates: 1,
           gifts: 1,
@@ -336,10 +336,10 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("SAVEPOINT gate_rollback");
         begun(await begin(db, request));
         await db.query("ROLLBACK TO SAVEPOINT gate_rollback");
-        expect(await intakeCounts(db, fx.A.tenant)).toEqual(before);
+        await expect(intakeCounts(db, fx.A.tenant)).resolves.toEqual(before);
         expect(begun(await begin(db, request)).outcome).toBe("created");
         expect(begun(await begin(db, request)).outcome).toBe("replayed");
-        expect(await intakeCounts(db, fx.A.tenant)).toMatchObject({
+        await expect(intakeCounts(db, fx.A.tenant)).resolves.toMatchObject({
           intakes: before.intakes! + 1,
           requests: before.requests! + 1,
           keys: before.keys! + 1,
@@ -384,12 +384,12 @@ describe.skipIf(!ADMIN_URL)(
           fake.script(hold());
           const running = autocommitWorker(s1, r.operation_id, fake);
           firstWorker = running;
-          expect(
-            await Promise.race([
+          await expect(
+            Promise.race([
               fake.held(1).then(() => "held"),
               running.then(() => "returned before sending"),
             ]),
-          ).toBe("held");
+          ).resolves.toBe("held");
           const secondWorker = await autocommitWorker(s2, r.operation_id, fake);
           expect(secondWorker.sent).toBe(false);
           expect(secondWorker.claim.error).toBeNull();

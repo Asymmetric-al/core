@@ -435,7 +435,7 @@ describe.skipIf(!READY)(
         h.withdraw.add(email);
 
         try {
-          expect(await asks[kind](email)).toEqual(firstAnswer[kind]());
+          await expect(asks[kind](email)).resolves.toEqual(firstAnswer[kind]());
         } finally {
           h.withdraw.delete(email);
         }
@@ -449,7 +449,7 @@ describe.skipIf(!READY)(
           "delete from public.email_suppressions where tenant_id = $1 and email = $2",
           [f.tenantA, email],
         );
-        expect(await asks[kind](email)).toEqual(secondAnswer[kind]());
+        await expect(asks[kind](email)).resolves.toEqual(secondAnswer[kind]());
         const mailed = mailedSelectors(email);
         expect(mailed).toHaveLength(1);
 

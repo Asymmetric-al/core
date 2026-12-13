@@ -356,11 +356,11 @@ describe("the sign-in screen goes through Core (AL-2671 N4 PR 1)", () => {
     const view = renderLogin();
     signIn(view);
 
-    expect(
-      await screen.findByText(
+    await expect(
+      screen.findByText(
         "We couldn’t sign you in with that email and password.",
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(router.replace).not.toHaveBeenCalled();
   });
 
@@ -376,7 +376,7 @@ describe("the sign-in screen goes through Core (AL-2671 N4 PR 1)", () => {
     const view = renderLogin();
     signIn(view);
 
-    expect(await screen.findByText("Unable to sign in.")).toBeTruthy();
+    await expect(screen.findByText("Unable to sign in.")).resolves.toBeTruthy();
     expect(screen.queryByText(/failed to fetch/i)).toBeNull();
   });
 

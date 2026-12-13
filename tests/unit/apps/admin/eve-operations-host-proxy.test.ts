@@ -151,7 +151,7 @@ async function expectSameAs(response: Response, expected: Response) {
   expect([...response.headers.entries()].sort()).toEqual(
     [...expected.headers.entries()].sort(),
   );
-  expect(await response.text()).toBe("");
+  await expect(response.text()).resolves.toBe("");
 }
 
 function expectNoSessionRead() {

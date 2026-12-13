@@ -143,7 +143,10 @@ describe.skipIf(!ADMIN_URL)("AL-2671 member comment rollout", () => {
 
   it("follows the selected assignment and post visibility, even when called directly", async () => {
     expect((await as("anon", {}, reader)).code).toBe("42501");
-    expect(await member(reader, true)).toMatchObject({ code: null, rows: [] });
+    await expect(member(reader, true)).resolves.toMatchObject({
+      code: null,
+      rows: [],
+    });
     await db.query("savepoint visibility");
 
     try {
@@ -151,12 +154,18 @@ describe.skipIf(!ADMIN_URL)("AL-2671 member comment rollout", () => {
         "update public.posts set visibility = 'followers' where id = $1",
         [post],
       );
-      expect(await member(reader)).toMatchObject({ code: null, rows: [] });
+      await expect(member(reader)).resolves.toMatchObject({
+        code: null,
+        rows: [],
+      });
       await db.query(
         "update public.posts set visibility = 'public', status = 'draft' where id = $1",
         [post],
       );
-      expect(await member(reader)).toMatchObject({ code: null, rows: [] });
+      await expect(member(reader)).resolves.toMatchObject({
+        code: null,
+        rows: [],
+      });
     } finally {
       await db.query("rollback to savepoint visibility");
     }

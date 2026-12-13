@@ -204,7 +204,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     const first = await ask("known@example.test");
     const second = await ask("nobody@example.test");
     expect(first.status).toBe(200);
-    expect(await first.text()).toBe(await second.text());
+    await expect(first.text()).resolves.toBe(await second.text());
     await settle();
     expect(h.token).not.toHaveBeenCalled();
     expect(h.send).not.toHaveBeenCalled();
@@ -280,7 +280,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     expect(h.token).not.toHaveBeenCalled();
     expect(h.issue).not.toHaveBeenCalled();
     expect(h.deliver).not.toHaveBeenCalled();
-    expect(await limited.text()).toBe(await suppressed.text());
+    await expect(limited.text()).resolves.toBe(await suppressed.text());
   });
 
   it("asks consent and mails under the organization the server chose, whatever organization the request names", async () => {
@@ -363,7 +363,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     const admitted = await ask("member@example.test");
     await settle();
     expect(h.token).toHaveBeenCalledOnce();
-    expect(await refused.text()).toBe(await admitted.text());
+    await expect(refused.text()).resolves.toBe(await admitted.text());
     expect(refused.status).toBe(admitted.status);
   });
 
@@ -438,7 +438,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     );
 
     expect(response.status).toBe(503);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       ok: false,
       code: "RECOVERY_UNAVAILABLE",
     });
@@ -559,7 +559,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
         h.deliver.mockResolvedValueOnce({ status });
         const response = await ask("known@example.test");
         await settle();
-        expect(await response.json()).toEqual(RECOVERY_SENT);
+        await expect(response.json()).resolves.toEqual(RECOVERY_SENT);
         expect(h.end.mock.calls).toEqual([issuedLink()]);
         expect(h.end.mock.invocationCallOrder[0]!).toBeGreaterThan(
           h.deliver.mock.invocationCallOrder[0]!,

@@ -278,8 +278,8 @@ describe.skipIf(!ADMIN_URL)(
 
         const id = fixtureIds();
         await db.query(fixtureSql(id));
-        expect(await census()).toEqual([0, 0, 0]);
-        expect(await outcome(LEGACY_LOGINS)).toEqual({
+        await expect(census()).resolves.toEqual([0, 0, 0]);
+        await expect(outcome(LEGACY_LOGINS)).resolves.toEqual({
           code: null,
           message: "",
         });
@@ -298,7 +298,7 @@ describe.skipIf(!ADMIN_URL)(
           "INSERT INTO public.missionaries (tenant_id, party_id, profile_id, legal_entity_id) VALUES ($1, $2, $3, $1)",
           [id.TA, workerParty, id.UBS],
         );
-        expect(await census()).toEqual([1, 1, 0]);
+        await expect(census()).resolves.toEqual([1, 1, 0]);
 
         const refused = await outcome(LEGACY_LOGINS);
         expect(refused.code).toBe("55000");
@@ -318,20 +318,20 @@ describe.skipIf(!ADMIN_URL)(
         const whole = await outcome(body);
         expect(whole.code).toBe("55000");
         expect(whole.message).toBe(refused.message);
-        expect(await census()).toEqual([1, 1, 0]);
+        await expect(census()).resolves.toEqual([1, 1, 0]);
 
         await db.query(
           "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'profile_backfill')",
           [id.TA, id.US, donorParty],
         );
-        expect(await census()).toEqual([0, 1, 0]);
+        await expect(census()).resolves.toEqual([0, 1, 0]);
         expect((await outcome(LEGACY_LOGINS)).code).toBe("55000");
         await db.query(
           "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'profile_backfill')",
           [id.TA, id.UBS, workerParty],
         );
-        expect(await census()).toEqual([0, 0, 0]);
-        expect(await outcome(LEGACY_LOGINS)).toEqual({
+        await expect(census()).resolves.toEqual([0, 0, 0]);
+        await expect(outcome(LEGACY_LOGINS)).resolves.toEqual({
           code: null,
           message: "",
         });
@@ -345,7 +345,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const id = fixtureIds();
         await db.query(fixtureSql(id));
-        expect(await outcome(LEGACY_LOGINS)).toEqual({
+        await expect(outcome(LEGACY_LOGINS)).resolves.toEqual({
           code: null,
           message: "",
         });
@@ -354,8 +354,8 @@ describe.skipIf(!ADMIN_URL)(
           "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'profile_backfill')",
           [id.TA, id.US, id.pDA],
         );
-        expect(await census()).toEqual([0, 0, 0]);
-        expect(await outcome(LEGACY_LOGINS)).toEqual({
+        await expect(census()).resolves.toEqual([0, 0, 0]);
+        await expect(outcome(LEGACY_LOGINS)).resolves.toEqual({
           code: null,
           message: "",
         });
@@ -364,7 +364,7 @@ describe.skipIf(!ADMIN_URL)(
           "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'profile_backfill')",
           [id.TB, id.UBS, id.pMB],
         );
-        expect(await census()).toEqual([0, 0, 1]);
+        await expect(census()).resolves.toEqual([0, 0, 1]);
         const refused = await outcome(LEGACY_LOGINS);
         expect(refused.code).toBe("55000");
         expect(refused.message).toMatch(
@@ -375,8 +375,8 @@ describe.skipIf(!ADMIN_URL)(
           "DELETE FROM public.account_links WHERE tenant_id = $1 AND user_id = $2",
           [id.TB, id.UBS],
         );
-        expect(await census()).toEqual([0, 0, 0]);
-        expect(await outcome(LEGACY_LOGINS)).toEqual({
+        await expect(census()).resolves.toEqual([0, 0, 0]);
+        await expect(outcome(LEGACY_LOGINS)).resolves.toEqual({
           code: null,
           message: "",
         });
@@ -562,10 +562,10 @@ describe.skipIf(!ADMIN_URL)(
 
     it("every surviving routine that runs SQL built from values at run time, which no scan can read, is on the pinned list with its reason and the digest of what was read, so a pinned routine that changes, such as crm_donor_text_page with its guard widened to profile_id, fails until a person reads it again (thread 4879256197), and a planted one is seen (review of T-A4, probe 3)", () =>
       inTx(db, async () => {
-        expect(await builtDynamicSql()).toEqual(
+        await expect(builtDynamicSql()).resolves.toEqual(
           [...DYNAMIC_SQL_ROUTINES.keys()].sort(),
         );
-        expect(await pinProblems(), PIN_CHANGED).toEqual([]);
+        await expect(pinProblems()).resolves.toEqual([]);
 
         for (const { digest, reason } of DYNAMIC_SQL_ROUTINES.values()) {
           expect(digest).toMatch(/^[0-9a-f]{32}$/);
@@ -587,7 +587,7 @@ describe.skipIf(!ADMIN_URL)(
             "p_column NOT IN ('name', 'type', 'status', 'profile_id')",
           ),
         );
-        expect(await pinProblems()).toEqual([crm]);
+        await expect(pinProblems()).resolves.toEqual([crm]);
         await db.query("ROLLBACK TO SAVEPOINT wp5_widened_guard");
         await db.query(`CREATE FUNCTION private.wp5_planted_built(p_tenant_id uuid, p_user_id uuid) RETURNS void
           LANGUAGE plpgsql SET search_path TO '' AS $function$
@@ -596,7 +596,7 @@ describe.skipIf(!ADMIN_URL)(
               DECLARE field_name text := 'profile_id'; BEGIN EXECUTE 'SELECT ' || quote_ident(field_name) || ' FROM public.donors LIMIT 1'; END;
             END IF;
           END $function$`);
-        expect(await builtDynamicSql()).toEqual(
+        await expect(builtDynamicSql()).resolves.toEqual(
           [
             ...DYNAMIC_SQL_ROUTINES.keys(),
             "private.wp5_planted_built(uuid, uuid)",
@@ -674,15 +674,15 @@ describe.skipIf(!ADMIN_URL)(
             );
           }
 
-          expect(await unpinned()).toEqual([]);
+          await expect(unpinned()).resolves.toEqual([]);
           await db.query(
             "ALTER TABLE public.posts DROP CONSTRAINT IF EXISTS posts_missionary_id_fkey",
           );
-          expect(await unpinned()).toEqual([]);
+          await expect(unpinned()).resolves.toEqual([]);
           await db.query(
             "CREATE TABLE private.wp5_planted_keyed (id uuid PRIMARY KEY, missionary_id uuid REFERENCES public.profiles (id))",
           );
-          expect(await unpinned()).toEqual([
+          await expect(unpinned()).resolves.toEqual([
             "private.wp5_planted_keyed.missionary_id wp5_planted_keyed_missionary_id_fkey",
           ]);
           await db.query("ROLLBACK TO SAVEPOINT wp5_removed_key");
@@ -849,7 +849,7 @@ describe.skipIf(!ADMIN_URL)(
             .map((row) => `${row.table_name} ${row.name}`)
             .sort();
 
-        expect(await reading()).toEqual([]);
+        await expect(reading()).resolves.toEqual([]);
 
         await db.query(`CREATE FUNCTION private.wp5_planted_row_read() RETURNS trigger LANGUAGE plpgsql AS $$
           BEGIN
@@ -871,7 +871,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           "CREATE TRIGGER wp5_planted_paren_new BEFORE UPDATE ON public.profiles FOR EACH ROW EXECUTE FUNCTION private.wp5_planted_paren_new()",
         );
-        expect(await reading()).toEqual([
+        await expect(reading()).resolves.toEqual([
           "donors private.wp5_planted_quoted_delete",
           "missionaries private.wp5_planted_row_read",
           "profiles private.wp5_planted_paren_new",
@@ -1071,7 +1071,7 @@ describe.skipIf(!ADMIN_URL)(
             .map((row) => `${row.account} 42703`),
         );
 
-        expect(await deleteEach()).toEqual(
+        await expect(deleteEach()).resolves.toEqual(
           deletedBefore.map((line) =>
             line === "donors planted ok" ? "donors planted 42703" : line,
           ),
@@ -1185,12 +1185,12 @@ describe.skipIf(!ADMIN_URL)(
             )
             .then((r) => r.rows[0].r as boolean);
 
-        expect(await restricted()).toBe(false);
+        await expect(restricted()).resolves.toBe(false);
         await db.query(
           "UPDATE public.parties SET security_level = 'restricted', security_level_source = 'manual', public_alias = 'Birch' WHERE id = $1",
           [id.pDAB],
         );
-        expect(await restricted()).toBe(true);
+        await expect(restricted()).resolves.toBe(true);
 
         const giver = await person(db, payments.A, {
           link: true,
@@ -1289,13 +1289,13 @@ describe.skipIf(!ADMIN_URL)(
           headers: { "x-asym-tenant": id.TA },
         };
 
-        expect(
-          await as(
+        await expect(
+          as(
             "authenticated",
             inTenant,
             `SELECT public.start_account_claim('${id.TA}') AS r`,
           ),
-        ).toEqual({
+        ).resolves.toEqual({
           rows: [{ r: { status: "received" } }],
           code: null,
           message: "",
@@ -1319,13 +1319,13 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(issued.rows[0].r).toMatchObject({ issued: true });
         await db.query("SELECT set_config('app.current_tenant_id', '', true)");
-        expect(
-          await as(
+        await expect(
+          as(
             "authenticated",
             inTenant,
             `SELECT public.redeem_account_claim('${id.TA}', '${token}') AS r`,
           ),
-        ).toEqual({
+        ).resolves.toEqual({
           rows: [{ r: { status: "linked" } }],
           code: null,
           message: "",

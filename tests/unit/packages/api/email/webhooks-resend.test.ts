@@ -450,7 +450,7 @@ describe("api/email/webhooks/resend", () => {
       const response = await POST(createWebhookRequest({ hello: "world" }));
 
       expect(response.status).toBe(200);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         accepted: true,
         held: true,
         duplicate: true,
@@ -483,7 +483,7 @@ describe("api/email/webhooks/resend", () => {
       const response = await POST(createWebhookRequest({ hello: "world" }));
 
       expect(response.status).toBe(200);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         accepted: true,
         held: true,
         messageId: null,
@@ -557,7 +557,7 @@ describe("api/email/webhooks/resend", () => {
       const response = await POST(createWebhookRequest({ hello: "world" }));
 
       expect(response.status).toBe(503);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         accepted: false,
         code: "mail_record_not_found",
         messageId: "msg_early",
@@ -667,7 +667,7 @@ describe("api/email/webhooks/resend", () => {
       const response = await POST(createWebhookRequest({ hello: "world" }));
 
       expect(response.status).toBe(503);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         code: "mail_record_not_found",
       });
       expect(warn).not.toHaveBeenCalled();
@@ -700,7 +700,7 @@ describe("api/email/webhooks/resend", () => {
         const response = await POST(createWebhookRequest({ hello: "world" }));
 
         expect(response.status).toBe(200);
-        expect(await response.json()).toEqual({
+        await expect(response.json()).resolves.toEqual({
           accepted: true,
           ignored: true,
           eventType: type,

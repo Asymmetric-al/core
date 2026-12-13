@@ -156,15 +156,15 @@ describe("Saved views settings access", () => {
     expect(
       screen.queryByRole("button", { name: "Delete Team queue" }),
     ).toBeNull();
-    expect(await menuItemsFor("My open")).toEqual([
+    await expect(menuItemsFor("My open")).resolves.toEqual([
       "Open in inbox",
       "Copy link",
     ]);
-    expect(await menuItemsFor("Emily only")).toEqual([
+    await expect(menuItemsFor("Emily only")).resolves.toEqual([
       "Open in inbox",
       "Copy link",
     ]);
-    expect(await menuItemsFor("Team queue")).toEqual([
+    await expect(menuItemsFor("Team queue")).resolves.toEqual([
       "Open in inbox",
       "Copy link",
     ]);

@@ -307,9 +307,9 @@ describe("AL-2679 WP6 rest: the sweep's own Payload process", () => {
     ).rejects.toThrow(/connection reset/);
     expect([...table.keys()]).toEqual([SITE_1]);
     failOn = null;
-    expect(await presentSites(payload as never, sites, { log: () => {} })).toBe(
-      3,
-    );
+    await expect(
+      presentSites(payload as never, sites, { log: () => {} }),
+    ).resolves.toBe(3);
     expect([...table.values()]).toEqual([
       { id: SITE_1, tenant: TENANT_A },
       { id: SITE_2, tenant: TENANT_A },

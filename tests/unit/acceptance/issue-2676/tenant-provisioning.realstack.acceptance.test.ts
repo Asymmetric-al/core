@@ -172,7 +172,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function expectTbUnchanged() {
-      expect(await rowsOf([id.TB!])).toEqual(tbBaseline);
+      await expect(rowsOf([id.TB!])).resolves.toEqual(tbBaseline);
     }
 
     async function tx(fn: () => Promise<void>) {
@@ -298,7 +298,7 @@ describe.skipIf(!ADMIN_URL)(
         code,
         message,
       ]);
-      expect(await totals()).toEqual(before);
+      await expect(totals()).resolves.toEqual(before);
     }
 
     async function homeIffBrand(tenants: string[]) {
@@ -872,8 +872,8 @@ describe.skipIf(!ADMIN_URL)(
             tenant_id: first.tenant_id,
             created: false,
           });
-          expect(await totals()).toEqual(before);
-          expect(await rowsOf([first.tenant_id])).toEqual(rowsBefore);
+          await expect(totals()).resolves.toEqual(before);
+          await expect(rowsOf([first.tenant_id])).resolves.toEqual(rowsBefore);
         }
 
         for (const other of [
@@ -933,7 +933,7 @@ describe.skipIf(!ADMIN_URL)(
           tenants.map((tenant) => ({ tenant, home: true, brand: true }));
 
         const afterProvisioning = [out.tenant_id, ...SEED].sort();
-        expect(await homeIffBrand(afterProvisioning)).toEqual(
+        await expect(homeIffBrand(afterProvisioning)).resolves.toEqual(
           both(afterProvisioning),
         );
         const homeOnly = await plant("acc2676 home without brand");
@@ -953,7 +953,9 @@ describe.skipIf(!ADMIN_URL)(
           ...SEED,
         ].sort();
 
-        expect(await homeIffBrand(afterBackfill)).toEqual(both(afterBackfill));
+        await expect(homeIffBrand(afterBackfill)).resolves.toEqual(
+          both(afterBackfill),
+        );
 
         const padded = await plant(" Padded Mission");
         const long = await plant("L".repeat(161));
@@ -970,7 +972,7 @@ describe.skipIf(!ADMIN_URL)(
             "22023",
             HELPER_BAD_NAME,
           ]);
-          expect(await homeRows(bad)).toEqual({
+          await expect(homeRows(bad)).resolves.toEqual({
             sites: null,
             homes: null,
             brands: null,
@@ -1010,7 +1012,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         for (const tenant of [padded.tenant, long.tenant, unrelated.tenant]) {
-          expect(await homeRows(tenant)).toEqual({
+          await expect(homeRows(tenant)).resolves.toEqual({
             sites: null,
             homes: null,
             brands: null,
@@ -1163,13 +1165,13 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual(secondSiteBefore);
-        expect(await homeRows(id.TA!)).toEqual(planted.full);
+        await expect(homeRows(id.TA!)).resolves.toEqual(planted.full);
         expect(planted.full.brands).toEqual(["Renamed By Command"]);
         expect(planted.full.sites![0]).toMatchObject({
           name: "TA Website",
           primary_domain: host,
         });
-        expect(await snapshot(db, SEED)).toEqual(seedBefore);
+        await expect(snapshot(db, SEED)).resolves.toEqual(seedBefore);
 
         const domains = (
           await db.query(
@@ -1203,9 +1205,9 @@ describe.skipIf(!ADMIN_URL)(
 
         const counts = await totals();
         await runBackfill();
-        expect(await totals()).toEqual(counts);
-        expect(
-          await snapshot(db, [
+        await expect(totals()).resolves.toEqual(counts);
+        await expect(
+          snapshot(db, [
             siteOnly.tenant,
             homeAndBrand.tenant,
             homeNoBrand.tenant,
@@ -1216,7 +1218,7 @@ describe.skipIf(!ADMIN_URL)(
             id.TB!,
             ...SEED,
           ]),
-        ).toEqual(everything);
+        ).resolves.toEqual(everything);
 
         const rerun = await act(
           "postgres",
@@ -1283,7 +1285,7 @@ describe.skipIf(!ADMIN_URL)(
           home_created: true,
           brand_created: true,
         });
-        expect(await homeRows(id.TA!)).toEqual({
+        await expect(homeRows(id.TA!)).resolves.toEqual({
           sites: [
             {
               id: created.site_id,
@@ -1296,15 +1298,15 @@ describe.skipIf(!ADMIN_URL)(
           brands: ["acc2675 A"],
         });
         await expectTbUnchanged();
-        expect(await rowsOf(SEED)).toEqual(seedBefore);
+        await expect(rowsOf(SEED)).resolves.toEqual(seedBefore);
         const taAfterHelper = await rowsOf([id.TA!]);
         expect(taAfterHelper["public.tenants"]).toEqual(
           taBefore["public.tenants"],
         );
         await provisioned(request());
-        expect(await rowsOf([id.TA!])).toEqual(taAfterHelper);
+        await expect(rowsOf([id.TA!])).resolves.toEqual(taAfterHelper);
         await expectTbUnchanged();
-        expect(await rowsOf(SEED)).toEqual(seedBefore);
+        await expect(rowsOf(SEED)).resolves.toEqual(seedBefore);
       }));
 
     it("test 10: provisioning and the backfill leave the seed's organizations, Sites, names and homes unchanged", () =>
@@ -1312,7 +1314,7 @@ describe.skipIf(!ADMIN_URL)(
         const before = await rowsOf(SEED);
         await provisioned(request());
         await runBackfill();
-        expect(await rowsOf(SEED)).toEqual(before);
+        await expect(rowsOf(SEED)).resolves.toEqual(before);
       }));
 
     it("test 4 (two connections): a call with another key and the same slug waits for the first and gets the slug refusal; two calls with one key and one request end as one organization, created once", async () => {
@@ -1443,7 +1445,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await call(a, first)).rows[0].r.created).toBe(true);
         await begin(b);
         const raced = start(b, sameSlug);
-        expect(await waitsOn(pidB, pidA, raced.state)).toBe("waiting");
+        await expect(waitsOn(pidB, pidA, raced.state)).resolves.toBe("waiting");
         await a.query("commit");
         const refusal = (await raced.settled).error;
         await b.query("rollback");
@@ -1451,7 +1453,7 @@ describe.skipIf(!ADMIN_URL)(
           "23505",
           SLUG_TAKEN,
         ]);
-        expect(await counts(first.slug!)).toEqual({
+        await expect(counts(first.slug!)).resolves.toEqual({
           organizations: 1,
           steps: 1,
           invitations: 1,
@@ -1477,14 +1479,16 @@ describe.skipIf(!ADMIN_URL)(
         expect(created.created).toBe(true);
         await begin(b);
         const repeated = start(b, once);
-        expect(await waitsOn(pidB, pidA, repeated.state)).toBe("waiting");
+        await expect(waitsOn(pidB, pidA, repeated.state)).resolves.toBe(
+          "waiting",
+        );
         await a.query("commit");
         const settled = await repeated.settled;
         expect(settled.error).toBeNull();
         const again = settled.rows[0]!.r;
         await b.query("commit");
         expect(again).toEqual({ tenant_id: created.tenant_id, created: false });
-        expect(await counts(once.slug!)).toEqual({
+        await expect(counts(once.slug!)).resolves.toEqual({
           organizations: 1,
           steps: 1,
           invitations: 1,

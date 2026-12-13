@@ -39,9 +39,7 @@ describe("response caching", () => {
       "/_next/data/x.json",
       "/_next/image",
     ]) {
-      expect(await header(pathname, "Cache-Control"), pathname).toBe(
-        "no-store",
-      );
+      await expect(header(pathname, "Cache-Control")).resolves.toBe("no-store");
     }
   });
 
@@ -51,18 +49,22 @@ describe("response caching", () => {
       "/_next/static/css/bbc47d5c80d08977.css",
       "/_next/static/media/8a1d8947e5852e30.p.woff2",
     ]) {
-      expect(await header(pathname, "Cache-Control"), pathname).toBeUndefined();
+      await expect(header(pathname, "Cache-Control")).resolves.toBeUndefined();
     }
   });
 
   it("keeps the security headers on every response", async () => {
     for (const pathname of ["/", "/_next/static/chunks/a.js", "/api/x"]) {
-      expect(await header(pathname, "X-Content-Type-Options")).toBe("nosniff");
-      expect(await header(pathname, "X-Frame-Options")).toBe("DENY");
-      expect(await header(pathname, "Referrer-Policy")).toBe("no-referrer");
-      expect(await header(pathname, "Content-Security-Policy")).toContain(
-        "frame-ancestors 'none'",
+      await expect(header(pathname, "X-Content-Type-Options")).resolves.toBe(
+        "nosniff",
       );
+      await expect(header(pathname, "X-Frame-Options")).resolves.toBe("DENY");
+      await expect(header(pathname, "Referrer-Policy")).resolves.toBe(
+        "no-referrer",
+      );
+      await expect(
+        header(pathname, "Content-Security-Policy"),
+      ).resolves.toContain("frame-ancestors 'none'");
     }
   });
 });

@@ -227,9 +227,9 @@ describe("support ticket intake", () => {
       target: { value: "Please resend it." },
     });
     fireEvent.submit(form);
-    expect(
-      await screen.findByRole("link", { name: "View ticket" }),
-    ).toHaveProperty("pathname", "/support/tickets/ticket-new");
+    await expect(
+      screen.findByRole("link", { name: "View ticket" }),
+    ).resolves.toHaveProperty("pathname", "/support/tickets/ticket-new");
     expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body)).toEqual({
       contactName: "Grace Hopper",
       contactEmail: "grace@example.test",
@@ -307,11 +307,13 @@ describe("support ticket intake", () => {
     const form = intake();
     await fillIntake();
     fireEvent.submit(form);
-    expect(await screen.findByText("Try again")).toBeTruthy();
+    await expect(screen.findByText("Try again")).resolves.toBeTruthy();
     expect(new FormData(form).get("contact")).toBe("contact-1");
     expect(new FormData(form).get("priority")).toBe("urgent");
     fireEvent.submit(form);
-    expect(await screen.findByText("Created ticket ticket-2")).toBeTruthy();
+    await expect(
+      screen.findByText("Created ticket ticket-2"),
+    ).resolves.toBeTruthy();
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
@@ -334,9 +336,9 @@ describe("The new ticket form reads the create's answer through its route's sche
     fetchMock: ReturnType<typeof vi.fn>,
     form: HTMLFormElement,
   ) {
-    expect(
-      await screen.findByText("The ticket may have been created"),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("The ticket may have been created"),
+    ).resolves.toBeTruthy();
     expect(screen.getByText(UNKNOWN_CREATE)).toBeTruthy();
     expect(
       screen.getByRole("link", { name: "View tickets" }).getAttribute("href"),
@@ -395,9 +397,9 @@ describe("The new ticket form reads the create's answer through its route's sche
       Response.json({ error: { code: "invalid" } }, { status: 422 }),
     );
 
-    expect(
-      await screen.findByText("Unable to create support ticket."),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("Unable to create support ticket."),
+    ).resolves.toBeTruthy();
     expect(screen.queryByText("The ticket may have been created")).toBeNull();
     expect(
       screen
@@ -446,9 +448,9 @@ describe("an unconfirmed ticket create stays held until a read of the support ti
     await fillIntake();
     fireEvent.submit(form);
 
-    expect(
-      await screen.findByText("A stored ticket matches this one: ticket-7."),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("A stored ticket matches this one: ticket-7."),
+    ).resolves.toBeTruthy();
     expect(screen.getByRole("link", { name: "View ticket" })).toHaveProperty(
       "pathname",
       "/support/tickets/ticket-7",
@@ -470,9 +472,9 @@ describe("an unconfirmed ticket create stays held until a read of the support ti
     await fillIntake();
     fireEvent.submit(form);
 
-    expect(
-      await screen.findByText("No stored ticket matches this one."),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("No stored ticket matches this one."),
+    ).resolves.toBeTruthy();
     expect(
       screen
         .getByRole("button", { name: "Create ticket" })
@@ -489,7 +491,7 @@ describe("an unconfirmed ticket create stays held until a read of the support ti
     const first = render(<NewTicketForm contacts={contacts} queues={queues} />);
     await fillIntake();
     fireEvent.submit(getForm(first.container));
-    expect(await screen.findByText(READ_FAILED_TOO)).toBeTruthy();
+    await expect(screen.findByText(READ_FAILED_TOO)).resolves.toBeTruthy();
     first.unmount();
 
     render(<NewTicketForm contacts={contacts} queues={queues} />);
@@ -501,9 +503,9 @@ describe("an unconfirmed ticket create stays held until a read of the support ti
         .hasAttribute("disabled"),
     ).toBe(true);
     await act(async () => second.answer(Response.json([])));
-    expect(
-      await screen.findByText("No stored ticket matches this one."),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("No stored ticket matches this one."),
+    ).resolves.toBeTruthy();
     expect(
       screen
         .getByRole("button", { name: "Create ticket" })

@@ -419,11 +419,9 @@ describe.skipIf(!ready)(
 
     it("a profile that says super_admin, with a staff row in A only, reads no row without a header, none under B's, and A's rows only under A's", async () => {
       for (const table of Object.keys(OWN_A)) {
-        expect(await reads("Z", {}, table), `${table}, none`).toEqual(read([]));
-        expect(await reads("Z", only("TB"), table), `${table}, B`).toEqual(
-          read([]),
-        );
-        expect(await reads("Z", only("TA"), table), `${table}, A`).toEqual(
+        await expect(reads("Z", {}, table)).resolves.toEqual(read([]));
+        await expect(reads("Z", only("TB"), table)).resolves.toEqual(read([]));
+        await expect(reads("Z", only("TA"), table)).resolves.toEqual(
           read(OWN_A[table]!),
         );
       }
@@ -437,11 +435,9 @@ describe.skipIf(!ready)(
         "support_saved_views",
         "crm_notes",
       ]) {
-        expect(await reads("O", only("TB"), table), `${table}, B`).toEqual(
-          read([]),
-        );
+        await expect(reads("O", only("TB"), table)).resolves.toEqual(read([]));
         const staff = await reads("DEV", under("DEV"), table);
-        expect(await reads("O", under("O"), table), `${table}, A`).toEqual(
+        await expect(reads("O", under("O"), table)).resolves.toEqual(
           table === "support_saved_views"
             ? read(staff.keys.filter((k) => k !== "vDev"))
             : staff,
@@ -491,15 +487,12 @@ describe.skipIf(!ready)(
 
       for (const [table, byPerson] of Object.entries(expected)) {
         for (const [who, keys] of Object.entries(byPerson)) {
-          expect(
-            await reads(who as Person, under(who as Person), table),
-            `${table}, ${who}`,
-          ).toEqual(read(keys));
+          await expect(
+            reads(who as Person, under(who as Person), table),
+          ).resolves.toEqual(read(keys));
         }
 
-        expect(await reads("DON", {}, table), `${table}, no header`).toEqual(
-          read([]),
-        );
+        await expect(reads("DON", {}, table)).resolves.toEqual(read([]));
       }
     });
 

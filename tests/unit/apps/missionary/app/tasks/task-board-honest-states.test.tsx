@@ -111,9 +111,9 @@ it.each(["List view", "Board view"])(
 
     const search = screen.getByPlaceholderText("Search tasks…");
     fireEvent.change(search, { target: { value: "unmatched search" } });
-    expect(
-      await screen.findByRole("heading", { name: "No matching tasks" }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("heading", { name: "No matching tasks" }),
+    ).resolves.toBeTruthy();
 
     const reset = screen.getByRole("button", {
       name: "Clear search and filters",
@@ -123,7 +123,7 @@ it.each(["List view", "Board view"])(
     fireEvent.click(reset);
     await waitFor(() => expect(document.activeElement).toBe(search));
     expect((search as HTMLInputElement).value).toBe("");
-    expect(await screen.findByText("Send thank-you")).toBeTruthy();
+    await expect(screen.findByText("Send thank-you")).resolves.toBeTruthy();
 
     if (view === "List view") {
       expect(
@@ -187,9 +187,9 @@ it("tells the user about deferred tasks the board does not show", async () => {
 
   await waitFor(() => expect(document.activeElement).toBe(listView));
   expect(screen.getByText("Deferred only")).toBeTruthy();
-  expect(
-    await screen.findByRole("checkbox", { name: "Mark Paused visit complete" }),
-  ).toBeTruthy();
+  await expect(
+    screen.findByRole("checkbox", { name: "Mark Paused visit complete" }),
+  ).resolves.toBeTruthy();
   expect(
     screen.queryByRole("checkbox", { name: "Mark Call partner complete" }),
   ).toBeNull();
@@ -257,9 +257,9 @@ it("shows a Due today list that matches the summary count", async () => {
       ?.textContent,
   ).toBe("1");
   showListTab("Today");
-  expect(
-    await screen.findByRole("checkbox", { name: "Mark Call today complete" }),
-  ).toBeTruthy();
+  await expect(
+    screen.findByRole("checkbox", { name: "Mark Call today complete" }),
+  ).resolves.toBeTruthy();
   expect(
     screen.queryByRole("checkbox", { name: "Mark Deferred today complete" }),
   ).toBeNull();
@@ -303,9 +303,9 @@ it("filters overdue work from its tab without a duplicate chip", async () => {
   render(<TasksPage />);
   showListTab("Overdue");
 
-  expect(
-    await screen.findByRole("checkbox", { name: "Mark Late call complete" }),
-  ).toBeTruthy();
+  await expect(
+    screen.findByRole("checkbox", { name: "Mark Late call complete" }),
+  ).resolves.toBeTruthy();
   await waitFor(() =>
     expect(
       screen.queryByRole("checkbox", { name: "Mark Someday call complete" }),
@@ -317,9 +317,9 @@ it("filters overdue work from its tab without a duplicate chip", async () => {
   fireEvent.click(
     within(screen.getByRole("tablist")).getByRole("tab", { name: "Open" }),
   );
-  expect(
-    await screen.findByRole("checkbox", { name: "Mark Someday call complete" }),
-  ).toBeTruthy();
+  await expect(
+    screen.findByRole("checkbox", { name: "Mark Someday call complete" }),
+  ).resolves.toBeTruthy();
 });
 
 // The partner chip links to the partner; its name is the partner's name, not

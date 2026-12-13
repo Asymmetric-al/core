@@ -161,7 +161,7 @@ describe.each(MODES)(
       let response = await proxy(request(mode, "/operator"));
       expect(response.status).toBe(503);
       expect(response.headers.get("cache-control")).toBe("no-store");
-      expect(await response.text()).toBe("");
+      await expect(response.text()).resolves.toBe("");
       state.config = { url: "https://example.supabase.co", key: null };
       response = await proxy(request(mode, "/operator"));
       expect(response.status).toBe(503);
@@ -221,7 +221,7 @@ describe.each(MODES)(
       state.listAnswer = { data: false, error: null };
       const response = await proxy(request(mode, "/operator"));
       expect(response.status).toBe(404);
-      expect(await response.text()).toBe("");
+      await expect(response.text()).resolves.toBe("");
       expect(response.headers.get("set-cookie")).toContain(
         "sb-test-auth-token=rotated-session",
       );
@@ -243,7 +243,7 @@ describe.each(MODES)(
         const response = await proxy(request(mode, "/operator"));
         expect(response.status).toBe(503);
         expect(response.headers.get("cache-control")).toBe("no-store");
-        expect(await response.text()).toBe("");
+        await expect(response.text()).resolves.toBe("");
         expectNoAreaHeaders(response);
       },
     );
@@ -253,7 +253,7 @@ describe.each(MODES)(
       state.rpcThrows = true;
       const response = await proxy(request(mode, "/operator"));
       expect(response.status).toBe(503);
-      expect(await response.text()).toBe("");
+      await expect(response.text()).resolves.toBe("");
     });
 
     it.each(["GET", "HEAD"])(
@@ -402,7 +402,7 @@ describe.each(MODES)(
       expect(anonRes.status).toBe(401);
       expect(anonRes.headers.get("cache-control")).toBe(PROTECTED_CACHE);
       expect(anonRes.headers.get("referrer-policy")).toBe("no-referrer");
-      expect(await anonRes.json()).toEqual({
+      await expect(anonRes.json()).resolves.toEqual({
         error: "Operator authentication is required.",
         code: "UNAUTHENTICATED",
       });

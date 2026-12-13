@@ -195,7 +195,7 @@ describe("AL-2671 lane A4b: a follower request names its donor only when the rea
 
   it("GET names the donor when the flag is true", async () => {
     fake.rows = [requestRow({ donor_named_to_worker: true })];
-    expect(await listRequests()).toEqual([
+    await expect(listRequests()).resolves.toEqual([
       {
         id: requestId,
         donor_id: donorId,
@@ -214,7 +214,7 @@ describe("AL-2671 lane A4b: a follower request names its donor only when the rea
     "GET names nobody when the flag is %s",
     async (_label, naming) => {
       fake.rows = [requestRow(naming)];
-      expect(await listRequests()).toEqual([
+      await expect(listRequests()).resolves.toEqual([
         {
           id: requestId,
           donor_id: null,
@@ -242,7 +242,7 @@ describe("AL-2671 lane A4b: a follower request names its donor only when the rea
 
   it("PATCH names the donor when the flag is true", async () => {
     fake.row = requestRow({ donor_named_to_worker: true });
-    expect(await decide()).toEqual({
+    await expect(decide()).resolves.toEqual({
       id: requestId,
       donor_id: donorId,
       status: "pending",
@@ -263,7 +263,7 @@ describe("AL-2671 lane A4b: a follower request names its donor only when the rea
     "PATCH names nobody when the flag is %s",
     async (_label, naming) => {
       fake.row = requestRow(naming);
-      expect(await decide()).toEqual({
+      await expect(decide()).resolves.toEqual({
         id: requestId,
         donor_id: null,
         status: "pending",

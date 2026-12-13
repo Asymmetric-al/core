@@ -112,7 +112,7 @@ describe("supabase-env-smoke anon campaigns probe (#2312)", () => {
   ])("passes when anon is denied (%s)", async (_name, error) => {
     supabase.anonProbe = { data: null, error };
 
-    expect(await runSmoke()).toBeUndefined();
+    await expect(runSmoke()).resolves.toBeUndefined();
     expect(errors).toEqual([]);
     expect(logs).toContain(
       "OK: database (PostgREST) — anon is denied campaigns (expected after #2312)",
@@ -125,7 +125,7 @@ describe("supabase-env-smoke anon campaigns probe (#2312)", () => {
   it("fails with the exposure message when anon gets rows back", async () => {
     supabase.anonProbe = { data: [{ id: "c1" }], error: null };
 
-    expect(await runSmoke()).toBe(1);
+    await expect(runSmoke()).resolves.toBe(1);
     expect(errors).toEqual([
       "FAIL: anon can read campaigns: public exposure (1 row(s))",
     ]);
@@ -138,7 +138,7 @@ describe("supabase-env-smoke anon campaigns probe (#2312)", () => {
       error: { message: "JWT expired", code: "PGRST301" },
     };
 
-    expect(await runSmoke()).toBe(1);
+    await expect(runSmoke()).resolves.toBe(1);
     expect(errors).toHaveLength(1);
     expect(errors[0]).toMatch(
       /^FAIL: PostgREST anon query failed: JWT expired/,
@@ -148,7 +148,7 @@ describe("supabase-env-smoke anon campaigns probe (#2312)", () => {
   it("fails when anon can still query campaigns and gets an empty set", async () => {
     supabase.anonProbe = { data: [], error: null };
 
-    expect(await runSmoke()).toBe(1);
+    await expect(runSmoke()).resolves.toBe(1);
     expect(errors).toHaveLength(1);
     expect(errors[0]).toMatch(/^FAIL: anon can query campaigns \(0 rows\)/);
   });
@@ -157,7 +157,7 @@ describe("supabase-env-smoke anon campaigns probe (#2312)", () => {
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", SERVICE_KEY);
     supabase.anonProbe = { data: [{ id: "c1" }], error: null };
 
-    expect(await runSmoke()).toBeUndefined();
+    await expect(runSmoke()).resolves.toBeUndefined();
     expect(errors).toEqual([]);
     expect(logs).toContain("OK: database (PostgREST) — campaigns head count=3");
     const admin = supabase.clients.find((c) => c.key === SERVICE_KEY);

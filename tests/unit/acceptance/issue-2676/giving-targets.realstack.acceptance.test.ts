@@ -292,7 +292,7 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
           },
         ];
 
-        expect(await locks()).toEqual(expected);
+        await expect(locks()).resolves.toEqual(expected);
         await db.query(
           `delete from public.giving_target_entity_locks where tenant_id=$1`,
           [tenant],
@@ -304,11 +304,11 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
           ) ?? [];
 
         await db.query(backfill.join("\n"));
-        expect(await locks()).toEqual(expected);
+        await expect(locks()).resolves.toEqual(expected);
         await db.query(`delete from public.${source} where id=$1`, [
           inserted.rows[0].id,
         ]);
-        expect(await locks()).toEqual(expected);
+        await expect(locks()).resolves.toEqual(expected);
       } finally {
         await db.query("rollback");
       }

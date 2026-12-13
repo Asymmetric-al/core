@@ -362,8 +362,11 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       });
 
       expect(outcome.code).toBe("42501");
-      expect(await rolesOf("secondAdminA")).toEqual(["admin", "donor"]);
-      expect(await roleChangeAudits("secondAdminA")).toEqual([]);
+      await expect(rolesOf("secondAdminA")).resolves.toEqual([
+        "admin",
+        "donor",
+      ]);
+      await expect(roleChangeAudits("secondAdminA")).resolves.toEqual([]);
     }));
 
   it("refuses a staff caller promoting themselves to a platform role", () =>
@@ -375,7 +378,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       );
 
       expect(outcome.code).toBe("42501");
-      expect(await rolesOf("staffA")).toEqual(["donor", "staff"]);
+      await expect(rolesOf("staffA")).resolves.toEqual(["donor", "staff"]);
     }));
 
   it("refuses an admin of another tenant", () =>
@@ -390,7 +393,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
         "42501",
         "tenant_guard: the caller has no live assignment in this tenant",
       ]);
-      expect(await rolesOf("staffA")).toEqual(["donor", "staff"]);
+      await expect(rolesOf("staffA")).resolves.toEqual(["donor", "staff"]);
     }));
 
   it("refuses a caller with no identity", () =>
@@ -406,7 +409,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
         "42501",
         "tenant_guard: a human command needs a signed-in caller",
       ]);
-      expect(await rolesOf("staffA")).toEqual(["donor", "staff"]);
+      await expect(rolesOf("staffA")).resolves.toEqual(["donor", "staff"]);
     }));
 
   it("refuses an admin changing their own role", () =>
@@ -429,7 +432,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
         expect([outcome.code, outcome.message]).toEqual(["42501", SELF]);
       }
 
-      expect(await rolesOf("adminA")).toEqual(["admin", "donor"]);
+      await expect(rolesOf("adminA")).resolves.toEqual(["admin", "donor"]);
     }));
 
   it.each(["super_admin", "finance", "delivery", ""])(
@@ -443,8 +446,8 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
         );
 
         expect(outcome.code).toBe("42501");
-        expect(await rolesOf("staffA")).toEqual(["donor", "staff"]);
-        expect(await roleChangeAudits("staffA")).toEqual([]);
+        await expect(rolesOf("staffA")).resolves.toEqual(["donor", "staff"]);
+        await expect(roleChangeAudits("staffA")).resolves.toEqual([]);
       }),
   );
 
@@ -458,9 +461,9 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       });
 
       expect([outcome.code, outcome.message]).toEqual(["42501", PROTECTED]);
-      expect(await rolesOf("operatorA")).toEqual(["donor", "staff"]);
-      expect(await profileRoleOf("operatorA")).toBe("super_admin");
-      expect(await roleChangeAudits("operatorA")).toEqual([]);
+      await expect(rolesOf("operatorA")).resolves.toEqual(["donor", "staff"]);
+      await expect(profileRoleOf("operatorA")).resolves.toBe("super_admin");
+      await expect(roleChangeAudits("operatorA")).resolves.toEqual([]);
     }));
 
   it("reports a member of another tenant as not found", () =>
@@ -472,7 +475,10 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       );
 
       expect(outcome.code).toBe("P0002");
-      expect(await rolesOf("adminB", tenantB)).toEqual(["admin", "donor"]);
+      await expect(rolesOf("adminB", tenantB)).resolves.toEqual([
+        "admin",
+        "donor",
+      ]);
     }));
 
   it.each(["staff", "admin"])(
@@ -496,8 +502,10 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
           is_tenant_admin: m.admin,
         });
         // The staff row became the role; the donor row stays.
-        expect(await rolesOf("staffA")).toEqual([role, "donor"].sort());
-        expect(await roleChangeAudits("staffA")).toEqual([
+        await expect(rolesOf("staffA")).resolves.toEqual(
+          [role, "donor"].sort(),
+        );
+        await expect(roleChangeAudits("staffA")).resolves.toEqual([
           {
             tenant_id: tenantA,
             user_id: people.adminA,
@@ -507,7 +515,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
           },
         ]);
         // The profile role is display data now; the command never writes it.
-        expect(await profileRoleOf("staffA")).toBe("staff");
+        await expect(profileRoleOf("staffA")).resolves.toBe("staff");
       }),
   );
 
@@ -537,8 +545,8 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
           "42501",
           CLASS_CHANGE,
         ]);
-        expect(await rolesOf(target)).toEqual(before);
-        expect(await roleChangeAudits(target)).toEqual([]);
+        await expect(rolesOf(target)).resolves.toEqual(before);
+        await expect(roleChangeAudits(target)).resolves.toEqual([]);
       }),
   );
 
@@ -562,9 +570,11 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
           });
 
           expect(outcome.code, outcome.message ?? "").toBeNull();
-          expect(await rolesOf(target)).toEqual(["donor", role].sort());
-          expect(await membershipsIn(target, tenantB)).toEqual(before);
-          expect(await roleChangeAudits(target)).toEqual([
+          await expect(rolesOf(target)).resolves.toEqual(
+            ["donor", role].sort(),
+          );
+          await expect(membershipsIn(target, tenantB)).resolves.toEqual(before);
+          await expect(roleChangeAudits(target)).resolves.toEqual([
             {
               tenant_id: tenantA,
               user_id: people.adminA,
@@ -607,7 +617,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
           expect(liveStaff.rows).toEqual([
             { staff_role: m.staff, is_tenant_admin: m.admin },
           ]);
-          expect(await roleChangeAudits("staffA")).toEqual([
+          await expect(roleChangeAudits("staffA")).resolves.toEqual([
             {
               tenant_id: tenantA,
               user_id: people.adminA,
@@ -631,8 +641,8 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
         });
 
         expect(outcome.code, outcome.message ?? "").toBeNull();
-        expect(await rolesOf("staffA")).toEqual(["admin", "donor"]);
-        expect(await roleChangeAudits("staffA")).toEqual([
+        await expect(rolesOf("staffA")).resolves.toEqual(["admin", "donor"]);
+        await expect(roleChangeAudits("staffA")).resolves.toEqual([
           {
             tenant_id: tenantA,
             user_id: people.adminA,
@@ -658,9 +668,12 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       });
 
       expect(outcome.code, outcome.message ?? "").toBeNull();
-      expect(await rolesOf("adminB", tenantB)).toEqual(["admin", "donor"]);
-      expect(await rolesOf("adminB")).toEqual(["admin"]);
-      expect(await roleChangeAudits("adminB")).toEqual([
+      await expect(rolesOf("adminB", tenantB)).resolves.toEqual([
+        "admin",
+        "donor",
+      ]);
+      await expect(rolesOf("adminB")).resolves.toEqual(["admin"]);
+      await expect(roleChangeAudits("adminB")).resolves.toEqual([
         {
           tenant_id: tenantA,
           user_id: people.adminA,
@@ -681,7 +694,10 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       });
 
       expect(outcome.code, outcome.message ?? "").toBeNull();
-      expect(await rolesOf("secondAdminA")).toEqual(["donor", "staff"]);
+      await expect(rolesOf("secondAdminA")).resolves.toEqual([
+        "donor",
+        "staff",
+      ]);
     }));
 
   it("refuses a caller whose profile role is admin but whose staff row has no flag (WP2a)", () =>
@@ -694,8 +710,8 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       });
 
       expect(outcome.code).toBe("42501");
-      expect(await rolesOf("staffA")).toEqual(["donor", "staff"]);
-      expect(await roleChangeAudits("staffA")).toEqual([]);
+      await expect(rolesOf("staffA")).resolves.toEqual(["donor", "staff"]);
+      await expect(roleChangeAudits("staffA")).resolves.toEqual([]);
     }));
 
   it("admits a flagged staff row whatever the caller's profile role says (WP2a)", () =>
@@ -708,8 +724,8 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       });
 
       expect(outcome.code, outcome.message ?? "").toBeNull();
-      expect(await rolesOf("staffA")).toEqual(["donor", "staff"]);
-      expect(await roleChangeAudits("staffA")).toEqual([
+      await expect(rolesOf("staffA")).resolves.toEqual(["donor", "staff"]);
+      await expect(roleChangeAudits("staffA")).resolves.toEqual([
         {
           tenant_id: tenantA,
           user_id: people.flaggedDonorProfileA,
@@ -735,7 +751,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       });
 
       expect(outcome.code).toBe("42501");
-      expect(await rolesOf("staffA")).toEqual(["donor", "staff"]);
+      await expect(rolesOf("staffA")).resolves.toEqual(["donor", "staff"]);
     }));
 
   it("finds the target by membership when its profile's tenant column names another organization (WP2a)", () =>
@@ -753,7 +769,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       });
 
       expect(outcome.code, outcome.message ?? "").toBeNull();
-      expect(await rolesOf("staffA")).toEqual(["admin", "donor"]);
+      await expect(rolesOf("staffA")).resolves.toEqual(["admin", "donor"]);
     }));
 
   it("is gone, and its commands are executed by signed-in users only, with a fixed search path", async () => {

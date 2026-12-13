@@ -619,9 +619,9 @@ describe("native-held conflict reservations", () => {
 
       const { archon } = reservationStore(holder);
 
-      expect(
-        await releaseInactiveReservations(archon, { issues: [12] }),
-      ).toEqual({ noop: true, released: [] });
+      await expect(
+        releaseInactiveReservations(archon, { issues: [12] }),
+      ).resolves.toEqual({ noop: true, released: [] });
       expect(archon.put).not.toHaveBeenCalled();
     },
   );

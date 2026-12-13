@@ -360,7 +360,7 @@ describe.skipIf(!ADMIN_URL)(
         const intake = await guardIntake(db, fx.A);
         const fake = createStripeProviderFake({ afterWindow: "forget" });
         fake.script(loseAfterActing());
-        expect(await work(intake, fake)).toMatchObject({
+        await expect(work(intake, fake)).resolves.toMatchObject({
           sent: true,
           attempt: 1,
           answer: { result: "unknown", errorCode: "stripe_connection_lost" },
@@ -379,7 +379,7 @@ describe.skipIf(!ADMIN_URL)(
         expect([row.status, row.outcome_unknown, row.lease_expires_at]).toEqual(
           ["parked", true, null],
         );
-        expect(await casesOf(db, intake.operationId)).toEqual([
+        await expect(casesOf(db, intake.operationId)).resolves.toEqual([
           {
             id: caseId,
             kind: "outcome_unknown",
@@ -387,14 +387,16 @@ describe.skipIf(!ADMIN_URL)(
             resolved_at: null,
           },
         ]);
-        expect(await tasksOf(db, fx.A.tenant)).toEqual([PARKED_LINK(caseId)]);
+        await expect(tasksOf(db, fx.A.tenant)).resolves.toEqual([
+          PARKED_LINK(caseId),
+        ]);
         const audit = await auditOf(db, intake.operationId);
         expect(audit.map((a) => a.action)).toEqual(["provider_request_parked"]);
         expect(audit[0]?.details).toMatchObject({ reason: "window_passed" });
-        expect(await intakeRef(intake.donationId)).toBeNull();
-        expect(await tasksOf(db, fx.B.tenant)).toEqual([]);
-        expect(await tasksIn(fx)).toEqual({ A: 1, B: 0 });
-        expect(await casesInTenant(fx.B.tenant)).toBe(0);
+        await expect(intakeRef(intake.donationId)).resolves.toBeNull();
+        await expect(tasksOf(db, fx.B.tenant)).resolves.toEqual([]);
+        await expect(tasksIn(fx)).resolves.toEqual({ A: 1, B: 0 });
+        await expect(casesInTenant(fx.B.tenant)).resolves.toBe(0);
         expect(fake.requests()).toHaveLength(1);
         expect(fake.objects()).toHaveLength(1);
       }));
@@ -405,7 +407,7 @@ describe.skipIf(!ADMIN_URL)(
         const intake = await guardIntake(db, fx.A);
         const fake = createStripeProviderFake();
         fake.script(loseAfterActing());
-        expect(await work(intake, fake)).toMatchObject({
+        await expect(work(intake, fake)).resolves.toMatchObject({
           answer: { result: "unknown" },
           report: { data: { outcome: "retry_scheduled" } },
         });
@@ -437,7 +439,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         expect(fake.objects()).toHaveLength(1);
         expect((await rowOf(db, intake.operationId)).status).toBe("linked");
-        expect(await intakeRef(intake.donationId)).toBe(object);
+        await expect(intakeRef(intake.donationId)).resolves.toBe(object);
       }));
 
     it("C3 (plan :1135): a killed worker: run 1 creates the object and its report is held; after the lease expires run 2 claims attempt 2 with the outcome unknown, gets the replay and links; run 1's report, released after, is 55000 stale_attempt, and run 1 stops and logs the object", () =>
@@ -630,11 +632,11 @@ describe.skipIf(!ADMIN_URL)(
           row.provider_object_id,
           row.outcome_unknown,
         ]).toEqual(["sending", 1, null, false]);
-        expect(await intakeRef(intake.donationId)).toBeNull();
-        expect(await casesOf(db, intake.operationId)).toEqual([]);
-        expect(await tasksOf(db, fx.A.tenant)).toEqual([]);
-        expect(await tasksIn(fx)).toEqual({ A: 0, B: 0 });
-        expect(await work(intake, fake)).toMatchObject({
+        await expect(intakeRef(intake.donationId)).resolves.toBeNull();
+        await expect(casesOf(db, intake.operationId)).resolves.toEqual([]);
+        await expect(tasksOf(db, fx.A.tenant)).resolves.toEqual([]);
+        await expect(tasksIn(fx)).resolves.toEqual({ A: 0, B: 0 });
+        await expect(work(intake, fake)).resolves.toMatchObject({
           sent: true,
           attempt: 2,
           answer: { result: "succeeded", providerObjectId: object },
@@ -650,7 +652,7 @@ describe.skipIf(!ADMIN_URL)(
         const intake = await guardIntake(db, fx.A);
         const fake = createStripeProviderFake();
         fake.script(rateLimited(), loseAfterActing());
-        expect(await work(intake, fake)).toMatchObject({
+        await expect(work(intake, fake)).resolves.toMatchObject({
           answer: { result: "not_performed", errorCode: "stripe_rate_limited" },
           report: { data: { outcome: "retry_scheduled" } },
         });
@@ -672,9 +674,11 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           (await casesOf(db, intake.operationId)).map((c) => c.id),
         ).toEqual([caseId]);
-        expect(await tasksOf(db, fx.A.tenant)).toEqual([PARKED_LINK(caseId)]);
-        expect(await tasksIn(fx)).toEqual({ A: 1, B: 0 });
-        expect(await work(intake, fake)).toMatchObject({
+        await expect(tasksOf(db, fx.A.tenant)).resolves.toEqual([
+          PARKED_LINK(caseId),
+        ]);
+        await expect(tasksIn(fx)).resolves.toEqual({ A: 1, B: 0 });
+        await expect(work(intake, fake)).resolves.toMatchObject({
           sent: false,
           claim: { data: { outcome: "parked" } },
         });
@@ -687,7 +691,7 @@ describe.skipIf(!ADMIN_URL)(
         const intake = await guardIntake(db, fx.A);
         const fake = createStripeProviderFake();
         fake.script(refuse());
-        expect(await work(intake, fake)).toMatchObject({
+        await expect(work(intake, fake)).resolves.toMatchObject({
           answer: { result: "refused", errorCode: "stripe_card_error" },
           report: { error: null, data: { outcome: "refused" } },
         });
@@ -697,9 +701,9 @@ describe.skipIf(!ADMIN_URL)(
           false,
           "stripe_card_error",
         ]);
-        expect(await casesOf(db, intake.operationId)).toEqual([]);
-        expect(await tasksOf(db, fx.A.tenant)).toEqual([]);
-        expect(await tasksIn(fx)).toEqual({ A: 0, B: 0 });
+        await expect(casesOf(db, intake.operationId)).resolves.toEqual([]);
+        await expect(tasksOf(db, fx.A.tenant)).resolves.toEqual([]);
+        await expect(tasksIn(fx)).resolves.toEqual({ A: 0, B: 0 });
       }));
 
     it("C7: rate-limited up to max_attempts (made due between runs) ends dead_letter with one task and one link, and no case", () =>
@@ -721,11 +725,11 @@ describe.skipIf(!ADMIN_URL)(
           { outcome: "retry_scheduled" },
           { outcome: "dead_letter", attempt: 3 },
         ]);
-        expect(await tasksOf(db, fx.A.tenant)).toEqual([
+        await expect(tasksOf(db, fx.A.tenant)).resolves.toEqual([
           DEAD_LETTER_LINK(intake.operationId),
         ]);
-        expect(await tasksIn(fx)).toEqual({ A: 1, B: 0 });
-        expect(await casesOf(db, intake.operationId)).toEqual([]);
+        await expect(tasksIn(fx)).resolves.toEqual({ A: 1, B: 0 });
+        await expect(casesOf(db, intake.operationId)).resolves.toEqual([]);
         expect(fake.requests()).toHaveLength(3);
       }));
 
@@ -775,7 +779,7 @@ describe.skipIf(!ADMIN_URL)(
           "unreachable twice: unknown stripe_unreachable retry_scheduled; unknown stripe_unreachable parked; parked unknown=true cases=1",
           "invalid twice: unknown stripe_invalid_request retry_scheduled; unknown stripe_invalid_request parked; parked unknown=true cases=1",
         ]);
-        expect(await tasksIn(fx)).toEqual({ A: 3, B: 0 });
+        await expect(tasksIn(fx)).resolves.toEqual({ A: 3, B: 0 });
         expect(
           (await tasksOf(db, fx.A.tenant)).map((t) => t.relationship),
         ).toEqual([
@@ -791,7 +795,7 @@ describe.skipIf(!ADMIN_URL)(
         const intake = await guardIntake(db, fx.A);
         const fake = createStripeProviderFake();
         fake.script(rateLimited());
-        expect(await work(intake, fake)).toMatchObject({
+        await expect(work(intake, fake)).resolves.toMatchObject({
           report: { data: { outcome: "retry_scheduled" } },
         });
         await makeDue(db, intake.operationId);
@@ -801,17 +805,17 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.binding],
         );
         const before = await rowOf(db, intake.operationId);
-        expect(await work(intake, fake)).toMatchObject({
+        await expect(work(intake, fake)).resolves.toMatchObject({
           sent: false,
           claim: {
             error: null,
             data: { outcome: "binding_inactive", binding_status: "restricted" },
           },
         });
-        expect(await rowOf(db, intake.operationId)).toEqual(before);
-        expect(await casesOf(db, intake.operationId)).toEqual([]);
-        expect(await tasksOf(db, fx.A.tenant)).toEqual([]);
-        expect(await tasksIn(fx)).toEqual({ A: 0, B: 0 });
+        await expect(rowOf(db, intake.operationId)).resolves.toEqual(before);
+        await expect(casesOf(db, intake.operationId)).resolves.toEqual([]);
+        await expect(tasksOf(db, fx.A.tenant)).resolves.toEqual([]);
+        await expect(tasksIn(fx)).resolves.toEqual({ A: 0, B: 0 });
         expect(fake.calls()).toBe(1);
       }));
 
@@ -970,7 +974,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
         expect(r.ok, refusal(r)).toBe(true);
-        expect(await casesOf(db, intake.operationId)).toHaveLength(1);
+        await expect(casesOf(db, intake.operationId)).resolves.toHaveLength(1);
       }));
 
     const grantsRow = async () =>
@@ -1006,7 +1010,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           Object.values((await db.query(COMMITTED_CHECK)).rows[0] ?? {}),
         ).toEqual([true]);
-        expect(await grantsRow()).toEqual({
+        await expect(grantsRow()).resolves.toEqual({
           grants: "tenant_guard:SELECT",
           column_grants: 10,
           guard_update:

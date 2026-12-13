@@ -266,7 +266,7 @@ describe.skipIf(!ADMIN_URL)(
             .map((s) => [s.subjectId, s.state]),
         ).toEqual([[legacy.outbox_id, "dead_letter"]]);
         expect(summaries.filter((s) => ids.has(s.subjectId))).toEqual([]);
-        expect(await snapshot()).toEqual(before);
+        await expect(snapshot()).resolves.toEqual(before);
 
         const target = requests.find((r) => r.side === fx.A)!;
         await role(db, "service_role");
@@ -288,7 +288,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(refused.ok).toBe(false);
         expect(refused.code).toBe("42883");
-        expect(await counts()).toEqual(beforeCounts);
+        await expect(counts()).resolves.toEqual(beforeCounts);
 
         const stored = (
           await db.query(
@@ -601,7 +601,7 @@ describe.skipIf(!ADMIN_URL)(
         const intake = await guardIntake(db, fx.A, { maxAttempts: 1 });
         await claim(db, intake.operationId);
         await expireLease(db, intake.operationId);
-        expect(await claim(db, intake.operationId)).toMatchObject({
+        await expect(claim(db, intake.operationId)).resolves.toMatchObject({
           outcome: "parked",
         });
         await enterAs(db, "tenant_guard", fx.B.tenant);

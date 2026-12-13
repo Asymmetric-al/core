@@ -392,7 +392,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(acceptRevoked.status).toBe(403);
-      expect(await acceptRevoked.json()).toMatchObject({
+      await expect(acceptRevoked.json()).resolves.toMatchObject({
         code: "42501",
         message: GENERIC_REFUSAL,
       });
@@ -441,7 +441,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
 
         expect(wrongTenantNoAssignment.status).toBe(403);
-        expect(await wrongTenantNoAssignment.json()).toMatchObject({
+        await expect(wrongTenantNoAssignment.json()).resolves.toMatchObject({
           code: "42501",
           message:
             "tenant_guard: request tenant scope is required and must match command tenant",
@@ -455,7 +455,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
 
         expect(wrongTenantWithBAssignment.status).toBe(403);
-        expect(await wrongTenantWithBAssignment.json()).toMatchObject({
+        await expect(wrongTenantWithBAssignment.json()).resolves.toMatchObject({
           code: "42501",
           message:
             "tenant_guard: request tenant scope is required and must match command tenant",
@@ -469,7 +469,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
 
         expect(noHeaders.status).toBe(403);
-        expect(await noHeaders.json()).toMatchObject({
+        await expect(noHeaders.json()).resolves.toMatchObject({
           code: "42501",
           message:
             "tenant_guard: request tenant scope is required and must match command tenant",
@@ -712,10 +712,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             );
 
             expect(res.status, `${call.rpc} ${variant.label}`).toBe(403);
-            expect(
-              await res.json(),
-              `${call.rpc} ${variant.label}`,
-            ).toMatchObject({
+            await expect(res.json()).resolves.toMatchObject({
               code: "42501",
               message: call.message,
             });
@@ -727,7 +724,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           });
 
           expect(bad.status, `${call.rpc} malformed`).toBe(400);
-          expect(await bad.json(), `${call.rpc} malformed`).toMatchObject({
+          await expect(bad.json()).resolves.toMatchObject({
             code: "22P02",
             message: "authz: the tenant header is not a UUID",
           });
@@ -905,7 +902,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(softAccept.status).toBe(403);
-      expect(await softAccept.json()).toMatchObject({
+      await expect(softAccept.json()).resolves.toMatchObject({
         code: "42501",
         message: GENERIC_REFUSAL,
       });
@@ -962,7 +959,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(accepted.status).toBe(200);
-      expect(await accepted.json()).toMatchObject({
+      await expect(accepted.json()).resolves.toMatchObject({
         tenant_id: tenantId,
         user_id: donorInviteeId,
         role: "staff",
@@ -1097,7 +1094,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(selfDemote.status).toBe(200);
-      expect(await selfDemote.json()).toMatchObject({
+      await expect(selfDemote.json()).resolves.toMatchObject({
         changed: true,
         is_tenant_admin: false,
       });

@@ -108,7 +108,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(r.ok).toBe(true);
-        expect(await lines(gift.id as string)).toEqual([
+        await expect(lines(gift.id as string)).resolves.toEqual([
           {
             line_number: 1,
             fund_id: fx.A.fund,
@@ -178,7 +178,7 @@ describe.skipIf(!ADMIN_URL)(
               ]);
             }
 
-            expect(await lines(gift.id as string)).toEqual(before);
+            await expect(lines(gift.id as string)).resolves.toEqual(before);
           }),
       );
     }
@@ -235,7 +235,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await replace([fx.A.tenant, giftId, split], 3)).code).toBe(
           "42883",
         );
-        expect(await lines(giftId)).toEqual(
+        await expect(lines(giftId)).resolves.toEqual(
           [
             {
               line_number: null,

@@ -145,13 +145,13 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
       type: "image/jpeg",
     });
 
-    expect(await uploadMediaFile(big, details)).toMatchObject({
+    await expect(uploadMediaFile(big, details)).resolves.toMatchObject({
       ok: false,
       stage: "start",
       message: expect.stringMatching(/15 MB/),
     });
     const gif = new File([new Uint8Array([1])], "x.gif", { type: "image/gif" });
-    expect(await uploadMediaFile(gif, details)).toMatchObject({
+    await expect(uploadMediaFile(gif, details)).resolves.toMatchObject({
       ok: false,
       stage: "start",
       message: expect.stringMatching(/JPEG, PNG or WebP/),
@@ -163,7 +163,7 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
   it("stops when Storage refuses the bytes", async () => {
     happyPath();
     documentFetch.mockResolvedValueOnce(new Response(null, { status: 400 }));
-    expect(await uploadMediaFile(photo(), details)).toMatchObject({
+    await expect(uploadMediaFile(photo(), details)).resolves.toMatchObject({
       ok: false,
       stage: "upload",
     });
@@ -179,7 +179,7 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
         ? json(201, { assetId: ASSET, signedUrl: SIGNED, token: "tok" })
         : json(422, { error: "Image exceeds 25 megapixel limit" }),
     );
-    expect(await uploadMediaFile(photo(), details)).toEqual({
+    await expect(uploadMediaFile(photo(), details)).resolves.toEqual({
       ok: false,
       stage: "finalize",
       assetId: ASSET,
@@ -197,7 +197,7 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
         ? new Response(null, { status: 200 })
         : json(500, { errors: [{ message: "Something went wrong." }] }),
     );
-    expect(await uploadMediaFile(photo(), details)).toMatchObject({
+    await expect(uploadMediaFile(photo(), details)).resolves.toMatchObject({
       ok: false,
       stage: "register",
       assetId: ASSET,
@@ -242,13 +242,13 @@ describe("the media library's delete (WP6 rest, pull request 2, invariant 4)", (
 
   it("stops, removing nothing, when the file's delete is refused, and says so when the record's removal fails", async () => {
     own.fetch.mockResolvedValueOnce(json(403, { error: "Forbidden" }));
-    expect(await deleteMediaFile(ASSET)).toMatchObject({ ok: false });
+    await expect(deleteMediaFile(ASSET)).resolves.toMatchObject({ ok: false });
     expect(documentFetch).not.toHaveBeenCalled();
     own.fetch.mockResolvedValueOnce(json(200, { assetId: ASSET }));
     documentFetch.mockResolvedValueOnce(
       json(409, { error: "Delete the stored file first." }),
     );
-    expect(await deleteMediaFile(ASSET)).toEqual({
+    await expect(deleteMediaFile(ASSET)).resolves.toEqual({
       ok: false,
       message: "Delete the stored file first.",
     });
@@ -366,7 +366,7 @@ describe("nothing the registration will refuse is uploaded first (fix round F8)"
     ["blank alt text", { ...details, alt: "   " }],
   ])("refuses %s over the limit before any call", async (_label, given) => {
     happyPath();
-    expect(await uploadMediaFile(photo(), given)).toMatchObject({
+    await expect(uploadMediaFile(photo(), given)).resolves.toMatchObject({
       ok: false,
       stage: "start",
     });
@@ -401,7 +401,7 @@ describe("the adapter parses what it receives at its one boundary (WP7 item zero
     "refuses a start answer with %s before any byte is sent",
     async (_label, answer) => {
       own.fetch.mockResolvedValueOnce(json(201, answer));
-      expect(await uploadMediaFile(photo(), details)).toMatchObject({
+      await expect(uploadMediaFile(photo(), details)).resolves.toMatchObject({
         ok: false,
         stage: "start",
       });
@@ -411,7 +411,7 @@ describe("the adapter parses what it receives at its one boundary (WP7 item zero
 
   it("refuses a registration answer that names another id, keeping the asset for Try again", async () => {
     documentFetch.mockResolvedValueOnce(json(200, { id: "not-a-uuid" }));
-    expect(await registerUploadedMedia(ASSET, details)).toMatchObject({
+    await expect(registerUploadedMedia(ASSET, details)).resolves.toMatchObject({
       ok: false,
       stage: "register",
       assetId: ASSET,

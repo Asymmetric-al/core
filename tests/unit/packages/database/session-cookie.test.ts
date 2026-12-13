@@ -583,11 +583,11 @@ describe("AL-2671 N6 PR 1 fix round 1, R3: the tab signal is tied to the session
     );
 
     expect(written?.value).toMatch(/^[A-Za-z0-9_-]{22}$/);
-    expect(await readSessionSignal()).toBe(written?.value);
+    await expect(readSessionSignal()).resolves.toBe(written?.value);
   });
 
   it("the server reads no signal for a request with no session", async () => {
-    expect(await readSessionSignal()).toBeNull();
+    await expect(readSessionSignal()).resolves.toBeNull();
   });
 });
 

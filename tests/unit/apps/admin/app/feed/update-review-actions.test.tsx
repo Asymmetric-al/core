@@ -14,7 +14,7 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
   it("lists the updates waiting for review and approves one with the version it shows, then reloads the queue (fix round S4)", async () => {
     const { fetcher, sent } = stubServer();
     mount();
-    expect(await screen.findByText("Waiting update")).toBeTruthy();
+    await expect(screen.findByText("Waiting update")).resolves.toBeTruthy();
     expect(
       fetcher.mock.calls.some(([url]) =>
         url.includes("reviewState=submitted&status=published"),
@@ -199,9 +199,9 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
       expect((await within(dialog).findByRole("alert")).textContent).toContain(
         "The update changed since it was read",
       );
-      expect(
-        await within(dialog).findByText("Waiting update, revised again"),
-      ).toBeTruthy();
+      await expect(
+        within(dialog).findByText("Waiting update, revised again"),
+      ).resolves.toBeTruthy();
       await sendLast([2, 3, 4]);
     });
 
@@ -217,7 +217,7 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
       await authorEdits("Waiting update, revised", 3);
       expect(within(dialog).queryByText(CHANGED)).toBeNull();
       await send([2, 2]);
-      expect(await within(dialog).findByText(CHANGED)).toBeTruthy();
+      await expect(within(dialog).findByText(CHANGED)).resolves.toBeTruthy();
       expect(within(dialog).getByText("Waiting update, revised")).toBeTruthy();
       await sendLast([2, 2, 3]);
     });
@@ -444,9 +444,9 @@ describe("the publication policy of a missionary path (AL-2680, WP7 pull request
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Save policy" }),
     );
-    expect(
-      await screen.findByText("Lee’s updates wait for review"),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("Lee’s updates wait for review"),
+    ).resolves.toBeTruthy();
   });
 
   it("offers no policy control to staff without that permission", async () => {

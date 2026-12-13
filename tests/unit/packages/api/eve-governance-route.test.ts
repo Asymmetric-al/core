@@ -239,7 +239,7 @@ describe("Eve governance admin route", () => {
     });
     expect(getAdminClientMock).not.toHaveBeenCalled();
     expect(traceEveAuditEventMock).not.toHaveBeenCalled();
-    expect(await response.json()).toEqual(
+    await expect(response.json()).resolves.toEqual(
       expect.objectContaining({
         auditHistory: [],
         system: expect.objectContaining({ releaseEnabled: false }),
@@ -515,7 +515,7 @@ describe("Eve governance admin route", () => {
         }),
       }),
     );
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       auditEvent: {},
       requestId: expect.any(String),
     });
@@ -583,7 +583,7 @@ describe("Eve governance admin route", () => {
         identity: { verified: true, tenantId: "tenant_1" },
       }),
     );
-    expect(await response.json()).toEqual(
+    await expect(response.json()).resolves.toEqual(
       expect.objectContaining({
         mutation: expect.objectContaining({
           switchKey: "github_actions",

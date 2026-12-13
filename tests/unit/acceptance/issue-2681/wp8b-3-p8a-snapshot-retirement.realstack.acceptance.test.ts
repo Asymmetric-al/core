@@ -263,27 +263,27 @@ describe("AL-2681 WP8b-3 P8a: retired snapshot route and live TS surface", () =>
 
     try {
       const send = await adminRouter();
-      expect(
-        await send(
+      await expect(
+        send(
           `${origin}/api/admin/contribution-operations/receipt-snapshots/${randomUUID()}/pdf`,
           cookie,
         ),
-      ).toEqual({ status: 404 });
+      ).resolves.toEqual({ status: 404 });
       expect(signIn.calls).toEqual(["getUser", "check_staff_session"]);
-      expect(
-        await send(
+      await expect(
+        send(
           `${origin}/api/admin/contributions/${randomUUID()}/receipt-file/pdf`,
           cookie,
         ),
-      ).toEqual({
+      ).resolves.toEqual({
         handler: "/api/admin/contributions/[contributionId]/receipt-file/pdf",
       });
-      expect(
-        await send(
+      await expect(
+        send(
           `${origin}/api/admin/contribution-operations/${randomUUID()}`,
           cookie,
         ),
-      ).toEqual({
+      ).resolves.toEqual({
         handler: "/api/admin/contribution-operations/[contributionId]",
       });
     } finally {
@@ -537,10 +537,10 @@ describe.skipIf(!ADMIN_URL)(
           expect(replayed.idempotentReplay).toBe(true);
           expect(replayed.adjustmentId).toBe(first.adjustmentId);
           expect(replayed.receiptOutcome).toEqual(expectedOutcome);
-          expect(
-            await countRows("contribution_receipt_snapshots", s.tenant),
-          ).toBe(0);
-          expect(await countRows("email_send_logs", s.tenant)).toBe(0);
+          await expect(
+            countRows("contribution_receipt_snapshots", s.tenant),
+          ).resolves.toBe(0);
+          await expect(countRows("email_send_logs", s.tenant)).resolves.toBe(0);
           expect(mail.sendSpy).not.toHaveBeenCalled();
         } finally {
           mail.restore();
@@ -596,10 +596,10 @@ describe.skipIf(!ADMIN_URL)(
           });
         }
 
-        expect(
-          await countRows("contribution_receipt_snapshots", s.tenant),
-        ).toBe(0);
-        expect(await countRows("email_send_logs", s.tenant)).toBe(0);
+        await expect(
+          countRows("contribution_receipt_snapshots", s.tenant),
+        ).resolves.toBe(0);
+        await expect(countRows("email_send_logs", s.tenant)).resolves.toBe(0);
         expect(mail.sendSpy).not.toHaveBeenCalled();
       } finally {
         mail.restore();
@@ -681,10 +681,10 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(replayed.idempotentReplay).toBe(true);
         expect(queriedTables).not.toContain("contribution_receipt_snapshots");
-        expect(
-          await countRows("contribution_receipt_snapshots", s.tenant),
-        ).toBe(0);
-        expect(await countRows("email_send_logs", s.tenant)).toBe(0);
+        await expect(
+          countRows("contribution_receipt_snapshots", s.tenant),
+        ).resolves.toBe(0);
+        await expect(countRows("email_send_logs", s.tenant)).resolves.toBe(0);
         expect(mail.sendSpy).not.toHaveBeenCalled();
       } finally {
         mail.restore();

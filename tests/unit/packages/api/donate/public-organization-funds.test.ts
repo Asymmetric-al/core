@@ -110,16 +110,16 @@ describe("AL-2681 WP8d PR 1: host-resolved public organization-level funds reade
       error: { message: "boom" },
     }));
 
-    expect(await listPublicOrganizationFundsForHost("   ", () => rpc)).toEqual(
-      [],
-    );
+    await expect(
+      listPublicOrganizationFundsForHost("   ", () => rpc),
+    ).resolves.toEqual([]);
     expect(rpc).not.toHaveBeenCalled();
 
-    expect(
-      await listPublicOrganizationFundsForHost("give.example.test", () => null),
-    ).toEqual([]);
-    expect(
-      await listPublicOrganizationFundsForHost("give.example.test", () => rpc),
-    ).toEqual([]);
+    await expect(
+      listPublicOrganizationFundsForHost("give.example.test", () => null),
+    ).resolves.toEqual([]);
+    await expect(
+      listPublicOrganizationFundsForHost("give.example.test", () => rpc),
+    ).resolves.toEqual([]);
   });
 });

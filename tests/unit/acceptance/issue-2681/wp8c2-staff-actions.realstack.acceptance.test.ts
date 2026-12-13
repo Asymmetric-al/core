@@ -327,7 +327,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         expect(
           (await correct(f.admin, f.gift, randomUUID())).rows[0].r.status,
         ).toBe("applied");
-        expect(await revision(f)).toBe(1);
+        await expect(revision(f)).resolves.toBe(1);
 
         const id = await requestChange(f, "amount_correction", {
           amountCents: 9000,
@@ -335,7 +335,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
         if (kind === "unchanged") {
           expect((await decideChange(f, id)).rows[0].r.status).toBe("approved");
-          expect(await revision(f)).toBe(2);
+          await expect(revision(f)).resolves.toBe(2);
 
           return;
         }
@@ -355,8 +355,8 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
             )
           ).outcome,
         ).toBe("applied");
-        expect(await revision(f)).toBe(2);
-        expect(await decideChange(f, id)).toMatchObject({
+        await expect(revision(f)).resolves.toBe(2);
+        await expect(decideChange(f, id)).resolves.toMatchObject({
           ok: false,
           code: "40001",
         });
@@ -365,11 +365,11 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           expect(
             (await signed(f, kind, reference, "failed", 2000)).outcome,
           ).toBe("applied");
-          expect(await revision(f)).toBe(3);
+          await expect(revision(f)).resolves.toBe(3);
           expect(
             (await correct(f.admin, f.gift, randomUUID(), 3)).rows[0].r.status,
           ).toBe("applied");
-          expect(await revision(f)).toBe(4);
+          await expect(revision(f)).resolves.toBe(4);
         }
       }),
   );
@@ -437,7 +437,10 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           expect((await decideChange(f, id)).rows[0]?.r).toEqual(
             first.rows[0].r,
           );
-          expect(await refundWrites(f)).toEqual({ reserved: 1, queued: 1 });
+          await expect(refundWrites(f)).resolves.toEqual({
+            reserved: 1,
+            queued: 1,
+          });
 
           return;
         }
@@ -475,12 +478,12 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         }
 
         const before = await refundWrites(f);
-        expect(await decideChange(f, id)).toMatchObject({
+        await expect(decideChange(f, id)).resolves.toMatchObject({
           ok: false,
           code: "40001",
           message: "Gift revision changed.",
         });
-        expect(await refundWrites(f)).toEqual(before);
+        await expect(refundWrites(f)).resolves.toEqual(before);
         expect(
           (
             await db.query(
@@ -530,7 +533,10 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         message: "Gift revision changed.",
       });
       await right.query("commit");
-      expect(await refundWrites(f)).toEqual({ reserved: 0, queued: 0 });
+      await expect(refundWrites(f)).resolves.toEqual({
+        reserved: 0,
+        queued: 0,
+      });
     } finally {
       await db.query("rollback");
       await right.query("rollback");
@@ -664,7 +670,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         });
         await makeDue(db, operation);
         await windowEndsIn(db, operation, -1);
-        expect(await claim(db, operation, 900)).toMatchObject({
+        await expect(claim(db, operation, 900)).resolves.toMatchObject({
           outcome: "parked",
         });
 
@@ -794,12 +800,12 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
             )
           ).rowCount,
         ).toBe(1);
-        expect(
-          await machine(
+        await expect(
+          machine(
             "select to_jsonb(f) r from public.contribution_refund_attempts a cross join lateral public.finalize_contribution_refund_attempt_locked(a.tenant_id,a.idempotency_key,a.updated_at,$2::jsonb,$3) f where a.idempotency_key=$1",
             [key, { status: "succeeded", referenceId: ref }, ref],
           ),
-        ).toMatchObject({ applied: true });
+        ).resolves.toMatchObject({ applied: true });
 
         const balances = async () =>
           (
@@ -810,7 +816,9 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
             )
           ).rows;
 
-        expect(await balances()).toEqual([{ refunded: 6000, available: 4000 }]);
+        await expect(balances()).resolves.toEqual([
+          { refunded: 6000, available: 4000 },
+        ]);
 
         if (order === "different first") {
           const separate = "re_" + randomUUID().replaceAll("-", "");
@@ -825,7 +833,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
               )
             ).outcome,
           ).toBe("awaiting_staff_posting");
-          expect(await balances()).toEqual([
+          await expect(balances()).resolves.toEqual([
             { refunded: 7000, available: 3000 },
           ]);
         }
@@ -845,7 +853,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
             ? [{ refunded: 6000, available: 4000 }]
             : [{ refunded: 7000, available: 3000 }];
 
-        expect(await balances()).toEqual(expected);
+        await expect(balances()).resolves.toEqual(expected);
 
         const replay = await machine(
           "select public.reduce_deferred_refund(s.id,s.process_attempts) r from public.stripe_connect_events s where s.id=$1",
@@ -853,7 +861,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         );
 
         expect(replay.outcome).toBe(confirmation.outcome);
-        expect(await balances()).toEqual(expected);
+        await expect(balances()).resolves.toEqual(expected);
         expect(
           (
             await db.query(
@@ -917,12 +925,12 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         deferredFailure = event.eventId;
       }
 
-      expect(
-        await machine(
+      await expect(
+        machine(
           "select to_jsonb(f) r from public.contribution_refund_attempts a cross join lateral public.finalize_contribution_refund_attempt_locked(a.tenant_id,a.idempotency_key,a.updated_at,$2::jsonb,$3) f where a.idempotency_key=$1",
           [key, { status: "succeeded", referenceId: first }, first],
         ),
-      ).toMatchObject({ applied: true });
+      ).resolves.toMatchObject({ applied: true });
 
       const balance = async () =>
         (
@@ -947,7 +955,10 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           deferredFailure,
           job.attempt,
         ]);
-        expect(await balance()).toEqual({ refunded: 0, available: 10000 });
+        await expect(balance()).resolves.toEqual({
+          refunded: 0,
+          available: 10000,
+        });
 
         return;
       }
@@ -995,7 +1006,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           ).rowCount,
         ).toBe(1);
         await signed(identity, "refund", first, "failed", 6000);
-        expect(await balance()).toEqual({
+        await expect(balance()).resolves.toEqual({
           refunded: secondAmount,
           available: 13000,
         });
@@ -1005,9 +1016,15 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
       if (mode === "failed first") {
         await signed(identity, "refund", first, "failed", 6000);
-        expect(await balance()).toEqual({ refunded: 0, available: 10000 });
+        await expect(balance()).resolves.toEqual({
+          refunded: 0,
+          available: 10000,
+        });
         await signed(identity, "refund", first, "failed", 6000);
-        expect(await balance()).toEqual({ refunded: 0, available: 10000 });
+        await expect(balance()).resolves.toEqual({
+          refunded: 0,
+          available: 10000,
+        });
 
         return;
       }
@@ -1019,11 +1036,14 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         expect(
           (await signed(identity, "refund", second, "succeeded", 1000)).outcome,
         ).toBe("awaiting_staff_posting");
-        expect(await balance()).toEqual({ refunded: 7000, available: 3000 });
+        await expect(balance()).resolves.toEqual({
+          refunded: 7000,
+          available: 3000,
+        });
         await role(db, "service_role");
-        expect(
-          await attempt(db, claimSql, [A.tenant, gift.id, 3001, next]),
-        ).toMatchObject({
+        await expect(
+          attempt(db, claimSql, [A.tenant, gift.id, 3001, next]),
+        ).resolves.toMatchObject({
           ok: false,
           code: "23514",
           message: "Refund exceeds the unreserved balance.",
@@ -1060,9 +1080,12 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
             : 4000,
       );
       await role(db, "service_role");
-      expect(
-        await attempt(db, claimSql, [A.tenant, gift.id, 500, next]),
-      ).toMatchObject({ ok: false, message: "gift_refund_needs_review" });
+      await expect(
+        attempt(db, claimSql, [A.tenant, gift.id, 500, next]),
+      ).resolves.toMatchObject({
+        ok: false,
+        message: "gift_refund_needs_review",
+      });
       await role(db, null);
       expect(
         (
@@ -1116,10 +1139,13 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
             ])
           ).outcome,
         ).toBe("awaiting_staff_posting");
-        expect(await balance()).toEqual({ refunded: 7000, available: 3000 });
-        expect(
-          await machine(claimSql, [A.tenant, gift.id, 500, next]),
-        ).toMatchObject({ state: "claimed", reused: false });
+        await expect(balance()).resolves.toEqual({
+          refunded: 7000,
+          available: 3000,
+        });
+        await expect(
+          machine(claimSql, [A.tenant, gift.id, 500, next]),
+        ).resolves.toMatchObject({ state: "claimed", reused: false });
       }
     }),
   );
@@ -1174,14 +1200,16 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           ).rows[0].n,
         );
 
-      expect(await available()).toBe(2000);
+      await expect(available()).resolves.toBe(2000);
 
       const key = randomUUID(),
         claimSql =
           "select to_jsonb(a) r from public.claim_contribution_refund_attempt_locked($1,$2,500,$3) a";
 
       await role(db, "service_role");
-      expect(await attempt(db, claimSql, [A.tenant, d.id, key])).toMatchObject({
+      await expect(
+        attempt(db, claimSql, [A.tenant, d.id, key]),
+      ).resolves.toMatchObject({
         ok: false,
         message: "gift_refund_needs_review",
       });
@@ -1210,8 +1238,10 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           )
         ).rowCount,
       ).toBe(1);
-      expect(await available()).toBe(3000);
-      expect(await machine(claimSql, [A.tenant, d.id, key])).toMatchObject({
+      await expect(available()).resolves.toBe(3000);
+      await expect(
+        machine(claimSql, [A.tenant, d.id, key]),
+      ).resolves.toMatchObject({
         state: "claimed",
         reused: false,
       });
@@ -1247,12 +1277,12 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           )
         ).rowCount,
       ).toBe(1);
-      expect(
-        await machine(
+      await expect(
+        machine(
           "select to_jsonb(f) r from public.contribution_refund_attempts a cross join lateral public.finalize_contribution_refund_attempt_locked(a.tenant_id,a.idempotency_key,a.updated_at,$2::jsonb,$3) f where a.idempotency_key=$1",
           [key, { status: "succeeded", referenceId: ref }, ref],
         ),
-      ).toMatchObject({ applied: true });
+      ).resolves.toMatchObject({ applied: true });
       await replica(
         db,
         "update public.stripe_connect_events set next_attempt_at=clock_timestamp()-interval '1 second' where id=$1",
@@ -1308,12 +1338,12 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         "select to_jsonb(a) r from public.claim_contribution_refund_attempt_locked($1,$2,2500,$3) a",
         [A.tenant, intake.donationId, key],
       );
-      expect(
-        await machine(
+      await expect(
+        machine(
           "select to_jsonb(f) r from public.contribution_refund_attempts a cross join lateral public.finalize_contribution_refund_attempt_locked(a.tenant_id,a.idempotency_key,a.updated_at,$2::jsonb,$3) f where a.idempotency_key=$1",
           [key, { status: "local_update_failed", referenceId: ref }, ref],
         ),
-      ).toMatchObject({ applied: true });
+      ).resolves.toMatchObject({ applied: true });
 
       const setAuto = async (enabled: boolean) => {
         expect(
@@ -1335,15 +1365,15 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         );
 
       await setAuto(true);
-      expect(await due()).toBe(false);
+      await expect(due()).resolves.toBe(false);
       await setAuto(false);
       await signed({ A, pi, intake }, "refund", ref, "succeeded", 2500);
       await setAuto(true);
-      expect(await due()).toBe(true);
-      expect(
-        await machine("select public.auto_post_staged_gift($1) r", [stage]),
-      ).toMatchObject({ outcome: "posted" });
-      expect(await due()).toBe(false);
+      await expect(due()).resolves.toBe(true);
+      await expect(
+        machine("select public.auto_post_staged_gift($1) r", [stage]),
+      ).resolves.toMatchObject({ outcome: "posted" });
+      await expect(due()).resolves.toBe(false);
     }));
   it("lists a due staff refund for the deployed worker under its existing role", () =>
     inTx(db, async () => {
@@ -1380,12 +1410,12 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       expect(sent.outcome).toBe("claimed");
       const id = "re_" + randomUUID().replaceAll("-", "");
       await signed(f, "refund", id, "requires_action", 7000, op);
-      expect(
-        await report(db, op, Number(sent.attempt), {
+      await expect(
+        report(db, op, Number(sent.attempt), {
           result: "succeeded",
           provider_object_id: id,
         }),
-      ).toMatchObject({ outcome: "already_linked" });
+      ).resolves.toMatchObject({ outcome: "already_linked" });
       expect((await refund(f.other, f.gift, 5000)).code).toBe("22023");
       expect(
         (
@@ -1431,12 +1461,12 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           )
         ).rowCount,
       ).toBe(0);
-      expect(
-        await report(db, op, Number(lease.attempt), {
+      await expect(
+        report(db, op, Number(lease.attempt), {
           result: "succeeded",
           provider_object_id: id,
         }),
-      ).toMatchObject({ outcome: "linked" });
+      ).resolves.toMatchObject({ outcome: "linked" });
       await db.query(
         "update public.stripe_connect_events set next_attempt_at=clock_timestamp() where id=$1",
         [result.eventId],
@@ -1446,12 +1476,12 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         result.eventId,
       ]);
 
-      expect(
-        await machine("select public.reduce_deferred_refund($1,$2) r", [
+      await expect(
+        machine("select public.reduce_deferred_refund($1,$2) r", [
           result.eventId,
           again.attempt,
         ]),
-      ).toMatchObject({ outcome: "applied" });
+      ).resolves.toMatchObject({ outcome: "applied" });
       expect(
         (
           await db.query(
@@ -1593,7 +1623,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     }
 
     async function expectRefused(f: Gift, amount: number) {
-      expect(await refund(f.admin, f.gift, amount)).toMatchObject({
+      await expect(refund(f.admin, f.gift, amount)).resolves.toMatchObject({
         ok: false,
         code: "22023",
         message: "Refund exceeds available balance",
@@ -1622,7 +1652,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         const f = await postedGift(100);
         await changeAmount(f, 300, 0, [50]);
         await expectBalances(f, [150, 150], 2, "correction");
-        expect(await refundRoom(f)).toBe(200);
+        await expect(refundRoom(f)).resolves.toBe(200);
         const operation = await expectQueued(f, 200);
         expect((await claim(db, operation, 900)).outcome).toBe("claimed");
         expect(
@@ -1630,7 +1660,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
             .outcome,
         ).toBe("applied");
         await expectBalances(f, [50, 50], 3, "refund");
-        expect(await refundRoom(f)).toBe(0);
+        await expect(refundRoom(f)).resolves.toBe(0);
         await expectRefused(f, 101);
         await expectRefused(f, 100);
       }));
@@ -1646,7 +1676,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           (await signed(f, "refund", refundId(), "succeeded", 200)).outcome,
         ).toBe("applied");
         await expectBalances(f, [50, 50], 4, "refund");
-        expect(await refundRoom(f)).toBe(100);
+        await expect(refundRoom(f)).resolves.toBe(100);
         await expectRefused(f, 101);
         await expectQueued(f, 100);
       }));
@@ -1659,7 +1689,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           (await signed(f, "refund", refundId(), "succeeded", 100)).outcome,
         ).toBe("applied");
         await expectBalances(f, [50, 50], 3, "refund");
-        expect(await refundRoom(f)).toBe(100);
+        await expect(refundRoom(f)).resolves.toBe(100);
         await expectRefused(f, 101);
         await expectQueued(f, 100);
       }));
@@ -1724,7 +1754,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           "applied",
         );
         await expectBalances(f, [150, 150], 4, "refund");
-        expect(await refundRoom(f)).toBe(200);
+        await expect(refundRoom(f)).resolves.toBe(200);
         await expectRefused(f, 201);
         await expectQueued(f, 200);
       }));
@@ -1754,7 +1784,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           )
         ).rows.map((row) => row.cents);
 
-      expect(await balances()).toEqual([8000, 800]);
+      await expect(balances()).resolves.toEqual([8000, 800]);
 
       const correctTotal = (amountCents: number, rev: number) =>
         asCaller(
@@ -1766,7 +1796,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
       const r = await correctTotal(9000, await revision(f));
       expect(r.ok, r.message).toBe(true);
-      expect(await balances()).toEqual([8200, 800]);
+      await expect(balances()).resolves.toEqual([8200, 800]);
       expect(
         (
           await db.query(
@@ -1778,7 +1808,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       const rev = await revision(f);
       expect((await correctTotal(800, rev)).code).toBe("22023");
       expect((await correctTotal(801, rev)).ok).toBe(true);
-      expect(await balances()).toEqual([1, 800]);
+      await expect(balances()).resolves.toEqual([1, 800]);
     }));
 
   it("attributes the positive residual to the corrected lines after a full original dispute loss", () =>
@@ -1924,12 +1954,12 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
             [f.A.tenant, id],
           );
         } else {
-          expect(
-            await report(db, id, Number(sent.attempt), {
+          await expect(
+            report(db, id, Number(sent.attempt), {
               result: state === "parked" ? "unknown" : "not_performed",
               retry_delay_seconds: 30,
             }),
-          ).toMatchObject({ outcome: state });
+          ).resolves.toMatchObject({ outcome: state });
         }
 
         const changed = await db.query(
@@ -2020,7 +2050,9 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       });
       await makeDue(db, next);
       await windowEndsIn(db, next, -1);
-      expect(await claim(db, next, 900)).toMatchObject({ outcome: "parked" });
+      await expect(claim(db, next, 900)).resolves.toMatchObject({
+        outcome: "parked",
+      });
       expect(
         (
           await db.query(
@@ -2186,7 +2218,9 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     });
     await makeDue(db, id);
     await windowEndsIn(db, id, -1);
-    expect(await claim(db, id, 900)).toMatchObject({ outcome: "parked" });
+    await expect(claim(db, id, 900)).resolves.toMatchObject({
+      outcome: "parked",
+    });
 
     return id;
   }
@@ -2240,7 +2274,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           beforeReport: async () => {
             if (order === "event first") {
               await deliver();
-              expect(await booked(f)).toEqual(once);
+              await expect(booked(f)).resolves.toEqual(once);
             }
           },
         });
@@ -2265,33 +2299,33 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
         if (order === "read first") {
           expect(worker).toMatchObject({ report: { error: null } });
-          expect(await evidence(id)).toMatchObject({
+          await expect(evidence(id)).resolves.toMatchObject({
             proof: { count: 2, complete: true, refund: { id: mark.id } },
           });
-          expect(await queuedRefund(f, id)).toMatchObject({
+          await expect(queuedRefund(f, id)).resolves.toMatchObject({
             refundCheck: "adopted",
             refundCanRetry: false,
             refundCanAbandon: false,
           });
         }
 
-        expect(await booked(f)).toEqual(once);
+        await expect(booked(f)).resolves.toEqual(once);
         await deliver();
         await deliver();
         await runWorker(db, id, fake);
         expect(fake.requests()).toHaveLength(2);
-        expect(await booked(f)).toEqual(once);
-        expect(await evidence(id)).toMatchObject({
+        await expect(booked(f)).resolves.toEqual(once);
+        await expect(evidence(id)).resolves.toMatchObject({
           state: "confirmed",
           status: "linked",
           provider_object_id: mark.id,
         });
-        expect(await evidence(other)).toMatchObject({
+        await expect(evidence(other)).resolves.toMatchObject({
           state: "held",
           status: "parked",
           proof: null,
         });
-        expect(await booked(second)).toMatchObject({
+        await expect(booked(second)).resolves.toMatchObject({
           refunded: 0,
           facts: [12500],
           confirmed: 0,
@@ -2320,7 +2354,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       const fake = createStripeProviderFake();
       fake.script(loseAfterActing());
       await runWorker(db, id, fake);
-      expect(await evidence(id)).toMatchObject({
+      await expect(evidence(id)).resolves.toMatchObject({
         status: "retry_wait",
         state: "held",
       });
@@ -2330,8 +2364,8 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       await runWorker(db, id, fake);
       await runWorker(db, id, fake);
       expect(fake.requests().map((r) => r.method)).toEqual(["POST", "GET"]);
-      expect(await booked(f)).toEqual(once);
-      expect(await evidence(id)).toMatchObject({
+      await expect(booked(f)).resolves.toEqual(once);
+      await expect(evidence(id)).resolves.toMatchObject({
         state: "confirmed",
         status: "linked",
         proof: { count: 1, complete: true },
@@ -2357,13 +2391,13 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       eventId,
     ]);
 
-    expect(await refundRoom(f)).toBe(room);
-    expect(
-      await machine("select public.reduce_deferred_refund($1,$2) r", [
+    await expect(refundRoom(f)).resolves.toBe(room);
+    await expect(
+      machine("select public.reduce_deferred_refund($1,$2) r", [
         eventId,
         job.attempt,
       ]),
-    ).toMatchObject({ outcome: "applied" });
+    ).resolves.toMatchObject({ outcome: "applied" });
   }
 
   async function committed<T>(run: () => Promise<T>) {
@@ -2399,7 +2433,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     );
 
     expect(decision.ok, decision.message).toBe(true);
-    expect(await evidence(id)).toMatchObject({
+    await expect(evidence(id)).resolves.toMatchObject({
       state: "released",
       status: "abandoned",
       provider_object_id: null,
@@ -2435,13 +2469,13 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
   async function checkLimit(f: PostedFixture, room: number, excess: number) {
     const before = await refundWrites(f);
     expect.soft(await refundRoom(f)).toBe(room);
-    expect(await panelRefund(f, excess)).toMatchObject({
+    await expect(panelRefund(f, excess)).resolves.toMatchObject({
       ok: false,
       code: "22023",
     });
-    expect(await refundWrites(f)).toEqual(before);
+    await expect(refundWrites(f)).resolves.toEqual(before);
     expect((await panelRefund(f, room)).rows[0]?.r.status).toBe("queued");
-    expect(await refundRoom(f)).toBe(0);
+    await expect(refundRoom(f)).resolves.toBe(0);
   }
 
   async function deliver(
@@ -2526,10 +2560,13 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           )
         ).rows[0].processing_status,
       ).toBe(stage);
-      expect(await refundRoom(f)).toBe(3000);
+      await expect(refundRoom(f)).resolves.toBe(3000);
       expect((await panelRefund(f, 4000)).code).toBe("22023");
       await releaseAfterRead(f, id, [outside]);
-      expect(await booked(f)).toMatchObject({ refunded: 0, entries: null });
+      await expect(booked(f)).resolves.toMatchObject({
+        refunded: 0,
+        entries: null,
+      });
       await checkLimit(f, 3000, 4000);
     },
   );
@@ -2544,7 +2581,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
       const early = await deliver(f, "refund.created", first);
       await deferRefund(early);
-      expect(await reduceRefund(early)).toBe("waiting_for_evidence");
+      await expect(reduceRefund(early)).resolves.toBe("waiting_for_evidence");
       await releaseAfterRead(f, op, [first]);
       const next = await panelRefund(f, 4000);
       expect(next.ok, next.message).toBe(true);
@@ -2565,19 +2602,19 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
       expect(order.rows[0].ordered).toBe(true);
       await checkLimit(f, 2000, 3000);
-      expect(await reduceRefund(late)).toBe("applied");
-      expect(await reduceRefund(early)).toBe("applied");
-      expect(await booked(f)).toEqual({
+      await expect(reduceRefund(late)).resolves.toBe("applied");
+      await expect(reduceRefund(early)).resolves.toBe("applied");
+      await expect(booked(f)).resolves.toEqual({
         refunded: 4000,
         entries: [-2400, -1600],
         facts: [10000, 6000],
         confirmed: 1,
       });
-      expect(await evidence(id)).toMatchObject({
+      await expect(evidence(id)).resolves.toMatchObject({
         state: "held",
         provider_object_id: null,
       });
-      expect(await refundRoom(f)).toBe(0);
+      await expect(refundRoom(f)).resolves.toBe(0);
     },
   );
 
@@ -2590,7 +2627,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     );
 
     await deferRefund(event);
-    expect(await reduceRefund(event)).toBe("waiting_for_evidence");
+    await expect(reduceRefund(event)).resolves.toBe("waiting_for_evidence");
 
     return event;
   }
@@ -2609,33 +2646,33 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       const replacement = await waitingRefund(f, b, 1700000120);
       const failure = await waitingRefund(f, failed, 1700000060);
       await releaseAfterRead(f, op, [failed, b]);
-      expect(await refundRoom(f)).toBe(0);
+      await expect(refundRoom(f)).resolves.toBe(0);
 
       if (order === "older booked") {
-        expect(await reduceRefund(old)).toBe("applied");
-        expect(await booked(f)).toEqual(once);
+        await expect(reduceRefund(old)).resolves.toBe("applied");
+        await expect(booked(f)).resolves.toEqual(once);
       }
 
       if (order === "failure first") {
-        expect(await reduceRefund(failure)).toBe("applied");
+        await expect(reduceRefund(failure)).resolves.toBe("applied");
       }
 
       const outcome = await reduceRefund(replacement);
 
       if (order !== "failure first") {
-        expect(await reduceRefund(failure)).toBe("applied");
+        await expect(reduceRefund(failure)).resolves.toBe("applied");
       }
 
       if (order !== "older booked") {
-        expect(await reduceRefund(old)).toBe("applied");
+        await expect(reduceRefund(old)).resolves.toBe("applied");
       }
 
       if (outcome === "waiting_for_evidence") {
-        expect(await refundRoom(f)).toBe(3000);
-        expect(await reduceRefund(replacement)).toBe("applied");
+        await expect(refundRoom(f)).resolves.toBe(3000);
+        await expect(reduceRefund(replacement)).resolves.toBe("applied");
       }
 
-      expect(await booked(f)).toEqual(
+      await expect(booked(f)).resolves.toEqual(
         order === "older booked"
           ? {
               ...once,
@@ -2654,7 +2691,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         expect(duplicate.outcome).toBe("applied");
       }
 
-      expect(await booked(f)).toEqual(versions);
+      await expect(booked(f)).resolves.toEqual(versions);
 
       const lines = await db.query(
         `select posted_gift_line_id,amount_delta_cents::int cents from public.posted_gift_entries
@@ -2699,14 +2736,14 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       const snapshot = () => deliver(f, "charge.refunded", charge, 1700000000);
       const event = await snapshot();
       await deferRefund(event);
-      expect(await reduceRefund(event)).toBe("waiting_for_evidence");
+      await expect(reduceRefund(event)).resolves.toBe("waiting_for_evidence");
       await releaseAfterRead(f, op, [a, b]);
       const duplicate = await snapshot();
       expect.soft(await refundRoom(f)).toBe(3000);
-      expect(await reduceRefund(event)).toBe(
+      await expect(reduceRefund(event)).resolves.toBe(
         full ? "applied" : "waiting_for_evidence",
       );
-      expect(await booked(f)).toMatchObject({
+      await expect(booked(f)).resolves.toMatchObject({
         refunded: full ? 7000 : absent ? 0 : 3000,
         confirmed: full ? 2 : absent ? 0 : 1,
       });
@@ -2724,8 +2761,8 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         );
 
         await deferRefund(corrected);
-        expect(await reduceRefund(corrected)).toBe("applied");
-        expect(await refundRoom(f)).toBe(7000);
+        await expect(reduceRefund(corrected)).resolves.toBe("applied");
+        await expect(refundRoom(f)).resolves.toBe(7000);
 
         return;
       }
@@ -2746,22 +2783,22 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
       await settle(b, "succeeded");
       await deferRefund(duplicate);
-      expect(await reduceRefund(duplicate)).toBe(
+      await expect(reduceRefund(duplicate)).resolves.toBe(
         full ? "applied" : "waiting_for_evidence",
       );
-      expect(await booked(f)).toEqual({
+      await expect(booked(f)).resolves.toEqual({
         refunded: 7000,
         entries: [-2400, -1800, -1600, -1200],
         confirmed: 2,
         facts: [10000, full ? 6000 : 7000, 3000],
       });
-      expect(await refundRoom(f)).toBe(0);
+      await expect(refundRoom(f)).resolves.toBe(0);
       await settle(b, "failed");
       await settle(b, "succeeded");
-      expect(await refundRoom(f)).toBe(4000);
+      await expect(refundRoom(f)).resolves.toBe(4000);
       await settle(a, "failed");
-      expect(await refundRoom(f)).toBe(7000);
-      expect(await booked(f)).toMatchObject({
+      await expect(refundRoom(f)).resolves.toBe(7000);
+      await expect(booked(f)).resolves.toMatchObject({
         refunded: 0,
         confirmed: 0,
         facts: [10000, full ? 6000 : 7000, 3000, 7000, 10000],
@@ -2801,7 +2838,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     const apply = async (type: string, object: object, second: number) => {
       const event = await store(type, object, second);
       await deferRefund(event);
-      expect(await reduceRefund(event)).toBe("applied");
+      await expect(reduceRefund(event)).resolves.toBe("applied");
 
       return event;
     };
@@ -2823,11 +2860,11 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
   async function refuseWithoutWork(f: PostedFixture, amount: number) {
     const before = await refundWrites(f);
-    expect(await panelRefund(f, amount)).toMatchObject({
+    await expect(panelRefund(f, amount)).resolves.toMatchObject({
       ok: false,
       code: "22023",
     });
-    expect(await refundWrites(f)).toEqual(before);
+    await expect(refundWrites(f)).resolves.toEqual(before);
   }
 
   it.each([
@@ -2860,46 +2897,48 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       await deferRefund(event);
       await releaseAfterRead(f, op, [c, failed, b]);
       expect.soft(await refundRoom(f)).toBe(3000);
-      expect(await reduceRefund(event)).toBe("waiting_for_evidence");
+      await expect(reduceRefund(event)).resolves.toBe("waiting_for_evidence");
 
       const facts = terminal
         ? [10000, 6000, 10000, 7000]
         : [10000, 6000, 3000, 7000];
 
-      expect(await booked(f)).toEqual({
+      await expect(booked(f)).resolves.toEqual({
         confirmed: 1,
         refunded: 3000,
         facts,
         entries: [-2400, -1800, -1600, -1200],
       });
-      expect(await refundLines(f, a.id)).toEqual([
+      await expect(refundLines(f, a.id)).resolves.toEqual([
         { line: f.ids[0], kind: "refund_reversal", cents: -2400 },
         { line: f.ids[0], kind: "refund_reinstatement", cents: 2400 },
         { line: f.ids[1], kind: "refund_reversal", cents: -1600 },
         { line: f.ids[1], kind: "refund_reinstatement", cents: 1600 },
       ]);
-      expect(await refundLines(f, c.id)).toEqual([
+      await expect(refundLines(f, c.id)).resolves.toEqual([
         { line: f.ids[0], kind: "refund_reversal", cents: -1800 },
         { line: f.ids[1], kind: "refund_reversal", cents: -1200 },
       ]);
-      expect(await refundLines(f, b.id)).toEqual([]);
+      await expect(refundLines(f, b.id)).resolves.toEqual([]);
       expect.soft(await refundRoom(f)).toBe(3000);
       await refuseWithoutWork(f, 4000);
       await refuseWithoutWork(f, 3001);
       const request = await panelRefund(f, 3000);
       expect(request.rows[0]?.r.status).toBe("queued");
-      expect(await refundRoom(f)).toBe(0);
+      await expect(refundRoom(f)).resolves.toBe(0);
       const duplicate = await store("charge.refunded", short, 50);
       await deferRefund(duplicate);
-      expect(await reduceRefund(duplicate)).toBe("waiting_for_evidence");
+      await expect(reduceRefund(duplicate)).resolves.toBe(
+        "waiting_for_evidence",
+      );
       await apply("refund.created", b, 10);
       await apply("refund.updated", b, 12);
       await apply("refund.updated", failed, 60);
-      expect(await refundLines(f, b.id)).toEqual([
+      await expect(refundLines(f, b.id)).resolves.toEqual([
         { line: f.ids[0], kind: "refund_reversal", cents: -2400 },
         { line: f.ids[1], kind: "refund_reversal", cents: -1600 },
       ]);
-      expect(await booked(f)).toEqual({
+      await expect(booked(f)).resolves.toEqual({
         confirmed: 2,
         refunded: 7000,
         facts: [...facts, 3000],
@@ -2909,14 +2948,17 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       expect((await committed(() => claim(db, id, 900))).outcome).toBe(
         "claimed",
       );
-      expect(await evidence(id)).toMatchObject({
+      await expect(evidence(id)).resolves.toMatchObject({
         state: "held",
         status: "sending",
         provider_object_id: null,
       });
-      expect(await refundRoom(f)).toBe(0);
+      await expect(refundRoom(f)).resolves.toBe(0);
       await refuseWithoutWork(f, 1);
-      expect(await refundWrites(f)).toEqual({ reserved: 2, queued: 2 });
+      await expect(refundWrites(f)).resolves.toEqual({
+        reserved: 2,
+        queued: 2,
+      });
     },
   );
   it.each(["outside refund", "pending send", "successful send"])(
@@ -2939,7 +2981,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
       const earlier = await waitingRefund(f, a, a.created);
       const terminal = await waitingRefund(f, failed, a.created + 10);
-      expect(await refundRoom(f)).toBe(6000);
+      await expect(refundRoom(f)).resolves.toBe(6000);
 
       const snapshot = await store(
         "charge.refunded",
@@ -2950,15 +2992,17 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       const room = 6000 - b.amount;
       expect.soft(await refundRoom(f)).toBe(room);
       await deferRefund(snapshot);
-      expect(await reduceRefund(snapshot)).toBe("waiting_for_evidence");
-      expect(await primaryEvents(f, a.id)).toBeUndefined();
-      expect(await booked(f)).toEqual({
+      await expect(reduceRefund(snapshot)).resolves.toBe(
+        "waiting_for_evidence",
+      );
+      await expect(primaryEvents(f, a.id)).resolves.toBeUndefined();
+      await expect(booked(f)).resolves.toEqual({
         confirmed: 0,
         refunded: 0,
         facts: [10000],
         entries: null,
       });
-      expect(await evidence(op)).toMatchObject({
+      await expect(evidence(op)).resolves.toMatchObject({
         state: "held",
         status: "parked",
         provider_object_id: null,
@@ -2986,14 +3030,14 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         expect(
           (await committed(() => abandon(f.admin, op, item.generation))).ok,
         ).toBe(true);
-        expect(await refundRoom(f)).toBe(4000);
+        await expect(refundRoom(f)).resolves.toBe(4000);
       }
 
-      expect(await reduceRefund(terminal)).toBe("applied");
-      expect(await reduceRefund(earlier)).toBe("applied");
-      expect(await refundLines(f, a.id)).toEqual([]);
+      await expect(reduceRefund(terminal)).resolves.toBe("applied");
+      await expect(reduceRefund(earlier)).resolves.toBe("applied");
+      await expect(refundLines(f, a.id)).resolves.toEqual([]);
       await apply("refund.created", b, 10);
-      expect(await booked(f)).toEqual({
+      await expect(booked(f)).resolves.toEqual({
         confirmed: 1,
         refunded: b.amount,
         entries: pending ? [-1200, -800] : [-2400, -1600],
@@ -3004,7 +3048,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         await checkLimit(f, 6000, 6001);
       } else {
         if (pending) {
-          expect(await evidence(op)).toMatchObject({
+          await expect(evidence(op)).resolves.toMatchObject({
             state: "held",
             status: "linked",
           });
@@ -3038,8 +3082,10 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       const earlier = await waitingRefund(f, a, a.created);
       const terminal = await deliver(f, type, failed, a.created + 10);
       await deferRefund(terminal);
-      expect(await reduceRefund(terminal)).toBe("waiting_for_evidence");
-      expect(await refundRoom(f)).toBe(6000);
+      await expect(reduceRefund(terminal)).resolves.toBe(
+        "waiting_for_evidence",
+      );
+      await expect(refundRoom(f)).resolves.toBe(6000);
       const base = page([], 4000);
 
       const charge = missingList
@@ -3057,9 +3103,11 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       const snapshot = await store("charge.refunded", charge, 40);
       expect.soft(await refundRoom(f)).toBe(2000);
       await deferRefund(snapshot);
-      expect(await reduceRefund(snapshot)).toBe("waiting_for_evidence");
-      expect(await primaryEvents(f, a.id)).toBeUndefined();
-      expect(await booked(f)).toEqual({
+      await expect(reduceRefund(snapshot)).resolves.toBe(
+        "waiting_for_evidence",
+      );
+      await expect(primaryEvents(f, a.id)).resolves.toBeUndefined();
+      await expect(booked(f)).resolves.toEqual({
         confirmed: 0,
         refunded: 0,
         facts: [10000],
@@ -3076,13 +3124,13 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       expect(
         (await committed(() => abandon(f.admin, op, item.generation))).ok,
       ).toBe(true);
-      expect(await refundRoom(f)).toBe(4000);
-      expect(await reduceRefund(terminal)).toBe("applied");
-      expect(await reduceRefund(earlier)).toBe("applied");
-      expect(await refundLines(f, a.id)).toEqual([]);
-      expect(await refundRoom(f)).toBe(4000);
+      await expect(refundRoom(f)).resolves.toBe(4000);
+      await expect(reduceRefund(terminal)).resolves.toBe("applied");
+      await expect(reduceRefund(earlier)).resolves.toBe("applied");
+      await expect(refundLines(f, a.id)).resolves.toEqual([]);
+      await expect(refundRoom(f)).resolves.toBe(4000);
       await apply("refund.created", b, 10);
-      expect(await booked(f)).toEqual({
+      await expect(booked(f)).resolves.toEqual({
         confirmed: 1,
         refunded: 4000,
         entries: [-2400, -1600],
@@ -3104,11 +3152,11 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     const earlier = await waitingRefund(f, a, a.created);
     const older = await store("charge.refunded", page([failed], 2000), 30);
     await deferRefund(older);
-    expect(await reduceRefund(older)).toBe("waiting_for_evidence");
-    expect(await refundRoom(f)).toBe(4000);
+    await expect(reduceRefund(older)).resolves.toBe("waiting_for_evidence");
+    await expect(refundRoom(f)).resolves.toBe(4000);
     const newer = await store("charge.refunded", page([], 4000), 40);
     await deferRefund(newer);
-    expect(await reduceRefund(newer)).toBe("waiting_for_evidence");
+    await expect(reduceRefund(newer)).resolves.toBe("waiting_for_evidence");
     expect.soft(await refundRoom(f)).toBe(2000);
     await refuseWithoutWork(f, 2001);
     const fake = createStripeProviderFake();
@@ -3121,17 +3169,17 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     expect(
       (await committed(() => abandon(f.admin, op, item.generation))).ok,
     ).toBe(true);
-    expect(await refundRoom(f)).toBe(4000);
-    expect(await reduceRefund(older)).toBe("waiting_for_evidence");
-    expect(await primaryEvents(f, a.id)).toMatchObject({
+    await expect(refundRoom(f)).resolves.toBe(4000);
+    await expect(reduceRefund(older)).resolves.toBe("waiting_for_evidence");
+    await expect(primaryEvents(f, a.id)).resolves.toMatchObject({
       state: "failed",
       posted: false,
     });
-    expect(await reduceRefund(earlier)).toBe("applied");
-    expect(await refundLines(f, a.id)).toEqual([]);
-    expect(await refundRoom(f)).toBe(4000);
+    await expect(reduceRefund(earlier)).resolves.toBe("applied");
+    await expect(refundLines(f, a.id)).resolves.toEqual([]);
+    await expect(refundRoom(f)).resolves.toBe(4000);
     await apply("refund.created", b, 10);
-    expect(await booked(f)).toEqual({
+    await expect(booked(f)).resolves.toEqual({
       confirmed: 1,
       refunded: 4000,
       entries: [-2400, -1600],
@@ -3153,7 +3201,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
     const earlier = await deliver(f, "refund.created", a, a.created);
     const terminal = await deliver(f, "refund.failed", failed, a.created + 10);
-    expect(await refundRoom(f)).toBe(6000);
+    await expect(refundRoom(f)).resolves.toBe(6000);
     const base = page([], 4000);
 
     const missingList = {
@@ -3168,7 +3216,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
     const snapshot = await store("charge.refunded", missingList, 40);
     await deferRefund(snapshot);
-    expect(await refundRoom(f)).toBe(6000);
+    await expect(refundRoom(f)).resolves.toBe(6000);
 
     const reducerMargin = await db.query(
       `select private.available_dispute_cents($1,$2,'dp_probe',null,null)::int as dispute,
@@ -3189,27 +3237,27 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       (await committed(() => signed(f, "dispute", disputeId, "won", 6500)))
         .outcome,
     ).toBe("applied");
-    expect(await refundRoom(f)).toBe(6000);
+    await expect(refundRoom(f)).resolves.toBe(6000);
     await deferRefund(terminal);
-    expect(await reduceRefund(terminal)).toBe("applied");
+    await expect(reduceRefund(terminal)).resolves.toBe("applied");
     await deferRefund(earlier);
-    expect(await reduceRefund(earlier)).toBe("applied");
-    expect(await booked(f)).toEqual({
+    await expect(reduceRefund(earlier)).resolves.toBe("applied");
+    await expect(booked(f)).resolves.toEqual({
       confirmed: 0,
       refunded: 0,
       facts: [10000],
       entries: null,
     });
-    expect(await refundRoom(f)).toBe(6000);
+    await expect(refundRoom(f)).resolves.toBe(6000);
     await checkLimit(f, 6000, 6001);
     await apply("refund.created", b, 10);
-    expect(await booked(f)).toEqual({
+    await expect(booked(f)).resolves.toEqual({
       confirmed: 1,
       refunded: 4000,
       entries: [-2400, -1600],
       facts: [10000, 6000],
     });
-    expect(await refundRoom(f)).toBe(0);
+    await expect(refundRoom(f)).resolves.toBe(0);
 
     const g = await committed(() => fixture()),
       op = await committed(() => parkRefund(g, 4000));
@@ -3245,11 +3293,11 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       },
       30,
     );
-    expect(await refundRoom(g)).toBe(6000);
+    await expect(refundRoom(g)).resolves.toBe(6000);
     await releaseAfterRead(g, op, [failed2]);
-    expect(await reduceRefund(laterFailure)).toBe("applied");
-    expect(await reduceRefund(earlier2)).toBe("applied");
-    expect(await refundRoom(g)).toBe(10000);
+    await expect(reduceRefund(laterFailure)).resolves.toBe("applied");
+    await expect(reduceRefund(earlier2)).resolves.toBe("applied");
+    await expect(refundRoom(g)).resolves.toBe(10000);
   });
 
   async function checkThroughLastAttempt(
@@ -3274,7 +3322,10 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       expect.soft(await refundRoom(f)).toBe(room);
     }
 
-    expect(await attempts()).toEqual({ process_attempts: 8, max_attempts: 8 });
+    await expect(attempts()).resolves.toEqual({
+      process_attempts: 8,
+      max_attempts: 8,
+    });
     await checkLimit(f, room, room + 1);
   }
 
@@ -3310,27 +3361,27 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         primary = await apply("refund.created", b, 10);
       }
 
-      expect(await evidence(op)).toMatchObject({
+      await expect(evidence(op)).resolves.toMatchObject({
         state: "confirmed",
         status: "linked",
         provider_object_id: b.id,
       });
       const event = await store("charge.refunded", page([c]), 30);
       await deferRefund(event);
-      expect(await reduceRefund(event)).toBe("waiting_for_evidence");
+      await expect(reduceRefund(event)).resolves.toBe("waiting_for_evidence");
       const late = await store("refund.updated", b, 12);
-      expect(await refundRoom(f)).toBe(3000);
+      await expect(refundRoom(f)).resolves.toBe(3000);
       await deferRefund(late);
-      expect(await reduceRefund(late)).toBe("applied");
+      await expect(reduceRefund(late)).resolves.toBe("applied");
       expect.soft(await refundRoom(f)).toBe(3000);
       await apply("charge.refund.updated", b, 13);
-      expect(await primaryEvents(f, b.id)).toEqual({
+      await expect(primaryEvents(f, b.id)).resolves.toEqual({
         first_event_id: primary,
         last_event_id: primary,
         state: "confirmed",
         posted: true,
       });
-      expect(await booked(f)).toEqual({
+      await expect(booked(f)).resolves.toEqual({
         confirmed: 2,
         refunded: 7000,
         facts: [10000, 6000, 3000],
@@ -3354,8 +3405,8 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
       const event = await store("charge.refunded", page([c]), 30);
       await deferRefund(event);
-      expect(await reduceRefund(event)).toBe("waiting_for_evidence");
-      expect(await refundRoom(f)).toBe(3000);
+      await expect(reduceRefund(event)).resolves.toBe("waiting_for_evidence");
+      await expect(refundRoom(f)).resolves.toBe(3000);
 
       const first =
         order === "success first" ? await apply("refund.created", b, 10) : null;
@@ -3367,24 +3418,24 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       );
 
       const late = await store("refund.updated", b, 12);
-      expect(await refundRoom(f)).toBe(7000);
+      await expect(refundRoom(f)).resolves.toBe(7000);
       await deferRefund(late);
-      expect(await reduceRefund(late)).toBe("applied");
+      await expect(reduceRefund(late)).resolves.toBe("applied");
       expect.soft(await refundRoom(f)).toBe(7000);
       await apply("refund.created", b, 10);
-      expect(await primaryEvents(f, b.id)).toEqual({
+      await expect(primaryEvents(f, b.id)).resolves.toEqual({
         first_event_id: first ?? failure,
         last_event_id: failure,
         state: "failed",
         posted: !!first,
       });
-      expect(await booked(f)).toEqual({
+      await expect(booked(f)).resolves.toEqual({
         confirmed: 1,
         refunded: 3000,
         facts: first ? [10000, 7000, 3000, 7000] : [10000, 7000],
         entries: first ? [-2400, -1800, -1600, -1200] : [-1800, -1200],
       });
-      expect(await refundLines(f, b.id)).toEqual(
+      await expect(refundLines(f, b.id)).resolves.toEqual(
         first
           ? [
               { line: f.ids[0], kind: "refund_reversal", cents: -2400 },
@@ -3410,7 +3461,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
     const event = await store("charge.refunded", page([c]), 30);
     await deferRefund(event);
-    expect(await reduceRefund(event)).toBe("waiting_for_evidence");
+    await expect(reduceRefund(event)).resolves.toBe("waiting_for_evidence");
     await apply("refund.failed", { ...b, status: "failed" }, 50);
 
     const invalid = [
@@ -3460,15 +3511,15 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     expect.soft(await refundRoom(f)).toBe(3000);
     await refuseWithoutWork(f, 3001);
     await apply("refund.updated", { ...b, charge: "ch_other" }, 12);
-    expect(await refundRoom(f)).toBe(3000);
+    await expect(refundRoom(f)).resolves.toBe(3000);
     await apply("refund.updated", b, 12);
-    expect(await refundRoom(f)).toBe(7000);
+    await expect(refundRoom(f)).resolves.toBe(7000);
     const updated = await store("charge.refunded", page([c], 5000), 60);
     await deferRefund(updated);
-    expect(await reduceRefund(updated)).toBe("waiting_for_evidence");
-    expect(await refundRoom(f)).toBe(5000);
+    await expect(reduceRefund(updated)).resolves.toBe("waiting_for_evidence");
+    await expect(refundRoom(f)).resolves.toBe(5000);
     await apply("charge.refunded", page([c], 3000, false), 70);
-    expect(await booked(f)).toEqual({
+    await expect(booked(f)).resolves.toEqual({
       confirmed: 1,
       refunded: 3000,
       facts: [10000, 7000],
@@ -3499,14 +3550,14 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     );
 
     expect(late.outcome).toBe("applied");
-    expect(await booked(f)).toEqual({
+    await expect(booked(f)).resolves.toEqual({
       refunded: 4000,
       entries: [-2400, -1600],
       facts: [10000, 6000],
       confirmed: 1,
     });
-    expect(await refundRoom(f)).toBe(2000);
-    expect(await evidence(id)).toMatchObject({
+    await expect(refundRoom(f)).resolves.toBe(2000);
+    await expect(evidence(id)).resolves.toMatchObject({
       state: "held",
       provider_object_id: null,
     });
@@ -3582,9 +3633,9 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         );
       }
 
-      expect(await refundRoom(f)).toBe(10000);
+      await expect(refundRoom(f)).resolves.toBe(10000);
       await save(ref);
-      expect(await refundRoom(f)).toBe(7000);
+      await expect(refundRoom(f)).resolves.toBe(7000);
     }));
   it("keeps a waiting dashboard refund out of the available balance across abandonment and posting", () =>
     inTx(db, async () => {
@@ -3600,37 +3651,40 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         refundPage([providerRefund(f, null, 200)]),
       );
       await runWorker(db, id, fake);
-      expect(await evidence(id)).toMatchObject({
+      await expect(evidence(id)).resolves.toMatchObject({
         status: "parked",
         state: "held",
         proof: { complete: true, count: 2 },
       });
       expect((await booked(f)).confirmed).toBe(0);
       const item = await queuedRefund(f, id);
-      expect(await refundRoom(f)).toBe(2800);
+      await expect(refundRoom(f)).resolves.toBe(2800);
       expect((await abandon(f.admin, id, item.generation)).ok).toBe(true);
       expect.soft(await refundRoom(f)).toBe(2800);
-      expect(await refund(f.admin, f.gift, 4000)).toMatchObject({
+      await expect(refund(f.admin, f.gift, 4000)).resolves.toMatchObject({
         ok: false,
         code: "22023",
         message: "Refund exceeds available balance",
       });
-      expect(await refund(f.admin, f.gift, 2801)).toMatchObject({
+      await expect(refund(f.admin, f.gift, 2801)).resolves.toMatchObject({
         ok: false,
         code: "22023",
         message: "Refund exceeds available balance",
       });
-      expect(await booked(f)).toMatchObject({ refunded: 0, entries: null });
+      await expect(booked(f)).resolves.toMatchObject({
+        refunded: 0,
+        entries: null,
+      });
       await retryOutside(f, event.eventId, 2800);
       await signed(f, "refund", outside.id, "succeeded", 7000);
-      expect(await booked(f)).toEqual(once);
-      expect(await refundRoom(f)).toBe(2800);
+      await expect(booked(f)).resolves.toEqual(once);
+      await expect(refundRoom(f)).resolves.toBe(2800);
       const next = await refund(f.admin, f.gift, 2800);
       expect(next.ok, next.message).toBe(true);
       expect(next.rows[0].r.status).toBe("queued");
-      expect(await refundRoom(f)).toBe(0);
+      await expect(refundRoom(f)).resolves.toBe(0);
       expect(fake.requests()).toHaveLength(2);
-      expect(await evidence(id)).toMatchObject({
+      await expect(evidence(id)).resolves.toMatchObject({
         state: "released",
         status: "abandoned",
         provider_object_id: null,
@@ -3652,8 +3706,8 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         "update public.stripe_connect_events set processing_status='dead_letter', dead_letter_at=clock_timestamp() where id=$1",
         [deadLettered.id],
       );
-      expect(await refundRoom(f)).toBe(3000);
-      expect(await refund(f.admin, f.gift, 4000)).toMatchObject({
+      await expect(refundRoom(f)).resolves.toBe(3000);
+      await expect(refund(f.admin, f.gift, 4000)).resolves.toMatchObject({
         ok: false,
         code: "22023",
         message: "Refund exceeds available balance",
@@ -3721,21 +3775,24 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           },
         }),
       });
-      expect(await refundRoom(g)).toBe(6000);
+      await expect(refundRoom(g)).resolves.toBe(6000);
     }));
   it("AL-2681: retains provider-confirmed succeeded refunds from a parked read after abandonment without double subtraction once booked", async () => {
     const f = await committed(() => fixture());
     const id = await committed(() => parkRefund(f, 7000));
     const outside = providerRefund(f, null, 7000);
     await releaseAfterRead(f, id, [outside]);
-    expect(await booked(f)).toMatchObject({ refunded: 0, entries: null });
-    expect(await refundRoom(f)).toBe(3000);
-    expect(await panelRefund(f, 4000)).toMatchObject({
+    await expect(booked(f)).resolves.toMatchObject({
+      refunded: 0,
+      entries: null,
+    });
+    await expect(refundRoom(f)).resolves.toBe(3000);
+    await expect(panelRefund(f, 4000)).resolves.toMatchObject({
       ok: false,
       code: "22023",
       message: "Refund exceeds available balance",
     });
-    expect(await panelRefund(f, 10000)).toMatchObject({
+    await expect(panelRefund(f, 10000)).resolves.toMatchObject({
       ok: false,
       code: "22023",
       message: "Refund exceeds available balance",
@@ -3746,13 +3803,13 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     );
 
     expect(settled.outcome).toBe("applied");
-    expect(await booked(f)).toEqual(once);
-    expect(await refundRoom(f)).toBe(3000);
+    await expect(booked(f)).resolves.toEqual(once);
+    await expect(refundRoom(f)).resolves.toBe(3000);
 
     const remaining = await panelRefund(f, 3000);
     expect(remaining.ok, remaining.message).toBe(true);
     expect(remaining.rows[0]?.r.status).toBe("queued");
-    expect(await refundRoom(f)).toBe(0);
+    await expect(refundRoom(f)).resolves.toBe(0);
   });
   it("AL-2681: keeps a provider-read succeeded refund in refundRoom when signed evidence is only pending", () =>
     inTx(db, async () => {
@@ -3771,8 +3828,8 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       await runWorker(db, id, fake);
       const item = await queuedRefund(f, id);
       expect((await abandon(f.admin, id, item.generation)).ok).toBe(true);
-      expect(await refundRoom(f)).toBe(3000);
-      expect(await refund(f.admin, f.gift, 4000)).toMatchObject({
+      await expect(refundRoom(f)).resolves.toBe(3000);
+      await expect(refund(f.admin, f.gift, 4000)).resolves.toMatchObject({
         ok: false,
         code: "22023",
         message: "Refund exceeds available balance",
@@ -3815,8 +3872,8 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         "update public.stripe_connect_events set processing_status='processed', received_at=clock_timestamp() + interval '5 minutes' where id=$1",
         [delayed.id],
       );
-      expect(await refundRoom(f)).toBe(1000);
-      expect(await refund(f.admin, f.gift, 2000)).toMatchObject({
+      await expect(refundRoom(f)).resolves.toBe(1000);
+      await expect(refund(f.admin, f.gift, 2000)).resolves.toMatchObject({
         ok: false,
         code: "22023",
         message: "Refund exceeds available balance",
@@ -3846,19 +3903,19 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
       const item = await queuedRefund(f, id);
       expect((await abandon(f.admin, id, item.generation)).ok).toBe(true);
-      expect(await refundRoom(f)).toBe(4000);
+      await expect(refundRoom(f)).resolves.toBe(4000);
       const other = await fixture();
-      expect(await refundRoom(other)).toBe(10000);
+      await expect(refundRoom(other)).resolves.toBe(10000);
       await retryOutside(f, b.eventId, 4000);
       await retryOutside(f, a.eventId, 4000);
       await retryOutside(f, duplicate.eventId, 4000);
-      expect(await booked(f)).toEqual({
+      await expect(booked(f)).resolves.toEqual({
         refunded: 6000,
         entries: [-1800, -1800, -1200, -1200],
         facts: [10000, 7000, 4000],
         confirmed: 2,
       });
-      expect(await refundRoom(f)).toBe(4000);
+      await expect(refundRoom(f)).resolves.toBe(4000);
       expect(fake.requests()).toHaveLength(1);
     }));
   it("refuses evidence from the wrong account, a lost lease and a binding that changed during the read", () =>
@@ -3877,13 +3934,13 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         refunds: [],
       };
 
-      expect(
-        await report(db, id, Number(foreign.attempt), {
+      await expect(
+        report(db, id, Number(foreign.attempt), {
           ...empty,
           account: f.B.account,
         }),
-      ).toMatchObject({ outcome: "parked" });
-      expect(await evidence(id)).toMatchObject({
+      ).resolves.toMatchObject({ outcome: "parked" });
+      await expect(evidence(id)).resolves.toMatchObject({
         proof: null,
         state: "held",
         delayed: true,
@@ -3894,9 +3951,9 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         "update private.posted_refund_reservations set read_lease_until=clock_timestamp()-interval '1 second' where operation_id=$1",
         [id],
       );
-      expect(
-        await tryReport(db, id, Number(lost.attempt), empty),
-      ).toMatchObject({ ok: false, message: "lease_lost" });
+      await expect(
+        tryReport(db, id, Number(lost.attempt), empty),
+      ).resolves.toMatchObject({ ok: false, message: "lease_lost" });
       await readDue(id);
       const fake = createStripeProviderFake();
       fake.script(refundPage([providerRefund(f, id)]));
@@ -3908,7 +3965,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           );
         },
       });
-      expect(await evidence(id)).toMatchObject({
+      await expect(evidence(id)).resolves.toMatchObject({
         proof: null,
         status: "parked",
         state: "held",
@@ -3939,12 +3996,12 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       for (const [i, failure] of failures.entries()) {
         fake.script(failure);
         await runWorker(db, id, fake);
-        expect(await evidence(id)).toMatchObject({
+        await expect(evidence(id)).resolves.toMatchObject({
           status: "parked",
           state: "held",
           read_attempt: i + 1,
         });
-        expect(await queuedRefund(f, id)).toMatchObject({
+        await expect(queuedRefund(f, id)).resolves.toMatchObject({
           refundCanAbandon: false,
           refundCheck: i === 7 ? "exhausted" : "retry",
         });
@@ -3977,7 +4034,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           [f.A.binding, status],
         );
         await runWorker(db, id, fake);
-        expect(await queuedRefund(f, id)).toMatchObject({
+        await expect(queuedRefund(f, id)).resolves.toMatchObject({
           refundCheck: status,
           refundCanAbandon: false,
         });
@@ -4018,7 +4075,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       );
       fake.script(refundPage([mark]));
       await runWorker(db, id, fake);
-      expect(await booked(f)).toEqual(once);
+      await expect(booked(f)).resolves.toEqual(once);
 
       const loser = await tryReport(db, id, Number(stale.attempt), {
         result: "refund_read",
@@ -4029,7 +4086,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       });
 
       expect(loser).toMatchObject({ ok: false, message: "stale_attempt" });
-      expect(await evidence(id)).toMatchObject({
+      await expect(evidence(id)).resolves.toMatchObject({
         read_attempt: 2,
         state: "confirmed",
         proof: { count: 1 },
@@ -4055,7 +4112,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     );
 
     await deferRefund(event);
-    expect(await refundRoom(f)).toBe(6000);
+    await expect(refundRoom(f)).resolves.toBe(6000);
 
     const id = "du_" + randomUUID().replaceAll("-", "");
 
@@ -4064,10 +4121,10 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
     expect((await dispute("needs_response")).outcome).toBe("applied");
     expect((await panelRefund(f, 1)).code).toBe("55000");
-    expect(await reduceRefund(event)).toBe("needs_review");
+    await expect(reduceRefund(event)).resolves.toBe("needs_review");
     expect((await dispute("lost")).outcome).toBe("applied");
     expect((await dispute("lost")).outcome).toBe("applied");
-    expect(await booked(f)).toMatchObject({
+    await expect(booked(f)).resolves.toMatchObject({
       facts: [10000, 3500],
       confirmed: 0,
       entries: null,
@@ -4088,9 +4145,9 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     );
 
     expect(correction).toMatchObject({ ok: false, code: "22023" });
-    expect(await refundWrites(f)).toEqual({ reserved: 0, queued: 0 });
+    await expect(refundWrites(f)).resolves.toEqual({ reserved: 0, queued: 0 });
     await checkLimit(f, 6000, 6001);
-    expect(await refundWrites(f)).toEqual({ reserved: 1, queued: 1 });
+    await expect(refundWrites(f)).resolves.toEqual({ reserved: 1, queued: 1 });
   });
   it.each(["reservation", "pending refund", "competing dispute"])(
     "admits a signed loss before a waiting refund only within the room left by a %s",
@@ -4122,7 +4179,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       );
 
       await deferRefund(event);
-      expect(await refundRoom(f)).toBe(2500);
+      await expect(refundRoom(f)).resolves.toBe(2500);
 
       const loss = (amount: number) =>
         committed(() =>
@@ -4182,7 +4239,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
             ).rows[0].cents,
           );
 
-        expect(await available()).toBe(2000);
+        await expect(available()).resolves.toBe(2000);
 
         const correct = (total: number) =>
           asCaller(
@@ -4199,7 +4256,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
         expect((await correct(7999)).code).toBe("22023");
         expect((await correct(8000)).rows[0]?.r.status).toBe("applied");
-        expect(await available()).toBe(0);
+        await expect(available()).resolves.toBe(0);
         expect(
           (await signed(f, "dispute", dispute, "lost", 6000)).outcome,
         ).toBe("applied");
@@ -4283,9 +4340,15 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           )
         ).rows[0];
 
-      expect(await balance()).toEqual({ refunded: 4000, available: 6000 });
+      await expect(balance()).resolves.toEqual({
+        refunded: 4000,
+        available: 6000,
+      });
       await signed(f, "refund", id, "failed", 4000);
-      expect(await balance()).toEqual({ refunded: 0, available: 10000 });
+      await expect(balance()).resolves.toEqual({
+        refunded: 0,
+        available: 10000,
+      });
     }));
   it("keeps the open dispute reservation covered by an amount correction", () =>
     inTx(db, async () => {
@@ -4326,7 +4389,10 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         [f.intake.donationId],
       );
       expect((await refund(f.admin, f.gift, 100)).code).toBe("55000");
-      expect(await refundWrites(f)).toEqual({ reserved: 0, queued: 0 });
+      await expect(refundWrites(f)).resolves.toEqual({
+        reserved: 0,
+        queued: 0,
+      });
     }));
   it("refuses an unpaid intake and an open dispute before reserving anything", () =>
     inTx(db, async () => {

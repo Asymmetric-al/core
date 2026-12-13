@@ -145,7 +145,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
     const before = await both();
     const result = await run("authenticated", who, sql);
     expect(result.code, `${sql}: ${result.message}`).toBe(code);
-    expect(await both(), sql).toEqual(before);
+    await expect(both()).resolves.toEqual(before);
   }
 
   async function changesOnlyA(who: Caller, sql: string) {
@@ -153,7 +153,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
     const result = await run("authenticated", who, sql, true);
     expect(result.code, `${sql}: ${result.message}`).toBeNull();
     await db.query("set constraints all immediate");
-    expect(await onlyB(), sql).toEqual(before);
+    await expect(onlyB()).resolves.toEqual(before);
 
     return result.rows[0]?.result as Record<string, unknown>;
   }
@@ -200,7 +200,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         status: "active",
         primary_domain: null,
       });
-      expect(await names()).toBe(before);
+      await expect(names()).resolves.toBe(before);
       expect(
         (
           await db.query(
@@ -236,14 +236,14 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
       await forEachInactiveStatus(() =>
         refused(ADM, designate(id.TA!, host.readyA), "42501"),
       );
-      expect(await both()).toEqual(before);
-      expect(await resolveAsAnon(db, host.readyA)).toMatchObject([
+      await expect(both()).resolves.toEqual(before);
+      await expect(resolveAsAnon(db, host.readyA)).resolves.toMatchObject([
         { is_home: false },
       ]);
-      expect(await resolveAsAnon(db, host.hostB)).toMatchObject([
+      await expect(resolveAsAnon(db, host.hostB)).resolves.toMatchObject([
         { tenant_id: id.TB, is_home: true },
       ]);
-      expect(await audits()).toEqual([]);
+      await expect(audits()).resolves.toEqual([]);
     }));
 
   it("changes a Site's status, never the default Site's, and only in the entered tenant", () =>
@@ -267,9 +267,9 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
       );
 
       for (const value of ["inactive", "active"]) {
-        expect(
-          await changesOnlyA(ADM, status(id.TA!, second, value)),
-        ).toMatchObject({
+        await expect(
+          changesOnlyA(ADM, status(id.TA!, second, value)),
+        ).resolves.toMatchObject({
           id: second,
           status: value,
         });
@@ -287,11 +287,15 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         refused(ADM, brand(id.TA!, "New name"), "42501"),
       );
       await refused(ADM, brand(id.TA!, " padded "), "23514");
-      expect(await changesOnlyA(ADM, brand(id.TA!, "New name"))).toEqual({
+      await expect(
+        changesOnlyA(ADM, brand(id.TA!, "New name")),
+      ).resolves.toEqual({
         tenant_id: id.TA,
         display_name: "New name",
       });
-      expect(await changesOnlyA(ADM, brand(id.TA!, "Newer name"))).toEqual({
+      await expect(
+        changesOnlyA(ADM, brand(id.TA!, "Newer name")),
+      ).resolves.toEqual({
         tenant_id: id.TA,
         display_name: "Newer name",
       });
@@ -299,7 +303,9 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         "delete from public.donor_account_brands where tenant_id=$1",
         [id.TA],
       );
-      expect(await changesOnlyA(ADM, brand(id.TA!, "First name"))).toEqual({
+      await expect(
+        changesOnlyA(ADM, brand(id.TA!, "First name")),
+      ).resolves.toEqual({
         tenant_id: id.TA,
         display_name: "First name",
       });
@@ -343,7 +349,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         `select public.set_account_brand('${id.TA}','\t')`,
         "23514",
       );
-      expect(await audits()).toEqual([]);
+      await expect(audits()).resolves.toEqual([]);
 
       const site = await changesOnlyA(
         ADM,
@@ -430,7 +436,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         await db.query("rollback to savepoint lost_authority");
       }
 
-      expect(await audits()).toEqual([]);
+      await expect(audits()).resolves.toEqual([]);
     }));
 
   it("acts only in the organization the request names, for a person who administers two", () =>
@@ -569,21 +575,19 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
 
         const result = await run("authenticated", who, sql, true);
         expect(result.code, `${label}: ${result.message}`).toBeNull();
-        expect(await held(), label).toEqual({
+        await expect(held()).resolves.toEqual({
           tenant: "55P03",
           assignment: "55P03",
         });
 
         for (const [lock, value] of targets) {
-          expect(await blocked(lock, [value]), `${label}: ${lock}`).toBe(
-            "55P03",
-          );
+          await expect(blocked(lock, [value])).resolves.toBe("55P03");
         }
       } finally {
         await db.query("rollback");
       }
 
-      expect(await held(), `${label} after rollback`).toEqual({
+      await expect(held()).resolves.toEqual({
         tenant: null,
         assignment: null,
       });

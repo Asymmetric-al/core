@@ -311,10 +311,10 @@ describe("AL-2675: the catalog gate's scan time", () => {
       },
     };
 
-    expect(await queryTenantRlsCatalog(client, { rowMode: "array" })).toBe(
-      queryResult,
-    );
-    expect(await queryTenantRlsCatalog(client)).toBe(queryResult);
+    await expect(
+      queryTenantRlsCatalog(client, { rowMode: "array" }),
+    ).resolves.toBe(queryResult);
+    await expect(queryTenantRlsCatalog(client)).resolves.toBe(queryResult);
     expect(sent).toEqual([
       { text: catalogStatement(), rowMode: "array" },
       { text: catalogStatement() },

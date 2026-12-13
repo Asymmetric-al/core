@@ -139,7 +139,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     it("the seeded owner is the demonstration organization's administrator on one development row, and holds no member care row", async () => {
-      expect(await ownerStaffRows()).toEqual([
+      await expect(ownerStaffRows()).resolves.toEqual([
         { staff_role: "development", is_active: true, is_tenant_admin: true },
       ]);
     });
@@ -185,10 +185,10 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         const second = await grant();
-        expect(await writtenMemberships()).toEqual(rows);
-        expect(await writtenAudit()).toEqual(audit);
+        await expect(writtenMemberships()).resolves.toEqual(rows);
+        await expect(writtenAudit()).resolves.toEqual(audit);
         expect(second.join("\n")).toMatch(/already holds/i);
-        expect(await ownerStaffRows()).toEqual([
+        await expect(ownerStaffRows()).resolves.toEqual([
           {
             staff_role: "development",
             is_active: true,
@@ -219,8 +219,8 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ]);
         const said = await grant();
-        expect(await writtenMemberships()).toEqual(before);
-        expect(await writtenAudit()).toEqual([]);
+        await expect(writtenMemberships()).resolves.toEqual(before);
+        await expect(writtenAudit()).resolves.toEqual([]);
         expect(said.join("\n")).toMatch(/already holds/i);
       });
     });
@@ -263,8 +263,8 @@ describe.skipIf(!ADMIN_URL)(
 
           const before = await writtenMemberships();
           const said = await grant(rewrite(grantSource().block));
-          expect(await writtenMemberships()).toEqual(before);
-          expect(await writtenAudit()).toEqual([]);
+          await expect(writtenMemberships()).resolves.toEqual(before);
+          await expect(writtenAudit()).resolves.toEqual([]);
           expect(said.join("\n")).toMatch(/nothing changed/i);
           expect(
             (await ownerStaffRows()).filter(

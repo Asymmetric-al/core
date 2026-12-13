@@ -888,7 +888,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
       timeoutMs: 1_000,
     };
 
-    expect(await adapter.createPayment(input)).toEqual({
+    await expect(adapter.createPayment(input)).resolves.toEqual({
       result: "unknown",
       errorCode: "stripe_timeout",
     });
@@ -981,14 +981,14 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
       transport,
     });
 
-    expect(
-      await adapter.createPayment({
+    await expect(
+      adapter.createPayment({
         account: ACCOUNT,
         idempotencyKey: KEY,
         params: request(),
         timeoutMs: 5_000,
       }),
-    ).toEqual({ result: "unknown", errorCode: "stripe_unclassified" });
+    ).resolves.toEqual({ result: "unknown", errorCode: "stripe_unclassified" });
     expect(calls).toBe(1);
   });
 
@@ -1008,13 +1008,16 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
       timeoutMs: 60_000,
     };
 
-    expect(
-      await adapter.createPayment({ ...base, remainingMs: () => 9_999.9 }),
-    ).toEqual({ result: "not_performed", errorCode: "lease_budget_spent" });
+    await expect(
+      adapter.createPayment({ ...base, remainingMs: () => 9_999.9 }),
+    ).resolves.toEqual({
+      result: "not_performed",
+      errorCode: "lease_budget_spent",
+    });
     expect(fake.calls()).toBe(0);
-    expect(
-      await adapter.createPayment({ ...base, remainingMs: () => 15_000.7 }),
-    ).toMatchObject({ result: "succeeded" });
+    await expect(
+      adapter.createPayment({ ...base, remainingMs: () => 15_000.7 }),
+    ).resolves.toMatchObject({ result: "succeeded" });
     expect(fake.requests().map((r) => r.timeout)).toEqual([15_000]);
   });
 

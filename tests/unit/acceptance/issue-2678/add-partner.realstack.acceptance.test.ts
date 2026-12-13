@@ -121,7 +121,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(out.code, out.message).toBeNull();
         const result = out.rows[0]!.r as Record<string, unknown>;
         expect(result).toMatchObject({ duplicate: false });
-        expect(await counts(id.TA!)).toEqual({
+        await expect(counts(id.TA!)).resolves.toEqual({
           ...before,
           parties: before.parties + 1,
           donors: before.donors + 1,
@@ -216,7 +216,7 @@ describe.skipIf(!ADMIN_URL)(
           expect([who, fields, conflict.code]).toEqual([who, fields, "23505"]);
         }
 
-        expect(await counts(id.TA!)).toEqual(after);
+        await expect(counts(id.TA!)).resolves.toEqual(after);
       }));
 
     it("a key conflict says so to the route: other details, another caller or another command's key under it raise 23505 with the hint add_partner_key, and write nothing (fix round F1 rule 5; red: no hint)", () =>
@@ -256,7 +256,7 @@ describe.skipIf(!ADMIN_URL)(
           ]);
         }
 
-        expect(await counts(id.TA!)).toEqual(before);
+        await expect(counts(id.TA!)).resolves.toEqual(before);
       }));
 
     it("a person the organization already knows is created like anyone else: a name and phone equal to another missionary's partner, an anonymous donor and a general-fund donor give a new Party, a donor with no e-mail and one log row, the answer of a fresh person, and the existing donors untouched (fix round F1 rule 3; red: an e-mail argument)", () =>
@@ -313,7 +313,7 @@ describe.skipIf(!ADMIN_URL)(
           Object.keys(fresh.r!).sort(),
         );
         expect(known.r).toMatchObject({ duplicate: false });
-        expect(await counts(id.TA!)).toEqual({
+        await expect(counts(id.TA!)).resolves.toEqual({
           ...before,
           parties: before.parties + 1,
           donors: before.donors + 1,
@@ -335,7 +335,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ email: null, new_party: true }]);
-        expect(await donorRows(existing)).toEqual(untouched);
+        await expect(donorRows(existing)).resolves.toEqual(untouched);
       }));
 
     it("the stored submission decides a replay, never the donor as it is now: after an edit of the partner the same details answer the stored pair, details equal to the edited row are a key conflict, and after the preference changed a replay answers duplicate and leaves it as it is (fix round F8, F9, F7 item 3; red: the edited row refuses the true retry)", () =>
@@ -398,7 +398,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ p: '{"defaultAnonymousToRecipient": true}' }]);
-        expect(await counts(id.TA!)).toEqual(after);
+        await expect(counts(id.TA!)).resolves.toEqual(after);
       }));
 
     it("the guard may insert the donor's giving_preferences and may not read it (fix round F7 item 7; red: no grant)", async () => {
@@ -531,7 +531,7 @@ describe.skipIf(!ADMIN_URL)(
           "update public.tenants set status = 'active' where id = $1",
           [id.TA],
         );
-        expect(await counts(id.TA!)).toEqual(before);
+        await expect(counts(id.TA!)).resolves.toEqual(before);
       }));
 
     it("a person with a live missionary and a live donor row in A: refused with no assignment named and with the donor row named; added with the missionary row named (red: 42883)", () =>
@@ -557,7 +557,7 @@ describe.skipIf(!ADMIN_URL)(
           expect([label, out.code]).toEqual([label, "42501"]);
         }
 
-        expect(await counts(id.TA!)).toEqual(before);
+        await expect(counts(id.TA!)).resolves.toEqual(before);
 
         const named = await as(
           "authenticated",
@@ -602,7 +602,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, id.US, id.pM2],
         );
         await refusedFor("a worker row whose Party another login also links");
-        expect(await counts(id.TA!)).toEqual({
+        await expect(counts(id.TA!)).resolves.toEqual({
           ...before,
           links: before.links + 1,
         });
@@ -636,7 +636,7 @@ describe.skipIf(!ADMIN_URL)(
           expect([fields, out.code]).toEqual([fields, "22023"]);
         }
 
-        expect(await counts(id.TA!)).toEqual(before);
+        await expect(counts(id.TA!)).resolves.toEqual(before);
       }));
 
     it("two sessions with one key at once leave one Party, one donor and one log row, and both answer the original pair", async () => {

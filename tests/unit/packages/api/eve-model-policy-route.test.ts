@@ -123,7 +123,7 @@ describe("Eve model-policy admin route", () => {
     expect(canManageMock).toHaveBeenCalledWith(
       expect.objectContaining({ platformOperator: true }),
     );
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       canManage: true,
       policies: [],
       budgetOverrides: [],
@@ -151,7 +151,7 @@ describe("Eve model-policy admin route", () => {
         policy: expect.objectContaining({ scope: "platform" }),
       }),
     );
-    expect(await response.json()).toEqual(
+    await expect(response.json()).resolves.toEqual(
       expect.objectContaining({
         mutation: {
           action: "draft",
@@ -216,7 +216,7 @@ describe("Eve model-policy admin route", () => {
     expect(createOverrideMock).toHaveBeenCalledWith(
       expect.objectContaining({ overrideId }),
     );
-    expect(await response.json()).toEqual(
+    await expect(response.json()).resolves.toEqual(
       expect.objectContaining({
         mutation: { action: "override_budget", overrideId },
       }),

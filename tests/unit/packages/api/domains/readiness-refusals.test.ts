@@ -408,7 +408,7 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
       );
 
       expect(res.status).toBe(200);
-      expect(await res.json()).toMatchObject({
+      await expect(res.json()).resolves.toMatchObject({
         ok: false,
         missingProof: "refusals",
       });
@@ -665,7 +665,7 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     );
 
     expect(activate.status).toBe(409);
-    expect(await activate.json()).toMatchObject({
+    await expect(activate.json()).resolves.toMatchObject({
       code: "CONTROL_PROOF_MISSING",
       missingProof: "control",
     });
@@ -684,7 +684,7 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     );
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({
+    await expect(res.json()).resolves.toMatchObject({
       ok: false,
       code: "PROBE_UNAVAILABLE",
       missingProof: "https",
@@ -694,7 +694,7 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
       post("/api/admin/domains/activate", { host: HOST }),
     );
 
-    expect(await activate.json()).toMatchObject({
+    await expect(activate.json()).resolves.toMatchObject({
       code: "PROBE_UNAVAILABLE",
       missingProof: "https",
     });

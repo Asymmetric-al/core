@@ -176,7 +176,7 @@ describe("client session auth state", () => {
     const { loadClientAuthState } =
       await import("../../../packages/auth/client-session");
 
-    expect(await loadClientAuthState()).toEqual({
+    await expect(loadClientAuthState()).resolves.toEqual({
       user: null,
       profile: null,
       loading: false,

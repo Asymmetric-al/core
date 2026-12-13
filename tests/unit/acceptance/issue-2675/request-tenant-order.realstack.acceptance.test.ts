@@ -148,33 +148,53 @@ it.skipIf(!ADMIN_URL)(
           )
         ).code;
 
-      expect(await read("aFin", "TA")).toEqual(["A standard"]);
-      expect(await read("aAdm", "TA")).toEqual(["A restricted", "A standard"]);
-      expect(await read("bAdm", "TB")).toEqual(["B restricted", "B standard"]);
+      await expect(read("aFin", "TA")).resolves.toEqual(["A standard"]);
+      await expect(read("aAdm", "TA")).resolves.toEqual([
+        "A restricted",
+        "A standard",
+      ]);
+      await expect(read("bAdm", "TB")).resolves.toEqual([
+        "B restricted",
+        "B standard",
+      ]);
 
-      expect(await write("aAdm", "TA", "TB", "standard")).toBe("42501");
-      expect(await write("aAdm", "TA", "TB", "restricted")).toBe("42501");
-      expect(await write("aFin", "TA", "TB", "standard")).toBe("42501");
-      expect(await write("aAdm", "TA", "TA", "restricted")).toBe("42501");
-      expect(await write("aFin", "TA", "TA", "restricted")).toBe("42501");
-      expect(await write("aFin", "TA", "TA", "standard")).toBe("42501");
+      await expect(write("aAdm", "TA", "TB", "standard")).resolves.toBe(
+        "42501",
+      );
+      await expect(write("aAdm", "TA", "TB", "restricted")).resolves.toBe(
+        "42501",
+      );
+      await expect(write("aFin", "TA", "TB", "standard")).resolves.toBe(
+        "42501",
+      );
+      await expect(write("aAdm", "TA", "TA", "restricted")).resolves.toBe(
+        "42501",
+      );
+      await expect(write("aFin", "TA", "TA", "restricted")).resolves.toBe(
+        "42501",
+      );
+      await expect(write("aFin", "TA", "TA", "standard")).resolves.toBe(
+        "42501",
+      );
 
-      expect(await writeViaCommand("aAdm", "TA", "TB", "standard")).toBe(
-        "42501",
-      );
-      expect(await writeViaCommand("aAdm", "TA", "TB", "restricted")).toBe(
-        "42501",
-      );
-      expect(await writeViaCommand("aFin", "TA", "TB", "standard")).toBe(
-        "42501",
-      );
-      expect(
-        await writeViaCommand("aAdm", "TA", "TA", "restricted"),
-      ).toBeNull();
-      expect(await writeViaCommand("aFin", "TA", "TA", "restricted")).toBe(
-        "42501",
-      );
-      expect(await writeViaCommand("aFin", "TA", "TA", "standard")).toBeNull();
+      await expect(
+        writeViaCommand("aAdm", "TA", "TB", "standard"),
+      ).resolves.toBe("42501");
+      await expect(
+        writeViaCommand("aAdm", "TA", "TB", "restricted"),
+      ).resolves.toBe("42501");
+      await expect(
+        writeViaCommand("aFin", "TA", "TB", "standard"),
+      ).resolves.toBe("42501");
+      await expect(
+        writeViaCommand("aAdm", "TA", "TA", "restricted"),
+      ).resolves.toBeNull();
+      await expect(
+        writeViaCommand("aFin", "TA", "TA", "restricted"),
+      ).resolves.toBe("42501");
+      await expect(
+        writeViaCommand("aFin", "TA", "TA", "standard"),
+      ).resolves.toBeNull();
     } finally {
       await db.query("rollback");
       await db.end();

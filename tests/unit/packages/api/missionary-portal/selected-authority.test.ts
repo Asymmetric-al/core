@@ -638,7 +638,7 @@ describe("missionary handler delegation", () => {
       fake.assigned = false;
       const response = await invoke();
       expect(response.status).toBe(403);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         error: "Active assignment required",
       });
       expect(fake.rpc).not.toHaveBeenCalled();
@@ -658,7 +658,7 @@ describe("missionary handler delegation", () => {
     );
     const response = await portal.GET(request("GET"));
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       portal: {
         profile: { id, email: "person@example.test" },
         publicPage: { missionaryId: id },
@@ -762,7 +762,7 @@ describe("missionary handler delegation", () => {
     fake.rpc.mockReturnValue(query({ id, ...patch }));
     const response = await task.PATCH(request("PATCH", patch), args);
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       task: { id, ...patch, donor: null },
     });
     expect(fake.rpc).toHaveBeenCalledWith(

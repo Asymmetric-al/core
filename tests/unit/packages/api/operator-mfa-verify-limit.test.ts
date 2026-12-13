@@ -104,7 +104,7 @@ describe("AL-2671 N6 PR 1 fix round 1, R5: a refused second-factor attempt alway
     async (_label, error) => {
       h.challengeAndVerify.mockResolvedValue({ error });
       const response = await verify();
-      expect(await response.json()).toMatchObject({ ok: false });
+      await expect(response.json()).resolves.toMatchObject({ ok: false });
       expect(h.take).toHaveBeenCalledTimes(1);
       expect(h.settle.mock.calls).toEqual([[expect.anything(), "refused"]]);
     },

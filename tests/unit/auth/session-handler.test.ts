@@ -81,7 +81,7 @@ describe("Core's session-state route (AL-2671 N4 PR 1)", () => {
   it("answers a signed-out browser with no user and no provider call, never cached", async () => {
     const response = await GET(new Request(SESSION_ROUTE));
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ user: null });
+    await expect(response.json()).resolves.toEqual({ user: null });
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(fetch).not.toHaveBeenCalled();
   });

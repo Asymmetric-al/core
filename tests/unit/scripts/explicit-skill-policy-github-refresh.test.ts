@@ -160,12 +160,12 @@ describe.skipIf(process.platform === "win32")(
       const result = refresh(root);
 
       expect(result.status, result.stdout + result.stderr).toBe(0);
-      expect(
-        await readFile(path.join(canonical, "SKILL.md"), "utf-8"),
-      ).toContain("disable-model-invocation: true");
-      expect(
-        await readFile(path.join(canonical, "agents/openai.yaml"), "utf-8"),
-      ).toBe(NATIVE_EXPLICIT_POLICY);
+      await expect(
+        readFile(path.join(canonical, "SKILL.md"), "utf-8"),
+      ).resolves.toContain("disable-model-invocation: true");
+      await expect(
+        readFile(path.join(canonical, "agents/openai.yaml"), "utf-8"),
+      ).resolves.toBe(NATIVE_EXPLICIT_POLICY);
     });
 
     it("refuses an upstream skill directory that is a link", async () => {
@@ -180,9 +180,9 @@ describe.skipIf(process.platform === "win32")(
         "Upstream skill source must be a real directory",
       );
       // Nothing was published, and nothing was written through the link.
-      expect(await readFile(path.join(canonical, "SKILL.md"), "utf-8")).toBe(
-        OLD_CANONICAL,
-      );
+      await expect(
+        readFile(path.join(canonical, "SKILL.md"), "utf-8"),
+      ).resolves.toBe(OLD_CANONICAL);
       await expect(
         readFile(path.join(canonical, "agents/openai.yaml"), "utf-8"),
       ).rejects.toMatchObject({ code: "ENOENT" });

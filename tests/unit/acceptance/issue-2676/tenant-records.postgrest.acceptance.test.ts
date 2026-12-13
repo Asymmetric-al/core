@@ -181,7 +181,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
 
         expect(response.status).toBe(200);
-        expect(await response.json()).toEqual(
+        await expect(response.json()).resolves.toEqual(
           status === "active" ? [{ id: fund }] : [],
         );
         const assignments = await rpc("current_user_assignments", {});

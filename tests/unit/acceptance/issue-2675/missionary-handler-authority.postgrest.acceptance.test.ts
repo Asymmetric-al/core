@@ -587,14 +587,14 @@ describe.skipIf(!configured)(
           expect(result.data, fn).toEqual([]);
         }
 
-        expect(
-          await json(
+        await expect(
+          json(
             await task.DELETE(request("DELETE", taskPath + "/" + created.id), {
               params: Promise.resolve({ taskId: created.id }),
             }),
             200,
           ),
-        ).toEqual({ success: true });
+        ).resolves.toEqual({ success: true });
         const followerPath = "/api/follower-requests/" + org.follower;
 
         const followerParams = {
@@ -620,15 +620,15 @@ describe.skipIf(!configured)(
           access_level: "comment",
           donor: { id: org.donor, name: org.donor },
         });
-        expect(
-          await json(
+        await expect(
+          json(
             await follower.DELETE(
               request("DELETE", followerPath),
               followerParams,
             ),
             200,
           ),
-        ).toEqual({ success: true });
+        ).resolves.toEqual({ success: true });
         role = "donor";
 
         const wrong = await client

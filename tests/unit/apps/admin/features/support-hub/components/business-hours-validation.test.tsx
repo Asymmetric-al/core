@@ -37,9 +37,9 @@ it("blocks reversed intervals and focuses the labelled closing time", async () =
     target: { value: "08:00" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Create schedule" }));
-  expect(
-    await screen.findByText("Closing time must be after opening time."),
-  ).toBeTruthy();
+  await expect(
+    screen.findByText("Closing time must be after opening time."),
+  ).resolves.toBeTruthy();
   await waitFor(() =>
     expect(document.activeElement).toBe(
       screen.getByLabelText("Monday closing time"),
@@ -66,7 +66,9 @@ it("adds a local-calendar holiday with an empty focused name, handles clear, and
   fireEvent.change(date, { target: { value: "" } });
   fireEvent.change(name, { target: { value: "  Office closed  " } });
   fireEvent.click(screen.getByRole("button", { name: "Create schedule" }));
-  expect(await screen.findByText("Choose a valid holiday date.")).toBeTruthy();
+  await expect(
+    screen.findByText("Choose a valid holiday date."),
+  ).resolves.toBeTruthy();
   expect(mocks.save).not.toHaveBeenCalled();
   fireEvent.change(date, { target: { value: "2026-12-25" } });
   fireEvent.click(screen.getByRole("button", { name: "Create schedule" }));
@@ -95,7 +97,9 @@ it("labels holiday removal and blocks missing names and enabled opening times", 
     screen.getByLabelText("Holiday 1 name").getAttribute("placeholder"),
   ).toBe("Holiday name");
   fireEvent.click(screen.getByRole("button", { name: "Create schedule" }));
-  expect(await screen.findByText("Enter a holiday name.")).toBeTruthy();
+  await expect(
+    screen.findByText("Enter a holiday name."),
+  ).resolves.toBeTruthy();
   const opening = screen.getByLabelText("Monday opening time");
   expect(opening.getAttribute("aria-invalid")).toBe("true");
   await waitFor(() => expect(document.activeElement).toBe(opening));

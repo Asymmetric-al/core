@@ -345,8 +345,8 @@ describe.skipIf(!ADMIN_URL)(
               });
             }
 
-            expect(await governance()).toEqual(governed);
-            expect(await eveState()).toEqual(before);
+            await expect(governance()).resolves.toEqual(governed);
+            await expect(eveState()).resolves.toEqual(before);
           }),
       );
 
@@ -380,7 +380,7 @@ describe.skipIf(!ADMIN_URL)(
             const { adminA } = await world();
             const before = await governance();
             refusedByTheOperatorCheck(await emergencyOff(adminA, aal));
-            expect(await governance()).toEqual(before);
+            await expect(governance()).resolves.toEqual(before);
           }),
       );
 
@@ -389,7 +389,7 @@ describe.skipIf(!ADMIN_URL)(
           const { opA } = await world();
           const answer = await emergencyOff(opA, "aal2");
           expect(answer.ok, answer.message).toBe(true);
-          expect(await governance()).toMatchObject({
+          await expect(governance()).resolves.toMatchObject({
             emergency_off: true,
             release_enabled: false,
           });
@@ -403,7 +403,7 @@ describe.skipIf(!ADMIN_URL)(
             const before = await eveState();
             const { answer } = await createManifest(adminA, aal);
             refusedByTheOperatorCheck(answer);
-            expect(await eveState()).toEqual(before);
+            await expect(eveState()).resolves.toEqual(before);
             expect(
               (
                 await db.query(
@@ -440,7 +440,7 @@ describe.skipIf(!ADMIN_URL)(
             refusedByTheOperatorCheck(
               await budgetGrant(adminA, aal, randomUUID()),
             );
-            expect(await eveState()).toEqual(before);
+            await expect(eveState()).resolves.toEqual(before);
           }),
       );
 
@@ -544,13 +544,13 @@ describe.skipIf(!ADMIN_URL)(
               ).rows[0]!.n,
               `${table} fixture`,
             ).toBeGreaterThan(0);
-            expect(await count(adminA, "aal1", table, A), table).toBe(0);
-            expect(await count(adminA, "aal2", table, A), table).toBe(0);
-            expect(await count(opA, "aal1", table, A), table).toBe(0);
-            expect(await count(opA, "aal2", table, A), table).toBeGreaterThan(
+            await expect(count(adminA, "aal1", table, A)).resolves.toBe(0);
+            await expect(count(adminA, "aal2", table, A)).resolves.toBe(0);
+            await expect(count(opA, "aal1", table, A)).resolves.toBe(0);
+            await expect(count(opA, "aal2", table, A)).resolves.toBeGreaterThan(
               0,
             );
-            expect(await count(opB, "aal2", table, A), table).toBe(0);
+            await expect(count(opB, "aal2", table, A)).resolves.toBe(0);
           }
         }));
 

@@ -162,7 +162,7 @@ describe("annual giving activity download", () => {
     const res = await download();
     expect(res.status).toBe(503);
     expect(res.headers.has("content-disposition")).toBe(false);
-    expect(await res.text()).not.toContain("Avery");
+    await expect(res.text()).resolves.not.toContain("Avery");
     expect(h.send).not.toHaveBeenCalled();
   });
   it.each([

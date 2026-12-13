@@ -325,7 +325,7 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     expect(csrf).not.toMatch(/Domain=/i);
     const head = await HEAD(request(selector, { method: "HEAD" }));
     expectProtectedHeaders(head);
-    expect(await head.text()).toBe("");
+    await expect(head.text()).resolves.toBe("");
     expect(setCookies(head)).toEqual([]);
     expect(store.press).not.toHaveBeenCalled();
   });
@@ -367,7 +367,7 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     ]) {
       expect(response.status).toBe(404);
       expect(response.headers.get("cache-control")).toBe("no-store");
-      expect(await response.text()).toBe("");
+      await expect(response.text()).resolves.toBe("");
     }
 
     expect(store.press).not.toHaveBeenCalled();
@@ -460,7 +460,9 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
       );
 
       expect(response.status).toBe(400);
-      expect(await response.text()).toContain('href="/admin/forgot-password"');
+      await expect(response.text()).resolves.toContain(
+        'href="/admin/forgot-password"',
+      );
     }
 
     expect(store.press).not.toHaveBeenCalled();
@@ -770,7 +772,7 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     );
 
     expect(response.status).toBe(503);
-    expect(await response.text()).toContain("right now");
+    await expect(response.text()).resolves.toContain("right now");
   });
 
   it("carries a later producer shaped like the claim (a database-issued single-use credential and its own redemption command) through the same doorway, with no route, page or token system of its own, and redeems its credential once", async () => {
@@ -797,7 +799,7 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     );
 
     expect(landed.status).toBe(200);
-    expect(await landed.text()).toContain('value="claim"');
+    await expect(landed.text()).resolves.toContain('value="claim"');
     const landing = cookieValue(landed, "asym_landing")!;
     const resealed = store.press.mock.calls[1]![0].landingSealed as Buffer;
     store.read.mockResolvedValue({
@@ -822,7 +824,7 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     );
 
     expect(confirmed.status).toBe(200);
-    expect(await confirmed.text()).toContain("Confirmed");
+    await expect(confirmed.text()).resolves.toContain("Confirmed");
 
     const again = await press(
       selector,

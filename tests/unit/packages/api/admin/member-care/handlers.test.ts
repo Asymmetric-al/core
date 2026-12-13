@@ -237,7 +237,7 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
 
     for (const res of sessionlessResponses) {
       expect(res.status).toBe(401);
-      expect(await res.json()).toMatchObject({
+      await expect(res.json()).resolves.toMatchObject({
         code: "SESSION_REQUIRED",
         requestId: expect.any(String),
       });
@@ -367,7 +367,7 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
       for (const c of cases) {
         const res = await c.call();
         expect(res.status, `${c.name} P0002`).toBe(404);
-        expect(await res.json(), `${c.name} P0002 body`).toEqual({
+        await expect(res.json()).resolves.toEqual({
           error: "Not found",
           requestId: expect.any(String),
         });

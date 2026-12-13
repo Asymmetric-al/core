@@ -46,11 +46,13 @@ describe.skipIf(!ADMIN_URL)(
 
     async function retryWaitRow(fx: Fixture, outcome = notPerformed) {
       const intake = await guardIntake(db, fx.A);
-      expect(await claim(db, intake.operationId)).toMatchObject({
+      await expect(claim(db, intake.operationId)).resolves.toMatchObject({
         outcome: "claimed",
         attempt: 1,
       });
-      expect(await report(db, intake.operationId, 1, outcome)).toMatchObject({
+      await expect(
+        report(db, intake.operationId, 1, outcome),
+      ).resolves.toMatchObject({
         outcome: "retry_scheduled",
       });
 
@@ -59,10 +61,12 @@ describe.skipIf(!ADMIN_URL)(
 
     async function parkedRow(fx: Fixture) {
       const intake = await guardIntake(db, fx.A, { maxAttempts: 1 });
-      expect(await claim(db, intake.operationId)).toMatchObject({
+      await expect(claim(db, intake.operationId)).resolves.toMatchObject({
         outcome: "claimed",
       });
-      expect(await report(db, intake.operationId, 1, unknown)).toMatchObject({
+      await expect(
+        report(db, intake.operationId, 1, unknown),
+      ).resolves.toMatchObject({
         outcome: "parked",
       });
 
@@ -391,15 +395,15 @@ describe.skipIf(!ADMIN_URL)(
         const legacy = await legacyRow(fx);
         const parked = await parkedRow(fx);
         const linked = await guardIntake(db, fx.A);
-        expect(await claim(db, linked.operationId)).toMatchObject({
+        await expect(claim(db, linked.operationId)).resolves.toMatchObject({
           outcome: "claimed",
         });
-        expect(
-          await report(db, linked.operationId, 1, {
+        await expect(
+          report(db, linked.operationId, 1, {
             result: "succeeded",
             provider_object_id: paymentIntent(),
           }),
-        ).toMatchObject({ outcome: "linked" });
+        ).resolves.toMatchObject({ outcome: "linked" });
 
         const set = (id: string, assignments: string) =>
           replicaAttempt(

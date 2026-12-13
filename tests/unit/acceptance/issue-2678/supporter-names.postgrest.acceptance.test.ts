@@ -505,7 +505,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         });
 
         expect(response.status, await response.clone().text()).toBe(200);
-        expect(await response.json()).toBe(true);
+        await expect(response.json()).resolves.toBe(true);
       });
 
       it("a donor's own token may run it neither as a column nor through rpc/", async () => {
@@ -517,7 +517,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
 
         expect(column.status).toBe(403);
-        expect(await column.json()).toMatchObject({
+        await expect(column.json()).resolves.toMatchObject({
           code: "42501",
           message: "permission denied for function donor_is_restricted_party",
         });
@@ -529,7 +529,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         });
 
         expect(rpc.status).toBe(403);
-        expect(await rpc.json()).toMatchObject({
+        await expect(rpc.json()).resolves.toMatchObject({
           code: "42501",
           message: "permission denied for function donor_is_restricted_party",
         });
@@ -541,7 +541,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
 
         expect(column.status).toBe(401);
-        expect(await column.json()).toMatchObject({
+        await expect(column.json()).resolves.toMatchObject({
           code: "42501",
           message: "permission denied for table donors",
         });
@@ -551,7 +551,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         });
 
         expect(rpc.status).toBe(401);
-        expect(await rpc.json()).toMatchObject({
+        await expect(rpc.json()).resolves.toMatchObject({
           code: "42501",
           message: "permission denied for function donor_is_restricted_party",
         });
@@ -956,12 +956,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               { params: Promise.resolve({ donorId }) },
             ),
           ]) {
-            expect(await answer(response, 404)).toMatchObject({
+            await expect(answer(response, 404)).resolves.toMatchObject({
               error: "Donor relationship not found",
             });
           }
 
-          expect(await row(donorId)).toEqual(before);
+          await expect(row(donorId)).resolves.toEqual(before);
           expect(before).toMatchObject({ name, email });
         },
       );
@@ -999,7 +999,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ),
           201,
         );
-        expect(await row(donorId)).toMatchObject({
+        await expect(row(donorId)).resolves.toMatchObject({
           name: "Donor Sage",
           activities: 2,
         });

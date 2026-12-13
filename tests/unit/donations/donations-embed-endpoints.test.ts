@@ -315,6 +315,6 @@ describe("#2269 REST /api/donations (U)", () => {
     s.auth = as("profile-d", "donor");
     const res = await GET(rest("GET"));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ donations: [] });
+    await expect(res.json()).resolves.toEqual({ donations: [] });
   });
 });

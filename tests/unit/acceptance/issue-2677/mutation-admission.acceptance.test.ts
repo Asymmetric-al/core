@@ -112,7 +112,7 @@ it("gives a write with neither length nor transfer encoding no body on Node's HT
     });
 
     expect(bodyBytes).toBeDefined();
-    expect(await bodyBytes).toBe(0);
+    await expect(bodyBytes).resolves.toBe(0);
     expect(reply).toContain("HTTP/1.1 400 Bad Request");
   } finally {
     server.closeAllConnections();
@@ -136,7 +136,7 @@ it.each([
     );
 
     expect(refusal.status).toBe(400);
-    expect(await refusal.json()).toEqual(body);
+    await expect(refusal.json()).resolves.toEqual(body);
   },
 );
 
@@ -157,7 +157,7 @@ it("returns the Payload error envelope on Studio admission refusals", async () =
     );
 
     expect(refusal.status).toBe(status);
-    expect(await refusal.json()).toEqual({ errors: [{ message }] });
+    await expect(refusal.json()).resolves.toEqual({ errors: [{ message }] });
   }
 });
 

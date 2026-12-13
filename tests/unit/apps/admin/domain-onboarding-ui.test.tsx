@@ -277,7 +277,9 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
     });
 
     const view = show();
-    expect(await view.findByText(/could not be displayed/i)).toBeTruthy();
+    await expect(
+      view.findByText(/could not be displayed/i),
+    ).resolves.toBeTruthy();
   });
 
   it("B7: each proof badge conveys whether the proof is recorded to screen readers as well as visually", async () => {

@@ -320,14 +320,14 @@ describe.skipIf(!ADMIN_URL)(
     it("a clean paid gift of an organization whose setting is on posts with no person: mode auto, the setting's version, no user or assignment, its lines, its receipt fact and its audit in one transaction", () =>
       inTx(db, async () => {
         const { fx, adminA } = await world();
-        expect(await setting(adminA, true)).toBe(2);
+        await expect(setting(adminA, true)).resolves.toBe(2);
         const w = await worker(db, fx.A, "standard");
 
         const { id } = await paidGift(fx.A, {
           lines: [{ amount: 4000 }, { missionary: w, amount: 2000 }],
         });
 
-        expect(await outcome(id)).toMatchObject({
+        await expect(outcome(id)).resolves.toMatchObject({
           outcome: "posted",
           staged_gift_id: id,
           tenant_id: fx.A.tenant,
@@ -363,8 +363,8 @@ describe.skipIf(!ADMIN_URL)(
           },
           { line_number: 2, fund_id: null, missionary_id: w, amount: 2000 },
         ]);
-        expect(await factsOf(id)).toHaveLength(1);
-        expect(await stateOf(id)).toMatchObject({ status: "posted" });
+        await expect(factsOf(id)).resolves.toHaveLength(1);
+        await expect(stateOf(id)).resolves.toMatchObject({ status: "posted" });
         expect(
           (
             await db.query(
@@ -384,13 +384,15 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
 
-        expect(await outcome(id)).toMatchObject({ outcome: "already_posted" });
-        expect(await postedOf(id)).toHaveLength(1);
+        await expect(outcome(id)).resolves.toMatchObject({
+          outcome: "already_posted",
+        });
+        await expect(postedOf(id)).resolves.toHaveLength(1);
 
         await setting(adminA, false);
-        expect(await setting(adminA, true)).toBe(4);
+        await expect(setting(adminA, true)).resolves.toBe(4);
         const later = await paidGift(fx.A, { lines: [{ amount: 1500 }] });
-        expect(await outcome(later.id)).toMatchObject({
+        await expect(outcome(later.id)).resolves.toMatchObject({
           outcome: "posted",
           auto_posting_policy_version: 4,
         });
@@ -405,21 +407,21 @@ describe.skipIf(!ADMIN_URL)(
         const { id } = await paidGift(fx.A);
         const before = await stateOf(id);
 
-        expect(await outcome(id)).toMatchObject({
+        await expect(outcome(id)).resolves.toMatchObject({
           outcome: "auto_posting_off",
           staged_gift_id: id,
         });
-        expect(await due(500)).not.toContain(id);
+        await expect(due(500)).resolves.not.toContain(id);
 
         await setting(adminA, true);
         await setting(adminA, false);
-        expect(await outcome(id)).toMatchObject({
+        await expect(outcome(id)).resolves.toMatchObject({
           outcome: "auto_posting_off",
         });
-        expect(await due(500)).not.toContain(id);
-        expect(await postedOf(id)).toEqual([]);
-        expect(await holdsOf(db, id)).toEqual([]);
-        expect(await stateOf(id)).toEqual(before);
+        await expect(due(500)).resolves.not.toContain(id);
+        await expect(postedOf(id)).resolves.toEqual([]);
+        await expect(holdsOf(db, id)).resolves.toEqual([]);
+        await expect(stateOf(id)).resolves.toEqual(before);
       }));
 
     it("organization B's setting never posts organization A's gift: with B on and A off, A's gift is not listed and does not post, B's does, and the guard refuses A's gift entered as B", () =>
@@ -432,7 +434,7 @@ describe.skipIf(!ADMIN_URL)(
         const listed = await due(500);
         expect(listed).toContain(b.id);
         expect(listed).not.toContain(a.id);
-        expect(await outcome(a.id)).toMatchObject({
+        await expect(outcome(a.id)).resolves.toMatchObject({
           outcome: "auto_posting_off",
         });
 
@@ -442,13 +444,13 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(crossed).toMatchObject({ ok: false, code: "42501" });
-        expect(await postedOf(a.id)).toEqual([]);
+        await expect(postedOf(a.id)).resolves.toEqual([]);
 
-        expect(await outcome(b.id)).toMatchObject({
+        await expect(outcome(b.id)).resolves.toMatchObject({
           outcome: "posted",
           tenant_id: fx.B.tenant,
         });
-        expect(await postedOf(a.id)).toEqual([]);
+        await expect(postedOf(a.id)).resolves.toEqual([]);
       }));
 
     for (const kind of [
@@ -467,27 +469,27 @@ describe.skipIf(!ADMIN_URL)(
             kind === "high_risk_worker" ? "restricted_worker" : kind,
           ]);
 
-          expect(await outcome(id)).toMatchObject({
+          await expect(outcome(id)).resolves.toMatchObject({
             outcome: "held",
             recorded: [],
           });
-          expect(await due(500)).not.toContain(id);
+          await expect(due(500)).resolves.not.toContain(id);
 
           await resolveHolds(financeA, id);
           expect(
             (await holdsOf(db, id)).every((h) => h.resolved_at !== null),
           ).toBe(true);
-          expect(await outcome(id)).toMatchObject({
+          await expect(outcome(id)).resolves.toMatchObject({
             outcome: "held",
             recorded: [],
           });
-          expect(await due(500)).not.toContain(id);
-          expect(await postedOf(id)).toEqual([]);
+          await expect(due(500)).resolves.not.toContain(id);
+          await expect(postedOf(id)).resolves.toEqual([]);
 
           expect(outcomeOf(await approve(financeA, id))).toMatchObject({
             duplicate: false,
           });
-          expect(await postedOf(id)).toEqual([
+          await expect(postedOf(id)).resolves.toEqual([
             expect.objectContaining({ posted_by_mode: "human" }),
           ]);
         }));
@@ -509,12 +511,12 @@ describe.skipIf(!ADMIN_URL)(
         await setThreshold(db, fx.A, 1_000_000);
 
         for (const id of [restricted.id, large.id]) {
-          expect(await outcome(id)).toMatchObject({
+          await expect(outcome(id)).resolves.toMatchObject({
             outcome: "held",
             recorded: [],
           });
-          expect(await due(500)).not.toContain(id);
-          expect(await postedOf(id)).toEqual([]);
+          await expect(due(500)).resolves.not.toContain(id);
+          await expect(postedOf(id)).resolves.toEqual([]);
         }
       }));
 
@@ -534,9 +536,9 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const large = await paidGift(fx.A, { lines: [{ amount: 9000 }] });
-        expect(await holdsOf(db, restricted.id)).toEqual([]);
-        expect(await holdsOf(db, backstop.id)).toEqual([]);
-        expect(await holdsOf(db, large.id)).toEqual([]);
+        await expect(holdsOf(db, restricted.id)).resolves.toEqual([]);
+        await expect(holdsOf(db, backstop.id)).resolves.toEqual([]);
+        await expect(holdsOf(db, large.id)).resolves.toEqual([]);
 
         await setLevel(adminA, w, "high_risk");
         await setThreshold(db, fx.A, 5000);
@@ -552,24 +554,24 @@ describe.skipIf(!ADMIN_URL)(
           details: { missionary_ids: [w] },
           resolved_at: null,
         });
-        expect(await holdsOf(db, large.id)).toEqual([]);
+        await expect(holdsOf(db, large.id)).resolves.toEqual([]);
 
         await role(db, null);
         await db.query(
           "UPDATE public.parties SET security_level = 'high_risk' WHERE id = (SELECT party_id FROM public.missionaries WHERE id = $1)",
           [wBackstop],
         );
-        expect(await holdsOf(db, backstop.id)).toEqual([]);
+        await expect(holdsOf(db, backstop.id)).resolves.toEqual([]);
 
-        expect(await outcome(restricted.id)).toMatchObject({
+        await expect(outcome(restricted.id)).resolves.toMatchObject({
           outcome: "held",
           recorded: [],
         });
-        expect(await outcome(backstop.id)).toMatchObject({
+        await expect(outcome(backstop.id)).resolves.toMatchObject({
           outcome: "held",
           recorded: ["restricted_worker"],
         });
-        expect(await outcome(large.id)).toMatchObject({
+        await expect(outcome(large.id)).resolves.toMatchObject({
           outcome: "held",
           recorded: ["large_gift"],
         });
@@ -600,7 +602,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         for (const id of [restricted.id, backstop.id, large.id]) {
-          expect(await stateOf(id)).toMatchObject({
+          await expect(stateOf(id)).resolves.toMatchObject({
             status: "needs_review",
             review_reason: "held",
           });
@@ -611,13 +613,13 @@ describe.skipIf(!ADMIN_URL)(
         await setThreshold(db, fx.A, 1_000_000);
 
         for (const id of [restricted.id, backstop.id, large.id]) {
-          expect(await outcome(id)).toMatchObject({
+          await expect(outcome(id)).resolves.toMatchObject({
             outcome: "held",
             recorded: [],
           });
-          expect(await holdsOf(db, id)).toHaveLength(1);
-          expect(await postedOf(id)).toEqual([]);
-          expect(await due(500)).not.toContain(id);
+          await expect(holdsOf(db, id)).resolves.toHaveLength(1);
+          await expect(postedOf(id)).resolves.toEqual([]);
+          await expect(due(500)).resolves.not.toContain(id);
         }
       }));
 
@@ -640,8 +642,8 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         for (const { id } of [throughFund, bothForms]) {
-          expect(await holdsOf(db, id)).toEqual([]);
-          expect(await due(500)).toContain(id);
+          await expect(holdsOf(db, id)).resolves.toEqual([]);
+          await expect(due(500)).resolves.toContain(id);
         }
 
         await setLevel(adminA, w, "high_risk");
@@ -654,7 +656,7 @@ describe.skipIf(!ADMIN_URL)(
             details: { missionary_ids: [w] },
             resolved_at: null,
           });
-          expect(await outcome(id)).toMatchObject({
+          await expect(outcome(id)).resolves.toMatchObject({
             outcome: "held",
             recorded: [],
           });
@@ -665,12 +667,12 @@ describe.skipIf(!ADMIN_URL)(
             details: { missionary_ids: [w] },
             resolved_at: null,
           });
-          expect(await stateOf(id)).toMatchObject({
+          await expect(stateOf(id)).resolves.toMatchObject({
             status: "needs_review",
             review_reason: "held",
           });
-          expect(await postedOf(id)).toEqual([]);
-          expect(await due(500)).not.toContain(id);
+          await expect(postedOf(id)).resolves.toEqual([]);
+          await expect(due(500)).resolves.not.toContain(id);
         }
       }));
 
@@ -715,9 +717,11 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         for (const { line, gift } of staged) {
-          expect(await outcome(gift.id)).toMatchObject({ outcome: "posted" });
-          expect(await holdsOf(db, gift.id)).toEqual([]);
-          expect(await postedLinesOf(gift.id)).toEqual([
+          await expect(outcome(gift.id)).resolves.toMatchObject({
+            outcome: "posted",
+          });
+          await expect(holdsOf(db, gift.id)).resolves.toEqual([]);
+          await expect(postedLinesOf(gift.id)).resolves.toEqual([
             { fund_id: line.fund, missionary_id: null, amount: line.amount },
           ]);
         }
@@ -806,17 +810,17 @@ describe.skipIf(!ADMIN_URL)(
         const listed = await due(500);
 
         for (const [id, on] of waiting) {
-          expect(await outcome(id)).toMatchObject({
+          await expect(outcome(id)).resolves.toMatchObject({
             outcome: "waiting",
             waiting_on: on,
           });
-          expect(await holdsOf(db, id)).toEqual([]);
-          expect(await stateOf(id)).toMatchObject({
+          await expect(holdsOf(db, id)).resolves.toEqual([]);
+          await expect(stateOf(id)).resolves.toMatchObject({
             status: "needs_review",
             review_reason: "awaiting_review",
           });
           expect(listed).not.toContain(id);
-          expect(await postedOf(id)).toEqual([]);
+          await expect(postedOf(id)).resolves.toEqual([]);
         }
 
         await replica(
@@ -847,8 +851,10 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const [id] of waiting) {
           expect(relisted).toContain(id);
-          expect(await outcome(id)).toMatchObject({ outcome: "posted" });
-          expect(await holdsOf(db, id)).toEqual([]);
+          await expect(outcome(id)).resolves.toMatchObject({
+            outcome: "posted",
+          });
+          await expect(holdsOf(db, id)).resolves.toEqual([]);
         }
       }));
 
@@ -857,7 +863,7 @@ describe.skipIf(!ADMIN_URL)(
         const { fx, adminA } = await world();
         await setting(adminA, true);
         const reserved = await paidGift(fx.A, { lines: [{ amount: 6000 }] });
-        expect(await holdsOf(db, reserved.id)).toEqual([]);
+        await expect(holdsOf(db, reserved.id)).resolves.toEqual([]);
         await role(db, null);
 
         const reservation = (
@@ -871,12 +877,12 @@ describe.skipIf(!ADMIN_URL)(
 
         await setThreshold(db, fx.A, 5000);
 
-        expect(await outcome(reserved.id)).toMatchObject({
+        await expect(outcome(reserved.id)).resolves.toMatchObject({
           outcome: "waiting",
           waiting_on: "refund_reserved",
         });
-        expect(await holdsOf(db, reserved.id)).toEqual([]);
-        expect(await due(500)).not.toContain(reserved.id);
+        await expect(holdsOf(db, reserved.id)).resolves.toEqual([]);
+        await expect(due(500)).resolves.not.toContain(reserved.id);
 
         await role(db, null);
         await db.query(
@@ -886,18 +892,18 @@ describe.skipIf(!ADMIN_URL)(
           [reservation],
         );
 
-        expect(await due(500)).toContain(reserved.id);
-        expect(await outcome(reserved.id)).toMatchObject({
+        await expect(due(500)).resolves.toContain(reserved.id);
+        await expect(outcome(reserved.id)).resolves.toMatchObject({
           outcome: "held",
           recorded: ["large_gift"],
         });
         expect(reasons(await holdsOf(db, reserved.id))).toEqual(["large_gift"]);
-        expect(await stateOf(reserved.id)).toMatchObject({
+        await expect(stateOf(reserved.id)).resolves.toMatchObject({
           status: "needs_review",
           review_reason: "held",
         });
-        expect(await postedOf(reserved.id)).toEqual([]);
-        expect(await due(500)).not.toContain(reserved.id);
+        await expect(postedOf(reserved.id)).resolves.toEqual([]);
+        await expect(due(500)).resolves.not.toContain(reserved.id);
       }));
 
     it("money_due_work lists at most its limit of clean gifts, oldest first, and a second run takes the rest", () =>
@@ -912,18 +918,22 @@ describe.skipIf(!ADMIN_URL)(
           gifts.push(g.id);
         }
 
-        expect(await due(2)).toEqual([gifts[0], gifts[1]]);
+        await expect(due(2)).resolves.toEqual([gifts[0], gifts[1]]);
 
         for (const id of [gifts[0]!, gifts[1]!]) {
-          expect(await outcome(id)).toMatchObject({ outcome: "posted" });
+          await expect(outcome(id)).resolves.toMatchObject({
+            outcome: "posted",
+          });
         }
 
         const second = await due(2);
         expect(second[0]).toBe(gifts[2]);
         expect(second).not.toContain(gifts[0]);
         expect(second).not.toContain(gifts[1]);
-        expect(await outcome(gifts[2]!)).toMatchObject({ outcome: "posted" });
-        expect(await due(2)).not.toContain(gifts[2]);
+        await expect(outcome(gifts[2]!)).resolves.toMatchObject({
+          outcome: "posted",
+        });
+        await expect(due(2)).resolves.not.toContain(gifts[2]);
       }));
 
     it("whatever approval refuses the worker refuses, and what approval posts the worker posts the same way, organization-fund lines included", () =>
@@ -1068,11 +1078,11 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.tenant],
         );
         expect((await approve(financeA, inactive.id)).ok).toBe(false);
-        expect(await outcome(inactive.id)).toMatchObject({
+        await expect(outcome(inactive.id)).resolves.toMatchObject({
           outcome: "refused",
           refusal: "organization_inactive",
         });
-        expect(await postedOf(inactive.id)).toEqual([]);
+        await expect(postedOf(inactive.id)).resolves.toEqual([]);
       }));
 
     it("the worker is a worker: only service_role may execute its entry and wrapper, a person calling the wrapper is refused, and an unknown gift answers unknown_anchor and writes nothing", () =>
@@ -1120,21 +1130,23 @@ describe.skipIf(!ADMIN_URL)(
         const { fx, adminA, financeA } = await world();
         await setting(adminA, true);
         const { id } = await paidGift(fx.A);
-        expect(
-          await asCaller(
+        await expect(
+          asCaller(
             db,
             financeA,
             "SELECT public.auto_post_staged_gift($1::uuid) AS r",
             [id],
           ),
-        ).toMatchObject({ ok: false, code: "42501" });
+        ).resolves.toMatchObject({ ok: false, code: "42501" });
         const unknown = randomUUID();
-        expect(await outcome(unknown)).toEqual({
+        await expect(outcome(unknown)).resolves.toEqual({
           outcome: "unknown_anchor",
           staged_gift_id: unknown,
         });
-        expect(await postedOf(id)).toEqual([]);
-        expect(await stateOf(id)).toMatchObject({ status: "needs_review" });
+        await expect(postedOf(id)).resolves.toEqual([]);
+        await expect(stateOf(id)).resolves.toMatchObject({
+          status: "needs_review",
+        });
       }));
   },
 );

@@ -169,46 +169,46 @@ function criteria(hosted: boolean) {
         );
 
         expect(b!.public).toBe(true);
-        expect(await s.limits()).toEqual(NEW_LIMITS);
+        await expect(s.limits()).resolves.toEqual(NEW_LIMITS);
         const others = (rows: H.Row[]) => rows.filter((r) => r.id !== H.BUCKET);
         // (b) relaxes this for its care bucket; (a) adds no bucket.
         expect(others(await s.buckets())).toEqual(others(s.pre.buckets));
-        expect(
-          await s.rows(
+        await expect(
+          s.rows(
             `select bucket_id, file_size_limit::text as size, allowed_mime_types as types from ${H.BACKUP}`,
           ),
-        ).toEqual([{ bucket_id: H.BUCKET, ...H.PRIOR }]);
-        expect(
-          await s.rows(
+        ).resolves.toEqual([{ bucket_id: H.BUCKET, ...H.PRIOR }]);
+        await expect(
+          s.rows(
             `select r as role, p as privilege from unnest(array['anon','authenticated','service_role']) r,
            unnest(array['SELECT','INSERT','UPDATE','DELETE']) p where has_table_privilege(r::name, $1::text, p)`,
             [H.BACKUP],
           ),
-        ).toEqual([]);
+        ).resolves.toEqual([]);
       },
     );
     check(
       "3: M, A, S2 insert editor/T/{self}/<uuid>.webp (A also RETURNING id); S only under demo",
       async () => {
-        expect(await inserts(s, table(s, ALLOW3), [])).toEqual([]);
+        await expect(inserts(s, table(s, ALLOW3), [])).resolves.toEqual([]);
       },
     );
     check(
       "3: RLS refuses every off-layout, cross-actor or unauthenticated INSERT with 42501 and no row (M1-M4)",
       async () => {
-        expect(await inserts(s, [], table(s, DENY3))).toEqual([]);
+        await expect(inserts(s, [], table(s, DENY3))).resolves.toEqual([]);
       },
     );
     check(
       "4: owner UPDATE stays in folder, non-owner 0 rows, legacy can only move in (M5)",
       async () => {
-        expect(await updates(s)).toEqual([]);
+        await expect(updates(s)).resolves.toEqual([]);
       },
     );
     check(
       "5: anon lists 0 rows, each user sees only owner = self, owner-only DELETE, P4 qual unchanged (M7)",
       async () => {
-        expect(await reads(s)).toEqual([]);
+        await expect(reads(s)).resolves.toEqual([]);
 
         const del = (rows: H.Row[]) =>
           rows.find((p) => p.policyname === H.DELETE_POLICY);
@@ -321,12 +321,14 @@ function criteria(hosted: boolean) {
         await s.db.query("savepoint probe");
         await s.db.query(`alter policy "${H.NEW_POLICIES[1]}" on storage.objects
           with check (bucket_id = '${H.BUCKET}' and owner = (select auth.uid()))`);
-        expect(await updates(s)).toContain("rename outside folder");
+        await expect(updates(s)).resolves.toContain("rename outside folder");
         await s.db.query("rollback to savepoint probe");
         await s.db.query(
           `alter policy "${H.NEW_POLICIES[2]}" on storage.objects using (bucket_id = '${H.BUCKET}')`,
         );
-        expect(await reads(s)).toContain("A does not see exactly own rows");
+        await expect(reads(s)).resolves.toContain(
+          "A does not see exactly own rows",
+        );
         await s.db.query("rollback to savepoint probe");
         await s.db.query(
           `create policy "${H.OLD_POLICIES[2]}" on storage.objects for select using (bucket_id = '${H.BUCKET}')`,
@@ -345,11 +347,11 @@ function criteria(hosted: boolean) {
         H.migrated();
         expect(s.priorApplied).toBe(true);
         run(H.ROLLBACK);
-        expect(await s.policies()).toEqual(s.pre.policies);
-        expect(await s.limits()).toEqual(H.PRIOR);
-        expect(await gone()).toEqual([{ r: null }]);
+        await expect(s.policies()).resolves.toEqual(s.pre.policies);
+        await expect(s.limits()).resolves.toEqual(H.PRIOR);
+        await expect(gone()).resolves.toEqual([{ r: null }]);
         run(H.FORWARD);
-        expect(await s.limits()).toEqual(NEW_LIMITS);
+        await expect(s.limits()).resolves.toEqual(NEW_LIMITS);
         expect(names(await s.policies())).toEqual(EXPECTED);
       });
       it("#2407a criterion 11: a run starting from NULL limits round-trips back to NULL (M18)", async () => {
@@ -360,10 +362,10 @@ function criteria(hosted: boolean) {
           [H.BUCKET],
         );
         run(H.FORWARD);
-        expect(await s.limits()).toEqual(NEW_LIMITS);
+        await expect(s.limits()).resolves.toEqual(NEW_LIMITS);
         run(H.ROLLBACK);
-        expect(await s.limits()).toEqual({ size: null, types: null });
-        expect(await s.policies()).toEqual(s.pre.policies);
+        await expect(s.limits()).resolves.toEqual({ size: null, types: null });
+        await expect(s.policies()).resolves.toEqual(s.pre.policies);
         run(H.FORWARD);
       });
       it("#2407a criterion 11: rollback without the recorded row raises and changes nothing (M19)", async () => {

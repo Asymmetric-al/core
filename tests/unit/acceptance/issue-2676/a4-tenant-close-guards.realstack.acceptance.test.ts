@@ -221,16 +221,10 @@ describe.skipIf(!ADMIN_URL)(
       await holdSiteDomain(world);
       await beginCheckout();
       const gift = checkoutGift(world);
-      expect(
-        await waitsOnLock(checkoutPid, gift),
-        "the checkout pauses at the Site, after it has taken the organization",
-      ).toBe(true);
+      await expect(waitsOnLock(checkoutPid, gift)).resolves.toBe(true);
       await beginAsOperator("read committed");
       const close = settle(closer.query(CLOSE_SQL, [world.side.tenant]));
-      expect(
-        await waitsOnLock(closerPid, close),
-        "the close must wait for the checkout's organization lock",
-      ).toBe(true);
+      await expect(waitsOnLock(closerPid, close)).resolves.toBe(true);
       await blocker.query("rollback");
       const created = await gift;
       expect(created.code, created.message).toBeNull();
@@ -242,8 +236,8 @@ describe.skipIf(!ADMIN_URL)(
         "40001",
         "tenant_has_active_obligations",
       ]);
-      expect(await tenantStatus(world.side.tenant)).toBe("active");
-      expect(await giftWork(world.side.tenant)).toEqual({
+      await expect(tenantStatus(world.side.tenant)).resolves.toBe("active");
+      await expect(giftWork(world.side.tenant)).resolves.toEqual({
         gifts: 1,
         requests: 1,
       });
@@ -256,10 +250,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(closed.code, closed.message).toBeNull();
       await beginCheckout();
       const gift = checkoutGift(world);
-      expect(
-        await waitsOnLock(checkoutPid, gift),
-        "the checkout must wait for the closing organization",
-      ).toBe(true);
+      await expect(waitsOnLock(checkoutPid, gift)).resolves.toBe(true);
       await closer.query("commit");
       const refused = await gift;
       await checkout.query("rollback");
@@ -267,8 +258,8 @@ describe.skipIf(!ADMIN_URL)(
         "55000",
         "organization_inactive",
       ]);
-      expect(await tenantStatus(world.side.tenant)).toBe("closed");
-      expect(await giftWork(world.side.tenant)).toEqual({
+      await expect(tenantStatus(world.side.tenant)).resolves.toBe("closed");
+      await expect(giftWork(world.side.tenant)).resolves.toEqual({
         gifts: 0,
         requests: 0,
       });
@@ -285,7 +276,7 @@ describe.skipIf(!ADMIN_URL)(
       await checkout.query("commit");
       const outcome = await close;
       await closer.query(outcome.code ? "rollback" : "commit");
-      expect(await giftWork(world.side.tenant)).toEqual({
+      await expect(giftWork(world.side.tenant)).resolves.toEqual({
         gifts: 1,
         requests: 1,
       });
@@ -308,7 +299,7 @@ describe.skipIf(!ADMIN_URL)(
         "25001",
         "read_committed_required",
       ]);
-      expect(await tenantStatus(world.side.tenant)).toBe("active");
+      await expect(tenantStatus(world.side.tenant)).resolves.toBe("active");
     });
   },
 );

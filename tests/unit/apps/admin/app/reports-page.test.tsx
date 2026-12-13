@@ -787,7 +787,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
         expect.stringContaining("Top fund: Clean Water Initiative"),
       ),
     );
-    expect(await within(dialog).findByText("Copied")).toBeTruthy();
+    await expect(within(dialog).findByText("Copied")).resolves.toBeTruthy();
   });
 
   it("offers no summary while there is no giving to summarize", () => {

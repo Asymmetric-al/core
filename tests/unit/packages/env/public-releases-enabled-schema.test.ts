@@ -67,7 +67,9 @@ describe("where validation runs, PUBLIC_RELEASES_ENABLED reads as every other bo
   it.each(["yes", "True", "TRUE", "1", " true", "true "])(
     "%j fails and names the variable",
     async (value) => {
-      expect(await refusalLog(value)).toContain("PUBLIC_RELEASES_ENABLED");
+      await expect(refusalLog(value)).resolves.toContain(
+        "PUBLIC_RELEASES_ENABLED",
+      );
     },
   );
 

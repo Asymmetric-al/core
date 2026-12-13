@@ -195,8 +195,8 @@ const typedSend = (
 
 describe("evaluateEmailConsent for a typed address: every donor of the organization reachable at it", () => {
   it("refuses when the donor whose stored address has the typed address's key asked for no contact", async () => {
-    expect(
-      await typedSend({
+    await expect(
+      typedSend({
         donors: [
           donor({
             email: "  SHARED@example.org ",
@@ -205,38 +205,38 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
           }),
         ],
       }),
-    ).toEqual({ allowed: false, reason: "do_not_contact" });
+    ).resolves.toEqual({ allowed: false, reason: "do_not_contact" });
   });
 
   it("refuses when the address's login is linked, through its account link, to a donor with no address of its own who asked for no contact", async () => {
-    expect(
-      await typedSend({
+    await expect(
+      typedSend({
         ...LINKED_LOGIN,
         donors: [donor({ party_id: "party-1", do_not_contact: true })],
       }),
-    ).toEqual({ allowed: false, reason: "do_not_contact" });
+    ).resolves.toEqual({ allowed: false, reason: "do_not_contact" });
   });
 
   it("reaches every donor of the login's linked party by the party, never by the retired donors.profile_id", async () => {
     donorFilters.length = 0;
-    expect(
-      await typedSend({
+    await expect(
+      typedSend({
         ...LINKED_LOGIN,
         donors: [donor({ party_id: "party-1", do_not_contact: true })],
       }),
-    ).toEqual({ allowed: false, reason: "do_not_contact" });
+    ).resolves.toEqual({ allowed: false, reason: "do_not_contact" });
     expect(donorFilters).toContain("party_id");
     expect(donorFilters).not.toContain("profile_id");
   });
 
   it("takes the address's logins from the identity provider's current record: a login whose record now holds another address reaches none of its donors", async () => {
-    expect(
-      await typedSend({
+    await expect(
+      typedSend({
         logins: [{ id: "login-1", email: "moved@example.org" }],
         account_links: LINKED_LOGIN.account_links,
         donors: [donor({ party_id: "party-1", do_not_contact: true })],
       }),
-    ).toEqual({ allowed: true });
+    ).resolves.toEqual({ allowed: true });
   });
 
   it("keeps a refusal one read saw, although the donor leaves the address before the next read", async () => {
@@ -258,9 +258,9 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
       world.donors[0]!.email_normalized = "elsewhere@example.org";
     };
 
-    expect(
-      await typedSend(world, "transactional", { afterRead: leave }),
-    ).toEqual({ allowed: false, reason: "do_not_contact" });
+    await expect(
+      typedSend(world, "transactional", { afterRead: leave }),
+    ).resolves.toEqual({ allowed: false, reason: "do_not_contact" });
     expect(donorReads).toBeGreaterThan(1);
   });
 
@@ -295,27 +295,27 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
         world.donors[0]!.do_not_contact = !flaggedFirst;
       };
 
-      expect(
-        await typedSend(world, "transactional", { afterRead: optOutMidway }),
-      ).toEqual({ allowed: false, reason: "do_not_contact" });
+      await expect(
+        typedSend(world, "transactional", { afterRead: optOutMidway }),
+      ).resolves.toEqual({ allowed: false, reason: "do_not_contact" });
     },
   );
 
   it("joins the flags of every donor found with OR: a donor at the address who allows mail does not hide a linked donor who refused", async () => {
-    expect(
-      await typedSend({
+    await expect(
+      typedSend({
         ...LINKED_LOGIN,
         donors: [
           donor({ email: KEY, email_normalized: KEY }),
           donor({ party_id: "party-1", do_not_contact: true }),
         ],
       }),
-    ).toEqual({ allowed: false, reason: "do_not_contact" });
+    ).resolves.toEqual({ allowed: false, reason: "do_not_contact" });
   });
 
   it("reads an email opt-out the same way, for marketing", async () => {
-    expect(
-      await typedSend(
+    await expect(
+      typedSend(
         {
           donors: [
             donor({
@@ -327,29 +327,29 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
         },
         "marketing",
       ),
-    ).toEqual({ allowed: false, reason: "do_not_email" });
+    ).resolves.toEqual({ allowed: false, reason: "do_not_email" });
   });
 
   it("records whether any donor of the organization was found, by any read", async () => {
     const found = async (world: World) =>
       (await evaluateEmailConsentRecord(consentInput(world))).flags.donor_found;
 
-    expect(await found(LINKED_LOGIN)).toBe(false);
-    expect(
-      await found({
+    await expect(found(LINKED_LOGIN)).resolves.toBe(false);
+    await expect(
+      found({
         ...LINKED_LOGIN,
         donors: [donor({ party_id: "party-1" })],
       }),
-    ).toBe(true);
+    ).resolves.toBe(true);
   });
 
   it("does not read donors of another organization, by the address, the profile or the account link", async () => {
-    expect(
-      await typedSend({
+    await expect(
+      typedSend({
         logins: [{ id: "login-1", email: KEY }],
         donors: [donor({ email: KEY, email_normalized: KEY })],
       }),
-    ).toEqual({ allowed: true });
+    ).resolves.toEqual({ allowed: true });
   });
 
   it.each([

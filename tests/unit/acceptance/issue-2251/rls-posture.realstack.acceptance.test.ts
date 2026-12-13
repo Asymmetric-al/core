@@ -413,8 +413,8 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
       });
 
       const before = await snap();
-      expect(await rerun()).toBeNull();
-      expect(await snap()).toEqual(before);
+      await expect(rerun()).resolves.toBeNull();
+      await expect(snap()).resolves.toEqual(before);
     }));
 
   it("§5 In 1: the loop reads the catalog, so a new tenant table is forced and a non-tenant table is not", () =>
@@ -422,7 +422,7 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
       await db.query(
         "create table public.acc2251_probe (id int, tenant_id uuid); create table public.acc2251_plain (id int)",
       );
-      expect(await rerun()).toBeNull();
+      await expect(rerun()).resolves.toBeNull();
 
       const r = await q<{ t: string; f: string }>(
         `select relname t, relrowsecurity || '/' || relforcerowsecurity f from pg_class

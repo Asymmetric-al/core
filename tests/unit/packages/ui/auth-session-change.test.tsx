@@ -132,7 +132,7 @@ describe("a change of person or organization runs the session-change cleanups wh
     watchCleanups();
     renderLogin(false);
     signInWithPassword();
-    expect(await screen.findByRole("alert")).toBeTruthy();
+    await expect(screen.findByRole("alert")).resolves.toBeTruthy();
     expect(navigationsAtCleanup).toEqual([]);
   });
 

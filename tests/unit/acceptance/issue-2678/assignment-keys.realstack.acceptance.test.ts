@@ -228,10 +228,7 @@ describe.skipIf(!ADMIN_URL)(
               profile,
               supplied,
             ]);
-            expect(
-              await keyOf(table, row),
-              `${table}: profile ${profile}, supplied ${supplied}`,
-            ).toBe(derived);
+            await expect(keyOf(table, row)).resolves.toBe(derived);
           }
         }
       });
@@ -247,7 +244,7 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const table of TABLES) {
           const row = await child(table, id.TA, id.UM);
-          expect(await keyOf(table, row), `${table} insert`).toBe(id.mA);
+          await expect(keyOf(table, row)).resolves.toBe(id.mA);
 
           if (table === "donors") {
             await db.query(
@@ -262,26 +259,24 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           const derived = id.mB;
-          expect(await keyOf(table, row), `${table} T to TB`).toBe(derived);
+          await expect(keyOf(table, row)).resolves.toBe(derived);
           await db.query(
             `update public.${table} set missionary_id = $2 where id = $1`,
             [row, x.UR],
           );
-          expect(await keyOf(table, row), `${table} P to R`).toBeNull();
+          await expect(keyOf(table, row)).resolves.toBeNull();
           await db.query(
             `update public.${table} set missionary_id = $2 where id = $1`,
             [row, id.UM],
           );
-          expect(await keyOf(table, row), `${table} P back`).toBe(derived);
+          await expect(keyOf(table, row)).resolves.toBe(derived);
 
           for (const byHand of [derived === id.mA ? id.mB : id.mA, null]) {
             await db.query(
               `update public.${table} set ministry_assignment_id = $2 where id = $1`,
               [row, byHand],
             );
-            expect(await keyOf(table, row), `${table} A ${byHand}`).toBe(
-              derived,
-            );
+            await expect(keyOf(table, row)).resolves.toBe(derived);
           }
         }
       });
@@ -305,7 +300,7 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const [label, row] of Object.entries(rows)) {
           const [table] = label.split(" ") as [Table];
-          expect(await keyOf(table, row), label).toBe(
+          await expect(keyOf(table, row)).resolves.toBe(
             label.endsWith("sole") ? id.mA : null,
           );
         }
@@ -392,10 +387,7 @@ describe.skipIf(!ADMIN_URL)(
       async (code, setup, cause) => {
         await within(async () => {
           await db.query(setup);
-          expect(
-            await raisedBy(cause, ""),
-            "the cause raises the code on its own",
-          ).toBe(code);
+          await expect(raisedBy(cause, "")).resolves.toBe(code);
 
           const before = (
             await db.query(
@@ -442,11 +434,11 @@ describe.skipIf(!ADMIN_URL)(
         const fresh = `acc2678r3_${randomUUID().replaceAll("-", "")}`;
         await within(async () => {
           await db.query(setup.replaceAll("{fresh}", fresh));
-          expect(
-            await raisedBy(cause, fresh),
-            "the cause raises the code on its own",
-          ).toBe(code);
-          expect(await liveWrites()).toEqual({ post: null, task: null });
+          await expect(raisedBy(cause, fresh)).resolves.toBe(code);
+          await expect(liveWrites()).resolves.toEqual({
+            post: null,
+            task: null,
+          });
         });
       },
     );
@@ -457,12 +449,12 @@ describe.skipIf(!ADMIN_URL)(
           "create or replace function private.assignment_for_profile(p_tenant_id uuid, p_profile_id uuid) returns uuid language sql volatile set search_path = '' as $$ select null::uuid from pg_catalog.pg_sleep(5) $$",
         );
         await db.query("set local statement_timeout = '300ms'");
-        expect(
-          await failure(
+        await expect(
+          failure(
             "select public.atomic_create_post_with_audit(p_tenant_id => $1, p_missionary_id => $2, p_content => 'acc2678r3')",
             [id.TA, id.UM],
           ),
-        ).toMatchObject({ code: "57014" });
+        ).resolves.toMatchObject({ code: "57014" });
       });
     });
 
@@ -505,7 +497,7 @@ describe.skipIf(!ADMIN_URL)(
           return out;
         };
 
-        expect(await keys(ofP)).toEqual(all(id.mA));
+        await expect(keys(ofP)).resolves.toEqual(all(id.mA));
         const untouched = await versions();
         await db.query(
           "select public.atomic_update_missionary_with_audit($1, $2, $1, $3::jsonb, null, null)",
@@ -519,10 +511,7 @@ describe.skipIf(!ADMIN_URL)(
           "update public.missionaries as ms set manual_attention = true where ms.tenant_id = $1 and ms.id = $2",
           [id.TA, id.mA],
         );
-        expect(
-          await versions(),
-          "the live parent writes change no child",
-        ).toEqual(untouched);
+        await expect(versions()).resolves.toEqual(untouched);
 
         const second = randomUUID();
         await db.query(
@@ -533,27 +522,19 @@ describe.skipIf(!ADMIN_URL)(
           "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')",
           [id.TA, second, id.pMA],
         );
-        expect(await keys(ofP), "a second login on MA's Party").toEqual(
-          all(null),
-        );
+        await expect(keys(ofP)).resolves.toEqual(all(null));
         await db.query(
           "delete from public.account_links where tenant_id = $1 and user_id = $2",
           [id.TA, second],
         );
-        expect(await keys(ofP), "the second login unlinked").toEqual(
-          all(id.mA),
-        );
+        await expect(keys(ofP)).resolves.toEqual(all(id.mA));
 
         await db.query(
           "update public.account_links set user_id = $3 where tenant_id = $1 and user_id = $2",
           [id.TA, id.UM, x.UR],
         );
-        expect(await keys(ofP), "MA re-linked: P's children").toEqual(
-          all(null),
-        );
-        expect(await keys(ofR), "MA re-linked: R's children").toEqual(
-          all(id.mA),
-        );
+        await expect(keys(ofP)).resolves.toEqual(all(null));
+        await expect(keys(ofR)).resolves.toEqual(all(id.mA));
 
         for (const sql of [
           "delete from public.donor_pledges where missionary_id = $1",
@@ -564,7 +545,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(sql, [id.mA]);
         }
 
-        expect(await keys(ofR), "MA deleted").toEqual(all(null));
+        await expect(keys(ofR)).resolves.toEqual(all(null));
 
         for (const table of TABLES) {
           expect(
@@ -728,7 +709,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([]);
 
         for (const table of TABLES) {
-          expect(await keyOf(table, planted[table]), table).toBeNull();
+          await expect(keyOf(table, planted[table])).resolves.toBeNull();
         }
 
         const after = await readReport(db);
@@ -804,13 +785,13 @@ describe.skipIf(!ADMIN_URL)(
 
         const source = "20261125050000_tenant_keys_on_activity_tables.sql";
         await db.query(lines(source, 289, 383));
-        expect(
-          await failure(
+        await expect(
+          failure(
             "select * from public.missionary_task_write($1, $2, $3, 'update', $4, $5::jsonb)",
             [id.UM, id.TA, id.mM, task, JSON.stringify({ title: "x" })],
           ),
-        ).toMatchObject({ code: "42804" });
-        expect(await failure(lines(source, 260, 283))).toMatchObject({
+        ).resolves.toMatchObject({ code: "42804" });
+        await expect(failure(lines(source, 260, 283))).resolves.toMatchObject({
           code: "42P13",
         });
       });

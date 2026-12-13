@@ -191,7 +191,9 @@ describe.skipIf(!ADMIN_URL)(
           error_code: "stripe_timeout",
         });
         await windowEndsIn(db, op, 60);
-        expect(await claim(db, op)).toMatchObject({ outcome: "parked" });
+        await expect(claim(db, op)).resolves.toMatchObject({
+          outcome: "parked",
+        });
 
         return { fx, intake, op };
       }

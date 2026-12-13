@@ -164,7 +164,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       expect(codes).toEqual(legacyWriters.map((w) => `${w} 42883`));
-      expect(await written(tenant)).toEqual(before);
+      await expect(written(tenant)).resolves.toEqual(before);
     };
 
     const donorParty = async (tenant: string, profile: string) =>
@@ -243,7 +243,7 @@ describe.skipIf(!ADMIN_URL)(
         const links = await count("account_links", id.TA);
 
         await gift(id.TA, id.UM2);
-        expect(await donorParty(id.TA, id.UM2)).toEqual([
+        await expect(donorParty(id.TA, id.UM2)).resolves.toEqual([
           { party_id: id.pM2, display_name: "Second missionary" },
         ]);
 
@@ -262,18 +262,18 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, worker, workerParty],
         );
         await gift(id.TA, worker);
-        expect(await donorParty(id.TA, worker)).toEqual([
+        await expect(donorParty(id.TA, worker)).resolves.toEqual([
           { party_id: workerParty, display_name: "Worker party" },
         ]);
 
         const fresh = await newPerson(`${NBSP}${NBSP}`, "Gift Full");
         await gift(id.TA, fresh);
-        expect(await donorParty(id.TA, fresh)).toEqual([
+        await expect(donorParty(id.TA, fresh)).resolves.toEqual([
           { party_id: expect.any(String), display_name: "Gift Full" },
         ]);
         await gift(id.TA, fresh);
-        expect(await count("parties", id.TA)).toBe(parties + 2);
-        expect(await count("account_links", id.TA)).toBe(links + 1);
+        await expect(count("parties", id.TA)).resolves.toBe(parties + 2);
+        await expect(count("account_links", id.TA)).resolves.toBe(links + 1);
 
         await droppedFor(id.TA, fresh);
       }));
@@ -345,28 +345,28 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ p: id.pM2 }]);
-        expect(
-          await failure(
+        await expect(
+          failure(
             db,
             "select public.donor_party_for_insert($1, null, 'Elsewhere', null)",
             [id.TB],
           ),
-        ).toBe("42501");
+        ).resolves.toBe("42501");
         await db.query("reset role");
-        expect(
-          await failure(
+        await expect(
+          failure(
             db,
             "select public.donor_party_for_insert(null, null, 'No tenant', null)",
           ),
-        ).toBe("22004");
+        ).resolves.toBe("22004");
         await db.query("set local role authenticated");
-        expect(
-          await failure(
+        await expect(
+          failure(
             db,
             "select public.donor_party_for_insert($1, null, 'Signed in', null)",
             [id.TA],
           ),
-        ).toBe("42501");
+        ).resolves.toBe("42501");
         await db.query("reset role");
       }));
 
@@ -396,7 +396,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await db.query("set local role service_role");
-        expect(await insert(" legacy crm ", " A-1 ")).toBeNull();
+        await expect(insert(" legacy crm ", " A-1 ")).resolves.toBeNull();
         await db.query("reset role");
 
         const checks = await db.query(
@@ -451,19 +451,23 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows;
 
-        expect(await linkOf(giver)).toEqual([
+        await expect(linkOf(giver)).resolves.toEqual([
           { party_id: giverParty, linked_via: "profile_backfill" },
         ]);
-        expect(await linkOf(both)).toEqual([]);
-        expect(await linkOf(relinked)).toEqual([
+        await expect(linkOf(both)).resolves.toEqual([]);
+        await expect(linkOf(relinked)).resolves.toEqual([
           { party_id: id.pD2, linked_via: "account_claim" },
         ]);
-        expect(await count("account_links", id.TA)).toBe(linksBefore + 1);
+        await expect(count("account_links", id.TA)).resolves.toBe(
+          linksBefore + 1,
+        );
 
         const later = await newPerson("After the catch-up", null);
         await gift(id.TA, later);
-        expect(await linkOf(later)).toEqual([]);
-        expect(await count("account_links", id.TA)).toBe(linksBefore + 1);
+        await expect(linkOf(later)).resolves.toEqual([]);
+        await expect(count("account_links", id.TA)).resolves.toBe(
+          linksBefore + 1,
+        );
       }));
 
     it("F2: a guest, then the same person signed in after claiming the guest's gift, gives through either legacy writer: each call is 42883 and nothing is written (D-18, AL-2681 WP8b: both writers are dropped; at the base the signed-in gift found the claimed donor through the account link and wrote no twin)", () =>
@@ -525,9 +529,9 @@ describe.skipIf(!ADMIN_URL)(
     it("a login with an account link cannot be deleted (23503), so the demo clean-up's delete of a linked demo login is refused and recorded, its link and Party kept (Q7 guard, passes on the base; the loop going on is tests/unit/packages/api/cleanup-demo-users)", () =>
       tx(db, async () => {
         await db.query(fixtureSql(id));
-        expect(
-          await failure(db, "delete from auth.users where id = $1", [id.UDC]),
-        ).toBe("23503");
+        await expect(
+          failure(db, "delete from auth.users where id = $1", [id.UDC]),
+        ).resolves.toBe("23503");
         expect(
           (
             await db.query(

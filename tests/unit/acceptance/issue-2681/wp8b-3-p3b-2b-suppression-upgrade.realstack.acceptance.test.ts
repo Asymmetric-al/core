@@ -86,7 +86,7 @@ it.runIf(ADMIN_URL)(
             deployed: null,
             rows: legacy.length,
           });
-          expect(await snapshot()).toEqual(original);
+          await expect(snapshot()).resolves.toEqual(original);
         };
 
         for (const change of [
@@ -179,7 +179,7 @@ it.runIf(ADMIN_URL)(
         { role: "service_role", lookup: true, rewrite: false },
       ]);
       replay.apply("20261218010100_wp8b_3_p3b_2b_event_path_contract.sql");
-      expect(await rows()).toEqual(migrated);
+      await expect(rows()).resolves.toEqual(migrated);
 
       for (const [email, messageType] of [
         ["one@example.invalid", "transactional"],

@@ -519,7 +519,7 @@ describe.skipIf(!ADMIN_URL)(
           }
         }
 
-        expect(await captureState(f)).toEqual(before);
+        await expect(captureState(f)).resolves.toEqual(before);
       }
 
       it("(a) refuses x-asym-tenant: A with B's row named and with none, writing nothing", () =>
@@ -581,7 +581,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(outcome.rows, `${entry.name} ${tag}`).toEqual([]);
           }
 
-          expect(await captureState(f)).toEqual(before);
+          await expect(captureState(f)).resolves.toEqual(before);
         }));
 
       it("(e) serves x-asym-tenant: B with B's row named and with no assignment header", () =>
@@ -756,7 +756,7 @@ describe.skipIf(!ADMIN_URL)(
           }
         }
 
-        expect(await captureState(f)).toEqual(before);
+        await expect(captureState(f)).resolves.toEqual(before);
 
         const asciiSpacePadded = await invoke(
           "postgres",

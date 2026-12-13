@@ -197,12 +197,12 @@ describe("pdf template store", () => {
       ]);
 
       for (const row of legacyRows) {
-        expect(await readPdfTemplate(client, "tenant_1", row.id)).toMatchObject(
-          {
-            category: "custom",
-            engine,
-          },
-        );
+        await expect(
+          readPdfTemplate(client, "tenant_1", row.id),
+        ).resolves.toMatchObject({
+          category: "custom",
+          engine,
+        });
       }
 
       expect(legacyRows[0]?.category).toBe("receipt");

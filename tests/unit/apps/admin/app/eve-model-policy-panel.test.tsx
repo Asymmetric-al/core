@@ -146,7 +146,7 @@ describe("Eve model-policy scope control", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Review emergency override" }),
     );
-    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+    await expect(screen.findByRole("alertdialog")).resolves.toBeTruthy();
     expect(
       screen.getByText(/This applies only to subagent reviewer/),
     ).toBeTruthy();
@@ -176,7 +176,7 @@ describe("Eve model-policy scope control", () => {
       vi.fn(async () => response({ ...view, canManage: false })),
     );
     renderPanel();
-    expect(await screen.findByText("Read only")).toBeTruthy();
+    await expect(screen.findByText("Read only")).resolves.toBeTruthy();
     expect(screen.queryByRole("combobox", { name: /Scope type/ })).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Review emergency override" }),
@@ -230,7 +230,7 @@ describe("Eve emergency override form", () => {
     reason.focus();
     fireEvent.submit(reason);
 
-    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+    await expect(screen.findByRole("alertdialog")).resolves.toBeTruthy();
     expect(screen.getByText(/This applies only to role agent/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());

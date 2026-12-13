@@ -33,9 +33,9 @@ it("offers CSV and JSON for each visible series", async () => {
     />,
   );
   fireEvent.click(screen.getByRole("button", { name: "Export" }));
-  expect(
-    await screen.findByRole("menuitem", { name: "Sent (JSON)" }),
-  ).toBeTruthy();
+  await expect(
+    screen.findByRole("menuitem", { name: "Sent (JSON)" }),
+  ).resolves.toBeTruthy();
   fireEvent.click(screen.getByRole("menuitem", { name: "Received (CSV)" }));
   const expectedTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -87,7 +87,7 @@ it("exports successfully loaded zero-activity buckets", async () => {
     />,
   );
   fireEvent.click(screen.getByRole("button", { name: "Export" }));
-  expect(
-    await screen.findByRole("menuitem", { name: "Created (CSV)" }),
-  ).toBeTruthy();
+  await expect(
+    screen.findByRole("menuitem", { name: "Created (CSV)" }),
+  ).resolves.toBeTruthy();
 });

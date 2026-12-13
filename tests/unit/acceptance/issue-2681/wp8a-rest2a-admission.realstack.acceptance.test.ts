@@ -229,7 +229,7 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const w = await world();
           const r = begun(await signedIn(w, w.hostsA.siteId));
-          expect(await intake(r.donation_id)).toMatchObject({
+          await expect(intake(r.donation_id)).resolves.toMatchObject({
             site_id: w.hostsA.siteId,
             entry_surface: "donor_account",
           });
@@ -243,13 +243,13 @@ describe.skipIf(!ADMIN_URL)(
           expect(foreign).not.toHaveProperty("site_id");
           expect(JSON.stringify(foreign)).not.toContain(w.hostsB.siteId);
           expect(JSON.stringify(foreign)).not.toContain(w.B.tenant);
-          expect(await intake(foreign.donation_id)).toMatchObject({
+          await expect(intake(foreign.donation_id)).resolves.toMatchObject({
             site_id: null,
             entry_surface: "donor_account",
           });
           expect(foreign.tenant_id).toBe(w.A.tenant);
           const unknown = begun(await signedIn(w, randomUUID()));
-          expect(await intake(unknown.donation_id)).toMatchObject({
+          await expect(intake(unknown.donation_id)).resolves.toMatchObject({
             site_id: null,
             entry_surface: "donor_account",
           });
@@ -259,11 +259,11 @@ describe.skipIf(!ADMIN_URL)(
             [w.hostsA.siteId],
           );
           const inactive = begun(await signedIn(w, w.hostsA.siteId));
-          expect(await intake(inactive.donation_id)).toMatchObject({
+          await expect(intake(inactive.donation_id)).resolves.toMatchObject({
             site_id: null,
             entry_surface: "donor_account",
           });
-          expect(await intakeCounts(db, w.B.tenant)).toEqual(beforeB);
+          await expect(intakeCounts(db, w.B.tenant)).resolves.toEqual(beforeB);
         }));
 
       it("a guest gift on a Site's checkout and a signed-in gift that kept that Site stay distinguishable by entry surface (:1152)", () =>
@@ -360,7 +360,7 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           expect(refusal(a)).toBe("22023 actor_not_admitted");
-          expect(await intakeCounts(db, w.A.tenant)).toEqual(before);
+          await expect(intakeCounts(db, w.A.tenant)).resolves.toEqual(before);
         }));
 
       it("row 5: a guest on that shared name, and on a website-only name, gets the host's Site and the website as entry surface, with no actor", () =>
@@ -376,11 +376,11 @@ describe.skipIf(!ADMIN_URL)(
               }),
             );
 
-            expect(await intake(r.donation_id), name).toMatchObject({
+            await expect(intake(r.donation_id)).resolves.toMatchObject({
               site_id: w.hostsA.siteId,
               entry_surface: "website",
             });
-            expect(await contactOf(r.donation_id), name).toMatchObject({
+            await expect(contactOf(r.donation_id)).resolves.toMatchObject({
               actor_user_id: null,
               actor_email_confirmed: null,
             });
@@ -407,7 +407,7 @@ describe.skipIf(!ADMIN_URL)(
             );
           }
 
-          expect(await intakeCounts(db, w.A.tenant)).toEqual(before);
+          await expect(intakeCounts(db, w.A.tenant)).resolves.toEqual(before);
         }));
 
       it("row 6: an actor on a Site's name that is not the home is refused 22023 actor_not_admitted and writes nothing, also once the organization has a shared home", () =>
@@ -425,7 +425,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(`${elsewhere.code} ${elsewhere.message}`).toBe(
             "22023 actor_not_admitted",
           );
-          expect(await intakeCounts(db, w.A.tenant)).toEqual(before);
+          await expect(intakeCounts(db, w.A.tenant)).resolves.toEqual(before);
         }));
 
       it("an actor named with no confirmation flag, or malformed, is 22023 actor_not_admitted on the shared name (AL-2671 N5 part 2 PR 2: no actor is admitted on an organization's name) and 22023 actor_required on Core; a guest's source Site on the shared name is 22023 source_site_not_admitted; nothing is written", () =>
@@ -484,7 +484,7 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           expect(refusal(source)).toBe("22023 source_site_not_admitted");
-          expect(await intakeCounts(db, w.A.tenant)).toEqual(before);
+          await expect(intakeCounts(db, w.A.tenant)).resolves.toEqual(before);
         }));
     });
     describe("the fix round of 27 November: the home must serve the account area; an unconfirmed e-mail still gives signed in", () => {
@@ -511,7 +511,7 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           expect(`${a.code} ${a.message}`).toBe("42501 host_not_admitted");
-          expect(await intakeCounts(db, w.A.tenant)).toEqual(before);
+          await expect(intakeCounts(db, w.A.tenant)).resolves.toEqual(before);
         }));
 
       it("T8: an actor whose e-mail Auth has not confirmed gives signed in on Core only on a record of its own (its link, worker row or donor row), recorded with the flag false; with none it is refused 42501 donor_assignment_required and nothing is written, because its gift would otherwise be matched by the address typed into the form (AL-2671 N5 part 2 PR 2, fix round H1); on an organization's name such an actor is refused like any other", () =>
@@ -532,7 +532,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(refusal(none)).toBe("42501 donor_assignment_required");
-          expect(await intakeCounts(db, w.A.tenant)).toEqual(before);
+          await expect(intakeCounts(db, w.A.tenant)).resolves.toEqual(before);
 
           const linked = await person(db, w.A, {
             confirmed: false,
@@ -557,7 +557,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
           );
 
-          expect(await contactOf(r.donation_id)).toMatchObject({
+          await expect(contactOf(r.donation_id)).resolves.toMatchObject({
             actor_user_id: own.user_id,
             actor_email_confirmed: false,
           });
@@ -578,7 +578,7 @@ describe.skipIf(!ADMIN_URL)(
             );
           }
 
-          expect(await intakeCounts(db, w.A.tenant)).toEqual(after);
+          await expect(intakeCounts(db, w.A.tenant)).resolves.toEqual(after);
         }));
     });
   },

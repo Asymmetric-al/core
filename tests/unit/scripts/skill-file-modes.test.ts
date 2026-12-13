@@ -102,7 +102,7 @@ describe.skipIf(process.platform === "win32")(
         expect(result.stderr).toContain(
           "Reviewed support file must remain executable",
         );
-        expect(await readFile(sentinel, "utf-8")).toBe(
+        await expect(readFile(sentinel, "utf-8")).resolves.toBe(
           "Keep existing runtime bytes.\n",
         );
         expect((await stat(launcher)).mode & 0o777).toBe(mode);
@@ -170,7 +170,7 @@ describe.skipIf(process.platform === "win32")(
         expect(result.stderr).toContain(
           ".cursor/skills/impeccable/scripts/impeccable (executable mode changed)",
         );
-        expect(await readFile(mirror)).toEqual(content);
+        await expect(readFile(mirror)).resolves.toEqual(content);
         expect((await stat(mirror)).mode & 0o777).toBe(mode);
         expect((await stat(launcher)).mode & 0o777).toBe(0o755);
       },

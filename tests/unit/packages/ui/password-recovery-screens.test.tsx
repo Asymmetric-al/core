@@ -232,9 +232,9 @@ describe("asking for a reset link on the organization's name, with the switch on
     await waitFor(() =>
       expect(recoveryRoute).toHaveBeenCalledWith({ email: "ada@example.com" }),
     );
-    expect(
-      await screen.findByText(/If an account uses ada@example.com/),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText(/If an account uses ada@example.com/),
+    ).resolves.toBeTruthy();
   });
 
   it("says the link works in whichever browser opens it, never only in this one, since the doorway carries it", async () => {
@@ -265,7 +265,7 @@ describe("asking for a reset link on the organization's name, with the switch on
     render(<ForgotPasswordScreen />);
     type("Email", "ada@example.com");
     fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
-    expect(await screen.findByText(error)).toBeTruthy();
+    await expect(screen.findByText(error)).resolves.toBeTruthy();
   });
 
   it("gives the general message for any other failure", async () => {
@@ -278,11 +278,11 @@ describe("asking for a reset link on the organization's name, with the switch on
     render(<ForgotPasswordScreen />);
     type("Email", "ada@example.com");
     fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
-    expect(
-      await screen.findByText(
+    await expect(
+      screen.findByText(
         "The reset link couldn’t be sent. Try again in a moment.",
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(screen.queryByText("raw")).toBeNull();
   });
 });

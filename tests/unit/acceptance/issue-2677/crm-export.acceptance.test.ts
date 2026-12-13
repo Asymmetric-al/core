@@ -118,7 +118,7 @@ describe("governed CRM report export", () => {
       expect.objectContaining({ sessionClient: caller }),
     );
     expect(session).not.toHaveBeenCalled();
-    expect(await success.text()).toContain('"label"');
+    await expect(success.text()).resolves.toContain('"label"');
     expect(auditRpc.mock.calls.at(-1)?.[0]).toBe("record_export_audit");
     expect(auditRpc.mock.calls.at(-1)?.[1]).toMatchObject({
       p_membership_id: "assignment-1",
@@ -137,7 +137,7 @@ describe("governed CRM report export", () => {
       { request_id: "request-1" },
     );
     expect(refused.headers.get("content-type")).not.toContain("csv");
-    expect(await refused.text()).not.toContain("private detail");
+    await expect(refused.text()).resolves.not.toContain("private detail");
   });
   // Fix check G2: a donor whose name the audience may not see is counted in
   // the audit row, never named by a reference that resolves to them. Re-check

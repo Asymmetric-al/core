@@ -616,7 +616,7 @@ describe.each([
       mocks.headers.set("x-asym-address-prefix", `/${TA}`);
       const scope = await readDocumentScope(withName);
       mocks.headers.delete(NAME);
-      expect(await readDocumentScope(without)).toEqual(scope);
+      await expect(readDocumentScope(without)).resolves.toEqual(scope);
     });
   },
 );

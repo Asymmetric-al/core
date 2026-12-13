@@ -147,7 +147,7 @@ async function expectSiteNotFound(response: Response, label: string) {
   );
   expect(response.headers.get("cache-control"), label).toBe("no-store");
   expect(response.headers.get("x-robots-tag"), label).toBe("noindex");
-  expect(await response.text(), label).toBe("");
+  await expect(response.text()).resolves.toBe("");
   expect(response.headers.get("set-cookie"), label).toBeNull();
   expect(response.headers.get("x-middleware-next"), label).toBeNull();
   expect(response.headers.get("location"), label).toBeNull();
@@ -826,7 +826,7 @@ describe("release admission off, /home on an organization's name", () => {
     expect(res.status).toBe(308);
     expect(res.headers.get("location")).toBe(`http://${SITE_A}/`);
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(await res.text()).toBe("");
+    await expect(res.text()).resolves.toBe("");
     expect(state.lookups).toEqual([SITE_A]);
     expect(admissionReads()).toEqual([]);
   });

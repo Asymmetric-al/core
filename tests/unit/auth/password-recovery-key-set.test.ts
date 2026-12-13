@@ -162,7 +162,7 @@ describe("AL-2671 N4 2a fix round F7: the password route reads a recovery window
 
     const response = await change();
     expect(response.status).toBe(503);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       code: "PASSWORD_UNAVAILABLE",
     });
     expect(saves).toEqual([]);
@@ -186,7 +186,7 @@ describe("AL-2671 N4 2a fix round F7: the password route reads a recovery window
 
     const response = await change();
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true });
+    await expect(response.json()).resolves.toEqual({ ok: true });
     expect(saves).toHaveLength(1);
   });
 });

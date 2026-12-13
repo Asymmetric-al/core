@@ -317,7 +317,7 @@ describe.skipIf(!READY)(
       }).auth.signUp({ email, password: squatter });
 
       expect(signUp.error).toBeNull();
-      expect(await login(email)).toMatchObject({ confirmed: false });
+      await expect(login(email)).resolves.toMatchObject({ confirmed: false });
 
       await ask(email);
       const [link] = links(email);
@@ -334,10 +334,10 @@ describe.skipIf(!READY)(
         "the person is signed in",
       ).toBe(true);
 
-      expect(await login(email)).toMatchObject({ confirmed: true });
-      expect(await signsIn(email, squatter)).toBe(false);
-      expect(await signsIn(email, owner)).toBe(true);
-      expect(await linkStatus(link!)).toBe("landed");
+      await expect(login(email)).resolves.toMatchObject({ confirmed: true });
+      await expect(signsIn(email, squatter)).resolves.toBe(false);
+      await expect(signsIn(email, owner)).resolves.toBe(true);
+      await expect(linkStatus(link!)).resolves.toBe("landed");
     });
 
     it("(b) of two overlapping registrations, only the password typed at a landing step signs in, and the other link is refused, whichever is pressed", async () => {
@@ -350,7 +350,7 @@ describe.skipIf(!READY)(
       expect((await press(kept, second!)).status).toBe(200);
       const chosen = phrase();
       expect((await land(kept, second!, chosen)).status).toBe(303);
-      expect(await signsIn(older, chosen)).toBe(true);
+      await expect(signsIn(older, chosen)).resolves.toBe(true);
       expect((await press(browser(), first!)).status).toBe(410);
 
       const racing = `d4-b2-${randomUUID()}@example.test`;
@@ -362,13 +362,13 @@ describe.skipIf(!READY)(
       const [, later] = links(racing);
       const typedTooLate = phrase();
       expect((await land(early, pressedFirst!, typedTooLate)).status).toBe(410);
-      expect(await login(racing)).toMatchObject({ confirmed: false });
+      await expect(login(racing)).resolves.toMatchObject({ confirmed: false });
       const finishing = browser();
       expect((await press(finishing, later!)).status).toBe(200);
       const typed = phrase();
       expect((await land(finishing, later!, typed)).status).toBe(303);
-      expect(await signsIn(racing, typedTooLate)).toBe(false);
-      expect(await signsIn(racing, typed)).toBe(true);
+      await expect(signsIn(racing, typedTooLate)).resolves.toBe(false);
+      await expect(signsIn(racing, typed)).resolves.toBe(true);
       expect((await press(browser(), pressedFirst!)).status).toBe(410);
     });
 
@@ -381,9 +381,9 @@ describe.skipIf(!READY)(
       expect((await press(browser(), link!)).status).toBe(200);
       const after = await login(email);
       expect(after).toMatchObject({ confirmed: false, hash: before!.hash });
-      expect(await linkStatus(link!)).toBe("redeemed");
+      await expect(linkStatus(link!)).resolves.toBe("redeemed");
       expect((await press(browser(), link!)).status).toBe(409);
-      expect(await login(email)).toMatchObject({
+      await expect(login(email)).resolves.toMatchObject({
         confirmed: false,
         hash: before!.hash,
       });
@@ -414,8 +414,8 @@ describe.skipIf(!READY)(
       );
 
       expect(rows[0].n).toBe(0);
-      expect(await login(email)).toEqual(before);
-      expect(await signsIn(email, password)).toBe(true);
+      await expect(login(email)).resolves.toEqual(before);
+      await expect(signsIn(email, password)).resolves.toBe(true);
     });
 
     it("(e) presses and lands a registration link through the doorway only while the donor account surface is mapped to the name it was issued for: after a move the press is refused and works once the mapping comes back, while a landing refused during the move stays ended and sets no password (issue 2671 carry item 10)", async () => {
@@ -438,12 +438,12 @@ describe.skipIf(!READY)(
         await move(f.core.donor_account);
       }
 
-      expect(await linkStatus(first!)).toBe("issued");
+      await expect(linkStatus(first!)).resolves.toBe("issued");
       const owner = browser();
       expect((await press(owner, first!)).status).toBe(200);
       const chosen = phrase();
       expect((await land(owner, first!, chosen)).status).toBe(303);
-      expect(await signsIn(pressedAfter, chosen)).toBe(true);
+      await expect(signsIn(pressedAfter, chosen)).resolves.toBe(true);
 
       const landedDuring = `d4-e2-${randomUUID()}@example.test`;
       await ask(landedDuring);
@@ -460,8 +460,10 @@ describe.skipIf(!READY)(
       }
 
       expect((await land(during, second!, typed)).status).toBe(410);
-      expect(await login(landedDuring)).toMatchObject({ confirmed: false });
-      expect(await signsIn(landedDuring, typed)).toBe(false);
+      await expect(login(landedDuring)).resolves.toMatchObject({
+        confirmed: false,
+      });
+      await expect(signsIn(landedDuring, typed)).resolves.toBe(false);
     });
 
     let lastRevoked = "";
@@ -472,7 +474,7 @@ describe.skipIf(!READY)(
       }).auth.signUp({ email, password });
 
       expect(signUp.error).toBeNull();
-      expect(await login(email)).toMatchObject({ confirmed: false });
+      await expect(login(email)).resolves.toMatchObject({ confirmed: false });
     }
 
     const authCookies = (who: Browser) =>
@@ -494,13 +496,13 @@ describe.skipIf(!READY)(
           .getSetCookie()
           .filter((cookie) => /^sb-.+-auth-token/.test(cookie)),
       ).toEqual([]);
-      expect(await signsIn(email, squatter)).toBe(false);
-      expect(await linkStatus(link!)).toBe("redeemed");
+      await expect(signsIn(email, squatter)).resolves.toBe(false);
+      await expect(linkStatus(link!)).resolves.toBe("redeemed");
       const chosen = phrase();
       expect((await land(owner, link!, chosen)).status).toBe(303);
       expect(authCookies(owner)).not.toEqual([]);
-      expect(await signsIn(email, squatter)).toBe(false);
-      expect(await signsIn(email, chosen)).toBe(true);
+      await expect(signsIn(email, squatter)).resolves.toBe(false);
+      await expect(signsIn(email, chosen)).resolves.toBe(true);
     });
 
     async function invited(
@@ -585,17 +587,21 @@ describe.skipIf(!READY)(
         const refused = await land(invitee, link, REFUSED);
         expect(refused.status).toBe(422);
         expect(authCookies(invitee)).toEqual([]);
-        expect(await membershipOf(email)).toBe(0);
-        expect(await invitationStatus(invitation.selector)).toBe("issued");
-        expect(await signsIn(email, squatter)).toBe(false);
+        await expect(membershipOf(email)).resolves.toBe(0);
+        await expect(invitationStatus(invitation.selector)).resolves.toBe(
+          "issued",
+        );
+        await expect(signsIn(email, squatter)).resolves.toBe(false);
         const chosen = phrase();
         const joined = await land(invitee, link, chosen);
         expect(joined.status).toBe(303);
         expect(joined.headers.get("location")).toBe("/admin");
-        expect(await membershipOf(email)).toBe(1);
-        expect(await invitationStatus(invitation.selector)).toBe("accepted");
-        expect(await signsIn(email, chosen)).toBe(true);
-        expect(await signsIn(email, squatter)).toBe(false);
+        await expect(membershipOf(email)).resolves.toBe(1);
+        await expect(invitationStatus(invitation.selector)).resolves.toBe(
+          "accepted",
+        );
+        await expect(signsIn(email, chosen)).resolves.toBe(true);
+        await expect(signsIn(email, squatter)).resolves.toBe(false);
       } finally {
         base = "";
         role = "donor";
@@ -621,8 +627,8 @@ describe.skipIf(!READY)(
         const pressed = await press(invitee, invitation.link());
         expect(pressed.status).toBe(410);
         expect(authCookies(invitee)).toEqual([]);
-        expect(await login(email)).toMatchObject({ confirmed: false });
-        expect(await membershipOf(email)).toBe(0);
+        await expect(login(email)).resolves.toMatchObject({ confirmed: false });
+        await expect(membershipOf(email)).resolves.toBe(0);
       } finally {
         base = "";
         role = "donor";

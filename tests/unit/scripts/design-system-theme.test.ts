@@ -182,7 +182,7 @@ describe("Core shared theme discovery", () => {
         `${sourceLines.join("\n")}\n@custom-variant dark`,
       );
 
-    expect(await compileStylesheet(sharedFile, shared)).toBe(
+    await expect(compileStylesheet(sharedFile, shared)).resolves.toBe(
       await compileStylesheet(sharedFile, beforeRelocation),
     );
 
@@ -194,7 +194,7 @@ describe("Core shared theme discovery", () => {
       "@asym/ui/styles/globals.css",
     );
 
-    expect(await compileStylesheet(missionaryFile, missionary)).toBe(
+    await expect(compileStylesheet(missionaryFile, missionary)).resolves.toBe(
       await compileStylesheet(missionaryFile, directImport),
     );
   }, 60_000);

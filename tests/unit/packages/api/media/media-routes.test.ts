@@ -168,7 +168,10 @@ describe("signed-in media GET route (/api/media/[assetId])", () => {
     );
 
     expect(response.status).toBe(401);
-    expect(await response.arrayBuffer()).toHaveProperty("byteLength", 0);
+    await expect(response.arrayBuffer()).resolves.toHaveProperty(
+      "byteLength",
+      0,
+    );
     expect(mocks.sessionRpc).not.toHaveBeenCalled();
     expect(mocks.readMediaVariant).not.toHaveBeenCalled();
   });
@@ -186,7 +189,10 @@ describe("signed-in media GET route (/api/media/[assetId])", () => {
     );
 
     expect(response.status).toBe(404);
-    expect(await response.arrayBuffer()).toHaveProperty("byteLength", 0);
+    await expect(response.arrayBuffer()).resolves.toHaveProperty(
+      "byteLength",
+      0,
+    );
     expect(mocks.sessionRpc).toHaveBeenCalledWith(
       "resolve_staff_media_access",
       { p_asset_id: assetId },
@@ -305,7 +311,10 @@ describe("signed-in media GET route (/api/media/[assetId])", () => {
     );
 
     expect(badVariantRes.status).toBe(404);
-    expect(await badVariantRes.arrayBuffer()).toHaveProperty("byteLength", 0);
+    await expect(badVariantRes.arrayBuffer()).resolves.toHaveProperty(
+      "byteLength",
+      0,
+    );
   });
 
   it("refuses with 404 when resolved context lacks web_studio.edit", async () => {
@@ -547,7 +556,7 @@ describe("JSON media command routes (/api/cms/media/{start,finalize,delete})", (
     );
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       assetId,
       status: "deleted",
       deletedAt,
@@ -594,7 +603,7 @@ describe("JSON media command routes (/api/cms/media/{start,finalize,delete})", (
     );
 
     expect(cleaning.status).toBe(409);
-    expect(await cleaning.json()).toMatchObject({
+    await expect(cleaning.json()).resolves.toMatchObject({
       error: expect.stringMatching(/cleaned up|try again/i),
     });
   });
@@ -772,7 +781,10 @@ describe("surface proxy + /api/media/[assetId] route mount end-to-end", () => {
       );
 
       expect(anonMountRes.status, `${surface.name}:anon`).toBe(401);
-      expect(await anonMountRes.arrayBuffer()).toHaveProperty("byteLength", 0);
+      await expect(anonMountRes.arrayBuffer()).resolves.toHaveProperty(
+        "byteLength",
+        0,
+      );
 
       mocks.sessionGetUser.mockResolvedValueOnce({
         data: { user: { id: randomUUID() } },
@@ -795,7 +807,7 @@ describe("surface proxy + /api/media/[assetId] route mount end-to-end", () => {
       );
 
       expect(nonStaffMountRes.status, `${surface.name}:non-staff`).toBe(404);
-      expect(await nonStaffMountRes.arrayBuffer()).toHaveProperty(
+      await expect(nonStaffMountRes.arrayBuffer()).resolves.toHaveProperty(
         "byteLength",
         0,
       );
@@ -885,7 +897,10 @@ describe("#2773 and ruling 2b-uuid (WP6 rest, pull request 2): the media routes'
     mocks.getSupabasePublicConfig.mockReturnValueOnce({ url: "", key: "" });
     const unreachable = await get();
     expect(unreachable.status).toBe(503);
-    expect(await unreachable.arrayBuffer()).toHaveProperty("byteLength", 0);
+    await expect(unreachable.arrayBuffer()).resolves.toHaveProperty(
+      "byteLength",
+      0,
+    );
 
     mocks.sessionGetUser.mockResolvedValueOnce({
       data: { user: null },
@@ -919,7 +934,7 @@ describe("#2773 and ruling 2b-uuid (WP6 rest, pull request 2): the media routes'
       mocks.getAuthContext.mockRejectedValueOnce(new SessionUnavailableError());
       const response = await get();
       expect(response.status).toBe(503);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         code: "SESSION_UNAVAILABLE",
       });
       expect(response.headers.get("cache-control")).toContain("no-store");
@@ -935,7 +950,7 @@ describe("#2773 and ruling 2b-uuid (WP6 rest, pull request 2): the media routes'
     mocks.sessionGetUser.mockRejectedValueOnce(new TypeError("fetch failed"));
     const response = await get();
     expect(response.status).toBe(503);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       code: "SESSION_UNAVAILABLE",
     });
     expect(response.headers.get("cache-control")).toContain("no-store");
@@ -983,7 +998,7 @@ describe("#2773 and ruling 2b-uuid (WP6 rest, pull request 2): the media routes'
         expect(
           response.headers.get("cache-control")?.split(/\s*,\s*/),
         ).toContain("no-store");
-        expect(await response.json()).toMatchObject({
+        await expect(response.json()).resolves.toMatchObject({
           code: "SESSION_UNAVAILABLE",
         });
       }
@@ -1021,7 +1036,10 @@ describe("#2773 and ruling 2b-uuid (WP6 rest, pull request 2): the media routes'
     });
     const response = await get();
     expect(response.status).toBe(503);
-    expect(await response.arrayBuffer()).toHaveProperty("byteLength", 0);
+    await expect(response.arrayBuffer()).resolves.toHaveProperty(
+      "byteLength",
+      0,
+    );
     expect(mocks.readMediaVariant).not.toHaveBeenCalled();
   });
 
@@ -1237,7 +1255,10 @@ describe("WP7 2a: /api/media/[assetId] serves a ministry image to whoever may re
     const refused = await get();
     expect(refused.status).toBe(404);
     expect(refused.headers.get("cache-control")).toBe("private, no-cache");
-    expect(await refused.arrayBuffer()).toHaveProperty("byteLength", 0);
+    await expect(refused.arrayBuffer()).resolves.toHaveProperty(
+      "byteLength",
+      0,
+    );
 
     mocks.sessionRpc.mockImplementation(async () => ({
       data: [],
@@ -1343,7 +1364,7 @@ describe("WP7 2a: the missionary's own upload routes (/api/updates/media/{start,
     });
     const response = await start();
     expect(response.status).toBe(201);
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       assetId,
       signedUrl: "http://127.0.0.1:54321/storage/v1/upload/sign/cms-media/tmp",
     });
@@ -1432,7 +1453,7 @@ describe("WP7 2a: the missionary's own upload routes (/api/updates/media/{start,
     });
     const response = await finalize();
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ assetId });
+    await expect(response.json()).resolves.toEqual({ assetId });
     expect(mocks.finalizeMediaUpload).toHaveBeenCalledWith(missionary, {
       assetId,
       lane: "ministry",

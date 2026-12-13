@@ -176,7 +176,7 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
   it("shows the no-access note when the server refuses with 403", async () => {
     h.listStatus = 403;
     const view = show();
-    expect(await view.findByText("No access to Funds")).toBeTruthy();
+    await expect(view.findByText("No access to Funds")).resolves.toBeTruthy();
   });
 
   it("lists every organization fund, the hidden starter and the closed one included, with its class and visibility", async () => {

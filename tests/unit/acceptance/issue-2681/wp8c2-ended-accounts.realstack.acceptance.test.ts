@@ -121,7 +121,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
       const { pi, intake } = await known(A);
       const foreign = await moneyRows(db, B.tenant);
       await end(A, "29 days 23 hours");
-      expect(await due(A)).toBe(true);
+      await expect(due(A)).resolves.toBe(true);
       const page = await readPlan(A);
       expect(page).toMatchObject({
         outcome: "read",
@@ -129,30 +129,34 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         account: A.account,
         cursor: null,
       });
-      expect(await tail(A)).toMatchObject({ outcome: "busy" });
+      await expect(tail(A)).resolves.toMatchObject({ outcome: "busy" });
       const recent = payment(paymentIntent(), page.created_gte + 3600);
-      expect(await tail(A, reply(page, [recent], true))).toMatchObject({
-        outcome: "recorded",
-      });
+      await expect(tail(A, reply(page, [recent], true))).resolves.toMatchObject(
+        {
+          outcome: "recorded",
+        },
+      );
       const target = await readPlan(A);
       expect(target).toMatchObject({
         kind: "intent",
         payment_intent: pi,
         account: A.account,
       });
-      expect(await tail(A, reply(page, [recent], true))).toMatchObject({
-        outcome: "stale",
-      });
+      await expect(tail(A, reply(page, [recent], true))).resolves.toMatchObject(
+        {
+          outcome: "stale",
+        },
+      );
       await expect(
         tail(
           A,
           reply(target, [payment(paymentIntent(), page.created_gte - 100)]),
         ),
       ).rejects.toThrow();
-      expect(
-        await tail(A, reply(target, [payment(pi, page.created_gte - 3600)])),
-      ).toMatchObject({ outcome: "recorded" });
-      expect(await tail(A)).toMatchObject({
+      await expect(
+        tail(A, reply(target, [payment(pi, page.created_gte - 3600)])),
+      ).resolves.toMatchObject({ outcome: "recorded" });
+      await expect(tail(A)).resolves.toMatchObject({
         kind: "page",
         cursor: recent.id,
         created_gte: page.created_gte,
@@ -165,7 +169,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
           )
         ).rows,
       ).toEqual([{ kind: "effect_missing_in_core" }]);
-      expect(await moneyRows(db, B.tenant)).toEqual(foreign);
+      await expect(moneyRows(db, B.tenant)).resolves.toEqual(foreign);
     }));
   it.each([true, false])(
     "reads an older signed case on its frozen account with an attached intake=%s",
@@ -218,7 +222,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         await end(A, "1 day");
         const first = await readPlan(A);
         expect(first.kind).toBe("page");
-        expect(await tail(A, reply(first, []))).toMatchObject({
+        await expect(tail(A, reply(first, []))).resolves.toMatchObject({
           outcome: "recorded",
         });
         const target = await readPlan(A);
@@ -229,12 +233,9 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         });
 
         if (!attached) {
-          expect(
-            await tail(
-              A,
-              reply(target, [payment(pi, first.created_gte - 3600)]),
-            ),
-          ).toMatchObject({ outcome: "recorded" });
+          await expect(
+            tail(A, reply(target, [payment(pi, first.created_gte - 3600)])),
+          ).resolves.toMatchObject({ outcome: "recorded" });
           expect(
             (
               await db.query(
@@ -246,7 +247,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         }
 
         await end(A, "31 days");
-        expect(await tail(A)).toMatchObject({ outcome: "expired" });
+        await expect(tail(A)).resolves.toMatchObject({ outcome: "expired" });
         expect(
           (
             await db.query(
@@ -260,7 +261,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
             record_id: intake?.donationId ?? caseId,
           },
         ]);
-        expect(await moneyRows(db, B.tenant)).toEqual(foreign);
+        await expect(moneyRows(db, B.tenant)).resolves.toEqual(foreign);
       }),
   );
   it("stops provider reads on permanent loss and leaves exactly one finance task on the binding", () =>
@@ -275,10 +276,14 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         access_lost: true,
       };
 
-      expect(await tail(A, lost)).toMatchObject({ outcome: "access_lost" });
-      expect(await tail(A, lost)).toMatchObject({ outcome: "access_lost" });
-      expect(await tail(A)).toMatchObject({ outcome: "access_lost" });
-      expect(await due(A)).toBe(false);
+      await expect(tail(A, lost)).resolves.toMatchObject({
+        outcome: "access_lost",
+      });
+      await expect(tail(A, lost)).resolves.toMatchObject({
+        outcome: "access_lost",
+      });
+      await expect(tail(A)).resolves.toMatchObject({ outcome: "access_lost" });
+      await expect(due(A)).resolves.toBe(false);
       expect(
         (
           await db.query(
@@ -297,9 +302,9 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
 
       const original = await moneyRows(db, A.tenant);
       await end(A, "30 days");
-      expect(await tail(A)).toMatchObject({ outcome: "expired" });
-      expect(await due(A)).toBe(false);
-      expect(await tail(A)).toMatchObject({ outcome: "expired" });
+      await expect(tail(A)).resolves.toMatchObject({ outcome: "expired" });
+      await expect(due(A)).resolves.toBe(false);
+      await expect(tail(A)).resolves.toMatchObject({ outcome: "expired" });
       const after = await moneyRows(db, A.tenant);
       expect({ ...after, tasks: original.tasks }).toEqual(original);
 
@@ -312,7 +317,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         [one.intake.donationId, two.intake.donationId].sort(),
       );
       await pay(db, one.intake, one.pi);
-      expect(await giftOf(db, one.intake.donationId)).toBeTruthy();
+      await expect(giftOf(db, one.intake.donationId)).resolves.toBeTruthy();
     }));
   it("refuses a rebound provider identity and an account-mismatched reply without any foreign writes", () =>
     inTx(db, async () => {
@@ -327,7 +332,9 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
       await expect(
         tail(A, { ...reply(a, []), account: B.account }),
       ).rejects.toThrow();
-      expect(await tail(A, reply(b, []))).toMatchObject({ outcome: "stale" });
+      await expect(tail(A, reply(b, []))).resolves.toMatchObject({
+        outcome: "stale",
+      });
 
       const rebound = await attempt(
         db,
@@ -336,7 +343,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
       );
 
       expect(rebound.ok).toBe(false);
-      expect(await moneyRows(db, B.tenant)).toEqual(foreign);
+      await expect(moneyRows(db, B.tenant)).resolves.toEqual(foreign);
       expect(
         (
           await db.query(
@@ -369,18 +376,18 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         card_payments_status: "active",
       };
 
-      expect(
-        await rpc("select public.reconcile_payment_account($1,$2) r", [
+      await expect(
+        rpc("select public.reconcile_payment_account($1,$2) r", [
           anchor,
           JSON.stringify(snapshot),
         ]),
-      ).toMatchObject({ compare_payments: false });
+      ).resolves.toMatchObject({ compare_payments: false });
       const example = payment(paymentIntent(), old.created_gte + 300);
-      expect(await tail(A, reply(old, [example]))).toMatchObject({
+      await expect(tail(A, reply(old, [example]))).resolves.toMatchObject({
         outcome: "access_lost",
       });
-      expect(
-        await rpc("select public.compare_provider_payments($1,$2) r", [
+      await expect(
+        rpc("select public.compare_provider_payments($1,$2) r", [
           anchor,
           JSON.stringify({
             binding_id: A.binding,
@@ -390,7 +397,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
             listed_at: Date.now() / 1000,
           }),
         ]),
-      ).toMatchObject({ outcome: "no_binding" });
+      ).resolves.toMatchObject({ outcome: "no_binding" });
       expect(
         (
           await db.query(
@@ -421,13 +428,15 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
 
         const drift = await reconcile({ card_payments_status: "inactive" });
         expect(drift).toMatchObject({ outcome: "drift_flagged" });
-        expect(await reconcile(loss)).toMatchObject({
+        await expect(reconcile(loss)).resolves.toMatchObject({
           outcome: "already_flagged",
           task_id: drift.task_id,
         });
         await end(A, "1 day");
-        expect(await tail(A)).toMatchObject({ outcome: "access_lost" });
-        expect(await due(A)).toBe(false);
+        await expect(tail(A)).resolves.toMatchObject({
+          outcome: "access_lost",
+        });
+        await expect(due(A)).resolves.toBe(false);
         expect(
           (
             await db.query(
@@ -451,14 +460,14 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
 
       await end(A, "1 hour");
       const snapshot = { id: A.account, livemode: false, access_lost: true };
-      expect(
-        await rpc("select public.reconcile_payment_account($1,$2) r", [
+      await expect(
+        rpc("select public.reconcile_payment_account($1,$2) r", [
           anchor,
           JSON.stringify(snapshot),
         ]),
-      ).toMatchObject({ outcome: "no_binding" });
-      expect(await tail(A)).toMatchObject({ outcome: "access_lost" });
-      expect(await due(A)).toBe(false);
+      ).resolves.toMatchObject({ outcome: "no_binding" });
+      await expect(tail(A)).resolves.toMatchObject({ outcome: "access_lost" });
+      await expect(due(A)).resolves.toBe(false);
     }));
   it("drops an in-flight result at the cutoff and hands off more than one batch of unresolved intents exactly once", () =>
     inTx(db, async () => {
@@ -471,15 +480,15 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
       await end(A, "29 days");
       const page = await readPlan(A);
       await end(A, "30 days 1 second");
-      expect(
-        await tail(
-          A,
-          reply(page, [payment(paymentIntent(), page.created_gte + 60)]),
-        ),
-      ).toMatchObject({ outcome: "expired", reviewed: 25 });
-      expect(await due(A)).toBe(true);
-      expect(await tail(A)).toMatchObject({ outcome: "expired", reviewed: 2 });
-      expect(await due(A)).toBe(false);
+      await expect(
+        tail(A, reply(page, [payment(paymentIntent(), page.created_gte + 60)])),
+      ).resolves.toMatchObject({ outcome: "expired", reviewed: 25 });
+      await expect(due(A)).resolves.toBe(true);
+      await expect(tail(A)).resolves.toMatchObject({
+        outcome: "expired",
+        reviewed: 2,
+      });
+      await expect(due(A)).resolves.toBe(false);
       expect(
         (
           await db.query(
@@ -635,8 +644,8 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         [activeA, A.account],
         [activeB, B.account],
       ] as const) {
-        expect(
-          await rpc("select public.reconcile_payment_account($1,$2) r", [
+        await expect(
+          rpc("select public.reconcile_payment_account($1,$2) r", [
             anchor,
             JSON.stringify({
               id: acct,
@@ -644,7 +653,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
               card_payments_status: "active",
             }),
           ]),
-        ).toMatchObject({ outcome: "in_line" });
+        ).resolves.toMatchObject({ outcome: "in_line" });
       }
 
       const tick2 = await orderOf();
@@ -675,13 +684,13 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
       );
       const page = await readPlan(A);
       expect(page).toMatchObject({ outcome: "read", kind: "page" });
-      expect(
-        await tail(A, {
+      await expect(
+        tail(A, {
           ticket: page.ticket,
           account: page.account,
           access_lost: true,
         }),
-      ).toMatchObject({ outcome: "access_lost" });
+      ).resolves.toMatchObject({ outcome: "access_lost" });
       expect(
         (
           await db.query(
@@ -706,7 +715,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         )
       ).rows[0].id as string;
 
-      expect(await tail(A)).toMatchObject({ outcome: "access_lost" });
+      await expect(tail(A)).resolves.toMatchObject({ outcome: "access_lost" });
       const newerSide = { ...A, binding: newer };
       const page = await readPlan(newerSide);
       expect(page).toMatchObject({
@@ -721,13 +730,13 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
       await end(A, "29 days 23 hours");
       const page = await readPlan(A);
       await end(A, "30 days 1 hour");
-      expect(
-        await tail(A, {
+      await expect(
+        tail(A, {
           ticket: page.ticket,
           account: page.account,
           access_lost: true,
         }),
-      ).toMatchObject({ outcome: "expired", reviewed: 0 });
+      ).resolves.toMatchObject({ outcome: "expired", reviewed: 0 });
       expect(
         (
           await db.query(
@@ -774,15 +783,21 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
       }
 
       await end(A, "31 days");
-      expect(await tail(A)).toMatchObject({ outcome: "expired", reviewed: 25 });
+      await expect(tail(A)).resolves.toMatchObject({
+        outcome: "expired",
+        reviewed: 25,
+      });
 
       for (const pi of [earlyPi, latePi]) {
         const bound = await giftIntake(db, A, { lines: [{ amount: 1200 }] });
         await recordReference(db, bound.donationId, pi);
       }
 
-      expect(await tail(A)).toMatchObject({ outcome: "expired", reviewed: 2 });
-      expect(await due(A)).toBe(false);
+      await expect(tail(A)).resolves.toMatchObject({
+        outcome: "expired",
+        reviewed: 2,
+      });
+      await expect(due(A)).resolves.toBe(false);
 
       const handedOff = (
         await db.query(
@@ -834,7 +849,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         created: Math.floor(Date.now() / 1000) - 60 * 86400,
       });
 
-      expect(await work(db, event.id)).toMatchObject({
+      await expect(work(db, event.id)).resolves.toMatchObject({
         outcome: "case_evidence",
         payment_object_id: pi,
         donation_id: intake.donationId,
@@ -851,7 +866,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
       await end(A, "1 day");
       const first = await readPlan(A);
       expect(first.kind).toBe("page");
-      expect(await tail(A, reply(first, []))).toMatchObject({
+      await expect(tail(A, reply(first, []))).resolves.toMatchObject({
         outcome: "recorded",
       });
       const target = await readPlan(A);
@@ -861,7 +876,10 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         payment_intent: pi,
       });
       await end(A, "31 days");
-      expect(await tail(A)).toMatchObject({ outcome: "expired", reviewed: 1 });
+      await expect(tail(A)).resolves.toMatchObject({
+        outcome: "expired",
+        reviewed: 1,
+      });
       expect(
         (
           await db.query(

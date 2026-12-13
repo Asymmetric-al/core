@@ -3906,27 +3906,9 @@
   },
   {
     "rule": "vitest/prefer-expect-resolves",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 10
-  },
-  {
-    "rule": "vitest/prefer-expect-resolves",
-    "workspace": "packages/api",
-    "task": "RS-packages-api",
-    "count": 26
-  },
-  {
-    "rule": "vitest/prefer-expect-resolves",
-    "workspace": "packages/auth",
-    "task": "RS-packages-auth",
-    "count": 13
-  },
-  {
-    "rule": "vitest/prefer-expect-resolves",
     "workspace": "tests",
     "task": "RS-tests",
-    "count": 1260
+    "count": 2
   },
   {
     "rule": "vitest/prefer-expect-type-of",

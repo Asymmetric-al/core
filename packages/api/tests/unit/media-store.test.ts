@@ -2513,9 +2513,9 @@ describe("WP7 2a: finalize lanes (never-item 3)", () => {
 
     expect(fakeState.downloadCalls).toEqual([]);
     expect(fakeState.rows.get(another)!.status).toBe("uploading");
-    expect(
-      await finalizeMediaUpload(missionary, { assetId: own, ...ministry }),
-    ).toMatchObject({ id: own, status: "ready" });
+    await expect(
+      finalizeMediaUpload(missionary, { assetId: own, ...ministry }),
+    ).resolves.toMatchObject({ id: own, status: "ready" });
   });
 });
 

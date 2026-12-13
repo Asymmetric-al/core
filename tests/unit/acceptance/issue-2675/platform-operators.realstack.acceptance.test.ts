@@ -179,7 +179,9 @@ describe.skipIf(!ADMIN_URL)(
 
     it("the read function is a postgres-owned definer in public with an empty search path, for signed-in users only", () =>
       tx(async () => {
-        expect(await shape("public.caller_is_platform_operator()")).toEqual({
+        await expect(
+          shape("public.caller_is_platform_operator()"),
+        ).resolves.toEqual({
           owner: "postgres",
           definer: true,
           config: ['search_path=""'],
@@ -283,7 +285,9 @@ describe.skipIf(!ADMIN_URL)(
 
     it("caller_on_operator_list keeps stage 1's signature, owner and grants, and reads the list for the session caller", () =>
       tx(async () => {
-        expect(await shape("platform.caller_on_operator_list()")).toEqual({
+        await expect(
+          shape("platform.caller_on_operator_list()"),
+        ).resolves.toEqual({
           owner: "postgres",
           definer: false,
           config: ['search_path=""'],
@@ -309,14 +313,16 @@ describe.skipIf(!ADMIN_URL)(
 
     it("the shared check names nothing in auth, and the command and its wrapper follow the platform convention", () =>
       tx(async () => {
-        expect(await shape("platform.operator_session()")).toEqual({
+        await expect(shape("platform.operator_session()")).resolves.toEqual({
           owner: "postgres",
           definer: true,
           config: ['search_path=""'],
           result: "jsonb",
           grantees: ["authenticated"],
         });
-        expect(await shape("public.platform_operator_session()")).toEqual({
+        await expect(
+          shape("public.platform_operator_session()"),
+        ).resolves.toEqual({
           owner: "postgres",
           definer: false,
           config: ['search_path=""'],

@@ -232,7 +232,9 @@ export const layout = () => null, app = () => null, colourShare = () => null;`,
     expect(JSON.parse(result.stdout)).toEqual(report);
 
     for (const image of [report.images[0].fold, ...report.images[0].pages]) {
-      expect(await readFile(image, "utf-8")).toBe("synthetic screenshot");
+      await expect(readFile(image, "utf-8")).resolves.toBe(
+        "synthetic screenshot",
+      );
     }
 
     expect(
@@ -257,7 +259,7 @@ export const layout = () => null, app = () => null, colourShare = () => null;`,
       "scripts/scenes.mjs",
       "scripts/lib/preview-boundary.mjs",
     ]) {
-      expect(await readFile(path.join(root, file), "utf-8")).toBe(
+      await expect(readFile(path.join(root, file), "utf-8")).resolves.toBe(
         await readFile(path.join(source, file), "utf-8"),
       );
     }
@@ -290,9 +292,9 @@ export const layout = () => null, app = () => null, colourShare = () => null;`,
     await expect(applyTastePreviewCompatibility(root)).rejects.toThrow(
       "source drifted",
     );
-    expect(await readFile(path.join(root, "scripts/inspect.mjs"))).toEqual(
-      first,
-    );
+    await expect(
+      readFile(path.join(root, "scripts/inspect.mjs")),
+    ).resolves.toEqual(first);
     await expect(
       readFile(path.join(root, "scripts/lib/preview-boundary.mjs")),
     ).rejects.toMatchObject({ code: "ENOENT" });
@@ -305,6 +307,6 @@ export const layout = () => null, app = () => null, colourShare = () => null;`,
     await expect(applyTastePreviewCompatibility(root)).rejects.toThrow(
       "Unsafe",
     );
-    expect(await readFile(outside, "utf-8")).toBe("unchanged");
+    await expect(readFile(outside, "utf-8")).resolves.toBe("unchanged");
   });
 });

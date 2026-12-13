@@ -231,12 +231,12 @@ describe("a Web Studio document", () => {
 
     // Next reads the answer itself; the document only watches it.
     expect(response.status).toBe(500);
-    expect(await response.text()).toContain("ASYM_WEB_STUDIO_REFUSAL");
-    expect(
-      await screen.findByRole("alertdialog", {
+    await expect(response.text()).resolves.toContain("ASYM_WEB_STUDIO_REFUSAL");
+    await expect(
+      screen.findByRole("alertdialog", {
         name: "This page belongs to another organization",
       }),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
   });
 
   it("wraps fetch once however often it renders", () => {

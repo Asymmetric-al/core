@@ -31,7 +31,7 @@ beforeEach(() => {
 describe("AL-2671 N4 2a: auth mail goes only from the organization's own ready sender (ADR-0029, ruling Q6)", () => {
   it("is ready only when the sender is connected, its domain authenticated, its key stored and its address set", async () => {
     h.settings.mockResolvedValue(READY);
-    expect(await readAuthSender("t")).toEqual({
+    await expect(readAuthSender("t")).resolves.toEqual({
       apiKey: "plain:sealed-key",
       fromEmail: "care@a.example.test",
       fromName: "Give Hope",
@@ -45,11 +45,11 @@ describe("AL-2671 N4 2a: auth mail goes only from the organization's own ready s
       { default_from_email: null },
     ]) {
       h.settings.mockResolvedValue({ ...READY, ...missing });
-      expect(await readAuthSender("t"), JSON.stringify(missing)).toBeNull();
+      await expect(readAuthSender("t")).resolves.toBeNull();
     }
 
     h.settings.mockResolvedValue(null);
-    expect(await readAuthSender("t")).toBeNull();
+    await expect(readAuthSender("t")).resolves.toBeNull();
   });
 
   it("writes the recovery mail in Core's own words, escaping the organization's name and carrying the link once in each part", () => {

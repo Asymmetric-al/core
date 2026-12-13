@@ -96,7 +96,7 @@ describe.skipIf(!ADMIN_URL)(
         [a.tenant, randomUUID()],
       );
 
-      expect(await laneRow(db, recordB)).toEqual(before);
+      await expect(laneRow(db, recordB)).resolves.toEqual(before);
       const unknown = randomUUID();
 
       const viaWrapper = await service(
@@ -144,10 +144,10 @@ describe.skipIf(!ADMIN_URL)(
         "stale_eve_notification_lease",
       );
 
-      expect(await laneRow(db, recordA)).toEqual(beforeA);
-      expect(await laneRow(db, recordB)).toEqual(beforeB);
-      expect(await laneAttempts(db, recordA)).toEqual([]);
-      expect(await laneAttempts(db, recordB)).toEqual([]);
+      await expect(laneRow(db, recordA)).resolves.toEqual(beforeA);
+      await expect(laneRow(db, recordB)).resolves.toEqual(beforeB);
+      await expect(laneAttempts(db, recordA)).resolves.toEqual([]);
+      await expect(laneAttempts(db, recordB)).resolves.toEqual([]);
     });
 
     it("defer through an anchor of A cannot defer B's record or use B's claim, and answers for B's record as for one that does not exist", async () => {
@@ -184,8 +184,8 @@ describe.skipIf(!ADMIN_URL)(
         "stale_eve_notification_lease",
       );
 
-      expect(await laneRow(db, recordA)).toEqual(beforeA);
-      expect(await laneRow(db, recordB)).toEqual(beforeB);
+      await expect(laneRow(db, recordA)).resolves.toEqual(beforeA);
+      await expect(laneRow(db, recordB)).resolves.toEqual(beforeB);
     });
 
     it("expire through an anchor of A cannot remove B's record, and answers for it as for a record that does not exist", async () => {
@@ -203,7 +203,7 @@ describe.skipIf(!ADMIN_URL)(
         [a.tenant, randomUUID()],
       );
 
-      expect(await laneRow(db, recordB)).toEqual(before);
+      await expect(laneRow(db, recordB)).resolves.toEqual(before);
     });
 
     it.each(["complete", "defer"] as const)(
@@ -261,7 +261,7 @@ describe.skipIf(!ADMIN_URL)(
         const stale = await report(reclaimed, lease);
         expect(stale.error?.code).toBe("55000");
         expect(stale.error?.message).toContain("stale_eve_notification_lease");
-        expect(await laneRow(db, reclaimed)).toEqual(before);
+        await expect(laneRow(db, reclaimed)).resolves.toEqual(before);
         expect(
           (await report(reclaimed, claimed.record.lease_token)).error,
         ).toBeNull();
@@ -385,7 +385,7 @@ describe.skipIf(!ADMIN_URL)(
         }
       }
 
-      expect(await laneRow(db, record)).toMatchObject({
+      await expect(laneRow(db, record)).resolves.toMatchObject({
         status: "pending",
         lease_token: null,
       });
@@ -426,7 +426,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(otherOrg.error?.code).toBe("42501");
-      expect(await laneRow(db, recordA)).toEqual(before);
+      await expect(laneRow(db, recordA)).resolves.toEqual(before);
     });
 
     it("each guard function belongs to tenant_guard as a definer with an empty search path, and each wrapper and list is a postgres-owned invoker with an empty search path", async () => {

@@ -160,9 +160,9 @@ describe("on: Web Studio's render gate takes the name (D-18, N2 part 2a: the nam
   it("sends P with a cookie for B to the chooser with refused=1 on name A, and selects nothing", async () => {
     onName(TA);
     await selectCookie(TB, P_DEV_B.assignmentId);
-    expect(await redirectOf(() => requireWebStudioAccess("/web-studio"))).toBe(
-      "/web-studio/organization?next=%2Fweb-studio&refused=1",
-    );
+    await expect(
+      redirectOf(() => requireWebStudioAccess("/web-studio")),
+    ).resolves.toBe("/web-studio/organization?next=%2Fweb-studio&refused=1");
     await expect(readWebStudioSelection()).resolves.toEqual({ kind: "none" });
   });
 
@@ -170,9 +170,9 @@ describe("on: Web Studio's render gate takes the name (D-18, N2 part 2a: the nam
     onName(TB);
     state.signedIn = signedIn(Q);
     await selectCookie(TA, Q[0]!.assignmentId);
-    expect(await redirectOf(() => requireWebStudioAccess("/web-studio"))).toBe(
-      "/no-access",
-    );
+    await expect(
+      redirectOf(() => requireWebStudioAccess("/web-studio")),
+    ).resolves.toBe("/no-access");
   });
 
   it("lets Q with no cookie in on name A", async () => {
@@ -212,9 +212,9 @@ describe("on: Web Studio's render gate takes the name (D-18, N2 part 2a: the nam
       }
 
       state.signedIn = signedIn(Q);
-      expect(
-        await redirectOf(() => requireWebStudioAccess("/web-studio")),
-      ).toBe("/no-access");
+      await expect(
+        redirectOf(() => requireWebStudioAccess("/web-studio")),
+      ).resolves.toBe("/no-access");
       await expect(readWebStudioSelection()).resolves.toEqual({ kind: "none" });
     },
   );
@@ -222,22 +222,22 @@ describe("on: Web Studio's render gate takes the name (D-18, N2 part 2a: the nam
   it("refuses on name B a person whose rows there are suspended or revoked", async () => {
     onName(TB);
     state.signedIn = signedIn([P_DEV_A, P_FIN_A, P_MISS_A]);
-    expect(await redirectOf(() => requireWebStudioAccess("/web-studio"))).toBe(
-      "/no-access",
-    );
+    await expect(
+      redirectOf(() => requireWebStudioAccess("/web-studio")),
+    ).resolves.toBe("/no-access");
   });
 });
 
 describe("on: the choice action takes the name", () => {
   it("refuses B and signs A on name A", async () => {
     onName(TA);
-    expect(await redirectOf(() => choose(TB, P_DEV_B.assignmentId))).toBe(
-      "/web-studio/organization?next=%2Fweb-studio&refused=1",
-    );
+    await expect(
+      redirectOf(() => choose(TB, P_DEV_B.assignmentId)),
+    ).resolves.toBe("/web-studio/organization?next=%2Fweb-studio&refused=1");
     expect(state.set).toEqual([]);
-    expect(await redirectOf(() => choose(TA, P_FIN_A.assignmentId))).toBe(
-      "/web-studio",
-    );
+    await expect(
+      redirectOf(() => choose(TA, P_FIN_A.assignmentId)),
+    ).resolves.toBe("/web-studio");
     expect(state.set).toHaveLength(2);
     expect(state.set[1]).toMatchObject({
       name: "asym_clipboard_reset",
@@ -258,9 +258,9 @@ describe("on: the choice action takes the name", () => {
       state.headers = new Headers({ [NAME]: name, "next-action": "choose" });
     }
 
-    expect(await redirectOf(() => choose(TA, P_FIN_A.assignmentId))).toBe(
-      "/no-access",
-    );
+    await expect(
+      redirectOf(() => choose(TA, P_FIN_A.assignmentId)),
+    ).resolves.toBe("/no-access");
     expect(state.set).toEqual([]);
   });
 });
@@ -358,7 +358,9 @@ describe.each([
       expect(without.selection).toMatchObject({ tenantId: TB });
 
       state.cookie = "v1.x.y.z";
-      expect(await gate()).toBe("/web-studio/organization?next=%2Fweb-studio");
+      await expect(gate()).resolves.toBe(
+        "/web-studio/organization?next=%2Fweb-studio",
+      );
       await redirectOf(() => choose(TB, P_DEV_B.assignmentId));
       expect(state.set).toHaveLength(2);
       expect(state.set[1]).toMatchObject({
@@ -397,9 +399,9 @@ describe("on: Web Studio's scope carries the name's generation", () => {
       }
 
       state.signedIn = signedIn(Q);
-      expect(
-        await redirectOf(() => requireWebStudioAccess("/web-studio")),
-      ).toBe("/no-access");
+      await expect(
+        redirectOf(() => requireWebStudioAccess("/web-studio")),
+      ).resolves.toBe("/no-access");
       await expect(readWebStudioSelection()).resolves.toEqual({
         kind: "none",
       });

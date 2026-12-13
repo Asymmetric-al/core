@@ -179,7 +179,7 @@ describe.skipIf(!ADMIN_URL)(
           const from = address();
 
           for (let i = 0; i < 35; i += 1) {
-            expect(await paidGift(fx.A, hosts, from)).toEqual({
+            await expect(paidGift(fx.A, hosts, from)).resolves.toEqual({
               admitted: true,
               retry_after_seconds: null,
             });
@@ -202,12 +202,12 @@ describe.skipIf(!ADMIN_URL)(
           expect(refused.retry_after_seconds).toBeGreaterThanOrEqual(1);
           expect(refused.retry_after_seconds).toBeLessThanOrEqual(600);
           const other = await secondSite(fx.A);
-          expect(await attemptGift(db, { host: other, address: from })).toEqual(
-            {
-              admitted: true,
-              retry_after_seconds: null,
-            },
-          );
+          await expect(
+            attemptGift(db, { host: other, address: from }),
+          ).resolves.toEqual({
+            admitted: true,
+            retry_after_seconds: null,
+          });
         }));
 
       it("a replayed key that was admitted is free, also when the bucket is full; a key that began an intake is free", () =>
@@ -243,7 +243,7 @@ describe.skipIf(!ADMIN_URL)(
               })
             ).admitted,
           ).toBe(true);
-          expect(await attemptRows(fx.A.tenant)).toBe(before);
+          await expect(attemptRows(fx.A.tenant)).resolves.toBe(before);
         }));
 
       it("an unknown host, or a surface the host does not serve, is refused 42501 and writes nothing", () =>
@@ -277,7 +277,7 @@ describe.skipIf(!ADMIN_URL)(
               (a) => !a.ok && `${a.code} ${a.message}`,
             ),
           ).toEqual(["42501 host_not_admitted", "42501 host_not_admitted"]);
-          expect(await attemptRows(fx.A.tenant)).toBe(before);
+          await expect(attemptRows(fx.A.tenant)).resolves.toBe(before);
         }));
 
       it("no address and no key is stored: only their digests, and no API role can read the table", () =>
@@ -340,7 +340,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(!blank.ok && `${blank.code} ${blank.message}`).toBe(
           "22023 rate_limit_address_required",
         );
-        expect(await attemptRows(fx.A.tenant)).toBe(before);
+        await expect(attemptRows(fx.A.tenant)).resolves.toBe(before);
       }));
 
     describe("the person bucket: a signed-in gift's user, rolling ten minutes (AL-2671 N5 part 2 PR 2: a signed-in attempt is taken on Core by its designation, in the organization's account bucket and the person's)", () => {
@@ -358,9 +358,9 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           expect(answers).toEqual([true, true, true, true, true, true, false]);
-          expect(
-            await signedInAttempt(fx.A, actor, "192.0.2.50"),
-          ).toMatchObject({ admitted: false, bucket: "person" });
+          await expect(
+            signedInAttempt(fx.A, actor, "192.0.2.50"),
+          ).resolves.toMatchObject({ admitted: false, bucket: "person" });
           expect(
             (await attemptGift(db, { host: hosts.site, address: "192.0.2.99" }))
               .admitted,
@@ -378,18 +378,18 @@ describe.skipIf(!ADMIN_URL)(
 
           const from = address();
           const key = randomUUID();
-          expect(
-            await attemptGift(db, { host: hosts.site, address: from, key }),
-          ).toEqual({ admitted: true, retry_after_seconds: null });
+          await expect(
+            attemptGift(db, { host: hosts.site, address: from, key }),
+          ).resolves.toEqual({ admitted: true, retry_after_seconds: null });
           const before = await attemptRows(fx.A.tenant);
 
           for (let i = 0; i < 3; i += 1) {
-            expect(await signedInAttempt(fx.A, actor, from, key)).toMatchObject(
-              { admitted: false, bucket: "person" },
-            );
+            await expect(
+              signedInAttempt(fx.A, actor, from, key),
+            ).resolves.toMatchObject({ admitted: false, bucket: "person" });
           }
 
-          expect(await attemptRows(fx.A.tenant)).toBe(before);
+          await expect(attemptRows(fx.A.tenant)).resolves.toBe(before);
         }));
     });
 
@@ -520,7 +520,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(answer.ok && answer.rows[0]!.r).toMatchObject({
             admitted: false,
           });
-          expect(await attemptRows(fx.A.tenant)).toBe(30);
+          await expect(attemptRows(fx.A.tenant)).resolves.toBe(30);
         } finally {
           await db.query("ROLLBACK").catch(() => undefined);
           await db.query(
@@ -551,11 +551,15 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           const seventh = randomUUID();
-          expect(await signedIn(fx.A, actor, seventh, (n += 1))).toMatchObject({
+          await expect(
+            signedIn(fx.A, actor, seventh, (n += 1)),
+          ).resolves.toMatchObject({
             admitted: false,
             bucket: "person",
           });
-          expect(await signedIn(fx.B, actor, seventh, (n += 1))).toMatchObject({
+          await expect(
+            signedIn(fx.B, actor, seventh, (n += 1)),
+          ).resolves.toMatchObject({
             admitted: false,
             bucket: "person",
           });
@@ -601,9 +605,9 @@ describe.skipIf(!ADMIN_URL)(
             ).toBe(true);
           }
 
-          expect(
-            await signedIn(fx.A, actor, randomUUID(), (n += 1)),
-          ).toMatchObject({ admitted: false, bucket: "person" });
+          await expect(
+            signedIn(fx.A, actor, randomUUID(), (n += 1)),
+          ).resolves.toMatchObject({ admitted: false, bucket: "person" });
         }));
 
       it("two sessions: a person's sixth unpaid gift in one organization and another sixth in the other, at once: the second waits for the first and is refused", async () => {
@@ -724,34 +728,31 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const { fx, hosts } = await world();
           const both = await dualHost(db, fx.A, hosts);
-          expect(await configFor(db, both, [{ fund: fx.A.fund }])).toEqual([
-            { connected_account_id: fx.A.account },
-          ]);
-          expect(
-            await configFor(db, both, [{ fund: fx.A.fund }], "donor_account"),
-          ).toEqual([]);
+          await expect(
+            configFor(db, both, [{ fund: fx.A.fund }]),
+          ).resolves.toEqual([{ connected_account_id: fx.A.account }]);
+          await expect(
+            configFor(db, both, [{ fund: fx.A.fund }], "donor_account"),
+          ).resolves.toEqual([]);
           await role(db, null);
           await db.query(
             "UPDATE public.sites SET status = 'inactive' WHERE id = $1",
             [hosts.siteId],
           );
-          expect(await configFor(db, both, [{ fund: fx.A.fund }])).toEqual([]);
-          expect(
-            await configFor(db, both, [{ fund: fx.A.fund }], "donor_account"),
-          ).toEqual([]);
-          expect(
-            await configFor(
-              db,
-              hosts.site,
-              [{ fund: fx.A.fund }],
-              "donor_account",
-            ),
-          ).toEqual([]);
-          expect(
-            await configFor(db, both, [{ fund: fx.A.fund }], "elsewhere"),
-          ).toEqual([]);
+          await expect(
+            configFor(db, both, [{ fund: fx.A.fund }]),
+          ).resolves.toEqual([]);
+          await expect(
+            configFor(db, both, [{ fund: fx.A.fund }], "donor_account"),
+          ).resolves.toEqual([]);
+          await expect(
+            configFor(db, hosts.site, [{ fund: fx.A.fund }], "donor_account"),
+          ).resolves.toEqual([]);
+          await expect(
+            configFor(db, both, [{ fund: fx.A.fund }], "elsewhere"),
+          ).resolves.toEqual([]);
           const actor = await giver(fx.A);
-          expect(await signedInConfig(fx.A, actor)).toMatchObject({
+          await expect(signedInConfig(fx.A, actor)).resolves.toMatchObject({
             connected_account_id: fx.A.account,
           });
         }));
@@ -773,15 +774,15 @@ describe.skipIf(!ADMIN_URL)(
           const wayBack = async (site: string | null) =>
             (await signedInConfig(fx.A, actor, site))?.way_back_host;
 
-          expect(await wayBack(hosts.siteId)).toBe(hosts.site);
-          expect(await wayBack(hostsB.siteId)).toBeNull();
-          expect(await wayBack(null)).toBeNull();
+          await expect(wayBack(hosts.siteId)).resolves.toBe(hosts.site);
+          await expect(wayBack(hostsB.siteId)).resolves.toBeNull();
+          await expect(wayBack(null)).resolves.toBeNull();
           await role(db, null);
           await db.query(
             "UPDATE public.sites SET status = 'inactive' WHERE id = $1",
             [hosts.siteId],
           );
-          expect(await wayBack(hosts.siteId)).toBeNull();
+          await expect(wayBack(hosts.siteId)).resolves.toBeNull();
         }));
     });
   },

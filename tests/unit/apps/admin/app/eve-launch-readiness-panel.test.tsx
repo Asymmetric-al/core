@@ -170,7 +170,7 @@ describe("Eve launch readiness panel (D-18: AL-2675 WP2c rest, pull request A: t
     );
     const action = view.getByRole("button", { name: "Emergency off" });
     fireEvent.click(action);
-    expect(await view.findByRole("status")).toHaveProperty(
+    await expect(view.findByRole("status")).resolves.toHaveProperty(
       "textContent",
       "Updating launch readiness…",
     );
@@ -342,11 +342,9 @@ describe("Eve launch readiness panel (D-18: AL-2675 WP2c rest, pull request A: t
     const view = renderPanel();
 
     await view.findByText("Latest manifest");
-    expect(
-      await view.findByText(
-        "Only a platform operator can grant launch permissions.",
-      ),
-    ).toBeTruthy();
+    await expect(
+      view.findByText("Only a platform operator can grant launch permissions."),
+    ).resolves.toBeTruthy();
     expect(
       view.queryByRole("combobox", { name: "Platform operator" }),
     ).toBeNull();
@@ -380,9 +378,9 @@ describe("Eve launch readiness panel (D-18: AL-2675 WP2c rest, pull request A: t
       const view = renderPanel();
 
       await view.findByText("Latest manifest");
-      expect(
-        await view.findByText(/could not load the list of platform operators/i),
-      ).toBeTruthy();
+      await expect(
+        view.findByText(/could not load the list of platform operators/i),
+      ).resolves.toBeTruthy();
       expect(
         view.queryByText("No platform operators belong to this organization."),
       ).toBeNull();

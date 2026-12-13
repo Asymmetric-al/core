@@ -93,7 +93,7 @@ async function followOutageRedirect(request: Promise<unknown>) {
 
   const address = new URL(redirect.target, "http://localhost:3030");
   expect(address.searchParams.get("next")).toBe(nextPage);
-  expect(await renderChooser(address)).toContain(
+  await expect(renderChooser(address)).resolves.toContain(
     "Your organizations didn’t load",
   );
   expect(provider.getUser).toHaveBeenCalledTimes(2);

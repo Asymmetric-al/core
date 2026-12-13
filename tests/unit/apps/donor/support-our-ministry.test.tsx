@@ -196,14 +196,14 @@ describe("AL-2681 PR 2: Support our ministry lists the organization's own listed
   it("is left out when no fund can be given to now: guest giving closed, no payment account, every fund hidden or closed, a host of no organization, or a failed or late read", async () => {
     state.funds = [];
 
-    expect(await SupportOurMinistry({ host: HOST })).toBeNull();
+    await expect(SupportOurMinistry({ host: HOST })).resolves.toBeNull();
     expect(state.hosts).toEqual([HOST]);
   });
 
   it("is left out without asking for funds when there is no host", async () => {
     state.funds = [{ id: GENERAL, name: "General Fund", publicNote: null }];
 
-    expect(await SupportOurMinistry({ host: "  " })).toBeNull();
+    await expect(SupportOurMinistry({ host: "  " })).resolves.toBeNull();
     expect(state.hosts).toEqual([]);
   });
 });

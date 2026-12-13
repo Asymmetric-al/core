@@ -34,7 +34,7 @@ it.skipIf(!url && process.env.GITHUB_JOB !== "local-supabase")(
 
       const response = await createAppHealthHandler("admin")();
       expect(response.status).toBe(200);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         status: "ok",
         checks: { supabase: "ok" },
         observability: { supabaseLatencyMs: expect.any(Number) },

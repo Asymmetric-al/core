@@ -92,7 +92,7 @@ describe("app health handler", () => {
     const response = await createAppHealthHandler("donor")();
     expect(createClientMock).toHaveBeenCalledWith(null);
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       status: "ok",
       checks: { supabase: "ok" },
     });
@@ -106,7 +106,7 @@ describe("app health handler", () => {
 
       const response = await createAppHealthHandler("donor")();
       expect(response.status).toBe(503);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         status: "degraded",
         checks: { supabase: `error: ${message}` },
       });
@@ -118,7 +118,7 @@ describe("app health handler", () => {
 
     const response = await createAppHealthHandler("donor")();
     expect(response.status).toBe(503);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       status: "degraded",
       checks: { supabase: "error: connection failed" },
     });

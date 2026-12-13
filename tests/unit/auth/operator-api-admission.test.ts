@@ -165,11 +165,11 @@ describe("AL-2671 N6 PR 1, invariant 4: /api/operator/* is admitted like /operat
   });
 
   it("leaves every other API path to the rest of the proxy", async () => {
-    expect(
-      await admitOperatorArea(request("/api/operatorx/mfa"), ENV),
-    ).toBeNull();
-    expect(
-      await admitOperatorArea(request("/api/auth/session"), ENV),
-    ).toBeNull();
+    await expect(
+      admitOperatorArea(request("/api/operatorx/mfa"), ENV),
+    ).resolves.toBeNull();
+    await expect(
+      admitOperatorArea(request("/api/auth/session"), ENV),
+    ).resolves.toBeNull();
   });
 });

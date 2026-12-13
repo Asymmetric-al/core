@@ -317,14 +317,14 @@ describe("on: which organization a donor acts in", () => {
     expect(apiContext.isAuthenticated).toBe(false);
     expect(apiContext.assignmentDenial).toBe("no_assignment");
     expect(apiContext.scopeRefused).toBeFalsy();
-    expect(
-      await resolveUserRoleFromDatabase({
+    await expect(
+      resolveUserRoleFromDatabase({
         userId: USER_E,
         supabase: client() as never,
         roleClass: "donor",
         nameTenantId: TB,
       }),
-    ).toBeNull();
+    ).resolves.toBeNull();
     mocks.headers.set(NAME, TB);
     await expect(readPortalDocumentScope(apiContext)).resolves.toBeNull();
   });
@@ -581,14 +581,14 @@ describe("on: suspended B or revoked row in B returns D's row in A only", () => 
     expect(onB.isAuthenticated).toBe(false);
     expect(onB.assignmentDenial).toBe("no_assignment");
     expect(onB.scopeRefused).toBeFalsy();
-    expect(
-      await resolveUserRoleFromDatabase({
+    await expect(
+      resolveUserRoleFromDatabase({
         userId: USER_D,
         supabase: client() as never,
         roleClass: "donor",
         nameTenantId: TB,
       }),
-    ).toBeNull();
+    ).resolves.toBeNull();
     mocks.headers.set(NAME, TB);
     await expect(readPortalDocumentScope(onB)).resolves.toBeNull();
 
@@ -645,13 +645,13 @@ describe.each([
       expect((await getAuthContext(donorRequest({}))).assignmentDenial).toBe(
         "ambiguous",
       );
-      expect(
-        await resolveUserRoleFromDatabase({
+      await expect(
+        resolveUserRoleFromDatabase({
           userId: USER_D,
           supabase: client() as never,
           roleClass: "donor",
         }),
-      ).toBeNull();
+      ).resolves.toBeNull();
 
       mocks.user = { id: USER_E };
       mocks.rows = [E_A];
@@ -660,13 +660,13 @@ describe.each([
       expect(
         (await getAuthContext(donorRequest({ [NAME]: TB }))).tenantId,
       ).toBe(TA);
-      expect(
-        await resolveUserRoleFromDatabase({
+      await expect(
+        resolveUserRoleFromDatabase({
           userId: USER_E,
           supabase: client() as never,
           roleClass: "donor",
         }),
-      ).toEqual({
+      ).resolves.toEqual({
         memberships: [
           {
             tenantId: TA,

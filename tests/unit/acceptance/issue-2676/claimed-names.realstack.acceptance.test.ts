@@ -85,11 +85,13 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
   it("resolves an unknown or unverified host to nothing, and a ready or active one to its own tenant", () =>
     fixture(async (f) => {
       const tbBefore = await snapshot(db, [f.tb]);
-      expect(await resolveAsAnon(db, `${randomUUID()}.invalid`)).toEqual([]);
+      await expect(
+        resolveAsAnon(db, `${randomUUID()}.invalid`),
+      ).resolves.toEqual([]);
       await db.query(
         claimSql({ host: f.hostA, tenant: f.ta, site: f.siteA, proofs: 1 }),
       );
-      expect(await resolveAsAnon(db, f.hostA)).toEqual([]);
+      await expect(resolveAsAnon(db, f.hostA)).resolves.toEqual([]);
       await db.query(
         "update public.donor_portal_hosts set primary_domain=$1 where id=$2",
         [f.hostA, f.homeA],
@@ -97,9 +99,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
 
       for (const proofs of [1, 2, 3, 4]) {
         await db.query(setProofsSql(f.hostA, proofs));
-        expect(await resolveAsAnon(db, f.hostA), `${proofs} proofs`).toEqual(
-          [],
-        );
+        await expect(resolveAsAnon(db, f.hostA)).resolves.toEqual([]);
       }
 
       const generation = (
@@ -110,7 +110,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
       ).rows[0]!.generation;
 
       await db.query(setProofsSql(f.hostA, 5));
-      expect(await resolveAsAnon(db, f.hostA)).toEqual([
+      await expect(resolveAsAnon(db, f.hostA)).resolves.toEqual([
         {
           tenant_id: f.ta,
           site_id: f.siteA,
@@ -121,19 +121,19 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         },
       ]);
       await db.query(setProofsSql(f.hostA, 6));
-      expect(await resolveAsAnon(db, f.hostA)).toMatchObject([
+      await expect(resolveAsAnon(db, f.hostA)).resolves.toMatchObject([
         { tenant_id: f.ta, site_id: f.siteA, state: "active", is_home: true },
       ]);
-      expect(await resolveAsAnon(db, f.hostB)).toMatchObject([
+      await expect(resolveAsAnon(db, f.hostB)).resolves.toMatchObject([
         { tenant_id: f.tb, site_id: f.siteB, state: "active", is_home: true },
       ]);
       const extraA = `extra.${f.hostA}`;
       await db.query(claimSql({ host: extraA, tenant: f.ta, site: f.siteA }));
-      expect(await resolveAsAnon(db, extraA)).toMatchObject([
+      await expect(resolveAsAnon(db, extraA)).resolves.toMatchObject([
         { tenant_id: f.ta, site_id: f.siteA, state: "active", is_home: false },
       ]);
       await db.query("set constraints all immediate");
-      expect(await snapshot(db, [f.tb])).toEqual(tbBefore);
+      await expect(snapshot(db, [f.tb])).resolves.toEqual(tbBefore);
     }));
 
   it("resolves a ready home-only name with no Site as home", () =>
@@ -145,7 +145,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         [host, f.homeA],
       );
       await db.query("set constraints all immediate");
-      expect(await resolveAsAnon(db, host)).toMatchObject([
+      await expect(resolveAsAnon(db, host)).resolves.toMatchObject([
         {
           tenant_id: f.ta,
           site_id: null,
@@ -167,13 +167,13 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
 
       expect(privileges.rows).toEqual([]);
       const tbBefore = await snapshot(db, [f.tb]);
-      expect(
-        await expectCode(
+      await expect(
+        expectCode(
           db,
           "insert into public.site_domains(host,tenant_id,site_id,surfaces,expected_project) values ($1,$2,$3,array['website'],'donor')",
           [f.hostA, f.ta, f.siteA],
         ),
-      ).toBe("23502");
+      ).resolves.toBe("23502");
 
       for (const [column, needs] of [
         ["attached_at", "control"],
@@ -182,44 +182,42 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         ["sign_in_ready_at", "https"],
         ["activation_proved_at", "sign-in ready"],
       ]) {
-        expect(
-          await expectCode(
+        await expect(
+          expectCode(
             db,
             `insert into public.site_domains(host,tenant_id,site_id,surfaces,expected_project,control_proved_at,${column}) values ($1,$2,$3,array['website'],'donor',${column === "attached_at" ? "null" : "now()"},now())`,
             [f.hostA, f.ta, f.siteA],
           ),
-          `${column} without ${needs}`,
-        ).toBe(column === "attached_at" ? "23502" : "23514");
+        ).resolves.toBe(column === "attached_at" ? "23502" : "23514");
       }
 
       const actor = randomUUID();
       await db.query("insert into auth.users(id) values ($1)", [actor]);
 
       for (const column of ["attached_by", "activation_proved_by"]) {
-        expect(
-          await expectCode(
+        await expect(
+          expectCode(
             db,
             `insert into public.site_domains(host,tenant_id,site_id,surfaces,expected_project,control_proved_at,${column}) values ($1,$2,$3,array['website'],'donor',now(),$4)`,
             [f.hostA, f.ta, f.siteA, actor],
           ),
-          `${column} without its time`,
-        ).toBe("23514");
+        ).resolves.toBe("23514");
       }
 
-      expect(
-        await expectCode(
+      await expect(
+        expectCode(
           db,
           "insert into public.site_domains(host,tenant_id,site_id,surfaces,expected_project,control_proved_at,generation) values ($1,$2,$3,array['website'],'donor',now(),1)",
           [f.hostA, f.ta, f.siteA],
         ),
-      ).toBe("428C9");
-      expect(
-        await expectCode(
+      ).resolves.toBe("428C9");
+      await expect(
+        expectCode(
           db,
           "insert into public.site_domains(host,tenant_id,site_id,surfaces,expected_project,control_proved_at,state) values ($1,$2,$3,array['website'],'donor',now(),'active')",
           [f.hostA, f.ta, f.siteA],
         ),
-      ).toBe("428C9");
+      ).resolves.toBe("428C9");
       await db.query(
         claimSql({ host: f.hostA, tenant: f.ta, site: f.siteA, proofs: 1 }),
       );
@@ -232,7 +230,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           )
         ).rows[0]!.state;
 
-      expect(await state()).toBe("claimed");
+      await expect(state()).resolves.toBe("claimed");
 
       for (const [proofs, expected] of [
         [4, "claimed"],
@@ -240,23 +238,23 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         [6, "active"],
       ] as const) {
         await db.query(setProofsSql(f.hostA, proofs));
-        expect(await state(), `${proofs} proofs`).toBe(expected);
+        await expect(state()).resolves.toBe(expected);
       }
 
-      expect(
-        await expectCode(
+      await expect(
+        expectCode(
           db,
           "update public.site_domains set generation=generation+1 where host=$1",
           [f.hostA],
         ),
-      ).toBe("428C9");
-      expect(
-        await expectCode(
+      ).resolves.toBe("428C9");
+      await expect(
+        expectCode(
           db,
           "update public.site_domains set sign_in_ready_at=null where host=$1",
           [f.hostA],
         ),
-      ).toBe("23514");
+      ).resolves.toBe("23514");
       await db.query(
         "update public.site_domains set activation_proved_by=$1 where host=$2",
         [actor, f.hostA],
@@ -298,7 +296,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
 
       expect(second > first).toBe(true);
       await db.query("set constraints all immediate");
-      expect(await snapshot(db, [f.tb])).toEqual(tbBefore);
+      await expect(snapshot(db, [f.tb])).resolves.toEqual(tbBefore);
     }));
 
   it("binds Sites and names within one tenant", () =>
@@ -322,20 +320,20 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
       ]);
       await db.query("set constraints all deferred");
       await db.query(claimSql({ host: f.hostA, tenant: f.ta, site: f.siteA }));
-      expect(
-        await expectCode(
+      await expect(
+        expectCode(
           db,
           "update public.sites set primary_domain=$1 where id=$2",
           [f.hostA, second],
         ),
-      ).toBe("23503");
-      expect(
-        await expectCode(
+      ).resolves.toBe("23503");
+      await expect(
+        expectCode(
           db,
           "update public.sites set primary_domain=$1 where id=$2",
           [`missing.${f.hostA}`, f.siteA],
         ),
-      ).toBe("23503");
+      ).resolves.toBe("23503");
       await db.query("update public.sites set primary_domain=$1 where id=$2", [
         f.hostA,
         f.siteA,
@@ -397,7 +395,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           claimSql({ host: `w.${f.hostA}`, tenant: f.ta, project: "web" }),
         ],
       ] as [string, string][]) {
-        expect(await expectCode(db, sql), label).toBe("23514");
+        await expect(expectCode(db, sql)).resolves.toBe("23514");
       }
 
       for (const host of [
@@ -409,10 +407,9 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         "-invalid.example",
         "192.0.2.1",
       ]) {
-        expect(
-          await expectCode(db, claimSql({ host, tenant: f.ta })),
-          host,
-        ).toBe("23514");
+        await expect(
+          expectCode(db, claimSql({ host, tenant: f.ta })),
+        ).resolves.toBe("23514");
       }
 
       await db.query(
@@ -422,14 +419,14 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           proofs: 1,
         }),
       );
-      expect(
-        await expectCode(
+      await expect(
+        expectCode(
           db,
           claimSql({ host: f.hostA, tenant: f.tb, site: f.siteB }),
         ),
-      ).toBe("23505");
+      ).resolves.toBe("23505");
       await db.query("set constraints all immediate");
-      expect(await snapshot(db, [f.tb])).toEqual(tbBefore);
+      await expect(snapshot(db, [f.tb])).resolves.toEqual(tbBefore);
     }));
 
   it("keeps one home record per tenant, naming only that tenant's own claimed name", () =>
@@ -443,22 +440,22 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           )
         ).rows,
       ).toEqual([{ primary_domain: null }]);
-      expect(
-        await expectCode(
+      await expect(
+        expectCode(
           db,
           "insert into public.donor_portal_hosts(tenant_id) values ($1)",
           [f.ta],
         ),
-      ).toBe("23505");
-      expect(
-        await expectCode(
+      ).resolves.toBe("23505");
+      await expect(
+        expectCode(
           db,
           "update public.donor_portal_hosts set primary_domain=$1 where id=$2",
           [f.hostB, f.homeA],
         ),
-      ).toBe("23503");
+      ).resolves.toBe("23503");
       await db.query("set constraints all immediate");
-      expect(await snapshot(db, [f.tb])).toEqual(tbBefore);
+      await expect(snapshot(db, [f.tb])).resolves.toEqual(tbBefore);
     }));
 
   it.each(SITE_TABLES)(
@@ -547,7 +544,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         `${ascii}.`,
         `${ascii.toUpperCase()}.:8443`,
       ]) {
-        expect(await resolveAsAnon(db, spelling), spelling).toMatchObject([
+        await expect(resolveAsAnon(db, spelling)).resolves.toMatchObject([
           { tenant_id: f.ta, site_id: f.siteA },
         ]);
       }
@@ -558,7 +555,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         `${ascii}:no`,
         `${ascii}:12:23`,
       ]) {
-        expect(await resolveAsAnon(db, spelling), spelling).toEqual([]);
+        await expect(resolveAsAnon(db, spelling)).resolves.toEqual([]);
       }
     }));
 
@@ -579,10 +576,10 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         [f.ta],
       );
       await db.query("set constraints all immediate");
-      expect(await resolveAsAnon(db, f.hostA)).toMatchObject([
+      await expect(resolveAsAnon(db, f.hostA)).resolves.toMatchObject([
         { tenant_id: f.ta, state: "ready" },
       ]);
-      expect(await resolveAsAnon(db, host)).toMatchObject([
+      await expect(resolveAsAnon(db, host)).resolves.toMatchObject([
         { tenant_id: f.ta, site_id: second, state: "ready" },
       ]);
     }));
@@ -691,7 +688,9 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
       await db.query("begin");
 
       try {
-        expect(await resolveAsAnon(db, `${slug}.localhost`)).toMatchObject([
+        await expect(
+          resolveAsAnon(db, `${slug}.localhost`),
+        ).resolves.toMatchObject([
           {
             tenant_id: tenant,
             site_id: site.id,
@@ -781,28 +780,27 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           "now(),now(),now(),now(),now() - interval '1 hour'",
         ],
       ] as [string, string, string][]) {
-        expect(
-          await expectCode(
+        await expect(
+          expectCode(
             db,
             `insert into public.site_domains(host,tenant_id,site_id,surfaces,expected_project,control_proved_at,${columns}) values ($1,$2,$3,array['website'],'donor',now(),${values})`,
             [f.hostA, f.ta, f.siteA],
           ),
-          label,
-        ).toBe("23514");
+        ).resolves.toBe("23514");
       }
 
       await db.query(
         claimSql({ host: f.hostA, tenant: f.ta, site: f.siteA, proofs: 6 }),
       );
-      expect(
-        await expectCode(
+      await expect(
+        expectCode(
           db,
           "update public.site_domains set routing_proved_at = attached_at - interval '1 second' where host=$1",
           [f.hostA],
         ),
-      ).toBe("23514");
+      ).resolves.toBe("23514");
       await db.query("set constraints all immediate");
-      expect(await snapshot(db, [f.tb])).toEqual(tbBefore);
+      await expect(snapshot(db, [f.tb])).resolves.toEqual(tbBefore);
     }));
 
   it("gives no role any privilege on the generation sequence or any other sequence of the four tables", async () => {
@@ -833,7 +831,9 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         claimSql({ host: f.hostA, tenant: f.ta, site: f.siteA, proofs: 5 }),
       );
       await db.query("set constraints all immediate");
-      expect(await resolveAsAnon(db, `${f.hostA}:443`)).toHaveLength(1);
+      await expect(resolveAsAnon(db, `${f.hostA}:443`)).resolves.toHaveLength(
+        1,
+      );
       await db.query("savepoint null_lookup");
       await db.query("set local role anon");
       expect(
@@ -841,11 +841,11 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           .rows,
       ).toEqual([]);
       await db.query("rollback to savepoint null_lookup");
-      expect(await resolveAsAnon(db, "")).toEqual([]);
-      expect(await resolveAsAnon(db, `${f.hostA}:${"4".repeat(300)}`)).toEqual(
-        [],
-      );
-      expect(await resolveAsAnon(db, "a".repeat(100000))).toEqual([]);
+      await expect(resolveAsAnon(db, "")).resolves.toEqual([]);
+      await expect(
+        resolveAsAnon(db, `${f.hostA}:${"4".repeat(300)}`),
+      ).resolves.toEqual([]);
+      await expect(resolveAsAnon(db, "a".repeat(100000))).resolves.toEqual([]);
     }));
 
   it("still resolves a closed tenant's ready name: status is the request path's", () =>
@@ -857,7 +857,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         f.ta,
       ]);
       await db.query("set constraints all immediate");
-      expect(await resolveAsAnon(db, f.hostA)).toMatchObject([
+      await expect(resolveAsAnon(db, f.hostA)).resolves.toMatchObject([
         { tenant_id: f.ta, state: "ready" },
       ]);
     }));
@@ -865,25 +865,23 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
   it("refuses a Site name or display name with leading or trailing whitespace of any kind", () =>
     fixture(async (f) => {
       for (const name of ["\t", "\n", "\tSite", "Site\r", " Site"]) {
-        expect(
-          await expectCode(
+        await expect(
+          expectCode(
             db,
             "insert into public.sites(tenant_id,name) values ($1,$2)",
             [f.ta, name],
           ),
-          JSON.stringify(name),
-        ).toBe("23514");
+        ).resolves.toBe("23514");
       }
 
       for (const name of ["\t", "Brand\n"]) {
-        expect(
-          await expectCode(
+        await expect(
+          expectCode(
             db,
             "insert into public.donor_account_brands(tenant_id,display_name) values ($1,$2)",
             [f.ta, name],
           ),
-          JSON.stringify(name),
-        ).toBe("23514");
+        ).resolves.toBe("23514");
       }
     }));
 });

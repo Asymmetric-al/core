@@ -229,7 +229,7 @@ describe.each([
       h.getAuthContext.mockResolvedValue(context(role));
       const response = await call();
       expect(response.status, `${route} requires a donor membership`).toBe(403);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         error: expect.stringContaining("requires a donor membership"),
       });
       expect(
@@ -250,7 +250,7 @@ describe.each([
     h.getAuthContext.mockResolvedValue(context("donor"));
     const response = await call();
     expect(response.status, `donor reaches ${route}`).toBe(status);
-    expect(await response.text()).toContain(content);
+    await expect(response.text()).resolves.toContain(content);
 
     if (route.startsWith("billing")) {
       expect(h.findOwnDonor).toHaveBeenCalledWith(

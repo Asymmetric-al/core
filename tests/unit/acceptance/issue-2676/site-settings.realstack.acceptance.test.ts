@@ -308,8 +308,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("answers an organization with neither Sites nor brand with an empty list and a null brand", () =>
       fixture(async () => {
-        expect(
-          await settings(
+        await expect(
+          settings(
             {
               sub: "UCADM",
               headers: {
@@ -319,7 +319,7 @@ describe.skipIf(!ADMIN_URL)(
             },
             id.TC!,
           ),
-        ).toEqual({ sites: [], brand: null });
+        ).resolves.toEqual({ sites: [], brand: null });
       }));
 
     it("writes no audit row and changes no Site or brand", () =>
@@ -337,7 +337,7 @@ describe.skipIf(!ADMIN_URL)(
         const before = await state();
         const outcome = await run("authenticated", ADM, read(id.TA!), true);
         expect(outcome.code, outcome.message).toBeNull();
-        expect(await state()).toEqual(before);
+        await expect(state()).resolves.toEqual(before);
       }));
 
     it("gives anon and service_role no EXECUTE on either function", () =>

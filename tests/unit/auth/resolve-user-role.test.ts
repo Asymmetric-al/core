@@ -82,11 +82,9 @@ describe("resolveUserRoleFromDatabase", () => {
   it("returns the one live membership of the surface's class, with its flag", async () => {
     const admin = row(TA, "staff", "development", true);
     const rpcCalls: RpcCall[] = [];
-    expect(
-      await resolve(
-        fakeSupabase({ rows: [row(TA, "donor"), admin], rpcCalls }),
-      ),
-    ).toEqual({
+    await expect(
+      resolve(fakeSupabase({ rows: [row(TA, "donor"), admin], rpcCalls })),
+    ).resolves.toEqual({
       memberships: [
         {
           tenantId: TA,
@@ -105,7 +103,7 @@ describe("resolveUserRoleFromDatabase", () => {
       rows: [row(TA, "staff", "finance"), row(TA, "donor")],
     });
 
-    expect(await resolve(supabase, "donor")).toEqual({
+    await expect(resolve(supabase, "donor")).resolves.toEqual({
       memberships: [
         {
           tenantId: TA,
@@ -132,17 +130,16 @@ describe("resolveUserRoleFromDatabase", () => {
     ],
     ["no membership at all", [], "missionary"],
   ] as const)("fails closed for %s", async (_name, rows, roleClass) => {
-    expect(await resolve(fakeSupabase({ rows }), roleClass)).toBeNull();
+    await expect(
+      resolve(fakeSupabase({ rows }), roleClass),
+    ).resolves.toBeNull();
   });
 
   it("fails closed with no surface class, without a read", async () => {
     const rpcCalls: RpcCall[] = [];
-    expect(
-      await resolve(
-        fakeSupabase({ rows: [row(TA, "staff", "hr")], rpcCalls }),
-        null,
-      ),
-    ).toBeNull();
+    await expect(
+      resolve(fakeSupabase({ rows: [row(TA, "staff", "hr")], rpcCalls }), null),
+    ).resolves.toBeNull();
     expect(rpcCalls).toEqual([]);
   });
 
@@ -155,7 +152,7 @@ describe("resolveUserRoleFromDatabase", () => {
       { rows: [{ ...row(TA, "staff", "hr"), role: "admin" }] },
     ],
   ])("fails closed when %s", async (_name, options) => {
-    expect(await resolve(fakeSupabase(options))).toBeNull();
+    await expect(resolve(fakeSupabase(options))).resolves.toBeNull();
   });
 });
 
@@ -176,7 +173,7 @@ describe("preview role-resolution diagnostics", () => {
   });
 
   it("distinguishes no assignment from a query failure while denying both", async () => {
-    expect(await resolve(fakeSupabase({ rows: [] }))).toBeNull();
+    await expect(resolve(fakeSupabase({ rows: [] }))).resolves.toBeNull();
     expect(console.warn).toHaveBeenLastCalledWith({
       event: "auth_access_diagnostic",
       stage: "membership_read",
@@ -184,13 +181,13 @@ describe("preview role-resolution diagnostics", () => {
       code: null,
     });
 
-    expect(
-      await resolve(
+    await expect(
+      resolve(
         fakeSupabase({
           returnError: { code: "42501", message: "private query detail" },
         }),
       ),
-    ).toBeNull();
+    ).resolves.toBeNull();
     expect(console.warn).toHaveBeenLastCalledWith({
       event: "auth_access_diagnostic",
       stage: "membership_read",
@@ -201,7 +198,7 @@ describe("preview role-resolution diagnostics", () => {
   });
 
   it("reports a request with no surface class", async () => {
-    expect(await resolve(fakeSupabase({}), null)).toBeNull();
+    await expect(resolve(fakeSupabase({}), null)).resolves.toBeNull();
     expect(console.warn).toHaveBeenCalledExactlyOnceWith({
       event: "auth_access_diagnostic",
       stage: "surface",
@@ -211,11 +208,9 @@ describe("preview role-resolution diagnostics", () => {
   });
 
   it("keeps a thrown RPC failure closed with an other-code event", async () => {
-    expect(
-      await resolve(
-        fakeSupabase({ throwError: new Error("private thrown detail") }),
-      ),
-    ).toBeNull();
+    await expect(
+      resolve(fakeSupabase({ throwError: new Error("private thrown detail") })),
+    ).resolves.toBeNull();
     expect(console.warn).toHaveBeenCalledExactlyOnceWith({
       event: "auth_access_diagnostic",
       stage: "membership_read",
@@ -239,9 +234,9 @@ describe("preview role-resolution diagnostics", () => {
       vi.stubEnv("VERCEL_TARGET_ENV", target);
       const readCode = vi.fn(() => "42501");
       const queryError = Object.defineProperty({}, "code", { get: readCode });
-      expect(
-        await resolve(fakeSupabase({ returnError: queryError })),
-      ).toBeNull();
+      await expect(
+        resolve(fakeSupabase({ returnError: queryError })),
+      ).resolves.toBeNull();
       expect(console.warn).not.toHaveBeenCalled();
       // Council round 2, AR6: the code is read once, for the line a failed
       // read writes in every environment; the preview diagnostic, silent
@@ -259,9 +254,9 @@ describe("preview role-resolution diagnostics", () => {
   it("uses normalized preview classification and stays silent for a valid snapshot", async () => {
     vi.stubEnv("VERCEL_ENV", " Preview ");
     vi.stubEnv("VERCEL_TARGET_ENV", "");
-    expect(
-      await resolve(fakeSupabase({ rows: [row(TA, "donor")] }), "donor"),
-    ).not.toBeNull();
+    await expect(
+      resolve(fakeSupabase({ rows: [row(TA, "donor")] }), "donor"),
+    ).resolves.not.toBeNull();
     expect(console.warn).not.toHaveBeenCalled();
 
     await resolve(fakeSupabase({ rows: [] }), "donor");
@@ -282,11 +277,11 @@ describe("preview role-resolution diagnostics", () => {
     "PGRST202",
     "PGRST301",
   ])("retains only the allowlisted query code %s", async (code) => {
-    expect(
-      await resolve(
+    await expect(
+      resolve(
         fakeSupabase({ returnError: { code, message: "private error" } }),
       ),
-    ).toBeNull();
+    ).resolves.toBeNull();
     expect(console.warn).toHaveBeenCalledExactlyOnceWith({
       event: "auth_access_diagnostic",
       stage: "membership_read",
@@ -307,8 +302,8 @@ describe("preview role-resolution diagnostics", () => {
     const serialize = vi.fn(() => secret);
 
     for (const variant of variants) {
-      expect(
-        await resolve(
+      await expect(
+        resolve(
           fakeSupabase({
             returnError: {
               code: variant,
@@ -323,7 +318,7 @@ describe("preview role-resolution diagnostics", () => {
             },
           }),
         ),
-      ).toBeNull();
+      ).resolves.toBeNull();
       expect(console.warn).toHaveBeenLastCalledWith({
         event: "auth_access_diagnostic",
         stage: "membership_read",
@@ -363,9 +358,9 @@ describe("preview role-resolution diagnostics", () => {
             return value.proxy;
           })();
 
-      expect(
-        await resolve(fakeSupabase({ returnError: queryError })),
-      ).toBeNull();
+      await expect(
+        resolve(fakeSupabase({ returnError: queryError })),
+      ).resolves.toBeNull();
       expect(console.warn).toHaveBeenCalledExactlyOnceWith({
         event: "auth_access_diagnostic",
         stage: "membership_read",
@@ -427,13 +422,13 @@ describe("the membership read failure log", () => {
     vi.stubEnv("NODE_ENV", nodeEnv);
     vi.stubEnv("VERCEL_ENV", vercelEnv);
     vi.stubEnv("VERCEL_TARGET_ENV", vercelEnv);
-    expect(
-      await resolve(
+    await expect(
+      resolve(
         fakeSupabase({
           returnError: { code: "42501", message: "private query detail" },
         }),
       ),
-    ).toBeNull();
+    ).resolves.toBeNull();
     expect(console.error).toHaveBeenCalledExactlyOnceWith(
       line("42501", "permission"),
     );
@@ -491,7 +486,7 @@ describe("the membership read failure log", () => {
     ],
     ["no code at all", { message: "something" }, line(null, "other")],
   ])("classifies %s", async (_label, returnError, expected) => {
-    expect(await resolve(fakeSupabase({ returnError }))).toBeNull();
+    await expect(resolve(fakeSupabase({ returnError }))).resolves.toBeNull();
     expect(console.error).toHaveBeenCalledExactlyOnceWith(expected);
   });
 
@@ -508,7 +503,7 @@ describe("the membership read failure log", () => {
     ],
     ["any other error", new Error("rpc threw"), line(null, "other")],
   ])("classifies a thrown read: %s", async (_label, throwError, expected) => {
-    expect(await resolve(fakeSupabase({ throwError }))).toBeNull();
+    await expect(resolve(fakeSupabase({ throwError }))).resolves.toBeNull();
     expect(console.error).toHaveBeenCalledExactlyOnceWith(expected);
   });
 
@@ -522,8 +517,8 @@ describe("the membership read failure log", () => {
       TA,
       `TypeError: fetch failed ${USER}`,
     ]) {
-      expect(
-        await resolve(
+      await expect(
+        resolve(
           fakeSupabase({
             returnError: {
               code: variant,
@@ -537,7 +532,7 @@ describe("the membership read failure log", () => {
             },
           }),
         ),
-      ).toBeNull();
+      ).resolves.toBeNull();
       expect(console.error).toHaveBeenLastCalledWith(line("other", "other"));
     }
 
@@ -557,7 +552,9 @@ describe("the membership read failure log", () => {
       },
     });
 
-    expect(await resolve(fakeSupabase({ returnError: unreadable }))).toBeNull();
+    await expect(
+      resolve(fakeSupabase({ returnError: unreadable })),
+    ).resolves.toBeNull();
     expect(console.error).toHaveBeenCalledExactlyOnceWith(
       line("other", "other"),
     );
@@ -571,10 +568,10 @@ describe("the membership read failure log", () => {
   });
 
   it("writes nothing when the read succeeds or finds no row", async () => {
-    expect(
-      await resolve(fakeSupabase({ rows: [row(TA, "staff", "development")] })),
-    ).not.toBeNull();
-    expect(await resolve(fakeSupabase({ rows: [] }))).toBeNull();
+    await expect(
+      resolve(fakeSupabase({ rows: [row(TA, "staff", "development")] })),
+    ).resolves.not.toBeNull();
+    await expect(resolve(fakeSupabase({ rows: [] }))).resolves.toBeNull();
     expect(console.error).not.toHaveBeenCalled();
   });
 });

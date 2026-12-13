@@ -421,16 +421,14 @@ describe.skipIf(!ADMIN_URL)(
     describe("the branch is gone", () => {
       it("a profile that says super_admin, with a staff row in A only, reads no row without a tenant header, none under B's, and A's rows only under A's (base: both organizations' rows, and B's)", async () => {
         for (const table of BRANCH_TABLES) {
-          expect(await reads("UZ", {}, table), `${table}, no header`).toEqual(
+          await expect(reads("UZ", {}, table)).resolves.toEqual(read([]));
+          await expect(reads("UZ", only("TB"), table)).resolves.toEqual(
             read([]),
           );
-          expect(await reads("UZ", only("TB"), table), `${table}, B`).toEqual(
-            read([]),
-          );
-          expect(await reads("UZ", only("TA"), table), `${table}, A`).toEqual(
+          await expect(reads("UZ", only("TA"), table)).resolves.toEqual(
             read(OWN_A[table]!),
           );
-          expect(await reads("UZ", under("mZ"), table), `${table}, mZ`).toEqual(
+          await expect(reads("UZ", under("mZ"), table)).resolves.toEqual(
             read(OWN_A[table]!),
           );
         }
@@ -458,10 +456,9 @@ describe.skipIf(!ADMIN_URL)(
           "support_saved_views",
           "crm_notes",
         ]) {
-          expect(
-            await reads("UO", only("TB"), table, "aal2"),
-            `${table}, B`,
-          ).toEqual(read([]));
+          await expect(reads("UO", only("TB"), table, "aal2")).resolves.toEqual(
+            read([]),
+          );
           const staff = await reads("UDEV", under("mDev"), table);
           const operator = await reads("UO", under("mO"), table, "aal2");
           expect(
@@ -532,17 +529,13 @@ describe.skipIf(!ADMIN_URL)(
       for (const table of Object.keys(expected)) {
         it(`${table}, ${kind[table]}: each membership row reads exactly its rows; no header reads none`, async () => {
           for (const [m] of PEOPLE_ROWS) {
-            expect(
-              await reads(userOf(m), under(m), table),
-              `${table} under ${m}`,
-            ).toEqual(read(expected[table]!(m)));
+            await expect(reads(userOf(m), under(m), table)).resolves.toEqual(
+              read(expected[table]!(m)),
+            );
           }
 
           for (const who of ["UX", "UDON", "UADM"] as const) {
-            expect(
-              await reads(who, {}, table),
-              `${table}, ${who} with no header`,
-            ).toEqual(read([]));
+            await expect(reads(who, {}, table)).resolves.toEqual(read([]));
           }
         });
       }

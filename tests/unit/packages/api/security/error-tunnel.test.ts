@@ -161,7 +161,7 @@ function post(
 async function expectEmpty(response: Response, status: number) {
   expect(response.status).toBe(status);
   expect(response.headers.get("cache-control")).toBe("no-store");
-  expect(await response.text()).toBe("");
+  await expect(response.text()).resolves.toBe("");
 }
 
 const tunnel = createErrorTunnel("donor");

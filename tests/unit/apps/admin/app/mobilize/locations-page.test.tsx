@@ -244,7 +244,9 @@ describe("Locations page", () => {
       within(editor).getByRole("button", { name: "Save location" }),
     );
 
-    expect(await within(editor).findByText("Enter a latitude.")).toBeTruthy();
+    await expect(
+      within(editor).findByText("Enter a latitude."),
+    ).resolves.toBeTruthy();
     expect(upsert).not.toHaveBeenCalled();
   });
 
@@ -355,9 +357,9 @@ it("shows map loading, a retryable failure and the first-location action", async
   rerender(<LocationsPage />);
   expect(screen.getByText("No locations yet")).toBeTruthy();
   fireEvent.click(screen.getAllByRole("button", { name: "Add location" })[1]!);
-  expect(
-    await screen.findByRole("dialog", { name: "Add location" }),
-  ).toBeTruthy();
+  await expect(
+    screen.findByRole("dialog", { name: "Add location" }),
+  ).resolves.toBeTruthy();
 });
 
 it("preserves a failed save and lets the same draft retry", async () => {
@@ -371,7 +373,7 @@ it("preserves a failed save and lets the same draft retry", async () => {
     />,
   );
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-  expect(await screen.findByText("Save failed")).toBeTruthy();
+  await expect(screen.findByText("Save failed")).resolves.toBeTruthy();
   expect(close).not.toHaveBeenCalled();
   expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe(
     "Amazon Medical Center",
@@ -395,7 +397,9 @@ it("keeps a failed delete confirmation open for retry", async () => {
   fireEvent.click(
     within(confirm).getByRole("button", { name: "Delete location" }),
   );
-  expect(await within(confirm).findByText("Delete failed")).toBeTruthy();
+  await expect(
+    within(confirm).findByText("Delete failed"),
+  ).resolves.toBeTruthy();
   fireEvent.click(
     within(confirm).getByRole("button", { name: "Delete location" }),
   );

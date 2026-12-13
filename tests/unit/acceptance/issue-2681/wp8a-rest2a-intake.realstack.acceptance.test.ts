@@ -82,7 +82,7 @@ describe.skipIf(!ADMIN_URL)(
           currency: "usd",
           provider_account: w.A.account,
         });
-        expect(await intake(r.donation_id)).toEqual({
+        await expect(intake(r.donation_id)).resolves.toEqual({
           intake_format: "line_based",
           status: "pending",
           amount: 10330,
@@ -99,7 +99,7 @@ describe.skipIf(!ADMIN_URL)(
           livemode: false,
           legal_entity_id: w.A.entity,
         });
-        expect(await linesOf(r.donation_id)).toEqual([
+        await expect(linesOf(r.donation_id)).resolves.toEqual([
           {
             line_number: 1,
             fund_id: w.A.fund,
@@ -122,7 +122,7 @@ describe.skipIf(!ADMIN_URL)(
             amount: 330,
           },
         ]);
-        expect(await contactOf(r.donation_id)).toEqual({
+        await expect(contactOf(r.donation_id)).resolves.toEqual({
           email: "gail.guest@example.test",
           first_name: "Gail",
           last_name: "Guest",
@@ -176,7 +176,7 @@ describe.skipIf(!ADMIN_URL)(
           }),
         );
 
-        expect(await intake(r.donation_id)).toMatchObject({
+        await expect(intake(r.donation_id)).resolves.toMatchObject({
           payment_method: "card",
           is_anonymous: true,
           amount: 2500,
@@ -201,7 +201,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(`${wallet.code} ${wallet.message}`).toBe(
           "22023 payment_method_refused",
         );
-        expect(await intakeCounts(db, w.A.tenant)).toEqual(before);
+        await expect(intakeCounts(db, w.A.tenant)).resolves.toEqual(before);
       }));
 
     it("a signed-in giver's gift on Core, by its designation, carries no Site, the donor portal as its entry surface and the verified actor; the home name serves no guest", () =>
@@ -231,12 +231,12 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
-        expect(await intake(r.donation_id)).toMatchObject({
+        await expect(intake(r.donation_id)).resolves.toMatchObject({
           site_id: null,
           entry_surface: "donor_account",
           donor_id: null,
         });
-        expect(await contactOf(r.donation_id)).toMatchObject({
+        await expect(contactOf(r.donation_id)).resolves.toMatchObject({
           actor_user_id: user,
           actor_email: "signed.in@example.test",
           actor_email_confirmed: true,
@@ -425,7 +425,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(seen[label], label).toBe(expected);
         }
 
-        expect(await intakeCounts(db, w.A.tenant)).toEqual(before);
+        await expect(intakeCounts(db, w.A.tenant)).resolves.toEqual(before);
 
         await role(db, null);
         await db.query(
@@ -461,7 +461,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(`${siteOff.code} ${siteOff.message}`).toBe(
           "42501 host_not_admitted",
         );
-        expect(await intakeCounts(db, w.A.tenant)).toEqual(before);
+        await expect(intakeCounts(db, w.A.tenant)).resolves.toEqual(before);
       }));
 
     it("a source code on the organization's list reaches the intake; one off the list is kept apart for triage; a malformed one and a missing one stay absent", () =>
@@ -499,12 +499,12 @@ describe.skipIf(!ADMIN_URL)(
           return [row.source_code_id, row.unlisted_source_code];
         };
 
-        expect(await gift("  Spring-Appeal ")).toEqual([listed, null]);
-        expect(await gift("old-appeal")).toEqual([null, "old-appeal"]);
-        expect(await gift("b-only")).toEqual([null, "b-only"]);
-        expect(await gift("radio_ad")).toEqual([null, "radio_ad"]);
-        expect(await gift("utm_source=x&y=1")).toEqual([null, null]);
-        expect(await gift(null)).toEqual([null, null]);
+        await expect(gift("  Spring-Appeal ")).resolves.toEqual([listed, null]);
+        await expect(gift("old-appeal")).resolves.toEqual([null, "old-appeal"]);
+        await expect(gift("b-only")).resolves.toEqual([null, "b-only"]);
+        await expect(gift("radio_ad")).resolves.toEqual([null, "radio_ad"]);
+        await expect(gift("utm_source=x&y=1")).resolves.toEqual([null, null]);
+        await expect(gift(null)).resolves.toEqual([null, null]);
       }));
 
     it("a replay with the same key and body answers the first intake and writes nothing; the same key with another body is refused; another organization's same key is its own", () =>
@@ -523,7 +523,7 @@ describe.skipIf(!ADMIN_URL)(
         const counts = await intakeCounts(db, w.A.tenant);
         const again = begun(await begin(db, request));
         expect(again).toEqual({ ...first, outcome: "replayed" });
-        expect(await intakeCounts(db, w.A.tenant)).toEqual(counts);
+        await expect(intakeCounts(db, w.A.tenant)).resolves.toEqual(counts);
 
         const other = await begin(db, {
           ...request,
@@ -533,7 +533,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(`${other.code} ${other.message}`).toBe(
           "23505 idempotency_key_reused",
         );
-        expect(await intakeCounts(db, w.A.tenant)).toEqual(counts);
+        await expect(intakeCounts(db, w.A.tenant)).resolves.toEqual(counts);
 
         const inB = begun(
           await begin(db, {
@@ -582,12 +582,12 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const w = await world();
           const second = await secondEntityBinding(db, w.A);
-          expect(
-            await configFor(db, w.hostsA.site, [{ fund: w.A.fund }]),
-          ).toEqual([{ connected_account_id: w.A.account }]);
-          expect(
-            await configFor(db, w.hostsA.site, [{ fund: second.fund }]),
-          ).toEqual([{ connected_account_id: second.account }]);
+          await expect(
+            configFor(db, w.hostsA.site, [{ fund: w.A.fund }]),
+          ).resolves.toEqual([{ connected_account_id: w.A.account }]);
+          await expect(
+            configFor(db, w.hostsA.site, [{ fund: second.fund }]),
+          ).resolves.toEqual([{ connected_account_id: second.account }]);
 
           const first = begun(
             await begin(db, {
@@ -605,12 +605,12 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(first.provider_account).toBe(w.A.account);
           expect(other.provider_account).toBe(second.account);
-          expect(await intake(first.donation_id)).toMatchObject({
+          await expect(intake(first.donation_id)).resolves.toMatchObject({
             legal_entity_id: w.A.entity,
             payment_account_binding_id: w.A.binding,
             provider_account_ref: w.A.account,
           });
-          expect(await intake(other.donation_id)).toMatchObject({
+          await expect(intake(other.donation_id)).resolves.toMatchObject({
             legal_entity_id: w.A.otherEntity,
             payment_account_binding_id: second.binding,
             provider_account_ref: second.account,
@@ -637,13 +637,13 @@ describe.skipIf(!ADMIN_URL)(
           expect(`${mixed.code} ${mixed.message}`).toBe(
             "22023 lines_span_entities",
           );
-          expect(await intakeCounts(db, w.A.tenant)).toEqual(before);
-          expect(
-            await configFor(db, w.hostsA.site, [
+          await expect(intakeCounts(db, w.A.tenant)).resolves.toEqual(before);
+          await expect(
+            configFor(db, w.hostsA.site, [
               { fund: w.A.fund },
               { fund: second.fund },
             ]),
-          ).toEqual([]);
+          ).resolves.toEqual([]);
         }));
 
       it("the second entity's binding pending refuses its targets and leaves the first entity's working", () =>
@@ -655,9 +655,9 @@ describe.skipIf(!ADMIN_URL)(
             "UPDATE public.payment_account_bindings SET status = 'pending' WHERE id = $1",
             [second.binding],
           );
-          expect(
-            await configFor(db, w.hostsA.site, [{ fund: second.fund }]),
-          ).toEqual([]);
+          await expect(
+            configFor(db, w.hostsA.site, [{ fund: second.fund }]),
+          ).resolves.toEqual([]);
 
           const refused = await begin(db, {
             host: w.hostsA.site,
@@ -667,9 +667,9 @@ describe.skipIf(!ADMIN_URL)(
           expect(`${refused.code} ${refused.message}`).toBe(
             "55000 binding_unavailable",
           );
-          expect(
-            await configFor(db, w.hostsA.site, [{ fund: w.A.fund }]),
-          ).toEqual([{ connected_account_id: w.A.account }]);
+          await expect(
+            configFor(db, w.hostsA.site, [{ fund: w.A.fund }]),
+          ).resolves.toEqual([{ connected_account_id: w.A.account }]);
           expect(
             begun(
               await begin(db, {
@@ -699,7 +699,7 @@ describe.skipIf(!ADMIN_URL)(
             );
           }
 
-          expect(await intakeCounts(db, w.A.tenant)).toEqual(before);
+          await expect(intakeCounts(db, w.A.tenant)).resolves.toEqual(before);
           expect(
             begun(
               await begin(db, {
@@ -734,7 +734,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(`${justOver.code} ${justOver.message}`).toBe(
             "22023 fee_cover_out_of_range",
           );
-          expect(await intakeCounts(db, w.A.tenant)).toEqual(before);
+          await expect(intakeCounts(db, w.A.tenant)).resolves.toEqual(before);
           expect(
             begun(
               await begin(db, {
@@ -868,7 +868,7 @@ describe.skipIf(!ADMIN_URL)(
             metadata: metadataOf(abandoned),
           });
 
-          expect(await work(db, lateSuccess.id)).toMatchObject({
+          await expect(work(db, lateSuccess.id)).resolves.toMatchObject({
             outcome: "case_opened",
             kind: "paid_after_abandon",
           });
@@ -897,7 +897,7 @@ describe.skipIf(!ADMIN_URL)(
             metadata: metadataOf(parked),
           });
 
-          expect(await work(db, parkedSuccess.id)).toMatchObject({
+          await expect(work(db, parkedSuccess.id)).resolves.toMatchObject({
             outcome: "case_opened",
             kind: "paid_while_parked",
           });
@@ -1013,12 +1013,12 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           expect(`${both.code} ${both.message}`).toBe("22023 lines_invalid");
-          expect(await intakeCounts(db, w.A.tenant)).toEqual(before);
-          expect(
-            await configFor(db, w.hostsA.site, [
+          await expect(intakeCounts(db, w.A.tenant)).resolves.toEqual(before);
+          await expect(
+            configFor(db, w.hostsA.site, [
               { fund: w.A.fund, missionary: worker },
             ]),
-          ).toEqual([]);
+          ).resolves.toEqual([]);
         }));
     });
   },

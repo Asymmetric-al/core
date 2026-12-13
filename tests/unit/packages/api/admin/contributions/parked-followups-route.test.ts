@@ -37,7 +37,7 @@ it("passes the decision and bounded directory candidates through the staff sessi
     ),
   );
 
-  expect(await res.json()).toEqual([id]);
+  await expect(res.json()).resolves.toEqual([id]);
   expect(rpc).toHaveBeenLastCalledWith("parked_allocation_destinations", {
     p_kind: "operation",
     p_id: id,

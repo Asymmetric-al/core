@@ -295,7 +295,7 @@ describe("AL-2671 N4 2a: recovery at the doorway's landing step (ruling D4: the 
       );
 
       expect(response.status).toBe(400);
-      expect(await response.text()).toContain('name="password"');
+      await expect(response.text()).resolves.toContain('name="password"');
     }
 
     expect(h.open).not.toHaveBeenCalled();
@@ -394,7 +394,7 @@ describe("AL-2671 N4 2a: recovery at the doorway's landing step (ruling D4: the 
     );
 
     expect(response.status).toBe(422);
-    expect(await response.text()).toContain(
+    await expect(response.text()).resolves.toContain(
       "Choose a password you haven’t used here.",
     );
     expect(h.consume).not.toHaveBeenCalled();
@@ -536,7 +536,7 @@ describe("AL-2671 N4 2a fix round F4: an outage is truthful and can be tried aga
     );
 
     expect(response.status).toBe(200);
-    expect(await response.text()).toContain("Your password is saved");
+    await expect(response.text()).resolves.toContain("Your password is saved");
     expect(landingCleared(response)).toBe(true);
     expect(h.advance).toHaveBeenCalledWith(USER.id);
     expect(authCookies()).toEqual([]);

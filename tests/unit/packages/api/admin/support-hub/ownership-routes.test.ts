@@ -146,7 +146,7 @@ describe("notification preferences routes", () => {
     signIn("care@givehope.org", "staff");
     const response = await patchPreferences(json("PATCH", prefs(EMILY)));
     expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       error: "You can only change your own notification preferences.",
     });
 

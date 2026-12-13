@@ -180,7 +180,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rowCount,
         ).toBe(1);
         const event = await storeEvent(db, A, { pi, amount: intake.amount });
-        expect(await work(db, event.id)).toMatchObject({
+        await expect(work(db, event.id)).resolves.toMatchObject({
           outcome: "case_opened",
           kind: "paid_after_abandon",
         });
@@ -219,12 +219,12 @@ describe.skipIf(!ADMIN_URL)(
           [op],
         );
         const sent = await claim(db, op, 900);
-        expect(
-          await report(db, op, Number(sent.attempt), {
+        await expect(
+          report(db, op, Number(sent.attempt), {
             result: "unknown",
             retry_delay_seconds: 30,
           }),
-        ).toMatchObject({ outcome: "parked" });
+        ).resolves.toMatchObject({ outcome: "parked" });
 
         const signed = await storeEvent(db, A, {
           pi: paymentIntent(),
@@ -232,7 +232,7 @@ describe.skipIf(!ADMIN_URL)(
           metadata: { asym_operation: op, asym_intake: intake.donationId },
         });
 
-        expect(await work(db, signed.id)).toMatchObject({
+        await expect(work(db, signed.id)).resolves.toMatchObject({
           outcome: "case_evidence",
           effect: "succeeded",
         });
@@ -292,7 +292,7 @@ describe.skipIf(!ADMIN_URL)(
               metadata: { asym_operation: op, asym_intake: intake.donationId },
             });
 
-            expect(await work(db, event.id)).toMatchObject({
+            await expect(work(db, event.id)).resolves.toMatchObject({
               outcome: "case_opened",
               kind,
             });
@@ -409,9 +409,9 @@ describe.skipIf(!ADMIN_URL)(
         });
         const absent = await asCaller(db, finance, readPage, [randomUUID()]);
         expect(absent.code).toBe("P0002");
-        expect(await asCaller(db, finance, readPage, [foreignId])).toEqual(
-          absent,
-        );
+        await expect(
+          asCaller(db, finance, readPage, [foreignId]),
+        ).resolves.toEqual(absent);
 
         for (const cursor of [foreignId, randomUUID()]) {
           const denied = await asCaller(
@@ -507,9 +507,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(direct).toMatchObject({ ok: false, code: "42501", rows: [] });
         const missing = await asCaller(db, finance, readPage, [randomUUID()]);
         expect(missing.code).toBe("P0002");
-        expect(await asCaller(db, finance, readPage, [foreignId])).toEqual(
-          missing,
-        );
+        await expect(
+          asCaller(db, finance, readPage, [foreignId]),
+        ).resolves.toEqual(missing);
 
         for (const cursor of [null, foreignId]) {
           expect((await asCaller(db, viewer, readPage, [cursor])).code).toBe(
@@ -617,7 +617,7 @@ describe.skipIf(!ADMIN_URL)(
             code: "42501",
             hint: state === "expired session" ? "SESSION_EXPIRED" : undefined,
           });
-          expect(await denial(readPage, [null])).toEqual(expected);
+          await expect(denial(readPage, [null])).resolves.toEqual(expected);
         }),
     );
 
@@ -657,7 +657,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(pages[0]).toEqual(pages[1]);
-        expect(await countRuns()).toBe(before);
+        await expect(countRuns()).resolves.toBe(before);
       } finally {
         await second.end();
       }

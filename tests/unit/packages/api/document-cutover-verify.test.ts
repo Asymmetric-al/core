@@ -40,29 +40,29 @@ describe("canonical serialization and digests", () => {
     const right = { a: 1, nested: { x: "v", y: [1, 2] }, b: 2 };
 
     expect(canonicalStringify(left)).toBe(canonicalStringify(right));
-    expect(await digestCanonicalValue(left)).toBe(
+    await expect(digestCanonicalValue(left)).resolves.toBe(
       await digestCanonicalValue(right),
     );
   });
 
   it("produces a different digest for any semantic change", async () => {
     const base = { a: 1, b: [1, 2, 3] };
-    expect(await digestCanonicalValue(base)).not.toBe(
+    await expect(digestCanonicalValue(base)).resolves.not.toBe(
       await digestCanonicalValue({ a: 1, b: [1, 2, 4] }),
     );
-    expect(await digestCanonicalValue(base)).not.toBe(
+    await expect(digestCanonicalValue(base)).resolves.not.toBe(
       await digestCanonicalValue({ a: 1, b: [1, 2, 3], c: null }),
     );
   });
 
   it("pins a deterministic digest vector so serializer changes are caught", async () => {
-    expect(
-      await digestCanonicalValue({ outcome: "clean_preproduction_proof" }),
-    ).toBe(
+    await expect(
+      digestCanonicalValue({ outcome: "clean_preproduction_proof" }),
+    ).resolves.toBe(
       await digestCanonicalValue({ outcome: "clean_preproduction_proof" }),
     );
     // A stable, precomputed vector: sha256 of {"a":1}
-    expect(await digestCanonicalValue({ a: 1 })).toBe(
+    await expect(digestCanonicalValue({ a: 1 })).resolves.toBe(
       "015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862",
     );
   });
@@ -71,10 +71,12 @@ describe("canonical serialization and digests", () => {
 describe("verifyDocumentCutoverEnvironmentProof", () => {
   it("verifies an untouched proof", async () => {
     const proof = await cleanProof();
-    expect(await verifyDocumentCutoverEnvironmentProof(proof)).toEqual({
-      valid: true,
-      failures: [],
-    });
+    await expect(verifyDocumentCutoverEnvironmentProof(proof)).resolves.toEqual(
+      {
+        valid: true,
+        failures: [],
+      },
+    );
   });
 
   it("fails when one byte of the plan changes", async () => {

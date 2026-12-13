@@ -222,9 +222,12 @@ async function resumeFeedback(
       blocker: { code: "fixture-check", detail: "Transient failure" },
     }),
   );
-  expect(
-    await releaseInactiveReservations(state.archon, { issues: [12] }),
-  ).toMatchObject({ written: true, released: ["lockfile", "migrations"] });
+  await expect(
+    releaseInactiveReservations(state.archon, { issues: [12] }),
+  ).resolves.toMatchObject({
+    written: true,
+    released: ["lockfile", "migrations"],
+  });
 
   if (competingHolder) {
     await reserveAreas(state.archon, { issue: 13, areas: ["lockfile"] });
@@ -312,7 +315,9 @@ describe("reservation ownership across lifecycle and after-scope", () => {
       expect(ledger.get("after-scope").acceptanceBaseline).toBeUndefined();
       expect(fixture.round.context.write).not.toHaveBeenCalled();
       expect(fixture.round.git.ok).not.toHaveBeenCalled();
-      expect(await state.archon.get("core/issues/12")).toEqual(claimed);
+      await expect(state.archon.get("core/issues/12")).resolves.toEqual(
+        claimed,
+      );
       expect((await state.archon.get(RESERVATIONS)).value.areas).toEqual({
         lockfile: 12,
         migrations: 12,
@@ -346,7 +351,9 @@ describe("reservation ownership across lifecycle and after-scope", () => {
       });
       expect(fixture.round.context.write).not.toHaveBeenCalled();
       expect(fixture.round.git.ok).not.toHaveBeenCalled();
-      expect(await state.archon.get("core/issues/12")).toEqual(claimed);
+      await expect(state.archon.get("core/issues/12")).resolves.toEqual(
+        claimed,
+      );
       expect((await state.archon.get(RESERVATIONS)).value.areas).toEqual({
         lockfile: 13,
       });
@@ -401,7 +408,9 @@ describe("reservation ownership across lifecycle and after-scope", () => {
       return receipt!;
     });
 
-    expect(await releaseInactiveReservations(state.archon)).toMatchObject({
+    await expect(
+      releaseInactiveReservations(state.archon),
+    ).resolves.toMatchObject({
       written: true,
       released: ["lockfile"],
     });
@@ -410,9 +419,9 @@ describe("reservation ownership across lifecycle and after-scope", () => {
     expect((await state.archon.get(RESERVATIONS)).value.areas).toEqual({
       lockfile: 12,
     });
-    expect(
-      await reserveAreas(state.archon, { issue: 13, areas: ["lockfile"] }),
-    ).toMatchObject({ kind: "parked", holders: { lockfile: 12 } });
+    await expect(
+      reserveAreas(state.archon, { issue: 13, areas: ["lockfile"] }),
+    ).resolves.toMatchObject({ kind: "parked", holders: { lockfile: 12 } });
   });
 
   it("reacquires every recorded area before enabling a resumed repair writer", async () => {
@@ -448,7 +457,9 @@ describe("reservation ownership across lifecycle and after-scope", () => {
       build: "yes",
     });
     expect(fixture.round.context.write).toHaveBeenCalledOnce();
-    expect(await releaseInactiveReservations(state.archon)).toMatchObject({
+    await expect(
+      releaseInactiveReservations(state.archon),
+    ).resolves.toMatchObject({
       noop: true,
       released: [],
     });
@@ -589,9 +600,9 @@ describe("reservation ownership across lifecycle and after-scope", () => {
           blocker: { code: "fixture-check", detail: "Transient failure" },
         }),
       );
-      expect(
-        await releaseInactiveReservations(state.archon, { issues: [12] }),
-      ).toMatchObject({ written: true, released: ["lockfile"] });
+      await expect(
+        releaseInactiveReservations(state.archon, { issues: [12] }),
+      ).resolves.toMatchObject({ written: true, released: ["lockfile"] });
       await reserveAreas(state.archon, { issue: 13, areas: ["lockfile"] });
       await state.apply(
         planControl(await state.archon.get("core/issues/12"), {
@@ -655,7 +666,7 @@ describe("fresh ownership-aware reservation release", () => {
       },
       lease: { runId: "ended-run", live: false },
     });
-    expect(await releaseInactiveReservations(state.archon)).toEqual({
+    await expect(releaseInactiveReservations(state.archon)).resolves.toEqual({
       noop: true,
       released: [],
     });
@@ -686,7 +697,9 @@ describe("fresh ownership-aware reservation release", () => {
       { ifRevision: 0 },
     );
 
-    expect(await releaseInactiveReservations(state.archon)).toMatchObject({
+    await expect(
+      releaseInactiveReservations(state.archon),
+    ).resolves.toMatchObject({
       written: true,
       released: ["documentation", "lockfile"],
     });
@@ -709,7 +722,9 @@ describe("fresh ownership-aware reservation release", () => {
       await reserveAreas(state.archon, { issue: 12, areas: ["lockfile"] });
       state.archon.put.mockClear();
 
-      expect(await releaseInactiveReservations(state.archon)).toMatchObject({
+      await expect(
+        releaseInactiveReservations(state.archon),
+      ).resolves.toMatchObject({
         noop: true,
         released: [],
       });
@@ -732,7 +747,9 @@ describe("fresh ownership-aware reservation release", () => {
       };
       await reserveAreas(state.archon, { issue: 12, areas: ["lockfile"] });
 
-      expect(await releaseInactiveReservations(state.archon)).toMatchObject({
+      await expect(
+        releaseInactiveReservations(state.archon),
+      ).resolves.toMatchObject({
         noop: true,
         released: [],
       });
@@ -753,7 +770,9 @@ describe("fresh ownership-aware reservation release", () => {
       await state.archon.put("core/issues/12", value, { ifRevision: 0 });
       await reserveAreas(state.archon, { issue: 12, areas: ["lockfile"] });
 
-      expect(await releaseInactiveReservations(state.archon)).toMatchObject({
+      await expect(
+        releaseInactiveReservations(state.archon),
+      ).resolves.toMatchObject({
         noop: true,
         released: [],
       });
@@ -781,9 +800,9 @@ describe("fresh ownership-aware reservation release", () => {
       { ifRevision: 0 },
     );
 
-    expect(
-      await releaseInactiveReservations(state.archon, { issues: [12] }),
-    ).toMatchObject({ written: true, released: ["lockfile"] });
+    await expect(
+      releaseInactiveReservations(state.archon, { issues: [12] }),
+    ).resolves.toMatchObject({ written: true, released: ["lockfile"] });
     expect((await state.archon.get(RESERVATIONS)).value.areas).toEqual({
       migrations: 13,
     });
@@ -816,9 +835,9 @@ describe("fresh ownership-aware reservation release", () => {
       return originalPut(name, value, options);
     });
 
-    expect(
-      await releaseInactiveReservations(state.archon, { issues: [12] }),
-    ).toMatchObject({ noop: true, released: [] });
+    await expect(
+      releaseInactiveReservations(state.archon, { issues: [12] }),
+    ).resolves.toMatchObject({ noop: true, released: [] });
     expect((await state.archon.get(RESERVATIONS)).value.areas).toEqual({
       lockfile: 13,
     });
@@ -843,9 +862,9 @@ describe("fresh ownership-aware reservation release", () => {
     await expect(releaseInactiveReservations(state.archon)).rejects.toThrow(
       "Holder read unavailable",
     );
-    expect(await releaseStaleReservations({ archon: state.archon })).toEqual(
-      [],
-    );
+    await expect(
+      releaseStaleReservations({ archon: state.archon }),
+    ).resolves.toEqual([]);
     expect((await state.archon.get(RESERVATIONS)).value.areas).toEqual({
       lockfile: 12,
     });
@@ -864,9 +883,9 @@ describe("fresh ownership-aware reservation release", () => {
     });
     state.archon.get.mockClear();
 
-    expect(
-      await releaseInactiveReservations(state.archon, { attempts: 3 }),
-    ).toEqual({ conflict: true, released: [] });
+    await expect(
+      releaseInactiveReservations(state.archon, { attempts: 3 }),
+    ).resolves.toEqual({ conflict: true, released: [] });
     expect(
       state.archon.get.mock.calls.filter(([name]) => name === "core/issues/12"),
     ).toHaveLength(3);
@@ -877,7 +896,7 @@ describe("fresh ownership-aware reservation release", () => {
 
   it("leaves a missing reservation document untouched", async () => {
     const state = store();
-    expect(await releaseInactiveReservations(state.archon)).toEqual({
+    await expect(releaseInactiveReservations(state.archon)).resolves.toEqual({
       noop: true,
       released: [],
     });

@@ -293,8 +293,9 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     await db.end();
   });
 
-  it.each(CATALOG)("%s", async (_title, sql, want) =>
-    expect(await v(sql)).toBe(want),
+  it.each(CATALOG)(
+    "%s",
+    async (_title, sql, want) => await expect(v(sql)).resolves.toBe(want),
   );
 
   it("17: an EXECUTE grant to tenant_guard outside the inventory changes the value (D-18: AL-2671: criterion 17 fires on an unreviewed grant; D-18, AL-2675: the planted grant was on authz.is_super_admin(), which WP2c rest B dropped, and is now on authz.staff_read(), another authz function the guard must not hold)", async () => {
@@ -485,7 +486,7 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
       update ${CLAIMS} set claimed_by = 'hijack' where id = '${ids.b}'`);
 
     expect(u.err + u.n).toBe("0");
-    expect(await snapshot()).toBe(before);
+    await expect(snapshot()).resolves.toBe(before);
   });
 
   it("7: a guarded write followed by RAISE leaves no row", async () => {
@@ -494,7 +495,7 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     );
 
     expect(r.err).toContain("acc2250-atomic");
-    expect(await snapshot()).not.toContain('"atomic"');
+    await expect(snapshot()).resolves.not.toContain('"atomic"');
   });
 
   it("9: a JWT carrying tenant B does not widen enter(A); authenticated with the GUC = B still reads 0 claims", async () => {
@@ -521,23 +522,25 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     expect(`${r.err}|${r.last?.r?.acquired}|${r.last?.r?.tenant_id}`).toBe(
       `|true|${A}`,
     );
-    expect(await status(r.last?.r?.claim_id, "tenant_id")).toBe(A);
+    await expect(status(r.last?.r?.claim_id, "tenant_id")).resolves.toBe(A);
   });
 
   it("3: release(A, B's claim) returns released false and B stays active", async () => {
-    expect(await rpc(rel(a, ids.b!), "released")).toBe("|false");
-    expect(await status(ids.b!)).toBe("active");
+    await expect(rpc(rel(a, ids.b!), "released")).resolves.toBe("|false");
+    await expect(status(ids.b!)).resolves.toBe("active");
   });
 
   it("3: release(A, A's claim) releases it", async () => {
     const id = (await tx("service_role", acq(a, "rel"))).last?.r?.claim_id;
-    expect(await rpc(rel(a, id), "released", "tenant_id")).toBe(`|true|${A}`);
-    expect(await status(id)).toBe("released");
+    await expect(rpc(rel(a, id), "released", "tenant_id")).resolves.toBe(
+      `|true|${A}`,
+    );
+    await expect(status(id)).resolves.toBe("released");
   });
 
   it("3: a duplicate active claim still returns acquired false", async () => {
     await tx("service_role", acq(a, "dup"));
-    expect(await rpc(acq(a, "dup"), "acquired", "tenant_id")).toBe(
+    await expect(rpc(acq(a, "dup"), "acquired", "tenant_id")).resolves.toBe(
       `|false|${A}`,
     );
   });
@@ -580,7 +583,7 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
 
   it("uppercase tenant id is the same tenant (compared as uuid): echo is A, and re-entering A in upper case is allowed", async () => {
     const U = `'${A.toUpperCase()}'`;
-    expect(await rpc(acq(U, "upper"), "acquired", "tenant_id")).toBe(
+    await expect(rpc(acq(U, "upper"), "acquired", "tenant_id")).resolves.toBe(
       `|true|${A}`,
     );
     expect((await tg(`${enter(a)}\n${enter(U)}`, "rollback")).err).toBe("");

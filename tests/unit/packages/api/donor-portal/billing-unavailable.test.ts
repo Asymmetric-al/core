@@ -122,7 +122,7 @@ describe.each(["GET", "POST"] as const)("donor billing %s", (method) => {
       const client = seed(key);
       const response = await call();
       expect(response.status).toBe(method === "GET" ? 200 : 503);
-      expect(await response.json()).toMatchObject(
+      await expect(response.json()).resolves.toMatchObject(
         method === "GET"
           ? { status: "not_linked", methods: [] }
           : { code: "billing_unavailable" },

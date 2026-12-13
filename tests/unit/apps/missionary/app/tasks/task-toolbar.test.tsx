@@ -105,9 +105,9 @@ it("exposes the selected view while switching the actual task page content", asy
   fireEvent.click(list);
   expect(list.getAttribute("aria-pressed")).toBe("true");
   expect(board.getAttribute("aria-pressed")).toBe("false");
-  expect(
-    await screen.findByRole("checkbox", { name: "Mark Call partner complete" }),
-  ).toBeTruthy();
+  await expect(
+    screen.findByRole("checkbox", { name: "Mark Call partner complete" }),
+  ).resolves.toBeTruthy();
   await waitFor(() =>
     expect(screen.queryByRole("heading", { name: "To do 1" })).toBeNull(),
   );
@@ -115,7 +115,9 @@ it("exposes the selected view while switching the actual task page content", asy
   fireEvent.click(board);
   expect(board.getAttribute("aria-pressed")).toBe("true");
   expect(list.getAttribute("aria-pressed")).toBe("false");
-  expect(await screen.findByRole("heading", { name: "To do 1" })).toBeTruthy();
+  await expect(
+    screen.findByRole("heading", { name: "To do 1" }),
+  ).resolves.toBeTruthy();
   await waitFor(() =>
     expect(
       screen.queryByRole("checkbox", { name: "Mark Call partner complete" }),
@@ -161,9 +163,9 @@ it("keeps the current view selected when its own control is activated again", as
   fireEvent.click(list);
   expect(list.getAttribute("aria-pressed")).toBe("true");
   expect(board.getAttribute("aria-pressed")).toBe("false");
-  expect(
-    await screen.findByRole("checkbox", { name: "Mark Call partner complete" }),
-  ).toBeTruthy();
+  await expect(
+    screen.findByRole("checkbox", { name: "Mark Call partner complete" }),
+  ).resolves.toBeTruthy();
 });
 
 it("keeps the named refresh control connected to the existing task refresh", () => {
@@ -216,9 +218,9 @@ it("filters with the tabs only, while the summary figures just report", async ()
   expect(
     within(tabs).getByRole("tab", { name: "Done", selected: true }),
   ).toBeTruthy();
-  expect(
-    await screen.findByRole("heading", { name: "No completed tasks" }),
-  ).toBeTruthy();
+  await expect(
+    screen.findByRole("heading", { name: "No completed tasks" }),
+  ).resolves.toBeTruthy();
 });
 
 it("uses the same page header as the other missionary pages", () => {

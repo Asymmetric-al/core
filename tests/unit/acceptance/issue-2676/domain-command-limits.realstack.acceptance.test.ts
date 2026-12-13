@@ -166,8 +166,8 @@ describe.skipIf(!ADMIN_URL)(
         const org = await w.seedOrganization(`older-attempt-${project}`);
         const attemptId = await seedOlderAttempt(org, [...surfaces], project);
         const before = await attemptState(attemptId);
-        expect(
-          await websiteOnlyRefusal(
+        await expect(
+          websiteOnlyRefusal(
             w.inTx(
               s1,
               (c) => w.asStaff(c, org),
@@ -175,10 +175,9 @@ describe.skipIf(!ADMIN_URL)(
               [org.tenantId, attemptId],
             ),
           ),
-          `staff TXT check ${label}`,
-        ).toBe("23514 website only");
-        expect(
-          await websiteOnlyRefusal(
+        ).resolves.toBe("23514 website only");
+        await expect(
+          websiteOnlyRefusal(
             w.inTx(
               s1,
               (c) => w.asOperator(c, org),
@@ -186,10 +185,9 @@ describe.skipIf(!ADMIN_URL)(
               [org.tenantId, attemptId],
             ),
           ),
-          `operator TXT check ${label}`,
-        ).toBe("23514 website only");
-        expect(
-          await websiteOnlyRefusal(
+        ).resolves.toBe("23514 website only");
+        await expect(
+          websiteOnlyRefusal(
             w.inTx(
               s1,
               (c) => w.asCaller(c, "service_role", {}),
@@ -197,9 +195,8 @@ describe.skipIf(!ADMIN_URL)(
               [attemptId],
             ),
           ),
-          `claim ${label}`,
-        ).toBe("23514 website only");
-        expect(await attemptState(attemptId)).toEqual(before);
+        ).resolves.toBe("23514 website only");
+        await expect(attemptState(attemptId)).resolves.toEqual(before);
 
         const names = await observer.query(
           "select count(*)::int as c from public.site_domains where tenant_id=$1",
@@ -216,8 +213,8 @@ describe.skipIf(!ADMIN_URL)(
         const claimed = await w.seedOrganization(`older-claimed-${project}`);
         await seedOlderName(claimed, [...surfaces], project, "claimed");
         const claimedBefore = await nameState(claimed);
-        expect(
-          await websiteOnlyRefusal(
+        await expect(
+          websiteOnlyRefusal(
             w.inTx(
               s1,
               (c) => w.asOperator(c, claimed),
@@ -225,22 +222,19 @@ describe.skipIf(!ADMIN_URL)(
               [claimed.tenantId, claimed.host, "attach an older name"],
             ),
           ),
-          `attachment ${label}`,
-        ).toBe("23514 website only");
-        expect(await nameState(claimed)).toEqual(claimedBefore);
+        ).resolves.toBe("23514 website only");
+        await expect(nameState(claimed)).resolves.toEqual(claimedBefore);
 
         const ready = await w.seedOrganization(`older-ready-${project}`);
         await seedOlderName(ready, [...surfaces], project, "ready");
         const readyBefore = await nameState(ready);
-        expect(
-          await websiteOnlyRefusal(w.record(s1, ready, [FAIL_REFUSALS])),
-          `check ${label}`,
-        ).toBe("23514 website only");
-        expect(
-          await websiteOnlyRefusal(w.activate(ready)),
-          `activation ${label}`,
-        ).toBe("23514 website only");
-        expect(await nameState(ready)).toEqual(readyBefore);
+        await expect(
+          websiteOnlyRefusal(w.record(s1, ready, [FAIL_REFUSALS])),
+        ).resolves.toBe("23514 website only");
+        await expect(websiteOnlyRefusal(w.activate(ready))).resolves.toBe(
+          "23514 website only",
+        );
+        await expect(nameState(ready)).resolves.toEqual(readyBefore);
       },
     );
 
@@ -255,8 +249,8 @@ describe.skipIf(!ADMIN_URL)(
           project,
         );
 
-        expect(
-          await codeOf(
+        await expect(
+          codeOf(
             w.inTx(
               s1,
               (c) => w.asStaff(c, cancelled),
@@ -264,7 +258,7 @@ describe.skipIf(!ADMIN_URL)(
               [cancelled.tenantId, cancelId],
             ),
           ),
-        ).toBeNull();
+        ).resolves.toBeNull();
         expect((await attemptState(cancelId))!.attempt_status).toBe(
           "cancelled",
         );
@@ -278,8 +272,8 @@ describe.skipIf(!ADMIN_URL)(
           true,
         );
 
-        expect(
-          await codeOf(
+        await expect(
+          codeOf(
             w.inTx(
               s1,
               (c) => w.asStaff(c, lapsed),
@@ -287,7 +281,7 @@ describe.skipIf(!ADMIN_URL)(
               [lapsed.tenantId, lapsed.host, lapsed.siteId],
             ),
           ),
-        ).toBeNull();
+        ).resolves.toBeNull();
         expect((await attemptState(lapsedId))!.attempt_status).toBe("expired");
       },
     );
@@ -302,8 +296,8 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const staffBefore = await attemptRow(staffAttempt);
-      expect(
-        await websiteOnlyRefusal(
+      await expect(
+        websiteOnlyRefusal(
           w.inTx(
             s1,
             (c) => w.asStaff(c, staffOrg),
@@ -311,9 +305,8 @@ describe.skipIf(!ADMIN_URL)(
             [staffOrg.tenantId, staffOrg.host, staffOrg.siteId],
           ),
         ),
-        "staff first challenge",
-      ).toBe("23514 website only");
-      expect(await attemptRow(staffAttempt)).toEqual(staffBefore);
+      ).resolves.toBe("23514 website only");
+      await expect(attemptRow(staffAttempt)).resolves.toEqual(staffBefore);
 
       const opOrg = await w.seedOrganization("resume-op");
 
@@ -326,8 +319,8 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const opBefore = await attemptRow(opAttempt);
-      expect(
-        await websiteOnlyRefusal(
+      await expect(
+        websiteOnlyRefusal(
           w.inTx(
             s1,
             (c) => w.asOperator(c, opOrg),
@@ -335,9 +328,8 @@ describe.skipIf(!ADMIN_URL)(
             [opOrg.tenantId, opOrg.host, opOrg.siteId],
           ),
         ),
-        "operator first challenge",
-      ).toBe("23514 website only");
-      expect(await attemptRow(opAttempt)).toEqual(opBefore);
+      ).resolves.toBe("23514 website only");
+      await expect(attemptRow(opAttempt)).resolves.toEqual(opBefore);
 
       const attempts = await observer.query<{ c: number }>(
         "select count(*)::int as c from public.site_domain_verification_attempts where tenant_id = any($1::uuid[])",
@@ -349,8 +341,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("staff and operators can start only a website name; any other surface is refused with 23514", async () => {
       const staffOrg = await w.seedOrganization("start-staff");
-      expect(
-        await codeOf(
+      await expect(
+        codeOf(
           w.inTx(
             s1,
             (c) => w.asStaff(c, staffOrg),
@@ -358,10 +350,10 @@ describe.skipIf(!ADMIN_URL)(
             [staffOrg.tenantId, staffOrg.host, staffOrg.siteId, ALL],
           ),
         ),
-      ).toBe("23514");
+      ).resolves.toBe("23514");
       const opOrg = await w.seedOrganization("start-op");
-      expect(
-        await codeOf(
+      await expect(
+        codeOf(
           w.inTx(
             s1,
             (c) => w.asOperator(c, opOrg),
@@ -369,14 +361,14 @@ describe.skipIf(!ADMIN_URL)(
             [opOrg.tenantId, opOrg.host, opOrg.siteId, ["website", "staff"]],
           ),
         ),
-      ).toBe("23514");
+      ).resolves.toBe("23514");
     });
 
     it("the commands called directly, without their public wrappers, refuse any surface but the website with 23514 and both home commands with 42501", async () => {
       const org = await w.seedReady("direct");
       const other = await w.seedOrganization("direct-start");
-      expect(
-        await codeOf(
+      await expect(
+        codeOf(
           w.inTx(
             s1,
             (c) => w.asStaff(c, other),
@@ -384,9 +376,9 @@ describe.skipIf(!ADMIN_URL)(
             [other.tenantId, other.host, other.siteId, ALL],
           ),
         ),
-      ).toBe("23514");
-      expect(
-        await codeOf(
+      ).resolves.toBe("23514");
+      await expect(
+        codeOf(
           w.inTx(
             s1,
             (c) => w.asOperator(c, other),
@@ -394,9 +386,9 @@ describe.skipIf(!ADMIN_URL)(
             [other.tenantId, other.host, other.siteId, ALL],
           ),
         ),
-      ).toBe("23514");
-      expect(
-        await codeOf(
+      ).resolves.toBe("23514");
+      await expect(
+        codeOf(
           w.inTx(
             s1,
             (c) => w.asStaff(c, org),
@@ -404,9 +396,9 @@ describe.skipIf(!ADMIN_URL)(
             [org.tenantId, org.host],
           ),
         ),
-      ).toBe("42501");
-      expect(
-        await codeOf(
+      ).resolves.toBe("42501");
+      await expect(
+        codeOf(
           w.inTx(
             s1,
             (c) => w.asOperator(c, org),
@@ -414,13 +406,13 @@ describe.skipIf(!ADMIN_URL)(
             [org.tenantId, org.host],
           ),
         ),
-      ).toBe("42501");
+      ).resolves.toBe("42501");
     });
 
     it("an old name that serves other surfaces stays readable, but attachment, a check and activation on it are refused with 23514", async () => {
       const claimed = await seedLegacyName("legacy-claimed", "claimed");
-      expect(
-        await codeOf(
+      await expect(
+        codeOf(
           w.inTx(
             s1,
             (c) => w.asOperator(c, claimed),
@@ -428,11 +420,13 @@ describe.skipIf(!ADMIN_URL)(
             [claimed.tenantId, claimed.host, "attach a legacy name"],
           ),
         ),
-      ).toBe("23514");
+      ).resolves.toBe("23514");
       const ready = await seedLegacyName("legacy-ready", "ready");
       expect((await w.domainRow(ready)).state).toBe("ready");
-      expect(await codeOf(w.record(s1, ready, [FAIL_REFUSALS]))).toBe("23514");
-      expect(await codeOf(w.activate(ready))).toBe("23514");
+      await expect(codeOf(w.record(s1, ready, [FAIL_REFUSALS]))).resolves.toBe(
+        "23514",
+      );
+      await expect(codeOf(w.activate(ready))).resolves.toBe("23514");
       expect((await w.domainRow(ready)).activation_proved_at).toBeNull();
     });
 
@@ -441,8 +435,8 @@ describe.skipIf(!ADMIN_URL)(
       const legacy = await seedLegacyName("home-legacy", "ready");
 
       for (const org of [website, legacy]) {
-        expect(
-          await codeOf(
+        await expect(
+          codeOf(
             w.inTx(
               s1,
               (c) => w.asStaff(c, org),
@@ -450,9 +444,9 @@ describe.skipIf(!ADMIN_URL)(
               [org.tenantId, org.host],
             ),
           ),
-        ).toBe("42501");
-        expect(
-          await codeOf(
+        ).resolves.toBe("42501");
+        await expect(
+          codeOf(
             w.inTx(
               s1,
               (c) => w.asOperator(c, org),
@@ -460,7 +454,7 @@ describe.skipIf(!ADMIN_URL)(
               [org.tenantId, org.host],
             ),
           ),
-        ).toBe("42501");
+        ).resolves.toBe("42501");
 
         const home = await observer.query(
           "select primary_domain from public.donor_portal_hosts where tenant_id=$1",
@@ -482,7 +476,7 @@ describe.skipIf(!ADMIN_URL)(
           [org.tenantId, org.host, org.siteId],
         );
 
-      expect(await codeOf(start("aal1"))).toBe("42501");
+      await expect(codeOf(start("aal1"))).resolves.toBe("42501");
       const started = await start("aal2");
       const attemptId = started.result.attempt.id;
 
@@ -494,8 +488,8 @@ describe.skipIf(!ADMIN_URL)(
           [org.tenantId, attemptId],
         );
 
-      expect(await codeOf(touch("aal1"))).toBe("42501");
-      expect(await codeOf(touch("aal2"))).toBeNull();
+      await expect(codeOf(touch("aal1"))).resolves.toBe("42501");
+      await expect(codeOf(touch("aal2"))).resolves.toBeNull();
 
       const claimed = await w.inTx<{
         result: { domain: { generation: number } };
@@ -516,14 +510,14 @@ describe.skipIf(!ADMIN_URL)(
           [org.tenantId, org.host],
         );
 
-      expect(await codeOf(attach("aal1"))).toBe("42501");
-      expect(await codeOf(attach("aal2"))).toBeNull();
+      await expect(codeOf(attach("aal1"))).resolves.toBe("42501");
+      await expect(codeOf(attach("aal2"))).resolves.toBeNull();
     });
 
     it("only staff with sites.manage and a fresh proof activate: an operator, a stale proof and missing mail settings are refused", async () => {
       const org = await w.seedReady("who");
-      expect(
-        await codeOf(
+      await expect(
+        codeOf(
           w.inTx(
             s1,
             (c) => w.asOperator(c, org),
@@ -531,7 +525,7 @@ describe.skipIf(!ADMIN_URL)(
             [org.tenantId, org.host],
           ),
         ),
-      ).toBe("42501");
+      ).resolves.toBe("42501");
 
       await s1.query("begin");
       await w.asStaff(s1, org);
@@ -556,7 +550,7 @@ describe.skipIf(!ADMIN_URL)(
         "delete from public.tenant_email_settings where tenant_id=$1",
         [org.tenantId],
       );
-      expect(await codeOf(w.activate(org))).toBe("55000");
+      await expect(codeOf(w.activate(org))).resolves.toBe("55000");
       expect((await w.domainRow(org)).activation_proved_at).toBeNull();
 
       await observer.query(
@@ -564,7 +558,7 @@ describe.skipIf(!ADMIN_URL)(
          values ($1,true,true,'enc','noreply@hope-missions.org')`,
         [org.tenantId],
       );
-      expect(await codeOf(w.activate(org))).toBeNull();
+      await expect(codeOf(w.activate(org))).resolves.toBeNull();
       expect((await w.domainRow(org)).activation_proved_at).not.toBeNull();
     });
 

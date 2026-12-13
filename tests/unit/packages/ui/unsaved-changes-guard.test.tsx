@@ -53,9 +53,9 @@ it("holds an in-app link while changes are unsaved and follows it on request", a
   render(<Page dirty />);
   fireEvent.click(screen.getByRole("link", { name: "Tasks" }));
   expect(clicks).toEqual([{ href: "/tasks", allowed: false }]);
-  expect(
-    await screen.findByRole("alertdialog", { name: "Leave without saving?" }),
-  ).toBeTruthy();
+  await expect(
+    screen.findByRole("alertdialog", { name: "Leave without saving?" }),
+  ).resolves.toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "Leave" }));
   await waitFor(() =>

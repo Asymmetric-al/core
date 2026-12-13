@@ -248,7 +248,9 @@ describe("AL-2681: resolving an open gift hold from the contribution detail", ()
     fireEvent.change(field, { target: { value: reason } });
     fireEvent.click(within(card).getByRole("button", { name: "Resolve hold" }));
 
-    expect(await within(card).findByText(REASON_REQUIRED)).toBeTruthy();
+    await expect(
+      within(card).findByText(REASON_REQUIRED),
+    ).resolves.toBeTruthy();
     expect(field.getAttribute("aria-invalid")).toBe("true");
     expect(routes.resolveCalls()).toHaveLength(0);
   });

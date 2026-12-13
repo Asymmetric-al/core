@@ -54,7 +54,7 @@ it("persists both website generations when one registration is unavailable", asy
     };
   };
 
-  expect(await recheckPage("0", { rpc }, inspect)).toBeNull();
+  await expect(recheckPage("0", { rpc }, inspect)).resolves.toBeNull();
   expect(rpc).toHaveBeenCalledWith(
     "record_website_recheck",
     expect.objectContaining({ p_generation: "1", p_registration: "unknown" }),

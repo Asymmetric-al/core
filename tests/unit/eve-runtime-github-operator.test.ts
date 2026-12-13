@@ -48,11 +48,13 @@ describe("Eve runtime GitHub operator", () => {
 
     const resolve = githubOperatorDefinition.events["step.started"];
     const context = { session: { auth: { current } } };
-    expect(await resolve({} as never, context as never)).toMatchObject({
-      description: expect.stringContaining("governed, issue-first"),
-    });
+    await expect(resolve({} as never, context as never)).resolves.toMatchObject(
+      {
+        description: expect.stringContaining("governed, issue-first"),
+      },
+    );
     current.attributes.authorized_app_id = "4321";
-    expect(await resolve({} as never, context as never)).toBeNull();
+    await expect(resolve({} as never, context as never)).resolves.toBeNull();
   });
 
   it("is dynamically scoped to authorized Core GitHub senders", async () => {

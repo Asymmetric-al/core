@@ -187,7 +187,7 @@ describe("immutable native run bindings", () => {
 describe("first-entry binding", () => {
   it("binds an authoritative genuinely initial root before its first AI node", async () => {
     const fixture = runFixture();
-    expect(await ensureInitialRunIdentity(fixture)).toEqual({
+    await expect(ensureInitialRunIdentity(fixture)).resolves.toEqual({
       v: 1,
       runId: fixture.runId,
       ...fixture.binding,
@@ -258,7 +258,7 @@ describe("first-entry binding", () => {
       event_type: "credential_check_inconclusive",
       data: { provider: "claude", source: "native" },
     });
-    expect(await ensureInitialRunIdentity(fixture)).toMatchObject({
+    await expect(ensureInitialRunIdentity(fixture)).resolves.toMatchObject({
       runId: fixture.runId,
       profileDigest: fixture.binding.profileDigest,
     });
@@ -465,9 +465,9 @@ describe("installed native Claude launcher", () => {
       return child;
     });
 
-    expect(
-      await launchNativeClaude({ ...fixture, spawnImpl, signals }),
-    ).toEqual({ code: 23, signal: null });
+    await expect(
+      launchNativeClaude({ ...fixture, spawnImpl, signals }),
+    ).resolves.toEqual({ code: 23, signal: null });
     expect(spawnImpl).toHaveBeenCalledWith(
       "/opt/claude/2.1.317",
       fixture.args,

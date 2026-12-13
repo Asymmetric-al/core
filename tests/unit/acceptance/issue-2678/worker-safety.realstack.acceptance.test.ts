@@ -152,7 +152,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows.map((r) => r.party_id);
 
-        expect(await signal()).toEqual(
+        await expect(signal()).resolves.toEqual(
           expect.arrayContaining([id.pM2, id.pMA]),
         );
 
@@ -165,8 +165,8 @@ describe.skipIf(!ADMIN_URL)(
           security_level: "standard",
           security_level_source: "manual",
         });
-        expect(await signal()).not.toContain(id.pM2);
-        expect(await signal()).toContain(id.pMA);
+        await expect(signal()).resolves.not.toContain(id.pM2);
+        await expect(signal()).resolves.toContain(id.pMA);
         expect(
           (
             await run(
@@ -419,24 +419,22 @@ describe.skipIf(!ADMIN_URL)(
               ["'legal name'", ALIAS_DIFFERS],
               ["' Legal Name '", ALIAS_DIFFERS],
             ]) {
-              expect(
-                await attempt(
+              await expect(
+                attempt(
                   role,
                   `update public.parties set security_level = '${level}', public_alias = ${alias} where id = '${id.pMA}'`,
                 ),
-                `${role} ${level} ${alias}`,
-              ).toBe(
+              ).resolves.toBe(
                 role === "service_role" ? SERVICE_DENIED : `23514 ${problem}`,
               );
             }
 
-            expect(
-              await attempt(
+            await expect(
+              attempt(
                 role,
                 `update public.parties set security_level = '${level}', public_alias = 'Shepherd' where id = '${id.pMA}'`,
               ),
-              `${role} ${level} with a distinct alias`,
-            ).toBe(role === "service_role" ? SERVICE_DENIED : null);
+            ).resolves.toBe(role === "service_role" ? SERVICE_DENIED : null);
           }
 
           await db.query("savepoint level");
@@ -445,21 +443,20 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           for (const role of ["postgres", "tenant_guard"]) {
-            expect(
-              await attempt(
+            await expect(
+              attempt(
                 role,
                 `update private.party_restricted set legal_name = 'SHEPHERD' where party_id = '${id.pMA}'`,
               ),
-              `${role} renames the legal name to the alias`,
-            ).toBe(`23514 ${ALIAS_DIFFERS}`);
+            ).resolves.toBe(`23514 ${ALIAS_DIFFERS}`);
           }
 
-          expect(
-            await attempt(
+          await expect(
+            attempt(
               "postgres",
               `insert into public.parties (tenant_id, display_name, security_level) values ('${id.TA}', 'New', '${level}')`,
             ),
-          ).toBe(`23514 ${ALIAS_NEEDED}`);
+          ).resolves.toBe(`23514 ${ALIAS_NEEDED}`);
           await db.query("rollback to savepoint level");
         }
 
@@ -523,12 +520,11 @@ describe.skipIf(!ADMIN_URL)(
             ? ALIAS_NEEDED
             : ALIAS_DIFFERS;
 
-          expect(
-            await refusal(
+          await expect(
+            refusal(
               `select public.set_worker_identity('${id.TA}', '${id.pMA}', ${legal}, null, null, null, 'restricted', ${alias}, 'r')`,
             ),
-            `set_worker_identity at creation: ${label}`,
-          ).toBe(`23514 ${problem}`);
+          ).resolves.toBe(`23514 ${problem}`);
         }
 
         const created = await act(
@@ -551,18 +547,16 @@ describe.skipIf(!ADMIN_URL)(
             ? ALIAS_NEEDED
             : ALIAS_DIFFERS;
 
-          expect(
-            await refusal(
+          await expect(
+            refusal(
               `select public.restrict_worker_publication('${id.TA}', '${id.pM2}', 'restricted', ${alias}, null, 'r')`,
             ),
-            `restrict_worker_publication: ${label}`,
-          ).toBe(`23514 ${problem}`);
-          expect(
-            await direct(
+          ).resolves.toBe(`23514 ${problem}`);
+          await expect(
+            direct(
               `update public.parties set security_level = 'restricted', security_level_source = 'manual', public_alias = ${alias} where id = '${id.pM2}'`,
             ),
-            `a direct write of parties: ${label}`,
-          ).toBe(`23514 ${problem}`);
+          ).resolves.toBe(`23514 ${problem}`);
         }
 
         const restricted = await act(
@@ -593,26 +587,23 @@ describe.skipIf(!ADMIN_URL)(
           ["a trailing no-break space", "'Cedar' || chr(160)"],
           ["a zero-width space inside", "'Ced' || chr(8203) || 'ar'"],
         ] as const) {
-          expect(
-            await direct(
+          await expect(
+            direct(
               `update private.party_restricted set legal_name = ${name} where party_id = '${id.pM2}'`,
             ),
-            `a direct write of the legal name: ${label}`,
-          ).toBe(`23514 ${ALIAS_DIFFERS}`);
-          expect(
-            await refusal(
+          ).resolves.toBe(`23514 ${ALIAS_DIFFERS}`);
+          await expect(
+            refusal(
               `select public.set_worker_identity('${id.TA}', '${id.pM2}', ${name}, null, null, null, null, null, 'r')`,
             ),
-            `set_worker_identity editing the legal name: ${label}`,
-          ).toBe(`23514 ${ALIAS_DIFFERS}`);
+          ).resolves.toBe(`23514 ${ALIAS_DIFFERS}`);
         }
 
-        expect(
-          await direct(
+        await expect(
+          direct(
             `insert into private.party_restricted (party_id, tenant_id, legal_name) values ('${id.pMA}', '${id.TA}', chr(9) || chr(160) || chr(8203))`,
           ),
-          "the CHECK refuses a legal name of whitespace and invisible characters",
-        ).toBe(
+        ).resolves.toBe(
           '23514 new row for relation "party_restricted" violates check constraint "party_restricted_legal_name_check"',
         );
 
@@ -626,10 +617,9 @@ describe.skipIf(!ADMIN_URL)(
             "chr(10)",
             "chr(9) || chr(10) || chr(160) || chr(8203)",
           ]) {
-            expect(
-              await refusal(sql.replace("REASON", reason)),
-              `${sql.slice(14, 40)} with reason ${reason}`,
-            ).toBe("22023 A reason is required");
+            await expect(refusal(sql.replace("REASON", reason))).resolves.toBe(
+              "22023 A reason is required",
+            );
           }
         }
 
@@ -757,12 +747,11 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(made.code, `${label}: ${made.message}`).toBeNull();
-          expect(
-            await refusal(
+          await expect(
+            refusal(
               `select public.restrict_worker_publication('${id.TA}', '${id.pMA}', 'restricted', ${alias}, null, 'r')`,
             ),
-            label,
-          ).toBe(`23514 ${ALIAS_DIFFERS}`);
+          ).resolves.toBe(`23514 ${ALIAS_DIFFERS}`);
           await db.query("rollback to savepoint pair");
         }
 
@@ -788,24 +777,21 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
           "a decomposed alias is stored composed",
         ).toEqual([{ composed: true }]);
-        expect(
-          await direct(
+        await expect(
+          direct(
             `update private.party_restricted set legal_name = 'Rene' || chr(769) where party_id = '${id.pMA}'`,
           ),
-          "the reverse: a decomposed legal name against a stored composed alias",
-        ).toBe(`23514 ${ALIAS_DIFFERS}`);
-        expect(
-          await direct(
+        ).resolves.toBe(`23514 ${ALIAS_DIFFERS}`);
+        await expect(
+          direct(
             `update private.party_restricted set legal_name = 'Ren' || chr(233) where party_id = '${id.pMA}'`,
           ),
-          "the composed legal name, the same",
-        ).toBe(`23514 ${ALIAS_DIFFERS}`);
-        expect(
-          await direct(
+        ).resolves.toBe(`23514 ${ALIAS_DIFFERS}`);
+        await expect(
+          direct(
             `update private.party_restricted set legal_name = 'Joseph Cedar' where party_id = '${id.pMA}'`,
           ),
-          "the green case",
-        ).toBeNull();
+        ).resolves.toBeNull();
         expect(
           (
             await db.query(
@@ -932,10 +918,12 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0]!.n;
 
-      expect(await name("Shepherd", "Approved", "Party")).toBe("Shepherd");
-      expect(await name("  ", "Approved", "Party")).toBe("Approved");
-      expect(await name(null, null, "Party")).toBe("Party");
-      expect(await name(null, " ", "Party")).toBe("Party");
+      await expect(name("Shepherd", "Approved", "Party")).resolves.toBe(
+        "Shepherd",
+      );
+      await expect(name("  ", "Approved", "Party")).resolves.toBe("Approved");
+      await expect(name(null, null, "Party")).resolves.toBe("Party");
+      await expect(name(null, " ", "Party")).resolves.toBe("Party");
 
       const seeded = await db.query(
         `select public.worker_public_display_name(p.public_alias, null, p.display_name) n, r.legal_name
@@ -1395,7 +1383,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await waitsOn(observer, commandPid, revokerPid);
         await revoker.query("commit");
-        expect(await outcome).toBe(
+        await expect(outcome).resolves.toBe(
           "42501 tenant_guard: the caller no longer holds the authority this command requires",
         );
         await command.query("rollback");
@@ -1441,7 +1429,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await waitsOn(observer, namePid, levelPid);
         await levelWriter.query("commit");
-        expect(await outcome).toBe(`23514 ${ALIAS_DIFFERS}`);
+        await expect(outcome).resolves.toBe(`23514 ${ALIAS_DIFFERS}`);
         await nameWriter.query("rollback");
 
         const state = await levelWriter.query(

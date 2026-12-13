@@ -148,14 +148,13 @@ describe.skipIf(!ADMIN_URL)(
 
     it("a cross-tenant, dangling or mistyped target is refused for every role, the service key included", async () => {
       for (const role of ["postgres", "service_role"]) {
-        expect(
-          await code(
+        await expect(
+          code(
             role,
             "insert into public.external_identifiers (tenant_id, source, external_id, target_type, target_id, donor_id) values ($1, 's', 'x', 'donor', $2, $2)",
             [id.TA, id.dAB],
           ),
-          `${role} cross-tenant donor`,
-        ).toBe("23503");
+        ).resolves.toBe("23503");
 
         for (const [type, column, target] of [
           ["party", "party_id", id.pDAB],
@@ -163,40 +162,36 @@ describe.skipIf(!ADMIN_URL)(
           ["fund", "fund_id", fundB],
           ["donor", "donor_id", id.gA],
         ] as const) {
-          expect(
-            await code(
+          await expect(
+            code(
               role,
               `insert into public.external_identifiers (tenant_id, source, external_id, target_type, target_id, ${column}) values ($1, 's', 'x', '${type}', $2, $2)`,
               [id.TA, target],
             ),
-            `${role} ${type}`,
-          ).toBe("23503");
+          ).resolves.toBe("23503");
         }
 
-        expect(
-          await code(
+        await expect(
+          code(
             role,
             "insert into public.external_identifiers (tenant_id, source, external_id, target_type, target_id, donor_id) values ($1, 's', 'x', 'party', $2, $2)",
             [id.TA, id.dA],
           ),
-          `${role} mistyped`,
-        ).toBe("23514");
-        expect(
-          await code(
+        ).resolves.toBe("23514");
+        await expect(
+          code(
             role,
             "insert into public.external_identifiers (tenant_id, source, external_id, target_type, target_id, donor_id) values ($1, 's', 'x', 'donor', $2, $3)",
             [id.TA, id.dC, id.dA],
           ),
-          `${role} target_id differs`,
-        ).toBe("23514");
-        expect(
-          await code(
+        ).resolves.toBe("23514");
+        await expect(
+          code(
             role,
             "insert into public.external_identifiers (tenant_id, source, external_id, target_type, target_id, donor_id) values ($1, 'legacy_crm', 'D-1', 'donor', $2, $2)",
             [id.TA, id.dC],
           ),
-          `${role} duplicate`,
-        ).toBe("23505");
+        ).resolves.toBe("23505");
       }
 
       expect(

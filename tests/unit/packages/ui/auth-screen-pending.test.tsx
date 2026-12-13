@@ -186,7 +186,7 @@ describe("auth form pending submissions", () => {
         Response.json({ ok: false, error: "Try again" }, { status: 401 }),
       );
     });
-    expect(await screen.findByText("Try again")).toBeTruthy();
+    await expect(screen.findByText("Try again")).resolves.toBeTruthy();
     expect(button.hasAttribute("disabled")).toBe(false);
     expect(button.getAttribute("aria-disabled")).not.toBe("true");
     await act(async () => {

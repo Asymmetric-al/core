@@ -93,13 +93,13 @@ describe("AL-2681 P3b-2b fix 3: the suppression read asks for exactly the key ev
         { key: address },
       );
 
-      expect(await consentOf(same, ` ${address.toUpperCase()} `)).toMatchObject(
-        {
-          allowed: false,
-          reason: "suppressed",
-          suppression_type: "bounce",
-        },
-      );
+      await expect(
+        consentOf(same, ` ${address.toUpperCase()} `),
+      ).resolves.toMatchObject({
+        allowed: false,
+        reason: "suppressed",
+        suppression_type: "bounce",
+      });
       expect(askedFor(same)).toEqual([["email", address]]);
 
       const other = suppressionsTable(
@@ -107,7 +107,7 @@ describe("AL-2681 P3b-2b fix 3: the suppression read asks for exactly the key ev
         { key: address },
       );
 
-      expect(await consentOf(other, address)).toMatchObject({
+      await expect(consentOf(other, address)).resolves.toMatchObject({
         allowed: true,
         suppressions: [],
       });
@@ -124,7 +124,7 @@ describe("AL-2681 P3b-2b fix 3: the suppression read asks for exactly the key ev
       { email: "ada@example.test", suppression_type: "spam" },
     ]);
 
-    expect(await consentOf(table, spelling)).toMatchObject({
+    await expect(consentOf(table, spelling)).resolves.toMatchObject({
       allowed: false,
       suppression_type: "spam",
     });
@@ -156,7 +156,9 @@ describe("AL-2681 P3b-2b fix 3: the suppression read asks for exactly the key ev
       },
     ]);
 
-    expect(await consentOf(elsewhere, "ada@example.test")).toMatchObject({
+    await expect(
+      consentOf(elsewhere, "ada@example.test"),
+    ).resolves.toMatchObject({
       allowed: true,
     });
     expect(elsewhere.store.calls).toEqual(["from:email_suppressions"]);

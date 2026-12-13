@@ -491,12 +491,12 @@ describe.skipIf(!ADMIN_URL)(
           (await db.query(block("Check", ADJUSTMENTS))).rows[0];
 
         const deployed = await definition();
-        expect(await check()).toEqual({
+        await expect(check()).resolves.toEqual({
           skips_legacy_fund_workers: true,
           applies_ledger_adjustments: true,
         });
         await db.query(transactionBody(block("Down", ADJUSTMENTS)));
-        expect(await check()).toEqual({
+        await expect(check()).resolves.toEqual({
           skips_legacy_fund_workers: false,
           applies_ledger_adjustments: false,
         });
@@ -504,11 +504,11 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(transactionBody(readFileSync(MIGRATION, "utf-8")));
         expect(restored).toEqual(await definition());
         await db.query(transactionBody(readFileSync(ADJUSTMENTS, "utf-8")));
-        expect(await check()).toEqual({
+        await expect(check()).resolves.toEqual({
           skips_legacy_fund_workers: true,
           applies_ledger_adjustments: true,
         });
-        expect(await definition()).toEqual(deployed);
+        await expect(definition()).resolves.toEqual(deployed);
       }));
 
     it("keeps develop's signature, result columns, owner, grants and marks, and its Check block is false on develop's definition and true on the new one, whatever white space separates worker_names, AS and MATERIALIZED", () =>
@@ -527,7 +527,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const check = async () => (await db.query(block("Check"))).rows[0];
         const current = await catalog();
-        expect(await check()).toEqual({ names_once: true });
+        await expect(check()).resolves.toEqual({ names_once: true });
 
         const definition = z
           .string()
@@ -548,13 +548,10 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           definition.replace(written, "worker_names\n    AS\tMATERIALIZED"),
         );
-        expect(
-          await check(),
-          "the Check block reads the new definition the same with a line break and a tab between worker_names, AS and MATERIALIZED",
-        ).toEqual({ names_once: true });
+        await expect(check()).resolves.toEqual({ names_once: true });
         await db.query(transactionBody(block("Down")));
-        expect(await check()).toEqual({ names_once: false });
-        expect(await catalog()).toEqual(current);
+        await expect(check()).resolves.toEqual({ names_once: false });
+        await expect(catalog()).resolves.toEqual(current);
       }));
 
     it("never shows a gift twice when a posted gift records it: the database refuses a posted gift that records a legacy gift (a legacy gift has no legal entity, and the posted gift's foreign key to its donation names one), a line-based gift of the year shows once, as the posted gift that records it, with that posted gift's date, refund, designation and source, and a line-based gift no posted gift records does not show (the download refuses a repeated id)", () =>
@@ -1072,10 +1069,7 @@ describe.skipIf(!ADMIN_URL)(
         const previous = await read();
         await db.query(transactionBody(block("Down")));
         await db.query("SET LOCAL statement_timeout = 0");
-        expect(
-          await read(),
-          "20270150010000 still matches the 20270131010000 baseline on every viewer and year",
-        ).toEqual(previous);
+        await expect(read()).resolves.toEqual(previous);
 
         const expectedCurrent = structuredClone(previous) as Record<
           string,

@@ -307,7 +307,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
       ),
     );
     it("7: no sub gives 0 rows", () =>
-      tx(async () => expect(await rows(null)).toEqual([])));
+      tx(async () => await expect(rows(null)).resolves.toEqual([])));
   });
 
   describe("criterion 7 (R): grants and attributes", () => {

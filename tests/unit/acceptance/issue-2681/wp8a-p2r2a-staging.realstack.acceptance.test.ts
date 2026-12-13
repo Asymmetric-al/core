@@ -737,8 +737,8 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
         ).toEqual([{ allocations: 2, cents: "1000" }]);
 
-        expect(
-          await atCommit(async () => {
+        await expect(
+          atCommit(async () => {
             await db.query(
               "DELETE FROM public.staged_gift_allocations WHERE staged_gift_id = $1 AND line_number = 2",
               [gift],
@@ -750,7 +750,7 @@ describe.skipIf(!ADMIN_URL)(
             );
             await db.query("SET LOCAL session_replication_role = origin");
           }),
-        ).toBe("23514 staged_gift_allocations_unbalanced");
+        ).resolves.toBe("23514 staged_gift_allocations_unbalanced");
       }));
 
     it("A3 (confirmation findings 2 and 3, S6 and S7): a staged gift and an allocation keep their organization: as service_role, a legacy gift moved to the other organization with its targets cleared is 23514 staged_gift_tenant_frozen (a line-based gift still answers staged_gift_line_sealed); a legacy allocation's tenant_id changed alone, or with its gift moved to the other organization's legacy gift, is 23514 staged_gift_allocation_tenant_frozen; a legacy gift inserted for the other organization's intake is 42501 staged_gift_generation_owner", () =>

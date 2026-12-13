@@ -168,24 +168,21 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
     });
 
     const c = await claimEvent(db, event.id);
-    expect(
-      await rpc("select public.defer_payment_event($1,$2) r", [
-        event.id,
-        c.attempt,
-      ]),
-    ).toMatchObject({ outcome: "deferred" });
+    await expect(
+      rpc("select public.defer_payment_event($1,$2) r", [event.id, c.attempt]),
+    ).resolves.toMatchObject({ outcome: "deferred" });
 
     const claim = await rpc(`select public.claim_deferred_${kind}($1) r`, [
       event.id,
     ]);
 
     expect(claim.claimed).toBe(true);
-    expect(
-      await rpc(`select public.reduce_deferred_${kind}($1,$2) r`, [
+    await expect(
+      rpc(`select public.reduce_deferred_${kind}($1,$2) r`, [
         event.id,
         claim.attempt,
       ]),
-    ).toMatchObject({ outcome });
+    ).resolves.toMatchObject({ outcome });
 
     return id;
   }
@@ -227,7 +224,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
     cents: number[],
   ) {
     const id = await snapshot(s, version, reason, cents);
-    expect(await source(s.side.tenant, s.gift)).toEqual([
+    await expect(source(s.side.tenant, s.gift)).resolves.toEqual([
       { decision: "current", facts_id: id, facts_version: version },
     ]);
 
@@ -256,7 +253,9 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
         "tenant_guard",
       ]) {
         await role(db, who);
-        expect(await attempt(db, read, [f.A.tenant, f.gift])).toMatchObject({
+        await expect(
+          attempt(db, read, [f.A.tenant, f.gift]),
+        ).resolves.toMatchObject({
           ok: false,
           code: "42501",
         });
@@ -264,7 +263,9 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       }
 
       for (const id of [f.control.gift, randomUUID()]) {
-        expect(await attempt(db, read, [f.A.tenant, id])).toMatchObject({
+        await expect(
+          attempt(db, read, [f.A.tenant, id]),
+        ).resolves.toMatchObject({
           ok: false,
           code: "P0002",
           message: "Posted gift not found.",
@@ -279,10 +280,12 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       await change(f, "refund", 3000, "succeeded");
       await current(f, 2, "refund", [4200, 2730, 70]);
       await change(f, "refund", 7000, "succeeded");
-      expect(await source(f.A.tenant, f.gift)).toEqual(withheld("withdrawn"));
-      expect(await current(f.control, 1, "initial", [7000, 3900, 100])).toBe(
-        other,
+      await expect(source(f.A.tenant, f.gift)).resolves.toEqual(
+        withheld("withdrawn"),
       );
+      await expect(
+        current(f.control, 1, "initial", [7000, 3900, 100]),
+      ).resolves.toBe(other);
     }));
 
   it("05 has no posted source during a full pre-post refund or its return to review", () =>
@@ -305,7 +308,9 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
             )
           ).rows,
         ).toEqual([]);
-        expect(await attempt(db, read, [A.tenant, s.stageId])).toMatchObject({
+        await expect(
+          attempt(db, read, [A.tenant, s.stageId]),
+        ).resolves.toMatchObject({
           ok: false,
           code: "P0002",
         });
@@ -342,12 +347,14 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
           )
         ).rows;
 
-      expect(await reserve()).toEqual([{ status: "open", cents: 5000 }]);
-      expect(await current(f, 1, "initial", gross)).toBe(first);
+      await expect(reserve()).resolves.toEqual([
+        { status: "open", cents: 5000 },
+      ]);
+      await expect(current(f, 1, "initial", gross)).resolves.toBe(first);
       await change(f, "dispute", 5000, "won", id);
       await change(f, "dispute", 5000, "lost", id);
-      expect(await reserve()).toEqual([{ status: "won", cents: 0 }]);
-      expect(await current(f, 1, "initial", gross)).toBe(first);
+      await expect(reserve()).resolves.toEqual([{ status: "won", cents: 0 }]);
+      await expect(current(f, 1, "initial", gross)).resolves.toBe(first);
       await change(f, "dispute", 5000, "lost");
       await current(f, 2, "dispute", [3000, 1950, 50]);
     }));
@@ -365,7 +372,9 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
     inTx(db, async () => {
       const f = await fixture();
       const id = await change(f, "dispute", 10000, "lost");
-      expect(await source(f.A.tenant, f.gift)).toEqual(withheld("withdrawn"));
+      await expect(source(f.A.tenant, f.gift)).resolves.toEqual(
+        withheld("withdrawn"),
+      );
       await change(f, "dispute", 10000, "won", id);
       await current(f, 3, "dispute", gross);
       await replica(
@@ -373,7 +382,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
         "update public.gift_disputes set reinstatement_fact_id=gen_random_uuid() where donation_id=$1",
         [f.donation],
       );
-      expect(await source(f.A.tenant, f.gift)).toEqual(
+      await expect(source(f.A.tenant, f.gift)).resolves.toEqual(
         withheld("inconsistent"),
       );
     }));
@@ -383,17 +392,19 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       const f = await fixture();
       const id = await change(f, "refund", 10000, "succeeded");
       await change(f, "refund", 10000, "succeeded", id);
-      expect(await source(f.A.tenant, f.gift)).toEqual(withheld("withdrawn"));
+      await expect(source(f.A.tenant, f.gift)).resolves.toEqual(
+        withheld("withdrawn"),
+      );
       await change(f, "refund", 10000, "failed", id);
       const restored = await current(f, 3, "refund", gross);
       await change(f, "refund", 10000, "succeeded", id);
-      expect(await current(f, 3, "refund", gross)).toBe(restored);
+      await expect(current(f, 3, "refund", gross)).resolves.toBe(restored);
       await replica(
         db,
         "update private.gift_refunds set reinstates_void_id=gen_random_uuid() where donation_id=$1",
         [f.donation],
       );
-      expect(await source(f.A.tenant, f.gift)).toEqual(
+      await expect(source(f.A.tenant, f.gift)).resolves.toEqual(
         withheld("inconsistent"),
       );
     }));
@@ -473,14 +484,14 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
             )
           ).rows,
         ).toEqual([{ captured: 200, original: 200, balance: 100 }]);
-        expect(await source(A.tenant, f.gift)).toEqual(
+        await expect(source(A.tenant, f.gift)).resolves.toEqual(
           withheld("inconsistent"),
         );
         await change(f, kind, amount, kind === "refund" ? "failed" : "won", id);
         await current(f, version + 1, kind, before);
         await change(f, kind, amount, effect);
         await snapshot(f, version + 2, kind, [50, 50]);
-        expect(await source(A.tenant, f.gift)).toEqual(
+        await expect(source(A.tenant, f.gift)).resolves.toEqual(
           withheld("inconsistent"),
         );
       }),
@@ -541,7 +552,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
           for (const line of [unlabeled, { ...fact.line, label: false }]) {
             await db.query("savepoint bad_label");
             await copyInitial(f, { lines_snapshot: [line] });
-            expect(await source(A.tenant, f.gift)).toEqual(
+            await expect(source(A.tenant, f.gift)).resolves.toEqual(
               withheld("inconsistent"),
             );
             await db.query("rollback to bad_label");
@@ -628,7 +639,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       expect(result).toMatchObject({ ok: false, code: "22023" });
       await change(f, "refund", 10000, "succeeded");
       await copyInitial(f, { facts_version: 3 });
-      expect(await source(f.A.tenant, f.gift)).toEqual(
+      await expect(source(f.A.tenant, f.gift)).resolves.toEqual(
         withheld("inconsistent"),
       );
     }));
@@ -662,7 +673,9 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
         values($1,$2,$3,'usd',1,$4,1000)`,
           [f.A.tenant, id, f.A.entity, f.A.fund],
         );
-        expect(await source(f.A.tenant, id)).toEqual(withheld("out_of_scope"));
+        await expect(source(f.A.tenant, id)).resolves.toEqual(
+          withheld("out_of_scope"),
+        );
 
         if (!outside) {
           continue;
@@ -681,7 +694,9 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
         const r = await voidGift();
         expect(r.rows).toMatchObject([{ r: { status: "applied" } }]);
         expect((await voidGift()).rows).toEqual(r.rows);
-        expect(await source(f.A.tenant, id)).toEqual(withheld("out_of_scope"));
+        await expect(source(f.A.tenant, id)).resolves.toEqual(
+          withheld("out_of_scope"),
+        );
       }
     }));
 
@@ -725,7 +740,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       await db.query("update public.donors set name='Ada Giver' where id=$1", [
         s.donor,
       ]);
-      expect(await source(A.tenant, f.gift)).toEqual(withheld(reason));
+      await expect(source(A.tenant, f.gift)).resolves.toEqual(withheld(reason));
     }),
   );
 
@@ -753,7 +768,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
             batch,
           ],
         );
-        expect(await source(A.tenant, id)).toEqual(
+        await expect(source(A.tenant, id)).resolves.toEqual(
           withheld(batch ? "out_of_scope" : "missing_facts"),
         );
       }
@@ -791,7 +806,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       ]) {
         await db.query("savepoint damage");
         await copyInitial(f, patch);
-        expect(await source(f.A.tenant, f.gift), JSON.stringify(patch)).toEqual(
+        await expect(source(f.A.tenant, f.gift)).resolves.toEqual(
           withheld("inconsistent"),
         );
         await db.query("rollback to damage");
@@ -815,7 +830,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
         donation_id=coalesce($3,donation_id), tenant_id=coalesce($4,tenant_id) where id=$1`,
           [f.stageId, patch.donor_id, patch.donation_id, patch.tenant_id],
         );
-        expect(await source(f.A.tenant, f.gift)).toEqual(
+        await expect(source(f.A.tenant, f.gift)).resolves.toEqual(
           withheld("inconsistent"),
         );
         await db.query("rollback to mismatch");
@@ -826,7 +841,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
         "update public.donations set refund_amount=amount where id=$1",
         [f.donation],
       );
-      expect(await source(f.A.tenant, f.gift)).toEqual(
+      await expect(source(f.A.tenant, f.gift)).resolves.toEqual(
         withheld("inconsistent"),
       );
     }));
@@ -838,7 +853,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
         "update public.parties set do_not_publish=true where id=(select party_id from public.missionaries where id=$1)",
         [f.missionary],
       );
-      expect(await source(f.A.tenant, f.gift)).toEqual(
+      await expect(source(f.A.tenant, f.gift)).resolves.toEqual(
         withheld("pending_reissue"),
       );
       await db.query("savepoint without_task");
@@ -846,7 +861,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
         "delete from private.receipt_reissues where posted_gift_id=$1",
         [f.gift],
       );
-      expect(await source(f.A.tenant, f.gift)).toEqual(
+      await expect(source(f.A.tenant, f.gift)).resolves.toEqual(
         withheld("unsafe_projection"),
       );
       await db.query("rollback to without_task");

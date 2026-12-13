@@ -66,7 +66,7 @@ describe.skipIf(!ADMIN_URL)(
         expect({ code: withdrawn.code, hint: withdrawn.hint }).toEqual(
           NOT_SET_UP,
         );
-        expect(await rows(id.TA!)).toEqual(before);
+        await expect(rows(id.TA!)).resolves.toEqual(before);
       });
     });
 

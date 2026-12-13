@@ -146,14 +146,14 @@ describe("on: the front admits a dashboard on Core's name only, with no lookup",
     expect(rewrite(response)).toBe(`${ADMIN_INTERNAL}/admin/login`);
     const origin = forwarded(response, FRONT_ORIGIN_HEADER);
     expect(origin).toBe(`http://${CORE}`);
-    expect(
-      await verifyFrontStamp(
+    await expect(
+      verifyFrontStamp(
         origin,
         "/admin",
         forwarded(response, FRONT_STAMP_HEADER),
         { key: adminKey },
       ),
-    ).toBe(true);
+    ).resolves.toBe(true);
     expect(state.lookups).toEqual([]);
   });
 

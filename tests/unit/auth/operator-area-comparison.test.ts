@@ -373,15 +373,14 @@ async function compare(mode: (typeof MODES)[number], path: string) {
       ),
     );
 
-    expect(
-      await answerOf(
+    await expect(
+      answerOf(
         bounded.refuseEveOffOperations(
           requestFor(mode.base, path, variant),
           process.env,
         ),
       ),
-      `${mode.name} ${variant.name} Eve ${path}`,
-    ).toBe(
+    ).resolves.toBe(
       await answerOf(
         unbounded.refuseEveOffOperations(
           requestFor(mode.base, path, variant),

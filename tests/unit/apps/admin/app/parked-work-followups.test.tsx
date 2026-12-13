@@ -241,7 +241,7 @@ it.each([
       }),
     );
     const ui = show();
-    expect(await ui.findByText(text)).toBeTruthy();
+    await expect(ui.findByText(text)).resolves.toBeTruthy();
     expect(
       Boolean(ui.queryByRole("button", { name: "Abandon operation" })),
     ).toBe(canAbandon);

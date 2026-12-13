@@ -261,9 +261,9 @@ it("shows the unavailable notice, not a skeleton, when read access ended before 
   getQueryClient().removeQueries({ queryKey: ["profile"] });
 
   rerender(tree(true));
-  expect(
-    await screen.findByText("Your giving page is unavailable in this account."),
-  ).toBeTruthy();
+  await expect(
+    screen.findByText("Your giving page is unavailable in this account."),
+  ).resolves.toBeTruthy();
   expect(
     screen.getByRole("heading", { level: 1, name: "Giving page" }),
   ).toBeTruthy();
@@ -311,7 +311,9 @@ it("shows the skeleton, not the unavailable notice, while the session is still l
   expect(fetchMock).not.toHaveBeenCalled();
 
   rerender(tree(draftTestOwner));
-  expect(await screen.findByRole("textbox", { name: "Phone" })).toBeTruthy();
+  await expect(
+    screen.findByRole("textbox", { name: "Phone" }),
+  ).resolves.toBeTruthy();
   expect(screen.queryByText(unavailableText)).toBeNull();
 });
 

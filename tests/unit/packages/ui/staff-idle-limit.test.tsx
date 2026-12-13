@@ -275,7 +275,7 @@ describe("the staff idle limit on a page", () => {
     await advance(1000);
     const [post] = calls("POST");
     expect(new Headers(post![1].headers).get("x-asym-activity")).toBe("1");
-    expect(await closed()).toBeNull();
+    await expect(closed()).resolves.toBeNull();
     expect(document.activeElement).toBe(before);
     await advance(10 * MINUTE);
     expect(h.reloadDocument).not.toHaveBeenCalled();
@@ -399,7 +399,7 @@ describe("the staff idle limit on a page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Stay signed in" }));
     await advance(1000);
     expect(calls("POST")).toHaveLength(1);
-    expect(await closed()).toBeNull();
+    await expect(closed()).resolves.toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(h.reloadDocument).not.toHaveBeenCalled();
   });
@@ -761,7 +761,7 @@ describe("confirming a staff session", () => {
 
     expect(checking.contains(await initialFocusIn(checking))).toBe(true);
     await act(async () => renewal.resolve(answer(at(120))));
-    expect(await closed()).toBeNull();
+    await expect(closed()).resolves.toBeNull();
     expect(concealed()).toBe(false);
     expect(calls("POST")).toHaveLength(0);
     expect(document.activeElement).toBe(field);
@@ -1069,7 +1069,7 @@ describe("closing the warning", () => {
       await advance(25 * MINUTE);
       screen.getByRole("alertdialog");
       close();
-      expect(await closed()).toBeNull();
+      await expect(closed()).resolves.toBeNull();
       await advance(2 * MINUTE);
       expect(screen.queryByRole("alertdialog")).toBeNull();
       expect(h.reloadDocument).not.toHaveBeenCalled();
@@ -1094,7 +1094,7 @@ describe("closing the warning", () => {
     const posts = calls("POST");
     expect(posts).toHaveLength(1);
     expect(new Headers(posts[0]![1].headers).get("x-asym-activity")).toBe("1");
-    expect(await closed()).toBeNull();
+    await expect(closed()).resolves.toBeNull();
     await advance(10 * MINUTE);
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(h.reloadDocument).not.toHaveBeenCalled();
@@ -1146,7 +1146,7 @@ describe("a re-read of the deadlines that never answers", () => {
     answering = true;
     await advance(10_000);
     expect(calls("GET")).toHaveLength(3);
-    expect(await closed()).toBeNull();
+    await expect(closed()).resolves.toBeNull();
     expect(concealed()).toBe(false);
     expect(calls("POST")).toHaveLength(0);
     expect(h.reloadDocument).not.toHaveBeenCalled();
@@ -1386,7 +1386,7 @@ describe("round 2 of the reporter's notes", () => {
     );
     await advance(25 * MINUTE);
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await closed()).toBeNull();
+    await expect(closed()).resolves.toBeNull();
     cleanup();
     render(
       <StaffIdleLimit
@@ -1483,7 +1483,7 @@ describe("round 2 of the reporter's notes", () => {
     expect(h.reloadDocument).toHaveBeenCalledTimes(1);
     await act(async () => refuse({ ok: false }));
     await advance(0);
-    expect(await closed("Are you still there?")).toBeNull();
+    await expect(closed("Are you still there?")).resolves.toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     endedDialog();
     expect(concealed()).toBe(true);
@@ -1537,7 +1537,7 @@ describe("a session the server has ended", () => {
     });
 
     within(dialog).getByRole("button", { name: "Show page to copy work" });
-    expect(await initialFocusIn(dialog)).toBe(signIn);
+    await expect(initialFocusIn(dialog)).resolves.toBe(signIn);
   }
 
   async function endIt() {
@@ -1761,7 +1761,7 @@ describe("a session the server has ended", () => {
     );
     expect(concealed()).toBe(false);
     expect(concealedInPrint()).toBe(true);
-    expect(await closed()).toBeNull();
+    await expect(closed()).resolves.toBeNull();
     const notice = screen.getByRole("alert");
     expect(notice.textContent).toContain("Your session has ended");
     expect(notice.textContent).toContain(

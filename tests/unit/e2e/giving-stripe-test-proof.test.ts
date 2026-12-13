@@ -612,9 +612,9 @@ describe("AL-2681 L2: the Level 2 proof drives no server it did not build", () =
       server.listen(0, "127.0.0.1", resolve),
     );
     const port = (server.address() as net.AddressInfo).port;
-    expect(await portAnswering(port, ["127.0.0.1"])).toBe(true);
+    await expect(portAnswering(port, ["127.0.0.1"])).resolves.toBe(true);
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    expect(await portAnswering(port, ["127.0.0.1"])).toBe(false);
+    await expect(portAnswering(port, ["127.0.0.1"])).resolves.toBe(false);
   });
 
   it("at Level 2 both servers are built and started by the run and never reused, even when reuse is asked for", async () => {
@@ -658,7 +658,7 @@ describe("AL-2681 L2: the Level 2 proof drives no server it did not build", () =
 describe("AL-2681 L3: the event listener is ready before the browser starts, and a dead listener fails the run", () => {
   it("waits for the listener's ready line before it starts the browser", async () => {
     const h = green();
-    expect(await main([], opted(), h.deps)).toBe(0);
+    await expect(main([], opted(), h.deps)).resolves.toBe(0);
     expect(h.order).toEqual(["listener", "ready", "proof"]);
   });
 
@@ -703,7 +703,7 @@ describe("AL-2681 L3: the event listener is ready before the browser starts, and
     const run = main([], opted(), h.deps);
     await vi.waitFor(() => expect(h.order).toContain("proof"));
     h.interrupt("SIGTERM");
-    expect(await run).toBe(130);
+    await expect(run).resolves.toBe(130);
     expect(h.children.proof?.kill).toHaveBeenCalled();
     expect(h.children.listener?.kill).toHaveBeenCalled();
 
@@ -820,7 +820,7 @@ describe("AL-2681 L3 and M5: a green proof means Core recorded every payment, on
       intents: { acct_1ProofA1: [succeeded()] },
     });
 
-    expect(await main([], opted(), h.deps)).toBe(1);
+    await expect(main([], opted(), h.deps)).resolves.toBe(1);
 
     const comparison = JSON.parse(
       readFileSync(path.join(h.runDir(), "readback-comparison.json"), "utf-8"),
@@ -880,7 +880,7 @@ describe("AL-2681 M2: a green proof says which cases ran", () => {
       report: report({ C31: [] }),
     });
 
-    expect(await main([], opted(), h.deps)).toBe(1);
+    await expect(main([], opted(), h.deps)).resolves.toBe(1);
     const cases = h.manifest().cases ?? [];
     expect(cases.map((entry) => entry.case)).toEqual([...LEVEL_2_CASES]);
     expect(cases.find((entry) => entry.case === "C31")).toMatchObject({
@@ -916,7 +916,7 @@ describe("AL-2681 M2: a green proof says which cases ran", () => {
 describe("AL-2681 M3: nothing in the evidence folder is unredacted, and git ignores the folder", () => {
   it("every file the run leaves passed the one redactor on whole lines: Playwright's report and secrets split across chunks included", async () => {
     const h = green();
-    expect(await main([], opted(), h.deps)).toBe(0);
+    await expect(main([], opted(), h.deps)).resolves.toBe(0);
     const files = evidenceFiles(h.runDir());
     expect(files.map((file) => path.basename(file)).sort()).toEqual(
       expect.arrayContaining([
@@ -955,7 +955,7 @@ describe("AL-2681 M3: nothing in the evidence folder is unredacted, and git igno
 describe("AL-2681 M4: a stopped run leaves nothing behind", () => {
   it("after a passing run the runner stops what the run started, confirms the ports are free, and records it", async () => {
     const h = green();
-    expect(await main([], opted(), h.deps)).toBe(0);
+    await expect(main([], opted(), h.deps)).resolves.toBe(0);
     expect(h.sweep.stopAll).toHaveBeenCalled();
     expect(h.manifest().teardown).toEqual({
       portsAnswering: [],
@@ -970,9 +970,9 @@ describe("AL-2681 M4: a stopped run leaves nothing behind", () => {
     const ports = async (port: number) =>
       ++calls > 2 && port === GUEST_GIVING_PORTS.admin;
 
-    expect(await main([], opted(), { ...h.deps, portAnswering: ports })).toBe(
-      1,
-    );
+    await expect(
+      main([], opted(), { ...h.deps, portAnswering: ports }),
+    ).resolves.toBe(1);
     expect(h.manifest().teardown?.portsAnswering).toEqual([
       GUEST_GIVING_PORTS.admin,
     ]);
@@ -988,7 +988,7 @@ describe("AL-2681 M4: a stopped run leaves nothing behind", () => {
     const run = main([], opted(), signalled.deps);
     await vi.waitFor(() => expect(signalled.order).toContain("proof"));
     signalled.interrupt("SIGINT");
-    expect(await run).toBe(130);
+    await expect(run).resolves.toBe(130);
     expect(signalled.sweep.stopAll).toHaveBeenCalled();
     const lost = harness("ready", "hang");
     const lostRun = main([], opted(), lost.deps);
@@ -1060,14 +1060,16 @@ describe("AL-2681 M4: a stopped run leaves nothing behind", () => {
       try {
         await vi.waitFor(
           async () =>
-            expect(await portAnswering(port, ["127.0.0.1"])).toBe(true),
+            await expect(portAnswering(port, ["127.0.0.1"])).resolves.toBe(
+              true,
+            ),
           { timeout: 60_000, interval: 250 },
         );
         await new Promise((resolve) => setTimeout(resolve, 1_500));
         await proof.stop(30_000);
         const alive = await sweep.stopAll(5_000);
         expect(alive).toEqual([]);
-        expect(await portAnswering(port, ["127.0.0.1"])).toBe(false);
+        await expect(portAnswering(port, ["127.0.0.1"])).resolves.toBe(false);
       } finally {
         await sweep.stopAll(1_000);
         rmSync(dir, { recursive: true, force: true });
@@ -1089,7 +1091,7 @@ describe("AL-2681 L2: the servers the run builds get what a production build nee
 
   it("the run's Payload secret is redacted from everything the run writes", async () => {
     const h = green();
-    expect(await main([], opted(), h.deps)).toBe(0);
+    await expect(main([], opted(), h.deps)).resolves.toBe(0);
     const log = readFileSync(path.join(h.runDir(), "playwright.log"), "utf-8");
     expect(log).toContain("payload secret [redacted]");
     expect(log).not.toMatch(/payload secret [0-9a-f]{64}/);
@@ -1179,8 +1181,8 @@ describe("AL-2681 L4 and M6: the runner's smaller things", () => {
     ).rejects.toThrow(/PAYLOAD_DATABASE_URI names another database/);
     expect(h.spawn).not.toHaveBeenCalled();
     const same = green();
-    expect(
-      await main(
+    await expect(
+      main(
         [],
         opted({
           PAYLOAD_DATABASE_URI:
@@ -1188,7 +1190,7 @@ describe("AL-2681 L4 and M6: the runner's smaller things", () => {
         }),
         same.deps,
       ),
-    ).toBe(0);
+    ).resolves.toBe(0);
   });
 
   it("M6: a missing Stripe CLI is reported as missing from PATH, not as a login problem", () => {
@@ -1271,9 +1273,9 @@ describe("AL-2681 first real runs N5: an account Stripe cannot read yet is waite
         ? notYet()
         : usual(url, init),
     );
-    expect(await main([], opted(), { ...h.deps, accountWaitMs: 5_000 })).toBe(
-      0,
-    );
+    await expect(
+      main([], opted(), { ...h.deps, accountWaitMs: 5_000 }),
+    ).resolves.toBe(0);
   });
 
   it("past its deadline the run fails naming the account and Stripe's code", async () => {
@@ -1612,9 +1614,9 @@ describe("PR 3028 review, notes 1, 3 and 4: what the proof echoes is checked fir
           status: 404,
         }),
     );
-    expect(await failure(stripeGetter(fetch, TEST_SECRET)("/v1/account"))).toBe(
-      "Stripe answered 404 (resource_missing) for /v1/account",
-    );
+    await expect(
+      failure(stripeGetter(fetch, TEST_SECRET)("/v1/account")),
+    ).resolves.toBe("Stripe answered 404 (resource_missing) for /v1/account");
   });
 
   it("a PaymentIntent's id is named only when it has the shape of Stripe's ids, and a page that names another id stops the read (note 1)", async () => {

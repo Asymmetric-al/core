@@ -42,7 +42,7 @@ describe.each([
     mocks.getAuthContext.mockRejectedValueOnce(new SessionUnavailableError());
     const response = await handle(new NextRequest("http://localhost"));
     expect(response.status).toBe(503);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       code: "SESSION_UNAVAILABLE",
     });
     expect(response.headers.get("cache-control")).toContain("no-store");

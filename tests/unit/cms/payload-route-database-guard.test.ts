@@ -104,7 +104,7 @@ describe("Payload's REST route refuses a database configuration a protected depl
       );
 
       expect(response.status).toBe(500);
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         message: "There was an error initializing Payload",
       });
 

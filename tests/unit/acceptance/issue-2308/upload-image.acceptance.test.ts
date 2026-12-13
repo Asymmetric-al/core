@@ -145,7 +145,7 @@ async function rejected(req: Request, status: number) {
   const response = await post(req);
   expect(response.status).toBe(status);
   expect(response.headers.get("content-type")).toContain("application/json");
-  expect(await response.json()).toEqual({ error: expect.any(String) });
+  await expect(response.json()).resolves.toEqual({ error: expect.any(String) });
   expect(h.upload).not.toHaveBeenCalled();
   expect(h.uploadToSignedUrl).not.toHaveBeenCalled();
 }
@@ -261,7 +261,7 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
     await stored(req);
     expect(h.auth).toHaveBeenCalledWith(req);
     const uploaded = h.uploadToSignedUrl.mock.calls[0]![2];
-    expect(await new Response(uploaded).arrayBuffer()).toEqual(
+    await expect(new Response(uploaded).arrayBuffer()).resolves.toEqual(
       await file.arrayBuffer(),
     );
   });
@@ -326,7 +326,7 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
     );
 
     expect(refused.status).toBe(413);
-    expect(await refused.json()).toEqual({
+    await expect(refused.json()).resolves.toEqual({
       error: "Image file must be 4 MB or smaller.",
     });
   });
@@ -353,7 +353,9 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
     });
     const response = await post(request());
     expect(response.status).toBe(502);
-    expect(await response.json()).toEqual({ error: "Image upload failed." });
+    await expect(response.json()).resolves.toEqual({
+      error: "Image upload failed.",
+    });
     expect(h.uploadToSignedUrl).toHaveBeenCalledTimes(1);
   });
   it.each(["url", "key"])(
@@ -437,7 +439,7 @@ describe("#2308 body-cap acceptance (A)", () => {
     const { req, observed } = await observedBody(String(BODY_CAP + 1));
     const response = await post(req);
     expect(response.status).toBe(413);
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       error: "Image file must be 4 MB or smaller.",
     });
     expect(observed.reads).toBe(0);

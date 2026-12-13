@@ -257,7 +257,7 @@ describe.skipIf(!ADMIN_URL)(
           ?.deletion_started_at;
 
       storage.answer("transport_failure");
-      expect(await runArtifacts([artifact], storage)).toMatchObject({
+      await expect(runArtifacts([artifact], storage)).resolves.toMatchObject({
         claimed: 1,
         expired: 0,
         released: 0,
@@ -266,50 +266,68 @@ describe.skipIf(!ADMIN_URL)(
       });
       expect(storage.dispatched).toEqual([key]);
       expect(storage.present.has(key)).toBe(true);
-      expect(await rowOf(db, "eve_replay_artifacts", artifact)).toMatchObject({
+      await expect(
+        rowOf(db, "eve_replay_artifacts", artifact),
+      ).resolves.toMatchObject({
         status: "delete_pending",
       });
-      expect(await startOf()).not.toBeNull();
-      expect(await legalHold("artifact", artifact)).toMatchObject(refused);
-      expect(await legalHold("category", category)).toMatchObject(refused);
+      await expect(startOf()).resolves.not.toBeNull();
+      await expect(legalHold("artifact", artifact)).resolves.toMatchObject(
+        refused,
+      );
+      await expect(legalHold("category", category)).resolves.toMatchObject(
+        refused,
+      );
 
       storage.completeOutstanding();
       expect(storage.present.has(key)).toBe(false);
-      expect(await legalHold("artifact", artifact)).toMatchObject(refused);
+      await expect(legalHold("artifact", artifact)).resolves.toMatchObject(
+        refused,
+      );
 
       await db.query(
         "UPDATE public.eve_replay_artifacts SET deletion_started_at = deletion_started_at - interval '20 minutes' WHERE id = $1",
         [artifact],
       );
-      expect(await legalHold("artifact", artifact)).toMatchObject(refused);
-      expect(await legalHold("category", category)).toMatchObject(refused);
-      expect(await startOf()).not.toBeNull();
+      await expect(legalHold("artifact", artifact)).resolves.toMatchObject(
+        refused,
+      );
+      await expect(legalHold("category", category)).resolves.toMatchObject(
+        refused,
+      );
+      await expect(startOf()).resolves.not.toBeNull();
 
       storage.answer("refused");
-      expect(await runArtifacts([artifact], storage)).toMatchObject({
+      await expect(runArtifacts([artifact], storage)).resolves.toMatchObject({
         claimed: 1,
         released: 0,
         failed: 1,
         remaining: true,
       });
-      expect(await startOf()).not.toBeNull();
-      expect(await legalHold("artifact", artifact)).toMatchObject(refused);
+      await expect(startOf()).resolves.not.toBeNull();
+      await expect(legalHold("artifact", artifact)).resolves.toMatchObject(
+        refused,
+      );
       await db.query(
         "UPDATE public.eve_replay_artifacts SET deletion_started_at = deletion_started_at - interval '20 minutes' WHERE id = $1",
         [artifact],
       );
-      expect(await legalHold("artifact", artifact)).toMatchObject(refused);
-      expect(await activeHolds(store.tenant)).toBe(0);
+      await expect(legalHold("artifact", artifact)).resolves.toMatchObject(
+        refused,
+      );
+      await expect(activeHolds(store.tenant)).resolves.toBe(0);
 
       storage.answer("removed");
-      expect(await runArtifacts([artifact], storage)).toMatchObject({
+      await expect(runArtifacts([artifact], storage)).resolves.toMatchObject({
         claimed: 1,
         expired: 1,
         released: 0,
         failed: 0,
       });
       expect(storage.dispatched).toEqual([key, key, key]);
-      expect(await rowOf(db, "eve_replay_artifacts", artifact)).toMatchObject({
+      await expect(
+        rowOf(db, "eve_replay_artifacts", artifact),
+      ).resolves.toMatchObject({
         status: "expired",
         deletion_started_at: null,
       });
@@ -322,13 +340,15 @@ describe.skipIf(!ADMIN_URL)(
       storage.present.add(key);
       storage.answer("refused");
 
-      expect(await runArtifacts([artifact], storage)).toMatchObject({
+      await expect(runArtifacts([artifact], storage)).resolves.toMatchObject({
         claimed: 1,
         released: 1,
         failed: 1,
       });
       expect(storage.present.has(key)).toBe(true);
-      expect(await rowOf(db, "eve_replay_artifacts", artifact)).toMatchObject({
+      await expect(
+        rowOf(db, "eve_replay_artifacts", artifact),
+      ).resolves.toMatchObject({
         status: "delete_pending",
         deletion_started_at: null,
       });
@@ -350,9 +370,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         try {
-          expect(await tenantOf(summary)).toBe(a.tenant);
+          await expect(tenantOf(summary)).resolves.toBe(a.tenant);
           expect((await newInitiator(summary, b.profile)).error).toBeNull();
-          expect(await tenantOf(summary)).toBe(a.tenant);
+          await expect(tenantOf(summary)).resolves.toBe(a.tenant);
 
           const expired = await service(
             "SELECT public.expire_eve_run_summary($1) AS res",
@@ -364,7 +384,9 @@ describe.skipIf(!ADMIN_URL)(
             tenant_id: a.tenant,
             expired: false,
           });
-          expect(await rowOf(db, "eve_run_summaries", summary)).toBeDefined();
+          await expect(
+            rowOf(db, "eve_run_summaries", summary),
+          ).resolves.toBeDefined();
         } finally {
           await db.query(
             "DELETE FROM public.eve_retention_holds WHERE id = $1",
@@ -397,10 +419,10 @@ describe.skipIf(!ADMIN_URL)(
     it("with no hold, as before: a new initiator of B moves a summary to B, and clearing the initiator keeps its organization", async () => {
       const moved = await summaryOf(a.profile);
       expect((await newInitiator(moved, b.profile)).error).toBeNull();
-      expect(await tenantOf(moved)).toBe(b.tenant);
+      await expect(tenantOf(moved)).resolves.toBe(b.tenant);
       const cleared = await summaryOf(a.profile);
       expect((await newInitiator(cleared, null)).error).toBeNull();
-      expect(await tenantOf(cleared)).toBe(a.tenant);
+      await expect(tenantOf(cleared)).resolves.toBe(a.tenant);
     });
 
     it("a release clears only the start its own claim wrote: a repeated release after another worker's claim changes nothing, a release with no start releases nothing, and B cannot release A's artifact", async () => {
@@ -434,22 +456,24 @@ describe.skipIf(!ADMIN_URL)(
         deletion_started_at: expect.any(String),
       });
       const firstStart = String(first.deletion_started_at);
-      expect(await startIs(firstStart)).toBe(true);
-      expect(await release(firstStart)).toMatchObject({ released: true });
-      expect(await startIs(null)).toBe(true);
+      await expect(startIs(firstStart)).resolves.toBe(true);
+      await expect(release(firstStart)).resolves.toMatchObject({
+        released: true,
+      });
+      await expect(startIs(null)).resolves.toBe(true);
 
       const second = await claim(artifact);
       expect(second).toMatchObject({ claimed: true });
       const secondStart = String(second.deletion_started_at);
       expect(secondStart).not.toBe(firstStart);
 
-      expect(await release(firstStart)).toMatchObject({
+      await expect(release(firstStart)).resolves.toMatchObject({
         tenant_id: a.tenant,
         released: false,
       });
-      expect(await startIs(secondStart)).toBe(true);
-      expect(await release()).toMatchObject({ released: false });
-      expect(await startIs(secondStart)).toBe(true);
+      await expect(startIs(secondStart)).resolves.toBe(true);
+      await expect(release()).resolves.toMatchObject({ released: false });
+      await expect(startIs(secondStart)).resolves.toBe(true);
 
       const foreign = await service(
         "SELECT tenant_guard.release_eve_replay_artifact_deletion($1, $2, $3::timestamptz) AS res",
@@ -463,10 +487,14 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(foreign.error?.code).toBe("42501");
       expect(foreign.error?.message).toBe(missing.error?.message);
-      expect(await startIs(secondStart)).toBe(true);
+      await expect(startIs(secondStart)).resolves.toBe(true);
 
-      expect(await release(secondStart)).toMatchObject({ released: true });
-      expect(await rowOf(db, "eve_replay_artifacts", artifact)).toMatchObject({
+      await expect(release(secondStart)).resolves.toMatchObject({
+        released: true,
+      });
+      await expect(
+        rowOf(db, "eve_replay_artifacts", artifact),
+      ).resolves.toMatchObject({
         status: "delete_pending",
         deletion_started_at: null,
       });
@@ -485,11 +513,11 @@ describe.skipIf(!ADMIN_URL)(
       };
 
       const kept = await replayArtifact(db, a);
-      expect(await claim(kept)).toMatchObject({ claimed: true });
+      await expect(claim(kept)).resolves.toMatchObject({ claimed: true });
       const held = await hold(db, a, "artifact", kept);
       const notPending = await replayArtifact(db, a);
       const other = await replayArtifact(db, a);
-      expect(await claim(other)).toMatchObject({ claimed: true });
+      await expect(claim(other)).resolves.toMatchObject({ claimed: true });
 
       const category = String(
         (await rowOf(db, "eve_replay_artifacts", other))?.category,
@@ -498,21 +526,23 @@ describe.skipIf(!ADMIN_URL)(
       const heldInB = await hold(db, b, "category", category);
 
       try {
-        expect(await finalize(kept)).toEqual({
+        await expect(finalize(kept)).resolves.toEqual({
           tenant_id: a.tenant,
           artifact_id: kept,
           expired: false,
           held: true,
         });
-        expect(await rowOf(db, "eve_replay_artifacts", kept)).toMatchObject({
+        await expect(
+          rowOf(db, "eve_replay_artifacts", kept),
+        ).resolves.toMatchObject({
           status: "delete_pending",
         });
-        expect(await finalize(notPending)).toEqual({
+        await expect(finalize(notPending)).resolves.toEqual({
           tenant_id: a.tenant,
           artifact_id: notPending,
           expired: false,
         });
-        expect(await finalize(other)).toEqual({
+        await expect(finalize(other)).resolves.toEqual({
           tenant_id: a.tenant,
           artifact_id: other,
           expired: true,

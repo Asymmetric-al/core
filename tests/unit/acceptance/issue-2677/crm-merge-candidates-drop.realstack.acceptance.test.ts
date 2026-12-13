@@ -126,7 +126,7 @@ describe.skipIf(!ADMIN_URL)("crm_merge_candidates is retired", () => {
       await db.query(drop);
     }
 
-    expect(await attempt()).toEqual({ code: null, message: "" });
+    await expect(attempt()).resolves.toEqual({ code: null, message: "" });
     expect(notices).toContain("crm_merge_candidates: dropping 3 row(s)");
 
     const { rows } = await db.query(
@@ -183,6 +183,6 @@ describe.skipIf(!ADMIN_URL)("crm_merge_candidates is retired", () => {
          return (select count(*)::integer from public.crm_merge_candidates_archive);
        end $f$`,
     );
-    expect(await attempt()).toEqual({ code: null, message: "" });
+    await expect(attempt()).resolves.toEqual({ code: null, message: "" });
   });
 });

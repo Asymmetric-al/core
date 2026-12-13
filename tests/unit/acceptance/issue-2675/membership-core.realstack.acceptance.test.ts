@@ -176,25 +176,25 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
           }
         };
 
-        expect(
-          await attempt(
+        await expect(
+          attempt(
             "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin, is_active, revoked_at) values ($1, $2, 'staff', 'hr', true, false, now())",
             [id.UDEV, id.TB],
           ),
-        ).toEqual({
+        ).resolves.toEqual({
           code: "23514",
           constraint: "authz_memberships_tenant_admin_live_chk",
         });
-        expect(
-          await attempt(
+        await expect(
+          attempt(
             "update authz.memberships set is_active = false, revoked_at = now() where id = $1",
             [id.mAdm],
           ),
-        ).toEqual({
+        ).resolves.toEqual({
           code: "23514",
           constraint: "authz_memberships_tenant_admin_live_chk",
         });
-        expect(await membership("mAdm")).toMatchObject({
+        await expect(membership("mAdm")).resolves.toMatchObject({
           is_active: true,
           is_tenant_admin: true,
         });
@@ -232,7 +232,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
           "update authz.memberships set is_active = false where id = $1",
           [id.mAdm],
         );
-        expect(await membership("mAdm")).toMatchObject({
+        await expect(membership("mAdm")).resolves.toMatchObject({
           is_active: false,
           is_tenant_admin: false,
         });
@@ -247,7 +247,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
         );
 
         expect(keyOf(regrant.id)).toBe("mAdm");
-        expect(await membership("mAdm")).toMatchObject({
+        await expect(membership("mAdm")).resolves.toMatchObject({
           is_active: true,
           revoked_at: null,
           is_tenant_admin: false,
@@ -267,7 +267,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
            do update set is_active = true, is_tenant_admin = excluded.is_tenant_admin, granted_by = excluded.granted_by`,
           [id.UADM, id.TA, id.UDEV],
         );
-        expect(await membership("mAdm")).toMatchObject({
+        await expect(membership("mAdm")).resolves.toMatchObject({
           is_active: true,
           revoked_at: null,
           is_tenant_admin: true,
@@ -1097,7 +1097,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
           ["plain", "TA", "donor", true],
         ]);
         await db.query(STEP);
-        expect(await membershipsOf()).toEqual(once);
+        await expect(membershipsOf()).resolves.toEqual(once);
       }));
   });
 
@@ -1117,26 +1117,24 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
           `insert into auth.users (id, raw_app_meta_data) values ($1, '{}'::jsonb), ($2, jsonb_build_object('tenant_id', $3::text))`,
           [plain, invited, id.TB],
         );
-        expect(
-          await rows(
+        await expect(
+          rows(
             "select user_id, tenant_id, role from public.profiles where user_id = any($1::uuid[]) order by user_id = $2 desc",
             [[plain, invited], plain],
           ),
-        ).toEqual([
+        ).resolves.toEqual([
           { user_id: plain, tenant_id: null, role: "donor" },
           { user_id: invited, tenant_id: null, role: "donor" },
         ]);
-        expect(
-          await rows(
+        await expect(
+          rows(
             "select id from authz.memberships where user_id = any($1::uuid[])",
             [[plain, invited]],
           ),
-        ).toEqual([]);
-        expect(
-          await one("select * from authz.memberships where id = $1", [
-            id.mDonB,
-          ]),
-        ).toEqual(existing);
+        ).resolves.toEqual([]);
+        await expect(
+          one("select * from authz.memberships where id = $1", [id.mDonB]),
+        ).resolves.toEqual(existing);
       }));
   });
 

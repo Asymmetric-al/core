@@ -175,7 +175,7 @@ it.each<{
       response.resolve(
         json({ task: { ...tasks[0], status, sort_key: sortKey } }),
       );
-      expect(await saved).toBe(true);
+      await expect(saved).resolves.toBe(true);
     });
     expect(
       result.current.tasks
@@ -208,7 +208,7 @@ it.each(["denied", "network"] as const)(
         response.reject(new Error("Network unavailable"));
       }
 
-      expect(await saved).toBe(false);
+      await expect(saved).resolves.toBe(false);
     });
     expect(result.current.tasks).toEqual(tasks);
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -220,7 +220,9 @@ it.each(["denied", "network"] as const)(
 it("does not submit a missing task", async () => {
   const { result } = await loadedTasks();
   await act(async () => {
-    expect(await result.current.moveTask("missing", "waiting", 0)).toBe(false);
+    await expect(
+      result.current.moveTask("missing", "waiting", 0),
+    ).resolves.toBe(false);
   });
   expect(fetchMock).not.toHaveBeenCalled();
   expect(result.current.tasks).toEqual(tasks);
@@ -258,8 +260,8 @@ it("persists a filtered move after the last shown sibling in the full column", a
     json({ task: { ...rows[0], sort_key: 400 } }),
   );
   await act(async () => {
-    expect(
-      await result.current.moveTask(
+    await expect(
+      result.current.moveTask(
         "a",
         "not_started",
         getFullTaskMoveIndex(
@@ -270,7 +272,7 @@ it("persists a filtered move after the last shown sibling in the full column", a
           1,
         ),
       ),
-    ).toBe(true);
+    ).resolves.toBe(true);
   });
   expect(fetchMock).toHaveBeenCalledWith("/api/missionary/tasks/a", {
     method: "PATCH",
@@ -452,9 +454,9 @@ it.each(
       }),
     );
     await act(async () => {
-      expect(await result.current.moveTask("a", scenario.status, index)).toBe(
-        true,
-      );
+      await expect(
+        result.current.moveTask("a", scenario.status, index),
+      ).resolves.toBe(true);
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith("/api/missionary/tasks/a", {

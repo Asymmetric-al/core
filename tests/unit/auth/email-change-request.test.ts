@@ -283,7 +283,7 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
     h.after.length = 0;
     const own = await change(CURRENT.toUpperCase());
     expect(own.status).toBe(200);
-    expect(await own.text()).toBe(accepted);
+    await expect(own.text()).resolves.toBe(accepted);
     expect(h.check).toHaveBeenCalledTimes(2);
     await runAfter();
     expect(h.take).not.toHaveBeenCalled();
@@ -347,7 +347,7 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
     h.send.mockClear();
     const moved = await change();
     expect(moved.status).toBe(200);
-    expect(await moved.text()).toBe(accepted);
+    await expect(moved.text()).resolves.toBe(accepted);
     await runAfter();
     expect(h.issue).toHaveBeenCalledTimes(2);
     expect(h.send).not.toHaveBeenCalled();
@@ -405,7 +405,7 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
       h.check.mockResolvedValue(refusal);
       const response = await change();
       expect(response.status, refusal.code).toBe(refusal.status);
-      expect(await response.json(), refusal.code).toEqual({
+      await expect(response.json()).resolves.toEqual({
         ok: false,
         code: refusal.code,
         error: refusal.error,
@@ -420,7 +420,7 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
     const second = await change("someone-else@example.test");
     expect(first.status).toBe(200);
     expect(second.status).toBe(200);
-    expect(await first.text()).toBe(await second.text());
+    await expect(first.text()).resolves.toBe(await second.text());
     expect(h.issue).not.toHaveBeenCalled();
     expect(h.take).not.toHaveBeenCalled();
     expect(h.after).toHaveLength(2);
@@ -626,7 +626,7 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
       );
 
       expect(response.status, surface).toBe(403);
-      expect(await response.json(), surface).toEqual({
+      await expect(response.json()).resolves.toEqual({
         error: `Forbidden: requires a ${role} membership`,
       });
       expect(response.headers.get("cache-control")).toContain("no-store");

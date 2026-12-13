@@ -205,7 +205,7 @@ describe("#2303 criterion 5: freezing changes no output", () => {
     );
 
     for (const s of H.SUBJECTS) {
-      expect(await H.resolveFor(s), s).toEqual(H.expected(s));
+      await expect(H.resolveFor(s)).resolves.toEqual(H.expected(s));
     }
 
     const { capabilityRegistryRows } = await H.load("rows");

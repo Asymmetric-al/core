@@ -388,7 +388,7 @@ describe("CRM records workspace", () => {
       }),
     );
     renderWorkspace();
-    expect(await screen.findByText("$2,410.00")).toBeTruthy();
+    await expect(screen.findByText("$2,410.00")).resolves.toBeTruthy();
     expect(screen.queryByText("$241,000.00")).toBeNull();
   });
 
@@ -458,9 +458,9 @@ describe("CRM records workspace", () => {
     renderWorkspace();
     // The row primary's name is the record name alone, with no repeated
     // organization subline.
-    expect(
-      await screen.findByRole("button", { name: "Record person 01 Bank" }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("button", { name: "Record person 01 Bank" }),
+    ).resolves.toBeTruthy();
   });
 
   it("replaces the generic load failure with a cause-neutral next step", async () => {
@@ -1123,9 +1123,9 @@ describe("CRM records workspace", () => {
         ],
         initialSorting: [{ id: "displayName", desc: false }],
       });
-      expect(
-        await screen.findByRole("region", { name: /^Active/ }),
-      ).toBeTruthy();
+      await expect(
+        screen.findByRole("region", { name: /^Active/ }),
+      ).resolves.toBeTruthy();
     });
 
     it("writes list changes to the address and keeps the open donor", async () => {
@@ -1205,9 +1205,9 @@ describe("CRM records workspace", () => {
       expect(state.onSortingChange).toHaveBeenLastCalledWith([
         { id: "lastGiftAt", desc: false },
       ]);
-      expect(
-        await screen.findByRole("region", { name: /^Active/ }),
-      ).toBeTruthy();
+      await expect(
+        screen.findByRole("region", { name: /^Active/ }),
+      ).resolves.toBeTruthy();
     });
   });
 
@@ -1258,9 +1258,9 @@ describe("CRM records workspace", () => {
       detail.hook.mockReturnValue(failedDetail(500));
       renderWorkspace();
 
-      expect(
-        await screen.findByRole("dialog", { name: "Donor details" }),
-      ).toBeTruthy();
+      await expect(
+        screen.findByRole("dialog", { name: "Donor details" }),
+      ).resolves.toBeTruthy();
       expect(screen.queryByText("Couldn't open that record")).toBeNull();
     });
   });
@@ -1414,7 +1414,7 @@ describe("CRM records workspace", () => {
   it("shows an honest empty state", async () => {
     grid.hook.mockReturnValue(gridState({ rows: [] }));
     renderWorkspace();
-    expect(await screen.findByText("No CRM records")).toBeTruthy();
+    await expect(screen.findByText("No CRM records")).resolves.toBeTruthy();
   });
 
   it("reserves No owner on the board for records without an assignment", async () => {
@@ -1599,8 +1599,8 @@ describe("CRM records workspace", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Show CRM kanban view" }),
     );
-    expect(
-      await screen.findByRole("region", { name: "Active, 2 loaded records" }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("region", { name: "Active, 2 loaded records" }),
+    ).resolves.toBeTruthy();
   });
 });

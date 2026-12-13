@@ -211,7 +211,7 @@ describe.skipIf(!ready)(
         .sort((a, b) => a - b);
 
       expect(counts).toEqual(Array.from({ length: 12 }, (_, i) => i + 1));
-      expect(await stored(request.id)).toMatchObject({
+      await expect(stored(request.id)).resolves.toMatchObject({
         status: "failed",
         dispatch_attempts: 12,
       });
@@ -264,7 +264,7 @@ describe.skipIf(!ready)(
 
       expect(data).toBeNull();
       expect(error?.code).toBe("42501");
-      expect(await stored(request.id)).toMatchObject({
+      await expect(stored(request.id)).resolves.toMatchObject({
         status: "pending",
         dispatch_attempts: 0,
         event_ids: [],
@@ -301,7 +301,7 @@ describe.skipIf(!ready)(
       });
       expect(shortCall.error?.code).toBe("PGRST202");
       expect(model.rpc(COMMAND, short).error?.code).toBe("PGRST202");
-      expect(await stored(request.id)).toMatchObject({
+      await expect(stored(request.id)).resolves.toMatchObject({
         status: "pending",
         dispatch_attempts: 0,
         event_ids: [],

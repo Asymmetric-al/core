@@ -226,7 +226,7 @@ describe("round13 local dashboard HTTP fixture", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(await response.text()).toBe("");
+    await expect(response.text()).resolves.toBe("");
     expect(response.headers.get("content-range")).toBe("0-47/48");
     expect(response.headers.get("range-unit")).toBe("items");
     expect(response.headers.get("preference-applied")).toBe("count=exact");
@@ -249,7 +249,7 @@ describe("round13 local dashboard HTTP fixture", () => {
     running.push(fixture);
     const gifts = await fixtureRequest(fixture, giftPath(36, 2));
     expect(gifts.headers.get("content-range")).toBe("36-37/*");
-    expect(await gifts.json()).toEqual([
+    await expect(gifts.json()).resolves.toEqual([
       {
         id: CORRECTED_GIFT_ID,
         amount: 10000,
@@ -270,7 +270,7 @@ describe("round13 local dashboard HTTP fixture", () => {
       },
     ]);
     const corrections = await fixtureRequest(fixture, correctionPath());
-    expect(await corrections.json()).toEqual([
+    await expect(corrections.json()).resolves.toEqual([
       {
         id: "20000000-0000-4000-8000-000000000001",
         donation_id: CORRECTED_GIFT_ID,
@@ -282,13 +282,13 @@ describe("round13 local dashboard HTTP fixture", () => {
     const terminal = await fixtureRequest(fixture, correctionPath(1));
     expect(terminal.status).toBe(200);
     expect(terminal.headers.get("content-range")).toBe("*/*");
-    expect(await terminal.json()).toEqual([]);
-    expect(
-      await (await fixtureRequest(fixture, giftPath(1000))).json(),
-    ).toEqual([]);
-    expect(
-      await (await fixtureRequest(fixture, giftPath(39, 1))).json(),
-    ).toMatchObject([{ amount: 5000, refund_amount: 5000 }]);
+    await expect(terminal.json()).resolves.toEqual([]);
+    await expect(
+      (await fixtureRequest(fixture, giftPath(1000))).json(),
+    ).resolves.toEqual([]);
+    await expect(
+      (await fixtureRequest(fixture, giftPath(39, 1))).json(),
+    ).resolves.toMatchObject([{ amount: 5000, refund_amount: 5000 }]);
   });
 
   it("returns unsettled candidates so applied corrections can determine membership", async () => {
@@ -307,7 +307,7 @@ describe("round13 local dashboard HTTP fixture", () => {
     );
 
     expect(corrections.status).toBe(200);
-    expect(await corrections.json()).toEqual([]);
+    await expect(corrections.json()).resolves.toEqual([]);
   });
 
   it.each<[string, () => string, number]>([
@@ -371,7 +371,9 @@ describe("round13 local dashboard HTTP fixture", () => {
     running.push(fixture);
     const response = await fixtureRequest(fixture, path());
     expect(response.status).toBe(expectedStatus);
-    expect(await response.json()).toMatchObject({ code: "CORE_QA_FIXTURE" });
+    await expect(response.json()).resolves.toMatchObject({
+      code: "CORE_QA_FIXTURE",
+    });
   });
 
   it.each(["POST", "PUT", "PATCH", "DELETE", "OPTIONS"])(
@@ -382,9 +384,9 @@ describe("round13 local dashboard HTTP fixture", () => {
       const response = await fixtureRequest(fixture, giftPath(), { method });
       expect(response.status).toBe(405);
       expect(response.headers.get("allow")).toBe("GET, HEAD");
-      expect(
-        await (await fixtureRequest(fixture, giftPath(36, 1))).json(),
-      ).toMatchObject([{ amount: 10000, refund_amount: 1000 }]);
+      await expect(
+        (await fixtureRequest(fixture, giftPath(36, 1))).json(),
+      ).resolves.toMatchObject([{ amount: 10000, refund_amount: 1000 }]);
     },
   );
 
@@ -514,7 +516,9 @@ describe("round13 local dashboard HTTP fixture", () => {
     });
 
     expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({ code: "CORE_QA_FIXTURE" });
+    await expect(response.json()).resolves.toMatchObject({
+      code: "CORE_QA_FIXTURE",
+    });
   });
 
   it("fails the whole read when the explicitly selected correction outage returns HTTP 503", async () => {

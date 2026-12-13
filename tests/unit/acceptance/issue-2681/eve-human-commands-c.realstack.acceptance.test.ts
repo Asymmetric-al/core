@@ -579,7 +579,7 @@ describe.skipIf(!ADMIN_URL)(
             launchId: expect.any(String),
             stateVersion: target.stateVersion + 1,
           });
-          expect(await governance()).toMatchObject({
+          await expect(governance()).resolves.toMatchObject({
             release_enabled: true,
             emergency_off: false,
           });
@@ -637,7 +637,7 @@ describe.skipIf(!ADMIN_URL)(
             });
           }
 
-          expect(await launchState(B)).toEqual(beforeB);
+          await expect(launchState(B)).resolves.toEqual(beforeB);
         }));
 
       it("D-18, AL-2910 under ADR-0241:23 (emergency off included, with zero tenantAdministrator exemption): A's administrator who is not a verified operator is refused emergency off on an aal1 and an aal2 session with governance and both launches unchanged; A's operator on an aal2 session engages it, which rolls back the one active launch though it was recorded under B, and disables release and clears emergency off", () =>
@@ -649,16 +649,18 @@ describe.skipIf(!ADMIN_URL)(
           const beforeB = await launchState(B);
 
           for (const aal of ["aal1", "aal2"]) {
-            expect(await emergencyOff(outsiderA, { aal })).toMatchObject({
+            await expect(
+              emergencyOff(outsiderA, { aal }),
+            ).resolves.toMatchObject({
               ok: false,
               code: "42501",
               message: expect.stringMatching(/^platform: /),
             });
           }
 
-          expect(await governance()).toEqual(before);
-          expect(await launchState(A)).toEqual(beforeA);
-          expect(await launchState(B)).toEqual(beforeB);
+          await expect(governance()).resolves.toEqual(before);
+          await expect(launchState(A)).resolves.toEqual(beforeA);
+          await expect(launchState(B)).resolves.toEqual(beforeB);
 
           expect(answer(await emergencyOff(opA))).toEqual({
             stateVersion: expect.any(Number),
@@ -698,12 +700,12 @@ describe.skipIf(!ADMIN_URL)(
           expect(inB.records[0]!.close_audit_id).toBe(inA.audit[0]!.id);
 
           answer(await releaseControl(opA, "clear_emergency"));
-          expect(await governance()).toMatchObject({
+          await expect(governance()).resolves.toMatchObject({
             release_enabled: false,
             emergency_off: false,
           });
           answer(await releaseControl(opA, "disable"));
-          expect(await governance()).toMatchObject({
+          await expect(governance()).resolves.toMatchObject({
             release_enabled: false,
             emergency_off: false,
           });
@@ -748,7 +750,7 @@ describe.skipIf(!ADMIN_URL)(
             });
           }
 
-          expect(await governance()).toEqual(before);
+          await expect(governance()).resolves.toEqual(before);
           expect((await launchState(A)).audit).toEqual([]);
         }));
     });
@@ -777,9 +779,9 @@ describe.skipIf(!ADMIN_URL)(
             expect(missing).toMatchObject({ ok: false, code: "P0002" });
           }
 
-          expect(await launchState(A)).toEqual(beforeA);
-          expect(await launchState(B)).toEqual(beforeB);
-          expect(await governance()).toEqual(governed);
+          await expect(launchState(A)).resolves.toEqual(beforeA);
+          await expect(launchState(B)).resolves.toEqual(beforeB);
+          await expect(governance()).resolves.toEqual(governed);
         }));
 
       it("a grant to an operator whose only live row is in B is answered as missing", () =>
@@ -787,11 +789,11 @@ describe.skipIf(!ADMIN_URL)(
           const { A, B, opA, opB } = await world();
           const beforeA = await launchState(A);
           const beforeB = await launchState(B);
-          expect(
-            await grantPermission(opA, opB.user, "release.review"),
-          ).toMatchObject({ ok: false, code: "P0002" });
-          expect(await launchState(A)).toEqual(beforeA);
-          expect(await launchState(B)).toEqual(beforeB);
+          await expect(
+            grantPermission(opA, opB.user, "release.review"),
+          ).resolves.toMatchObject({ ok: false, code: "P0002" });
+          await expect(launchState(A)).resolves.toEqual(beforeA);
+          await expect(launchState(B)).resolves.toEqual(beforeB);
         }));
 
       it("refuses every command whose request names another organization than the caller's row (42501), writing nothing", () =>
@@ -831,9 +833,9 @@ describe.skipIf(!ADMIN_URL)(
             expect(refused).toMatchObject({ ok: false, code: "42501" });
           }
 
-          expect(await launchState(A)).toEqual(beforeA);
-          expect(await launchState(B)).toEqual(beforeB);
-          expect(await governance()).toEqual(governed);
+          await expect(launchState(A)).resolves.toEqual(beforeA);
+          await expect(launchState(B)).resolves.toEqual(beforeB);
+          await expect(governance()).resolves.toEqual(governed);
         }));
     });
 
@@ -873,8 +875,8 @@ describe.skipIf(!ADMIN_URL)(
               expect(refused).toMatchObject({ ok: false, code: "42501" });
             }
 
-            expect(await launchState(A)).toEqual(before);
-            expect(await governance()).toEqual(governed);
+            await expect(launchState(A)).resolves.toEqual(before);
+            await expect(governance()).resolves.toEqual(governed);
           }),
       );
 
@@ -939,8 +941,8 @@ describe.skipIf(!ADMIN_URL)(
             expect(refused).toMatchObject({ ok: false, code: "42501" });
           }
 
-          expect(await launchState(A)).toEqual(before);
-          expect(await governance()).toEqual(governed);
+          await expect(launchState(A)).resolves.toEqual(before);
+          await expect(governance()).resolves.toEqual(governed);
         }),
       );
     });
@@ -1002,7 +1004,7 @@ describe.skipIf(!ADMIN_URL)(
             '{"governanceStateVersion":1.4}',
             '{"policyVersion":1.4}',
           ]) {
-            expect(await submit(randomUUID(), value)).toMatchObject({
+            await expect(submit(randomUUID(), value)).resolves.toMatchObject({
               ok: false,
               code: "22023",
               message: "invalid_eve_launch_manifest",
@@ -1049,26 +1051,26 @@ describe.skipIf(!ADMIN_URL)(
             { ...document(target), note: "unknown key" },
             tokenSummary,
           ]) {
-            expect(
-              await createManifest(adminA, target, {
+            await expect(
+              createManifest(adminA, target, {
                 doc,
                 hash: "a".repeat(64),
               }),
-            ).toMatchObject({
+            ).resolves.toMatchObject({
               ok: false,
               code: "22023",
               message: "invalid_eve_launch_manifest",
             });
           }
 
-          expect(
-            await createManifest(adminA, target, { hash: "a".repeat(64) }),
-          ).toMatchObject({
+          await expect(
+            createManifest(adminA, target, { hash: "a".repeat(64) }),
+          ).resolves.toMatchObject({
             ok: false,
             code: "22023",
             message: "eve_launch_manifest_hash_mismatch",
           });
-          expect(await launchState(A)).toEqual(before);
+          await expect(launchState(A)).resolves.toEqual(before);
         }));
 
       it("text and runbook paths are bounded in code points as the server schema counts them, and a runbook path carrying a compact token is refused (22023), writing nothing", () =>
@@ -1106,19 +1108,19 @@ describe.skipIf(!ADMIN_URL)(
             expect(eveLaunchManifestDocumentSchema.safeParse(doc).success).toBe(
               false,
             );
-            expect(
-              await createManifest(adminA, target, {
+            await expect(
+              createManifest(adminA, target, {
                 doc,
                 hash: "a".repeat(64),
               }),
-            ).toMatchObject({
+            ).resolves.toMatchObject({
               ok: false,
               code: "22023",
               message: "invalid_eve_launch_manifest",
             });
           }
 
-          expect(await launchState(A)).toEqual(before);
+          await expect(launchState(A)).resolves.toEqual(before);
         }));
 
       it("refuses blank runbook paths even when the supplied hash matches the document", () =>
@@ -1139,16 +1141,16 @@ describe.skipIf(!ADMIN_URL)(
               [JSON.stringify(doc)],
             );
 
-            expect(
-              await createManifest(adminA, target, { doc, hash: rows[0].hash }),
-            ).toMatchObject({
+            await expect(
+              createManifest(adminA, target, { doc, hash: rows[0].hash }),
+            ).resolves.toMatchObject({
               ok: false,
               code: "22023",
               message: "invalid_eve_launch_manifest",
             });
           }
 
-          expect(await launchState(A)).toEqual(before);
+          await expect(launchState(A)).resolves.toEqual(before);
         }));
 
       it("a missing slice or a failed evidence item is stored not ready with the server's blockers, and is not reviewed", () =>
@@ -1183,9 +1185,9 @@ describe.skipIf(!ADMIN_URL)(
                 evidenceCount: server.evidenceCount,
               },
             });
-            expect(
-              await review(opA, manifest.id as string, "release"),
-            ).toMatchObject({
+            await expect(
+              review(opA, manifest.id as string, "release"),
+            ).resolves.toMatchObject({
               ok: false,
               code: "55000",
               message: "eve_launch_not_ready",
@@ -1224,16 +1226,16 @@ describe.skipIf(!ADMIN_URL)(
             { attestation: others },
             { attestation: randomUUID() },
           ] as ActivateOptions[]) {
-            expect(
-              await activate(w.opA, manifest, target, options),
-            ).toMatchObject({
+            await expect(
+              activate(w.opA, manifest, target, options),
+            ).resolves.toMatchObject({
               ok: false,
               code: "55000",
               message: "eve_launch_target_mismatch",
             });
           }
 
-          expect(await governance()).toEqual(governed);
+          await expect(governance()).resolves.toEqual(governed);
           expect((await launchState(w.A)).records).toEqual([]);
 
           const fresh = await attest(w.opA, manifest.id, launchTarget(target));
@@ -1321,7 +1323,7 @@ describe.skipIf(!ADMIN_URL)(
               }
             }
 
-            expect(await pending).toMatchObject({
+            await expect(pending).resolves.toMatchObject({
               ok: false,
               code: "55000",
               message: "eve_launch_target_mismatch",
@@ -1334,8 +1336,8 @@ describe.skipIf(!ADMIN_URL)(
                 )
               ).rows,
             ).toEqual([{ consumed_at: null }]);
-            expect(await launchState(w.A)).toEqual(before);
-            expect(await governance()).toEqual(governed);
+            await expect(launchState(w.A)).resolves.toEqual(before);
+            await expect(governance()).resolves.toEqual(governed);
           }),
         30000,
       );
@@ -1434,7 +1436,7 @@ describe.skipIf(!ADMIN_URL)(
               }
             }
 
-            expect(await pending).toMatchObject({
+            await expect(pending).resolves.toMatchObject({
               ok: false,
               code: "55000",
               message: "eve_launch_not_ready",
@@ -1467,22 +1469,26 @@ describe.skipIf(!ADMIN_URL)(
             JSON.stringify(launchTarget(target)),
           ];
 
-          expect(await asCaller(db, w.opA, call, params)).toMatchObject({
+          await expect(
+            asCaller(db, w.opA, call, params),
+          ).resolves.toMatchObject({
             ok: false,
             code: "42501",
           });
-          expect(await asRoleInTx(db, "anon", call, params)).toMatchObject({
+          await expect(
+            asRoleInTx(db, "anon", call, params),
+          ).resolves.toMatchObject({
             ok: false,
             code: "42501",
           });
-          expect(
-            await asService(call, [
+          await expect(
+            asService(call, [
               w.A,
               randomUUID(),
               w.opA.user,
               JSON.stringify({ ...launchTarget(target), extra: true }),
             ]),
-          ).toMatchObject({
+          ).resolves.toMatchObject({
             ok: false,
             code: "22023",
             message: "invalid_eve_launch_runtime_attestation",
@@ -1506,18 +1512,18 @@ describe.skipIf(!ADMIN_URL)(
             ],
           );
           const governed = await governance();
-          expect(
-            await activate(
+          await expect(
+            activate(
               w.opA,
               { ...manifest, content_hash: hashEveLaunchManifest(lapsed) },
               target,
             ),
-          ).toMatchObject({
+          ).resolves.toMatchObject({
             ok: false,
             code: "55000",
             message: "eve_launch_not_ready",
           });
-          expect(await governance()).toEqual(governed);
+          await expect(governance()).resolves.toEqual(governed);
           expect((await launchState(w.A)).records).toEqual([]);
         }));
 
@@ -1544,7 +1550,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(refused).toMatchObject({ ok: false, code: "22023" });
           }
 
-          expect(await launchState(A)).toEqual(before);
+          await expect(launchState(A)).resolves.toEqual(before);
         }));
 
       it("an operator whose staff session has ended is refused with the hint SESSION_EXPIRED, writing nothing", () =>
@@ -1585,7 +1591,7 @@ describe.skipIf(!ADMIN_URL)(
             code: "42501",
             hint: "SESSION_EXPIRED",
           });
-          expect(await launchState(A)).toEqual(before);
+          await expect(launchState(A)).resolves.toEqual(before);
         }));
     });
 
@@ -1604,12 +1610,12 @@ describe.skipIf(!ADMIN_URL)(
             ok: true,
             rows: [{ id: launch, tenant_id: B }],
           });
-          expect(
-            await asService(
+          await expect(
+            asService(
               "SELECT tenant_guard.expire_eve_launch_canary($1::uuid, $2::uuid) AS r",
               [A, launch],
             ),
-          ).toMatchObject({ ok: false, code: "42501" });
+          ).resolves.toMatchObject({ ok: false, code: "42501" });
           expect(
             answer(
               await asService(
@@ -1619,7 +1625,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
           ).toEqual({ tenant_id: B, launch_id: launch, expired: true });
 
-          expect(await governance()).toMatchObject({
+          await expect(governance()).resolves.toMatchObject({
             release_enabled: false,
             emergency_off: true,
           });
@@ -1644,7 +1650,7 @@ describe.skipIf(!ADMIN_URL)(
               initiator_id: launch,
             }),
           ]);
-          expect(await launchState(A)).toEqual(beforeA);
+          await expect(launchState(A)).resolves.toEqual(beforeA);
 
           expect(
             answer(
@@ -1683,7 +1689,9 @@ describe.skipIf(!ADMIN_URL)(
               ),
             ),
           ).toEqual({ tenant_id: B, launch_id: launch, expired: false });
-          expect(await governance()).toMatchObject({ release_enabled: true });
+          await expect(governance()).resolves.toMatchObject({
+            release_enabled: true,
+          });
         }));
 
       it("returns busy while the category hold lock is occupied, even for an already protected launch", () =>
@@ -1851,12 +1859,12 @@ describe.skipIf(!ADMIN_URL)(
             removed: false,
             gone: true,
           });
-          expect(
-            await asService(
+          await expect(
+            asService(
               "SELECT tenant_guard.expire_eve_launch_manifest($1::uuid, $2::uuid) AS r",
               [A, inB],
             ),
-          ).toMatchObject({ ok: false, code: "42501" });
+          ).resolves.toMatchObject({ ok: false, code: "42501" });
           expect((await launchState(B)).manifests.map((m) => m.id)).toEqual([
             inB,
           ]);
@@ -1885,17 +1893,11 @@ describe.skipIf(!ADMIN_URL)(
           const before = await governance();
 
           const launchBefore = await launchState(B);
-          expect(
-            await oldSafety(
-              A,
-              adminA,
-              "admin",
-              "emergency_off",
-              before.version,
-            ),
-          ).toMatchObject({ ok: false, code: "42501" });
-          expect(await governance()).toEqual(before);
-          expect(await launchState(B)).toEqual(launchBefore);
+          await expect(
+            oldSafety(A, adminA, "admin", "emergency_off", before.version),
+          ).resolves.toMatchObject({ ok: false, code: "42501" });
+          await expect(governance()).resolves.toEqual(before);
+          await expect(launchState(B)).resolves.toEqual(launchBefore);
           expect((await launchState(A)).audit).toEqual([]);
           expect(
             answer(
@@ -1908,7 +1910,7 @@ describe.skipIf(!ADMIN_URL)(
               ),
             ),
           ).toEqual({ stateVersion: before.version + 1 });
-          expect(await governance()).toMatchObject({
+          await expect(governance()).resolves.toMatchObject({
             release_enabled: false,
             emergency_off: true,
           });
@@ -1932,23 +1934,17 @@ describe.skipIf(!ADMIN_URL)(
             "UPDATE public.eve_governance_state SET emergency_off = true, state_version = state_version + 1 WHERE id = 'global'",
           );
           const before = await governance();
-          expect(
-            await oldSafety(
-              A,
-              opA,
-              "super_admin",
-              "clear_emergency",
-              before.version,
-            ),
-          ).toMatchObject({
+          await expect(
+            oldSafety(A, opA, "super_admin", "clear_emergency", before.version),
+          ).resolves.toMatchObject({
             ok: false,
             message: "invalid_eve_release_safety_control",
           });
-          expect(await governance()).toEqual(before);
+          await expect(governance()).resolves.toEqual(before);
           answer(
             await oldSafety(A, opA, "super_admin", "disable", before.version),
           );
-          expect(await governance()).toMatchObject({
+          await expect(governance()).resolves.toMatchObject({
             version: before.version + 1,
             release_enabled: false,
             emergency_off: true,
@@ -1969,7 +1965,9 @@ describe.skipIf(!ADMIN_URL)(
           expect((await launchState(B)).records).toEqual([
             expect.objectContaining({ id: launch, status: "rolled_back" }),
           ]);
-          expect(await governance()).toMatchObject({ emergency_off: true });
+          await expect(governance()).resolves.toMatchObject({
+            emergency_off: true,
+          });
         }));
     });
 
@@ -2060,7 +2058,7 @@ describe.skipIf(!ADMIN_URL)(
             overrideId: id,
             justification: "One-hour emergency allowance.",
           });
-          expect(await budgetState(B)).toEqual(beforeB);
+          await expect(budgetState(B)).resolves.toEqual(beforeB);
         }));
 
       it("an identity B already used is refused in A as reused, and nothing changes in A or B", () =>
@@ -2073,12 +2071,12 @@ describe.skipIf(!ADMIN_URL)(
           const beforeA = await budgetState(A);
           const beforeB = await budgetState(B);
 
-          expect(await budgetGrant(adminA, id)).toMatchObject({
+          await expect(budgetGrant(adminA, id)).resolves.toMatchObject({
             ok: false,
             message: "eve_budget_override_identity_reused",
           });
-          expect(await budgetState(A)).toEqual(beforeA);
-          expect(await budgetState(B)).toEqual(beforeB);
+          await expect(budgetState(A)).resolves.toEqual(beforeA);
+          await expect(budgetState(B)).resolves.toEqual(beforeB);
         }));
 
       it("the same identity sent again with other contents is refused as reused", () =>
@@ -2088,11 +2086,11 @@ describe.skipIf(!ADMIN_URL)(
           const id = randomUUID();
           answer(await budgetGrant(adminA, id));
           const before = await budgetState(A);
-          expect(await budgetGrant(adminA, id, 2)).toMatchObject({
+          await expect(budgetGrant(adminA, id, 2)).resolves.toMatchObject({
             ok: false,
             message: "eve_budget_override_identity_reused",
           });
-          expect(await budgetState(A)).toEqual(before);
+          await expect(budgetState(A)).resolves.toEqual(before);
         }));
 
       it.each([
@@ -2130,11 +2128,11 @@ describe.skipIf(!ADMIN_URL)(
 
           const beforeA = await budgetState(A);
           const beforeB = await budgetState(B);
-          expect(
-            await budgetGrant(who, randomUUID(), 1, options),
-          ).toMatchObject({ ok: false, code: "42501" });
-          expect(await budgetState(A)).toEqual(beforeA);
-          expect(await budgetState(B)).toEqual(beforeB);
+          await expect(
+            budgetGrant(who, randomUUID(), 1, options),
+          ).resolves.toMatchObject({ ok: false, code: "42501" });
+          await expect(budgetState(A)).resolves.toEqual(beforeA);
+          await expect(budgetState(B)).resolves.toEqual(beforeB);
         }),
       );
 
@@ -2191,8 +2189,8 @@ describe.skipIf(!ADMIN_URL)(
             });
           }
 
-          expect(await budgetState(A)).toEqual(beforeA);
-          expect(await budgetState(B)).toEqual(beforeB);
+          await expect(budgetState(A)).resolves.toEqual(beforeA);
+          await expect(budgetState(B)).resolves.toEqual(beforeB);
         }));
 
       it("a reason shaped like a compact web token is refused (22023), and no grant, decision or audit row is written", () =>
@@ -2200,20 +2198,20 @@ describe.skipIf(!ADMIN_URL)(
           const { A, adminA } = await world();
           await permit(A, adminA);
           const before = await budgetState(A);
-          expect(
-            await rawGrant(
+          await expect(
+            rawGrant(
               adminA,
               randomUUID(),
               "policy-tracer",
               expiresAt(),
               `Approved by ${compactToken()}`,
             ),
-          ).toMatchObject({
+          ).resolves.toMatchObject({
             ok: false,
             code: "22023",
             message: "invalid_eve_budget_emergency_override",
           });
-          expect(await budgetState(A)).toEqual(before);
+          await expect(budgetState(A)).resolves.toEqual(before);
         }));
 
       it("serializes concurrent budget override grants on the same identity before validating scope or writing", async () => {
@@ -2394,21 +2392,19 @@ describe.skipIf(!ADMIN_URL)(
             `UPDATE public.eve_launch_reviews SET decision = 'approved' WHERE tenant_id = '${B}'`,
             `DELETE FROM public.eve_launch_reviews WHERE tenant_id = '${B}'`,
           ]) {
-            expect(
-              await asRoleInTx(db, "service_role", sql),
-              sql,
-            ).toMatchObject({ ok: false, code: "42501" });
+            await expect(
+              asRoleInTx(db, "service_role", sql),
+            ).resolves.toMatchObject({ ok: false, code: "42501" });
           }
 
           for (const table of LAUNCH_TABLES) {
-            expect(
-              await asRoleInTx(
+            await expect(
+              asRoleInTx(
                 db,
                 "service_role",
                 `SELECT count(*) FROM public.${table}`,
               ),
-              table,
-            ).toMatchObject({ ok: true });
+            ).resolves.toMatchObject({ ok: true });
           }
 
           for (const call of [
@@ -2432,10 +2428,9 @@ describe.skipIf(!ADMIN_URL)(
             `SELECT private.eve_release_stop('${A}', 'emergency_off', 1, 'x', 'x', NULL, 'admin', NULL)`,
           ]) {
             for (const roleName of ["service_role", "anon"] as const) {
-              expect(
-                await asRoleInTx(db, roleName, call),
-                `${roleName}: ${call}`,
-              ).toMatchObject({ ok: false, code: "42501" });
+              await expect(
+                asRoleInTx(db, roleName, call),
+              ).resolves.toMatchObject({ ok: false, code: "42501" });
             }
           }
         }));
@@ -2462,7 +2457,7 @@ describe.skipIf(!ADMIN_URL)(
           "public.create_eve_launch_manifest(uuid, jsonb, jsonb, text)",
           "public.activate_eve_launch_manifest(uuid, text, text, text, text, text, bigint, text, text, bigint, text)",
         ]) {
-          expect(await present(gone), gone).toBe(false);
+          await expect(present(gone)).resolves.toBe(false);
         }
 
         for (const kept of [
@@ -2470,7 +2465,7 @@ describe.skipIf(!ADMIN_URL)(
           "public.expire_eve_launch_canaries()",
           "public.assert_eve_launch_profile(uuid, uuid, text)",
         ]) {
-          expect(await present(kept), kept).toBe(true);
+          await expect(present(kept)).resolves.toBe(true);
         }
       });
 
@@ -2497,9 +2492,9 @@ describe.skipIf(!ADMIN_URL)(
 
         try {
           await hosted.build();
-          expect(
-            await hosted.rows(SERVICE_KEY_TABLE_PRIVILEGES, [LAUNCH_TABLES]),
-          ).toEqual(SERVICE_KEY_KEEPS);
+          await expect(
+            hosted.rows(SERVICE_KEY_TABLE_PRIVILEGES, [LAUNCH_TABLES]),
+          ).resolves.toEqual(SERVICE_KEY_KEEPS);
         } finally {
           await hosted.close();
         }

@@ -169,13 +169,13 @@ describe.skipIf(!ADMIN_URL)(
           metadata: {},
         });
 
-        expect(await claimEvent(db, evtOtherTenant.id)).toMatchObject({
+        await expect(claimEvent(db, evtOtherTenant.id)).resolves.toMatchObject({
           claimed: true,
           outcome: "claimed",
           attempt: 1,
         });
 
-        expect(await claimEvent(db, evtUnmatched.id)).toMatchObject({
+        await expect(claimEvent(db, evtUnmatched.id)).resolves.toMatchObject({
           claimed: true,
           outcome: "claimed",
           attempt: 1,
@@ -206,13 +206,15 @@ describe.skipIf(!ADMIN_URL)(
           attempt: 1,
         });
 
-        expect(await accountLease(fx.A)).toEqual({
+        await expect(accountLease(fx.A)).resolves.toEqual({
           sync_lease_event_id: null,
           sync_lease_expires_at: null,
         });
 
-        expect(await duePaymentEventIds()).not.toContain(evtUnmatched.id);
-        expect(await claimEvent(db, evtUnmatched.id)).toMatchObject({
+        await expect(duePaymentEventIds()).resolves.not.toContain(
+          evtUnmatched.id,
+        );
+        await expect(claimEvent(db, evtUnmatched.id)).resolves.toMatchObject({
           claimed: false,
           terminal: false,
           outcome: "not_due",
@@ -233,8 +235,8 @@ describe.skipIf(!ADMIN_URL)(
           status: "completed",
           attempt: 1,
         });
-        expect(await syncLease(db, fx.A)).toBeNull();
-        expect(await paymentEventCases(fx.A.tenant)).toEqual([]);
+        await expect(syncLease(db, fx.A)).resolves.toBeNull();
+        await expect(paymentEventCases(fx.A.tenant)).resolves.toEqual([]);
 
         const otherRow = await fullEventRow(evtOtherTenant.id);
         expect(otherRow.processing_status).toBe("processing");
@@ -260,17 +262,19 @@ describe.skipIf(!ADMIN_URL)(
           [evtUnmatched.id],
         );
 
-        expect(await claimEvent(db, evtUnmatched.id)).toMatchObject({
+        await expect(claimEvent(db, evtUnmatched.id)).resolves.toMatchObject({
           claimed: true,
           attempt: 1,
         });
-        expect(await apply(db, evtUnmatched.id, 1)).toMatchObject({
+        await expect(apply(db, evtUnmatched.id, 1)).resolves.toMatchObject({
           outcome: "unmatched",
           reason: "no_operation",
           attempt: 1,
         });
-        expect(await duePaymentEventIds()).not.toContain(evtUnmatched.id);
-        expect(await paymentEventCases(fx.A.tenant)).toEqual([]);
+        await expect(duePaymentEventIds()).resolves.not.toContain(
+          evtUnmatched.id,
+        );
+        await expect(paymentEventCases(fx.A.tenant)).resolves.toEqual([]);
 
         await role(db, null);
         await db.query(
@@ -278,14 +282,14 @@ describe.skipIf(!ADMIN_URL)(
           [evtUnmatched.id],
         );
 
-        expect(await duePaymentEventIds()).toContain(evtUnmatched.id);
+        await expect(duePaymentEventIds()).resolves.toContain(evtUnmatched.id);
 
-        expect(await claimEvent(db, evtUnmatched.id)).toMatchObject({
+        await expect(claimEvent(db, evtUnmatched.id)).resolves.toMatchObject({
           claimed: true,
           outcome: "claimed",
           attempt: 2,
         });
-        expect(await apply(db, evtUnmatched.id, 2)).toMatchObject({
+        await expect(apply(db, evtUnmatched.id, 2)).resolves.toMatchObject({
           outcome: "parked",
           reason: "no_operation",
           payment_object_id: evtUnmatched.pi,
@@ -300,12 +304,12 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "parked",
           attempt: 2,
         });
-        expect(await accountLease(fx.A)).toEqual({
+        await expect(accountLease(fx.A)).resolves.toEqual({
           sync_lease_event_id: null,
           sync_lease_expires_at: null,
         });
 
-        expect(await paymentEventCases(fx.A.tenant)).toEqual([
+        await expect(paymentEventCases(fx.A.tenant)).resolves.toEqual([
           expect.objectContaining({
             kind: "unmatched_payment",
             event_id: evtUnmatched.id,
@@ -313,12 +317,12 @@ describe.skipIf(!ADMIN_URL)(
             task_count: 1,
           }),
         ]);
-        expect(await paymentEventCases(fx.B.tenant)).toEqual([]);
-        expect(await apply(db, evtUnmatched.id, 2)).toMatchObject({
+        await expect(paymentEventCases(fx.B.tenant)).resolves.toEqual([]);
+        await expect(apply(db, evtUnmatched.id, 2)).resolves.toMatchObject({
           outcome: "parked",
           replayed: true,
         });
-        expect(await paymentEventCases(fx.A.tenant)).toHaveLength(1);
+        await expect(paymentEventCases(fx.A.tenant)).resolves.toHaveLength(1);
       }));
 
     it("applies cleanly on a later attempt after next_attempt_at elapses once the intake payment reference is recorded", () =>
@@ -333,16 +337,16 @@ describe.skipIf(!ADMIN_URL)(
           metadata: {},
         });
 
-        expect(await claimEvent(db, evtEarly.id)).toMatchObject({
+        await expect(claimEvent(db, evtEarly.id)).resolves.toMatchObject({
           claimed: true,
           attempt: 1,
         });
-        expect(await apply(db, evtEarly.id, 1)).toMatchObject({
+        await expect(apply(db, evtEarly.id, 1)).resolves.toMatchObject({
           outcome: "unmatched",
           reason: "no_operation",
           attempt: 1,
         });
-        expect(await syncLease(db, fx.A)).toBeNull();
+        await expect(syncLease(db, fx.A)).resolves.toBeNull();
 
         await recordReference(db, intake.donationId, pi);
         await role(db, null);
@@ -351,12 +355,12 @@ describe.skipIf(!ADMIN_URL)(
           [evtEarly.id],
         );
 
-        expect(await duePaymentEventIds()).toContain(evtEarly.id);
-        expect(await claimEvent(db, evtEarly.id)).toMatchObject({
+        await expect(duePaymentEventIds()).resolves.toContain(evtEarly.id);
+        await expect(claimEvent(db, evtEarly.id)).resolves.toMatchObject({
           claimed: true,
           attempt: 2,
         });
-        expect(await apply(db, evtEarly.id, 2)).toMatchObject({
+        await expect(apply(db, evtEarly.id, 2)).resolves.toMatchObject({
           outcome: "applied",
           status: "completed",
           attempt: 2,
@@ -364,9 +368,9 @@ describe.skipIf(!ADMIN_URL)(
         expect((await fullEventRow(evtEarly.id)).processing_status).toBe(
           "processed",
         );
-        expect(await syncLease(db, fx.A)).toBeNull();
+        await expect(syncLease(db, fx.A)).resolves.toBeNull();
         expect((await moneyRows(db, fx.A.tenant)).gifts).toHaveLength(1);
-        expect(await paymentEventCases(fx.A.tenant)).toEqual([]);
+        await expect(paymentEventCases(fx.A.tenant)).resolves.toEqual([]);
       }));
   },
 );

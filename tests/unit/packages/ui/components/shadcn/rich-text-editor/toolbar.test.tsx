@@ -503,7 +503,7 @@ describe("rich-text-editor/toolbar", () => {
 
     expect(fireEvent.keyDown(text, { key: "k", ctrlKey: true })).toBe(false);
 
-    expect(await screen.findByLabelText("Link URL")).toBeTruthy();
+    await expect(screen.findByLabelText("Link URL")).resolves.toBeTruthy();
   });
 
   it("registers the link key on the shared owner, outranking the page's mod+K in the text only", async () => {
@@ -527,7 +527,7 @@ describe("rich-text-editor/toolbar", () => {
       listShortcuts().find(({ keys }) => keys === "mod+k")?.description,
     ).toBe("Add or edit link");
     fireEvent.keyDown(text, { key: "k", ctrlKey: true });
-    expect(await screen.findByLabelText("Link URL")).toBeTruthy();
+    await expect(screen.findByLabelText("Link URL")).resolves.toBeTruthy();
     expect(pageSearch).toHaveBeenCalledTimes(1);
   });
 

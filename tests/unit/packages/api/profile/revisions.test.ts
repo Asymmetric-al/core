@@ -628,7 +628,7 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
       );
 
       expect(response.status).toBe(400);
-      expect(await response.json()).toMatchObject({ error: reason });
+      await expect(response.json()).resolves.toMatchObject({ error: reason });
       expect(state.missionaryPatches).toEqual([]);
       expect(state.profileUpdates).toEqual([]);
     },

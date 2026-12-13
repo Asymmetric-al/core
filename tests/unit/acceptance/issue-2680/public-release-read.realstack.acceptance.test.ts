@@ -89,7 +89,7 @@ describe.skipIf(!ADMIN_URL)(
       "reads %s's body with its Site's name, its path and the release admission answers",
       async (path) => {
         const release = seeded.releases[path]!;
-        expect(await body(id.hosts.a, path, release)).toEqual([
+        await expect(body(id.hosts.a, path, release)).resolves.toEqual([
           { body: { marker: bodies[release]!.marker } },
         ]);
       },
@@ -99,10 +99,9 @@ describe.skipIf(!ADMIN_URL)(
       const release = seeded.releases["/about-us"]!;
 
       for (const role of ["authenticated", "service_role"]) {
-        expect(
-          await body(id.hosts.a, "/about-us", release, role),
-          role,
-        ).toEqual([{ body: { marker: bodies[release]!.marker } }]);
+        await expect(
+          body(id.hosts.a, "/about-us", release, role),
+        ).resolves.toEqual([{ body: { marker: bodies[release]!.marker } }]);
       }
     });
 
@@ -174,15 +173,15 @@ describe.skipIf(!ADMIN_URL)(
         () => [id.hosts.a, "/About-Us", seeded.releases["/about-us"]!],
       ],
     ])("reads nothing for %s", async (_label, args) => {
-      expect(await body(...args())).toEqual([]);
+      await expect(body(...args())).resolves.toEqual([]);
     });
 
     it.each(REFUSED_PATHS)(
       "reads nothing for %s, which admission refuses",
       async (path) => {
-        expect(
-          await body(id.hosts.a, path, seeded.releases[path] ?? randomUUID()),
-        ).toEqual([]);
+        await expect(
+          body(id.hosts.a, path, seeded.releases[path] ?? randomUUID()),
+        ).resolves.toEqual([]);
       },
     );
 
@@ -204,8 +203,8 @@ describe.skipIf(!ADMIN_URL)(
           body: { marker: "fresh" },
         });
 
-        expect(await body(id.hosts.a, "/a-only", old)).toEqual([]);
-        expect(await body(id.hosts.a, "/a-only", fresh)).toEqual([
+        await expect(body(id.hosts.a, "/a-only", old)).resolves.toEqual([]);
+        await expect(body(id.hosts.a, "/a-only", fresh)).resolves.toEqual([
           { body: { marker: "fresh" } },
         ]);
       } finally {

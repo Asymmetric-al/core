@@ -259,7 +259,7 @@ describe("AL-2681 PR 2a: the payment-event destination (mounted; refuses without
     for (let i = 0; i < 2; i++) {
       const res = await handlerWith(db)(request(raw, signed(raw)));
       expect(res.status).toBe(200);
-      expect(await res.json()).toMatchObject({
+      await expect(res.json()).resolves.toMatchObject({
         received: true,
         outcome: "ignored_mode_mismatch",
       });
@@ -289,7 +289,7 @@ describe("AL-2681 PR 2a: the payment-event destination (mounted; refuses without
     expect(raw).toContain("1.033e4");
     const res = await handlerWith(db)(request(raw, signed(raw)));
     expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({
+    await expect(res.json()).resolves.toMatchObject({
       error: "payment_event_malformed",
     });
     expect(db.stored).toEqual([]);
@@ -308,7 +308,7 @@ describe("AL-2681 PR 2a: the payment-event destination (mounted; refuses without
     const raw = JSON.stringify(snapshotEvent());
     const res = await handlerWith(db)(request(raw, signed(raw)));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({
+    await expect(res.json()).resolves.toEqual({
       received: true,
       eventId: "evt_pay_001",
       outcome: "staged",
@@ -399,7 +399,7 @@ describe("AL-2681 PR 2a: the payment-event destination (mounted; refuses without
     await handlerWith(db)(request(raw, signed(raw)));
     const res = await handlerWith(db)(request(raw, signed(raw)));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({
+    await expect(res.json()).resolves.toEqual({
       received: true,
       eventId: "evt_pay_001",
       outcome: "processed",
@@ -529,7 +529,7 @@ describe("AL-2681 part C-2b, NB-02: an invoice or subscription event never moves
 
       const res = await handlerWith(db)(request(raw, signed(raw)));
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({
+      await expect(res.json()).resolves.toEqual({
         received: true,
         eventId: `evt_${object}_1`,
         outcome: "ignored_type",
@@ -612,7 +612,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 1: a fourth decli
     )(request(raw, signed(raw)));
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ outcome: "abandoned" });
+    await expect(res.json()).resolves.toMatchObject({ outcome: "abandoned" });
     expect(sendCancel).toHaveBeenCalledTimes(1);
     expect(order).toEqual([
       `send:${OPERATION}:after:claim_provider_event,apply_payment_outcome`,

@@ -213,7 +213,7 @@ describe.skipIf(!ADMIN_URL)(
           ...first,
           outcome: "replayed",
         });
-        expect(await intakeCounts(db, fx.A.tenant)).toMatchObject({
+        await expect(intakeCounts(db, fx.A.tenant)).resolves.toMatchObject({
           intakes: 1,
           requests: 1,
           keys: 1,

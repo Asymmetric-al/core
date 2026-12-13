@@ -251,7 +251,11 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       status: 409,
       code: "receipt_file_not_ready",
     });
-    expect(await recover()).toMatchObject({ called: 0, sent: 0, failures: 1 });
+    await expect(recover()).resolves.toMatchObject({
+      called: 0,
+      sent: 0,
+      failures: 1,
+    });
     expect(sink.calls).toHaveLength(1);
     expect(
       (
@@ -266,10 +270,18 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       gift.key,
       sha(new TextEncoder().encode('[[1,"Withdrawn name"]]')),
     );
-    expect(await recover()).toMatchObject({ called: 0, sent: 0, failures: 1 });
+    await expect(recover()).resolves.toMatchObject({
+      called: 0,
+      sent: 0,
+      failures: 1,
+    });
     expect(sink.calls).toHaveLength(1);
     files.projections.delete(gift.key);
-    expect(await recover()).toMatchObject({ called: 1, sent: 1, failures: 0 });
+    await expect(recover()).resolves.toMatchObject({
+      called: 1,
+      sent: 1,
+      failures: 0,
+    });
     expect(sink.calls).toHaveLength(2);
     expect(sink.calls[1]!.options).toEqual(sink.calls[0]!.options);
   });
@@ -362,9 +374,9 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
           ).status,
         ).toBe("sent");
       } else {
-        expect(
-          await runMailPart({ supabaseAdmin: recovering, deps: mail }),
-        ).toMatchObject({ sent: 1, failures: 0 });
+        await expect(
+          runMailPart({ supabaseAdmin: recovering, deps: mail }),
+        ).resolves.toMatchObject({ sent: 1, failures: 0 });
       }
 
       expect(retry.calls.map((call) => call.options)).toEqual(
@@ -1297,7 +1309,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         const stale = Promise.allSettled(competing ? [claim()] : []);
 
         if (competing) {
-          expect(await blockedBy(db, claimPid)).toBe(true);
+          await expect(blockedBy(db, claimPid)).resolves.toBe(true);
         }
 
         const followUp = Promise.allSettled([
@@ -1321,7 +1333,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         ]);
 
         if (competing) {
-          expect(await blockedBy(db, openPid)).toBe(true);
+          await expect(blockedBy(db, openPid)).resolves.toBe(true);
           expect(
             (
               await db.query("SELECT pg_blocking_pids($1) AS blockers", [
@@ -1492,7 +1504,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         ],
       );
       void settle.catch(() => undefined);
-      expect(await blockedBy(db, pid)).toBe(true);
+      await expect(blockedBy(db, pid)).resolves.toBe(true);
 
       const repeated = await opened.query(
         "SELECT public.mail_delivery_open_anchored($1,$2,$3::jsonb) AS r",

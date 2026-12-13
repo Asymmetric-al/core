@@ -577,16 +577,19 @@ describe("ledger routes", () => {
     );
 
     expect(history.status).toBe(200);
-    expect(await history.json()).toMatchObject({ view: "history", total: 2 });
+    await expect(history.json()).resolves.toMatchObject({
+      view: "history",
+      total: 2,
+    });
 
     const evidence = await dispatch(
       request("ledger?view=evidence&category=internal-review&currency=current"),
       factory,
     );
 
-    expect(await evidence.json()).toMatchObject({ view: "evidence" });
+    await expect(evidence.json()).resolves.toMatchObject({ view: "evidence" });
     const performance = await dispatch(request("performance"), factory);
-    expect(await performance.json()).toMatchObject({ minSample: 5 });
+    await expect(performance.json()).resolves.toMatchObject({ minSample: 5 });
 
     for (const bad of [
       "ledger?view=secrets",

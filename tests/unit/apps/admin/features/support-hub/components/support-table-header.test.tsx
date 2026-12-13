@@ -209,9 +209,9 @@ describe("Support conversation table header", () => {
         table.querySelector("td")?.closest("tr")?.textContent ?? "",
       ).toBeTruthy(),
     );
-    expect(
-      await screen.findByRole("columnheader", { name: /^ID/ }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("columnheader", { name: /^ID/ }),
+    ).resolves.toBeTruthy();
   });
 });
 

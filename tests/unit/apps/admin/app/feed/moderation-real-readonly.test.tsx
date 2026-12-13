@@ -99,7 +99,7 @@ it("loads server-authorized posts even when the shell identity is unresolved, in
   const fetcher = vi.fn(async (url: string) => Response.json(response(url)));
   vi.stubGlobal("fetch", fetcher);
   mount();
-  expect(await screen.findByText("Real update")).toBeTruthy();
+  await expect(screen.findByText("Real update")).resolves.toBeTruthy();
   expect(screen.queryByText("Organization unavailable")).toBeNull();
   expect(fetcher).toHaveBeenCalledTimes(4);
 });
@@ -123,11 +123,11 @@ it("uses staff labels, semantic badges and the shared date formatter", async () 
     }),
   );
   mount();
-  expect(
-    await screen.findByText("Waiting for review", {
+  await expect(
+    screen.findByText("Waiting for review", {
       selector: '[data-slot="badge"]',
     }),
-  ).toBeTruthy();
+  ).resolves.toBeTruthy();
   expect(
     screen.getByText("Prayer request", { selector: '[data-slot="badge"]' }),
   ).toBeTruthy();
@@ -150,7 +150,7 @@ it("shows the review queue (AL-2680) and comments with capped-list disclosures, 
   const fetcher = vi.fn(async (url: string) => Response.json(response(url)));
   vi.stubGlobal("fetch", fetcher);
   mount();
-  expect(await screen.findByText("Real update")).toBeTruthy();
+  await expect(screen.findByText("Real update")).resolves.toBeTruthy();
   expect(
     screen.getByRole("tab", { name: "Queue" }).getAttribute("aria-selected"),
   ).toBe("true");
@@ -194,9 +194,9 @@ it("preserves headings, links and lists without mounting an editable composer", 
     }),
   );
   mount();
-  expect(
-    await screen.findByRole("heading", { name: "Field report" }),
-  ).toBeTruthy();
+  await expect(
+    screen.findByRole("heading", { name: "Field report" }),
+  ).resolves.toBeTruthy();
   expect(
     screen.getByRole("link", { name: "Read the report" }).getAttribute("href"),
   ).toBe("https://example.org/report");
@@ -215,7 +215,7 @@ it("keeps comment failure separate and retries without hiding loaded posts", asy
     ),
   );
   mount();
-  expect(await screen.findByText("Comments unavailable")).toBeTruthy();
+  await expect(screen.findByText("Comments unavailable")).resolves.toBeTruthy();
   expect(screen.getByText("Real update")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Retry comments" }));
 });
@@ -291,7 +291,7 @@ it("prefers a comment author's full name without losing the fallback", async () 
     }),
   );
   mount();
-  expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+  await expect(screen.findByText("Ada Lovelace")).resolves.toBeTruthy();
 });
 
 it("keeps author attribution alongside a titled moderation post", async () => {

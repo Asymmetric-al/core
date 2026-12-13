@@ -742,7 +742,7 @@ describe("recoverNativeFaults", () => {
   };
 
   it("recovers a round the engine classified as recoverable, with the command an operator would use", async () => {
-    expect(await pass([[12, held(12)]])).toEqual({
+    await expect(pass([[12, held(12)]])).resolves.toEqual({
       results: [{ issue: 12, action: "recover-native", ok: true }],
       asked: [[12, "run-12"]],
     });
@@ -1233,12 +1233,12 @@ describe("announceBlocked", () => {
       comment: vi.fn(),
     };
 
-    expect(
-      await announceBlocked({
+    await expect(
+      announceBlocked({
         github,
         items: new Map([[12, blocked()]]),
         nowMs: NOW,
       }),
-    ).toEqual([{ issue: 12, announced: false, reason: "github" }]);
+    ).resolves.toEqual([{ issue: 12, announced: false, reason: "github" }]);
   });
 });

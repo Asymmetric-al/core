@@ -66,7 +66,10 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       );
 
       await age(event, 7);
-      expect(await claim(event)).toMatchObject({ claimed: true, attempt: 8 });
+      await expect(claim(event)).resolves.toMatchObject({
+        claimed: true,
+        attempt: 8,
+      });
       await db.query("commit");
       await db.query("begin");
       await stageLinkedGift(A, pi, gift.donationId);
@@ -75,7 +78,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       const result = reduce(event, 8, worker);
       const waiting = await blockedBy(db, pid);
       await db.query("commit");
-      expect(await result).toMatchObject({ outcome: "needs_review" });
+      await expect(result).resolves.toMatchObject({ outcome: "needs_review" });
       await worker.query("commit");
       expect(waiting).toBe(true);
       await inTx(db, async () => {
@@ -96,8 +99,8 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
             observed: 4000,
           },
         ]);
-        expect(await due([event.id])).toEqual([]);
-        expect(await claim(event)).toMatchObject({
+        await expect(due([event.id])).resolves.toEqual([]);
+        await expect(claim(event)).resolves.toMatchObject({
           claimed: false,
           terminal: true,
         });
@@ -162,12 +165,12 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
           ])
         ).outcome,
       ).toBe("needs_review");
-      expect(await amounts(A)).toMatchObject({
+      await expect(amounts(A)).resolves.toMatchObject({
         refunded: 4000,
         posted: null,
         entries: [],
       });
-      expect(await due([id])).toEqual([]);
+      await expect(due([id])).resolves.toEqual([]);
 
       const row = (
         await db.query(
@@ -256,7 +259,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
 
         await age(success, 7);
         await drain(success);
-        expect(await cases(A)).toMatchObject([
+        await expect(cases(A)).resolves.toMatchObject([
           { task: success.task, status: "open" },
         ]);
         await recordReference(db, gift.donationId, pi);
@@ -270,10 +273,10 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         await age(failure, 7);
         await drain(failure);
         const ids = [success.id, failure.id].sort();
-        expect(await due(ids)).toEqual([]);
+        await expect(due(ids)).resolves.toEqual([]);
         const stage = await stageLinkedGift(A, pi, gift.donationId);
-        expect(await due(ids)).toEqual(ids);
-        expect(await post(stage)).toMatchObject({
+        await expect(due(ids)).resolves.toEqual(ids);
+        await expect(post(stage)).resolves.toMatchObject({
           waiting_on: "deferred_event",
         });
 
@@ -283,7 +286,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
             : ([failure, success] as const);
 
         await drain(one);
-        expect(await post(stage)).toMatchObject({
+        await expect(post(stage)).resolves.toMatchObject({
           waiting_on: "deferred_event",
         });
         expect((await amounts(A)).posted).toBeNull();
@@ -299,33 +302,35 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
           { refund_id: success.objectId, state: "confirmed", cents: 7000 },
           { refund_id: failure.objectId, state: "failed", cents: 7000 },
         ]);
-        expect(await cases(A)).toMatchObject([
+        await expect(cases(A)).resolves.toMatchObject([
           { task: success.task, status: "completed", resolution: "matched" },
         ]);
 
         for (const e of [success, failure]) {
-          expect(await fields(e)).toMatchObject({
+          await expect(fields(e)).resolves.toMatchObject({
             status: "processed",
             task: failure.task,
             task_status: "open",
             issue_type: "payment_refund_review",
             attempts: 9,
           });
-          expect(await claim(e)).toMatchObject({
+          await expect(claim(e)).resolves.toMatchObject({
             claimed: false,
             terminal: true,
           });
           await reduce(e, 9);
         }
 
-        expect(await fields(failure)).toMatchObject({ outcome: "applied" });
-        expect(await fields(success)).toMatchObject({
+        await expect(fields(failure)).resolves.toMatchObject({
+          outcome: "applied",
+        });
+        await expect(fields(success)).resolves.toMatchObject({
           outcome: first === "success" ? "awaiting_staff_posting" : "applied",
           description: expect.stringMatching(/confirm.*7000/i),
         });
-        expect(await openTasks(A)).toHaveLength(1);
-        expect(await due(ids)).toEqual([]);
-        expect(await amounts(A)).toEqual({
+        await expect(openTasks(A)).resolves.toHaveLength(1);
+        await expect(due(ids)).resolves.toEqual([]);
+        await expect(amounts(A)).resolves.toEqual({
           refunded: 7000,
           posted: 10000,
           entries: ["refund_reversal:-7000"],
@@ -360,23 +365,23 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
             : ([win, failure] as const);
 
         expect((await drain(one)).outcome).toBe("applied");
-        expect(await post(stage)).toMatchObject({
+        await expect(post(stage)).resolves.toMatchObject({
           waiting_on: "deferred_event",
         });
         expect((await drain(two)).outcome).toBe("applied");
-        expect(await disputes(A)).toMatchObject([
+        await expect(disputes(A)).resolves.toMatchObject([
           { status: "won", reserved: 0, loss_posted: false },
         ]);
-        expect(await fields(failure)).toMatchObject({
+        await expect(fields(failure)).resolves.toMatchObject({
           status: "processed",
           recovery: "9",
         });
-        expect(await fields(win)).toMatchObject({
+        await expect(fields(win)).resolves.toMatchObject({
           status: "processed",
           task: failure.task,
         });
         expect((await post(stage)).outcome).toBe("posted");
-        expect(await amounts(A)).toEqual({
+        await expect(amounts(A)).resolves.toEqual({
           refunded: 0,
           posted: 10000,
           entries: [],
@@ -413,10 +418,10 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
             )
           ).rows,
         ).toEqual([{ cents: 4000 }]);
-        expect(await fields(win)).toMatchObject({
+        await expect(fields(win)).resolves.toMatchObject({
           issue_type: "payment_event_deferred",
         });
-        expect(await post(stage)).toMatchObject({
+        await expect(post(stage)).resolves.toMatchObject({
           waiting_on: "deferred_event",
         });
         expect((await amounts(A)).posted).toBeNull();
@@ -444,13 +449,15 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         await drain(pending);
         const stage = await stageLinkedGift(A, pi, gift.donationId);
         expect((await drain(success)).outcome).toBe("needs_review");
-        expect(await due([success.id, pending.id])).toEqual([pending.id]);
-        expect(await amounts(A)).toMatchObject({
+        await expect(due([success.id, pending.id])).resolves.toEqual([
+          pending.id,
+        ]);
+        await expect(amounts(A)).resolves.toMatchObject({
           refunded: 0,
           posted: null,
           entries: [],
         });
-        expect(await post(stage)).toMatchObject({
+        await expect(post(stage)).resolves.toMatchObject({
           waiting_on: "deferred_event",
         });
       }),
@@ -475,12 +482,12 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         const other = await defer(A, pi, "refund", { status });
         await drain(other);
         expect((await drain(late)).outcome).toBe("needs_review");
-        expect(await fields(late)).toMatchObject({
+        await expect(fields(late)).resolves.toMatchObject({
           status: "deferred",
           task_status: "open",
         });
-        expect(await due([late.id])).toEqual([]);
-        expect(await amounts(A)).toMatchObject({
+        await expect(due([late.id])).resolves.toEqual([]);
+        await expect(amounts(A)).resolves.toMatchObject({
           refunded: status === "succeeded" ? 4000 : 0,
           posted: null,
           entries: [],
@@ -509,16 +516,18 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       await drain(success);
       expect((await amounts(A)).refunded).toBe(4000);
       await drain(failure);
-      expect(await amounts(A)).toMatchObject({
+      await expect(amounts(A)).resolves.toMatchObject({
         refunded: 0,
         posted: null,
         entries: [],
       });
-      expect(await fields(failure)).toMatchObject({
+      await expect(fields(failure)).resolves.toMatchObject({
         issue_type: "payment_event_deferred",
         description: expect.stringMatching(/reinstat.*4000/i),
       });
-      expect(await post(stage)).toMatchObject({ waiting_on: "deferred_event" });
+      await expect(post(stage)).resolves.toMatchObject({
+        waiting_on: "deferred_event",
+      });
     }));
   it("updates a posted refund's task and keeps the manual posting description true after staff post", () =>
     inTx(db, async () => {

@@ -839,7 +839,7 @@ describe.skipIf(!ADMIN_URL)(
         (await adjustmentsFor(ctx)).find((row) => row.id === id.adjSplit)
           ?.effective_values;
 
-      expect(await splitFor(ctxB)).toEqual({
+      await expect(splitFor(ctxB)).resolves.toEqual({
         designationLines: [
           {
             id: "line-b",
@@ -849,7 +849,7 @@ describe.skipIf(!ADMIN_URL)(
           },
         ],
       });
-      expect(await splitFor(ctxA)).toEqual({
+      await expect(splitFor(ctxA)).resolves.toEqual({
         designationLines: [
           {
             id: "line-a",

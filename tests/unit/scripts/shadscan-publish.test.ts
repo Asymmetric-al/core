@@ -269,16 +269,14 @@ describe("Shadscan advisory reporting", () => {
     const trigger = context();
     trigger.event.pull_request.head.repo.full_name = "contributor/core";
     const request = commentRequest();
-    expect(await publishSummary(summary(), trigger, request)).toMatchObject({
+    await expect(
+      publishSummary(summary(), trigger, request),
+    ).resolves.toMatchObject({
       published: false,
     });
-    expect(
-      await publishUnavailable(
-        trigger,
-        request,
-        "dependency installation failed",
-      ),
-    ).toMatchObject({ published: false });
+    await expect(
+      publishUnavailable(trigger, request, "dependency installation failed"),
+    ).resolves.toMatchObject({ published: false });
     expect(request).not.toHaveBeenCalled();
   });
 
@@ -300,7 +298,9 @@ describe("Shadscan advisory reporting", () => {
       ref: "refs/heads/feature/example",
     };
 
-    expect(await publishSummary(summary(), feature, request)).toMatchObject({
+    await expect(
+      publishSummary(summary(), feature, request),
+    ).resolves.toMatchObject({
       published: false,
     });
     expect(request).not.toHaveBeenCalled();

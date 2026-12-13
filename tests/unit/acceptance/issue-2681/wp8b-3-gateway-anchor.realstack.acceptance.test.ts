@@ -295,7 +295,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(before.bound).toBe(bound);
           await expect(invoke(true, expected)).rejects.toMatchObject(denied);
           await expect(invoke(false, expected)).rejects.toMatchObject(denied);
-          expect(await state()).toEqual(before);
+          await expect(state()).resolves.toEqual(before);
         };
 
         await assertRefusals(null, a.tenant);
@@ -309,7 +309,9 @@ describe.skipIf(!ADMIN_URL)(
           repair: { repaired: true },
         };
 
-        expect(await invoke(false, b.tenant)).toMatchObject(accepted[command]);
+        await expect(invoke(false, b.tenant)).resolves.toMatchObject(
+          accepted[command],
+        );
         await db.query("ROLLBACK TO SAVEPOINT unbound_owner");
         await db.query("RELEASE SAVEPOINT unbound_owner");
         expect((await open(a)).created).toBe(true);
@@ -400,15 +402,15 @@ describe.skipIf(!ADMIN_URL)(
         call("mail_prepare_test_request", [membershipA, null, id]),
       ).rejects.toMatchObject(denied);
       expect((await preparedRequests()).rows).toEqual([]);
-      expect(await ledger()).toEqual([]);
+      await expect(ledger()).resolves.toEqual([]);
     });
 
     it("refuses to open a prepared test after its administrator is revoked", async () => {
       expect((await senderSettings()).rows).toEqual([]);
       const id = randomUUID();
-      expect(
-        await call("mail_prepare_test_request", [membershipA, null, id]),
-      ).toEqual({ id });
+      await expect(
+        call("mail_prepare_test_request", [membershipA, null, id]),
+      ).resolves.toEqual({ id });
 
       const revoked = await db.query(
         "UPDATE authz.memberships SET revoked_at=now() WHERE id=$1 RETURNING id,is_active,revoked_at IS NOT NULL AS revoked",
@@ -425,7 +427,7 @@ describe.skipIf(!ADMIN_URL)(
         call("mail_delivery_open_anchored", [id, testRequest(id)]),
       ).rejects.toMatchObject(denied);
       expect((await preparedRequests()).rows).toEqual([{ id }]);
-      expect(await ledger()).toEqual([]);
+      await expect(ledger()).resolves.toEqual([]);
     });
 
     it("timestamps a test request at creation and preserves its creation time on retry", async () => {
@@ -442,7 +444,7 @@ describe.skipIf(!ADMIN_URL)(
       const prepare = () =>
         call("mail_prepare_test_request", [staff, setting.id, nonce]);
 
-      expect(await prepare()).toEqual({ id: nonce });
+      await expect(prepare()).resolves.toEqual({ id: nonce });
 
       const created = () =>
         db.query(
@@ -461,7 +463,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(aged.rowCount).toBe(1);
-      expect(await prepare()).toEqual({ id: nonce });
+      await expect(prepare()).resolves.toEqual({ id: nonce });
       expect((await created()).rows).toEqual([
         { stamp: aged.rows[0].stamp, uses_database_time: false },
       ]);
@@ -499,7 +501,7 @@ describe.skipIf(!ADMIN_URL)(
           ]),
         ).rejects.toMatchObject(denied);
         expect((await preparedRequests()).rows).toEqual([]);
-        expect(await ledger()).toEqual([]);
+        await expect(ledger()).resolves.toEqual([]);
       }
 
       const test = (
@@ -507,9 +509,9 @@ describe.skipIf(!ADMIN_URL)(
       ).id;
 
       expect(test).toBe(nonce);
-      expect(
-        await call("mail_prepare_test_request", [membership, setting, nonce]),
-      ).toEqual({ id: nonce });
+      await expect(
+        call("mail_prepare_test_request", [membership, setting, nonce]),
+      ).resolves.toEqual({ id: nonce });
       expect(
         (
           await db.query(
@@ -564,12 +566,12 @@ describe.skipIf(!ADMIN_URL)(
         [invitation, recovery],
       );
 
-      expect(
-        await call("mail_link_source_id", ["invitation", selectors.invitation]),
-      ).toBe(invitation);
-      expect(
-        await call("mail_link_source_id", ["registration", selectors.link]),
-      ).toBeNull();
+      await expect(
+        call("mail_link_source_id", ["invitation", selectors.invitation]),
+      ).resolves.toBe(invitation);
+      await expect(
+        call("mail_link_source_id", ["registration", selectors.link]),
+      ).resolves.toBeNull();
       expect(
         (
           await db.query(
@@ -764,7 +766,7 @@ describe.skipIf(!ADMIN_URL)(
           deliver(b.tenant, randomUUID()),
           purpose,
         ).rejects.toMatchObject(denied);
-        expect(await ledger()).toEqual(before);
+        await expect(ledger()).resolves.toEqual(before);
         expect(recorder.calls).toHaveLength(0);
 
         const prior = stableKeys[purpose]
@@ -788,7 +790,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(sent.recordId).toBe(prior.id);
         }
 
-        expect(await deliver(a.tenant, source)).toMatchObject({
+        await expect(deliver(a.tenant, source)).resolves.toMatchObject({
           status: "sent",
           called: false,
           recordId: sent.recordId,
@@ -796,7 +798,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(recorder.calls.map((c) => c.options)).toMatchObject([
           { to: { email }, idempotencyKey: req.submission_key },
         ]);
-        expect(await ledger()).toContainEqual({
+        await expect(ledger()).resolves.toContainEqual({
           id: sent.recordId,
           tenant_id: a.tenant,
           status: "sent",
@@ -849,9 +851,9 @@ describe.skipIf(!ADMIN_URL)(
             });
           }
         } else {
-          expect(
-            await call("mail_delivery_open_anchored", [source, req]),
-          ).toMatchObject({ created: true, status: "pending" });
+          await expect(
+            call("mail_delivery_open_anchored", [source, req]),
+          ).resolves.toMatchObject({ created: true, status: "pending" });
         }
       }
 
@@ -874,12 +876,12 @@ describe.skipIf(!ADMIN_URL)(
         await expect(
           call("mail_delivery_open_anchored", [membership, refused]),
         ).rejects.toMatchObject(denied);
-        expect(
-          await call("mail_delivery_open_anchored", [
+        await expect(
+          call("mail_delivery_open_anchored", [
             membership,
             { ...refused, consent: { allowed: false, reason: "suppressed" } },
           ]),
-        ).toMatchObject({ created: true, status: "suppressed" });
+        ).resolves.toMatchObject({ created: true, status: "suppressed" });
       }
 
       expect((await ledger()).map((r) => r.tenant_id)).toEqual(
@@ -918,11 +920,11 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rowCount,
       ).toBe(1);
-      expect(await reopenTest()).toMatchObject({
+      await expect(reopenTest()).resolves.toMatchObject({
         id: testDelivery.rows[0].id,
         created: false,
       });
-      expect(await ledger()).toEqual(before);
+      await expect(ledger()).resolves.toEqual(before);
       await db.query("ROLLBACK TO SAVEPOINT sender_setting");
       expect(
         (
@@ -933,7 +935,7 @@ describe.skipIf(!ADMIN_URL)(
         ).rowCount,
       ).toBe(1);
       await expect(reopenTest()).rejects.toMatchObject(denied);
-      expect(await ledger()).toEqual(before);
+      await expect(ledger()).resolves.toEqual(before);
       await db.query("ROLLBACK TO SAVEPOINT sender_setting");
       const lease = await claim(testDelivery.rows[0].id, test);
       expect(lease.claimed).toBe(true);
@@ -945,9 +947,12 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rowCount,
       ).toBe(1);
-      expect(
-        await settle(testDelivery.rows[0].id, test, lease.claimed_at),
-      ).toMatchObject({ status: "sent", message_id: "provider-message" });
+      await expect(
+        settle(testDelivery.rows[0].id, test, lease.claimed_at),
+      ).resolves.toMatchObject({
+        status: "sent",
+        message_id: "provider-message",
+      });
       expect(
         (await ledger()).find((row) => row.id === testDelivery.rows[0].id),
       ).toMatchObject({
@@ -1017,7 +1022,7 @@ describe.skipIf(!ADMIN_URL)(
         ).rowCount,
       ).toBe(1);
       await expect(notice()).rejects.toMatchObject(denied);
-      expect(await ledger()).toEqual([]);
+      await expect(ledger()).resolves.toEqual([]);
       expect(
         (
           await db.query(
@@ -1026,7 +1031,7 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rowCount,
       ).toBe(1);
-      expect(await notice()).toMatchObject({
+      await expect(notice()).resolves.toMatchObject({
         created: true,
         status: "pending",
       });
@@ -1120,8 +1125,8 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
       await expect(invite(other)).rejects.toMatchObject(denied);
-      expect(await ledger()).toEqual([]);
-      expect(await invite(issuer)).toMatchObject({ created: true });
+      await expect(ledger()).resolves.toEqual([]);
+      await expect(invite(issuer)).resolves.toMatchObject({ created: true });
     });
     it("returns the legacy gift to its posting isolation after a receipt command", async () => {
       const scope = async () =>
@@ -1133,16 +1138,18 @@ describe.skipIf(!ADMIN_URL)(
 
       const result = await open(a);
       expect(result.created).toBe(true);
-      expect(await scope()).toBeNull();
+      await expect(scope()).resolves.toBeNull();
       const lease = await claim(result.id, a.gift);
       expect(lease.claimed).toBe(true);
-      expect(await scope()).toBeNull();
-      expect(await settle(result.id, a.gift, lease.claimed_at)).toMatchObject({
+      await expect(scope()).resolves.toBeNull();
+      await expect(
+        settle(result.id, a.gift, lease.claimed_at),
+      ).resolves.toMatchObject({
         status: "sent",
       });
-      expect(await scope()).toBeNull();
+      await expect(scope()).resolves.toBeNull();
       await repair(a.gift, a.gift);
-      expect(await scope()).toBeNull();
+      await expect(scope()).resolves.toBeNull();
 
       await db.query("SET LOCAL ROLE service_role");
       await db.query(
@@ -1153,7 +1160,7 @@ describe.skipIf(!ADMIN_URL)(
           IF SQLERRM <> 'mail_anchor_not_found' THEN RAISE; END IF;
         END $test$`,
       );
-      expect(await scope()).toBeNull();
+      await expect(scope()).resolves.toBeNull();
       await db.query("RESET ROLE");
       await db.query("SET LOCAL ROLE tenant_guard");
       expect(
@@ -1247,7 +1254,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
         ).toHaveLength(1);
         await posting.query("COMMIT");
-        expect(await opened).toMatchObject({
+        await expect(opened).resolves.toMatchObject({
           created: true,
           status: "pending",
         });
@@ -1363,7 +1370,7 @@ describe.skipIf(!ADMIN_URL)(
           { timeout: 5000 },
         );
         await blocker.query("COMMIT");
-        expect(await pending).toEqual(
+        await expect(pending).resolves.toEqual(
           [0, 1].map(() => ({
             status: "fulfilled",
             value: expect.objectContaining({
@@ -1419,7 +1426,7 @@ describe.skipIf(!ADMIN_URL)(
       await expect(
         open(a, { recipient_id: donor.id, follow_up: true }),
       ).rejects.toMatchObject(denied);
-      expect(await ledger()).toEqual(before);
+      await expect(ledger()).resolves.toEqual(before);
     });
     it("the private source check uses the organization already entered by its worker", async () => {
       await open(a);
@@ -1437,7 +1444,7 @@ describe.skipIf(!ADMIN_URL)(
       await expect(check(b)).rejects.toMatchObject(denied);
       await db.query("ROLLBACK TO SAVEPOINT foreign_source");
       await db.query("RESET ROLE");
-      expect(await ledger()).toHaveLength(1);
+      await expect(ledger()).resolves.toHaveLength(1);
     });
     it("a worker transaction already bound to one organization treats another complete source as absent", async () => {
       await open(a);
@@ -1446,7 +1453,7 @@ describe.skipIf(!ADMIN_URL)(
       await expect(
         call("mail_delivery_open_anchored", [randomUUID(), request(b)]),
       ).rejects.toMatchObject(denied);
-      expect(await ledger()).toEqual(expected);
+      await expect(ledger()).resolves.toEqual(expected);
     });
     it("the gateway calls the recording provider once only after the stored source authorizes the claim", async () => {
       const recorder = provider();
@@ -1516,12 +1523,18 @@ describe.skipIf(!ADMIN_URL)(
       );
       await expect(submit(a, b)).rejects.toMatchObject(denied);
       expect(recorder.calls).toHaveLength(0);
-      expect(await ledger()).toEqual([]);
-      expect(await submit(a)).toMatchObject({ status: "sent", called: true });
-      expect(await submit(a)).toMatchObject({ status: "sent", called: false });
+      await expect(ledger()).resolves.toEqual([]);
+      await expect(submit(a)).resolves.toMatchObject({
+        status: "sent",
+        called: true,
+      });
+      await expect(submit(a)).resolves.toMatchObject({
+        status: "sent",
+        called: false,
+      });
       expect(recorder.calls).toHaveLength(1);
       expect(recorder.calls[0]?.options.to).toMatchObject({ email: a.email });
-      expect(await ledger()).toHaveLength(1);
+      await expect(ledger()).resolves.toHaveLength(1);
     });
 
     async function reassignGiftDonor(side: MailSide) {
@@ -1562,8 +1575,8 @@ describe.skipIf(!ADMIN_URL)(
       });
       const expected = await ledger();
       await db.query("ROLLBACK TO SAVEPOINT original_decision");
-      expect(await claim(id, a.gift)).toEqual(legacy);
-      expect(await ledger()).toEqual(expected);
+      await expect(claim(id, a.gift)).resolves.toEqual(legacy);
+      await expect(ledger()).resolves.toEqual(expected);
     });
 
     it("records a late accepted message without an owning claim stamp as the earlier settle does", async () => {
@@ -1585,10 +1598,10 @@ describe.skipIf(!ADMIN_URL)(
       });
       const expected = await ledger();
       await db.query("ROLLBACK TO SAVEPOINT original_answer");
-      expect(
-        await call("mail_delivery_settle_anchored", [id, a.gift, ...report]),
-      ).toEqual(legacy);
-      expect(await ledger()).toEqual(expected);
+      await expect(
+        call("mail_delivery_settle_anchored", [id, a.gift, ...report]),
+      ).resolves.toEqual(legacy);
+      await expect(ledger()).resolves.toEqual(expected);
     });
     it("preserves the no-send recovery answer after the stored gift changes donors", async () => {
       const { id } = await open(a);
@@ -1608,8 +1621,8 @@ describe.skipIf(!ADMIN_URL)(
       expect(legacy).toMatchObject({ claimed: false, status: "unknown" });
       const expected = await ledger();
       await db.query("ROLLBACK TO SAVEPOINT before_recovery");
-      expect(
-        await call("mail_delivery_claim_anchored", [
+      await expect(
+        call("mail_delivery_claim_anchored", [
           id,
           a.gift,
           "",
@@ -1618,8 +1631,8 @@ describe.skipIf(!ADMIN_URL)(
           null,
           false,
         ]),
-      ).toMatchObject({ claimed: false, status: "unknown" });
-      expect(await ledger()).toEqual(expected);
+      ).resolves.toMatchObject({ claimed: false, status: "unknown" });
+      await expect(ledger()).resolves.toEqual(expected);
     });
     it("records provider acceptance on the claimed delivery when the gift changes donors during submission", async () => {
       const { id } = await open(a);
@@ -1654,10 +1667,13 @@ describe.skipIf(!ADMIN_URL)(
       });
       const expected = await ledger();
       await db.query("ROLLBACK TO SAVEPOINT before_settle");
-      expect(
-        await call("mail_delivery_settle_anchored", [id, a.gift, ...reported]),
-      ).toMatchObject({ status: "sent", message_id: result.messageId });
-      expect(await ledger()).toEqual(expected);
+      await expect(
+        call("mail_delivery_settle_anchored", [id, a.gift, ...reported]),
+      ).resolves.toMatchObject({
+        status: "sent",
+        message_id: result.messageId,
+      });
+      await expect(ledger()).resolves.toEqual(expected);
       expect(recorder.calls).toHaveLength(1);
     });
     it("keeps an old invitation delivery and sends two later calls for the same invitation under separate keys", async () => {
@@ -1747,7 +1763,7 @@ describe.skipIf(!ADMIN_URL)(
           status: "sent",
           resend_message_id: sent.messageId,
         });
-        expect(await history()).toEqual(expected);
+        await expect(history()).resolves.toEqual(expected);
       }
 
       expect(recorder.calls.map((c) => c.options.idempotencyKey)).toEqual(
@@ -1819,19 +1835,19 @@ describe.skipIf(!ADMIN_URL)(
         return record.id;
       };
 
-      expect(
-        await call("mail_link_source_id", ["account_claim", own.selector]),
-      ).toBe(own.id);
-      expect(
-        await call("mail_link_source_id", ["account_claim", randomUUID()]),
-      ).toBeNull();
+      await expect(
+        call("mail_link_source_id", ["account_claim", own.selector]),
+      ).resolves.toBe(own.id);
+      await expect(
+        call("mail_link_source_id", ["account_claim", randomUUID()]),
+      ).resolves.toBeNull();
       await expect(send(foreign.id)).rejects.toMatchObject(denied);
       await expect(send(randomUUID())).rejects.toMatchObject(denied);
       await expect(send(own.id, randomUUID())).rejects.toMatchObject(denied);
-      expect(await ledger()).toEqual([]);
+      await expect(ledger()).resolves.toEqual([]);
       expect(recorder.calls).toHaveLength(0);
       const id = await send(own.id);
-      expect(await ledger()).toEqual([
+      await expect(ledger()).resolves.toEqual([
         {
           id,
           tenant_id: a.tenant,
@@ -1854,9 +1870,9 @@ describe.skipIf(!ADMIN_URL)(
         await expect(open(a, patch)).rejects.toMatchObject(denied);
       }
 
-      expect(await ledger()).toEqual([]);
+      await expect(ledger()).resolves.toEqual([]);
       const own = await open(a);
-      expect(await ledger()).toEqual([
+      await expect(ledger()).resolves.toEqual([
         {
           id: own.id,
           tenant_id: a.tenant,
@@ -1873,7 +1889,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(claim(r.id, other)).rejects.toMatchObject(denied);
       }
 
-      expect(await ledger()).toEqual(before);
+      await expect(ledger()).resolves.toEqual(before);
       const leased = await claim(r.id, a.gift);
       expect(leased.claimed).toBe(true);
       const pending = await ledger();
@@ -1884,8 +1900,10 @@ describe.skipIf(!ADMIN_URL)(
         ).rejects.toMatchObject(denied);
       }
 
-      expect(await ledger()).toEqual(pending);
-      expect(await settle(r.id, a.gift, leased.claimed_at)).toMatchObject({
+      await expect(ledger()).resolves.toEqual(pending);
+      await expect(
+        settle(r.id, a.gift, leased.claimed_at),
+      ).resolves.toMatchObject({
         status: "sent",
         current_claim: true,
       });
@@ -1902,7 +1920,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(repair(a.gift, other)).rejects.toMatchObject(denied);
       }
 
-      expect(await repair(a.gift, a.gift)).toMatchObject({
+      await expect(repair(a.gift, a.gift)).resolves.toMatchObject({
         repaired: true,
         id: r.id,
       });

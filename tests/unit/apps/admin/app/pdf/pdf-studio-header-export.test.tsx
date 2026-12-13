@@ -205,11 +205,11 @@ describe("PDF Studio export menu", () => {
 
   it("names native actions as a sample test render and JSON export, not a download", async () => {
     renderHeader(false, "asym_pdf_document_builder");
-    expect(
-      await screen.findByRole("menuitem", {
+    await expect(
+      screen.findByRole("menuitem", {
         name: /Test render with sample data/,
       }),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(
       screen.getByRole("menuitem", { name: /Export as JSON/ }),
     ).toBeTruthy();

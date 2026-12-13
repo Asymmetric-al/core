@@ -127,7 +127,9 @@ it("renders a hyphenless proposal fund ID as Selected fund alongside the other r
       },
     ],
   });
-  expect(await screen.findByText("Change fund · Selected fund")).toBeTruthy();
+  await expect(
+    screen.findByText("Change fund · Selected fund"),
+  ).resolves.toBeTruthy();
   expect(screen.getByText("Check this amount")).toBeTruthy();
   expect(screen.getAllByRole("listitem")).toHaveLength(2);
 });
@@ -230,7 +232,7 @@ it("locks the draft and sends only once until the request settles", async () => 
   await act(async () =>
     gate.finish(Response.json({ id: requestId, status: "pending" })),
   );
-  expect(await screen.findByText("Request recorded.")).toBeTruthy();
+  await expect(screen.findByText("Request recorded.")).resolves.toBeTruthy();
 });
 
 it.each(["Approve request", "Refuse request"])(
@@ -267,7 +269,7 @@ it.each(["Approve request", "Refuse request"])(
       "Decision refused.",
     );
     fireEvent.click(screen.getByRole("button", { name: "Approve request" }));
-    expect(await screen.findByText("Request approved.")).toBeTruthy();
+    await expect(screen.findByText("Request approved.")).resolves.toBeTruthy();
     expect(write).toHaveBeenCalledTimes(2);
   },
 );

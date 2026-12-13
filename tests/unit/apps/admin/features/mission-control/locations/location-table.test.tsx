@@ -295,7 +295,9 @@ describe("Locations list", () => {
         "Last updated: newest",
         "Last updated: oldest",
       ]) {
-        expect(await screen.findByRole("option", { name: label })).toBeTruthy();
+        await expect(
+          screen.findByRole("option", { name: label }),
+        ).resolves.toBeTruthy();
       }
 
       const newest = screen.getByRole("option", {

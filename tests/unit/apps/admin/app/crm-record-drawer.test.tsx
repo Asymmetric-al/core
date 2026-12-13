@@ -369,9 +369,9 @@ describe("CRM record drawer", () => {
     );
     const truncated = renderDrawer();
     fireEvent.click(within(truncated).getByRole("tab", { name: "Properties" }));
-    expect(
-      await within(truncated).findByText("From the most recent 100 gifts"),
-    ).toBeTruthy();
+    await expect(
+      within(truncated).findByText("From the most recent 100 gifts"),
+    ).resolves.toBeTruthy();
   });
 
   it("says how much lifetime giving comes from outside the gift list", () => {
@@ -1765,12 +1765,12 @@ describe("CRM gift history rows", () => {
     fireEvent.pointerEnter(button, { pointerType: "mouse" });
     fireEvent.mouseEnter(button);
     fireEvent.mouseMove(button);
-    expect(
-      await view.findByText(
+    await expect(
+      view.findByText(
         "Pinned row action. Change it in this gift's More actions menu.",
         undefined,
         { timeout: 2000 },
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
   });
 });

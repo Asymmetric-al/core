@@ -738,10 +738,10 @@ describe("AL-2681 PR 2b: one operation sent inline for the intake route", () => 
 
     const { rpc } = fakeRpc([]);
     const base = deps({ runOperation }, rpc);
-    expect(await sendOneOperation(base, OP)).toEqual({
+    await expect(sendOneOperation(base, OP)).resolves.toEqual({
       paymentIntentId: "pi_inline1",
     });
-    expect(await sendOneOperation(base, OP)).toBeNull();
+    await expect(sendOneOperation(base, OP)).resolves.toBeNull();
     expect(runOperation.mock.calls.map(([input]) => input.budgetMs)).toEqual([
       25_000, 25_000,
     ]);
@@ -755,13 +755,15 @@ describe("AL-2681 part C item 50: a payment is handed to the browser only when i
       error: { message: "could not record the result" },
     });
 
-    expect(await sendOneOperation(deps({ runOperation }), OP)).toBeNull();
+    await expect(
+      sendOneOperation(deps({ runOperation }), OP),
+    ).resolves.toBeNull();
   });
 
   it("the result recorded as linked to this PaymentIntent: the PaymentIntent is answered", async () => {
-    expect(
-      await sendOneOperation(deps({ runOperation: sentWith(linked()) }), OP),
-    ).toEqual({ paymentIntentId: "pi_inline1" });
+    await expect(
+      sendOneOperation(deps({ runOperation: sentWith(linked()) }), OP),
+    ).resolves.toEqual({ paymentIntentId: "pi_inline1" });
   });
 });
 
@@ -777,9 +779,11 @@ describe("AL-2681 part C fix round F2: a client secret is handed out only when t
       error: null,
     });
 
-    expect(await sendOneOperation(deps({ runOperation }), OP)).toEqual({
-      paymentIntentId: "pi_inline1",
-    });
+    await expect(sendOneOperation(deps({ runOperation }), OP)).resolves.toEqual(
+      {
+        paymentIntentId: "pi_inline1",
+      },
+    );
   });
 
   it.each<[string, SentRun["report"]]>([
@@ -794,9 +798,9 @@ describe("AL-2681 part C fix round F2: a client secret is handed out only when t
       { data: { outcome: "refused", operation_id: OP }, error: null },
     ],
   ])("%s: no PaymentIntent is answered", async (_case, report) => {
-    expect(
-      await sendOneOperation(deps({ runOperation: sentWith(report) }), OP),
-    ).toBeNull();
+    await expect(
+      sendOneOperation(deps({ runOperation: sentWith(report) }), OP),
+    ).resolves.toBeNull();
   });
 });
 

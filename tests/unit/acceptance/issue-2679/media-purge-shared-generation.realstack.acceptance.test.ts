@@ -194,8 +194,10 @@ describe.skipIf(!ADMIN_URL)(
           expect(first.claims.map((c) => c.storage_keys)).toEqual([
             [otherGeneration.masterKey, `${otherGeneration.masterKey}-w320`],
           ]);
-          expect(await generationState(tenant, shared)).toEqual(["active"]);
-          expect(await claimRowsFor(tenant, shared)).toEqual([]);
+          await expect(generationState(tenant, shared)).resolves.toEqual([
+            "active",
+          ]);
+          await expect(claimRowsFor(tenant, shared)).resolves.toEqual([]);
 
           await deleteAndMakeDue(holder);
           const second = await claim(token, tenant);
@@ -206,8 +208,10 @@ describe.skipIf(!ADMIN_URL)(
             deleted_count: 2,
             declared_failed_count: 0,
           });
-          expect(await generationState(tenant, shared)).toEqual(["claimed"]);
-          expect(await claimRowsFor(tenant, shared)).toHaveLength(1);
+          await expect(generationState(tenant, shared)).resolves.toEqual([
+            "claimed",
+          ]);
+          await expect(claimRowsFor(tenant, shared)).resolves.toHaveLength(1);
         }),
     );
   },

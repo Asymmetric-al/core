@@ -482,13 +482,13 @@ describe("AL-2671 route probe fix round: the protection value, the budget and th
       }),
     ).rejects.toThrow(/only over https/);
     expect(request).not.toHaveBeenCalled();
-    expect(
-      await probeRoutes({
+    await expect(
+      probeRoutes({
         url: "http://127.0.0.1:9",
         routes: [route("/api/health")],
         request: request as unknown as typeof fetch,
       }),
-    ).toEqual({ asked: 1, failures: [] });
+    ).resolves.toEqual({ asked: 1, failures: [] });
   });
 
   it("refuses two route files that would be asked on one path, naming both (R4)", () => {

@@ -475,7 +475,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
     });
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true });
+    await expect(response.json()).resolves.toEqual({ ok: true });
     expect(response.headers.get("cache-control")).toContain("no-store");
 
     const order = provider.calls.map((call) =>
@@ -538,7 +538,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
     withSession("password");
     const ordinary = await change({ newPassword: NEXT });
     expect(ordinary.status).toBe(403);
-    expect(await ordinary.json()).toMatchObject({
+    await expect(ordinary.json()).resolves.toMatchObject({
       code: "CURRENT_PASSWORD_REQUIRED",
     });
     expect(updates()).toEqual([]);
@@ -601,7 +601,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
 
     const again = await change({ newPassword: "third account phrase" });
     expect(again.status).toBe(403);
-    expect(await again.json()).toMatchObject({
+    await expect(again.json()).resolves.toMatchObject({
       code: "CURRENT_PASSWORD_REQUIRED",
     });
   });
@@ -792,7 +792,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
       fixture.cookies.set("sb-password-fixture-auth-token", held);
       const second = await change({ newPassword: "a third account phrase" });
       expect(second.status).toBe(403);
-      expect(await second.json()).toMatchObject({
+      await expect(second.json()).resolves.toMatchObject({
         code: "CURRENT_PASSWORD_REQUIRED",
       });
       expect(updates()).toHaveLength(1);
@@ -823,7 +823,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
       });
 
       expect(response.status).toBe(502);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         ok: false,
         code: "PASSWORD_UNCONFIRMED",
       });
@@ -836,7 +836,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
       const recoveryToken = withSession("recovery", 60);
       const response = await change({ newPassword: NEXT });
       expect(response.status).toBe(502);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         ok: false,
         code: "PASSWORD_UNCONFIRMED",
       });
@@ -888,7 +888,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
         });
 
         expect(response.status).toBe(403);
-        expect(await response.json()).toEqual({
+        await expect(response.json()).resolves.toEqual({
           ok: false,
           code: "PASSWORD_CHECK_REFUSED",
           error:
@@ -913,7 +913,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
         });
 
         expect(response.status).toBe(403);
-        expect(await response.json()).toMatchObject({
+        await expect(response.json()).resolves.toMatchObject({
           code: "PASSWORD_CHECK_REFUSED",
         });
         expect(updates()).toEqual([]);
@@ -952,7 +952,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
         newPassword: NEXT,
       });
 
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         code: "CURRENT_PASSWORD_REFUSED",
       });
     });
@@ -967,7 +967,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
       });
 
       expect(response.status).toBe(401);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         code: "PASSWORD_SIGNED_OUT",
       });
     });
@@ -982,7 +982,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
       });
 
       expect(response.status).toBe(502);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         code: "PASSWORD_UNCONFIRMED",
       });
     });
@@ -1017,7 +1017,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
         });
 
         expect(response.status).toBe(502);
-        expect(await response.json()).toEqual({
+        await expect(response.json()).resolves.toEqual({
           ok: false,
           code: "PASSWORD_UNCONFIRMED",
           error: CHANGE_UNCONFIRMED,
@@ -1031,7 +1031,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
       withSession("recovery", 60);
       const response = await change({ newPassword: NEXT });
       expect(response.status).toBe(502);
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         ok: false,
         code: "PASSWORD_UNCONFIRMED",
         error: RESET_UNCONFIRMED,
@@ -1048,7 +1048,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
       });
 
       expect(response.status).toBe(503);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         code: "PASSWORD_UNAVAILABLE",
       });
     });
@@ -1058,7 +1058,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
       withSession("recovery", 60);
       const response = await change({ newPassword: NEXT });
       expect(response.status).toBe(503);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         code: "PASSWORD_UNAVAILABLE",
       });
       expect(updates()).toEqual([]);

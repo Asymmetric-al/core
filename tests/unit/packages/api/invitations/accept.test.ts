@@ -61,7 +61,9 @@ describe("POST /api/invitations/accept", () => {
 
     expect(res.status).toBe(401);
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(await res.json()).toMatchObject({ code: "UNAUTHENTICATED" });
+    await expect(res.json()).resolves.toMatchObject({
+      code: "UNAUTHENTICATED",
+    });
     expect(h.createSessionClient).not.toHaveBeenCalled();
     expect(h.serviceKeyUsed).not.toHaveBeenCalled();
   });
@@ -131,7 +133,7 @@ describe("POST /api/invitations/accept", () => {
       p_selector: selector,
       p_verifier: verifier,
     });
-    expect(await res.json()).toMatchObject({
+    await expect(res.json()).resolves.toMatchObject({
       invitation_id: INV_ID,
       tenant_id: TENANT,
       membership_id: MEM_ID,
@@ -184,7 +186,7 @@ describe("POST /api/invitations/accept", () => {
       );
 
       expect(res.status, pgCode).toBe(expectedStatus);
-      expect(await res.json(), pgCode).toMatchObject({ code: expectedCode });
+      await expect(res.json()).resolves.toMatchObject({ code: expectedCode });
     }
   });
 
@@ -226,7 +228,7 @@ describe("POST /api/invitations/accept", () => {
 
       expect(res.status, pgCode).toBe(expectedStatus);
       expect(res.headers.get("cache-control"), pgCode).toBe("no-store");
-      expect(await res.json(), pgCode).toEqual({
+      await expect(res.json()).resolves.toEqual({
         error: text,
         code: expectedCode,
       });
@@ -266,7 +268,7 @@ describe("POST /api/invitations/accept", () => {
     );
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({
+    await expect(res.json()).resolves.toMatchObject({
       role: "missionary",
       party_id: PARTY,
       assignment_id: WORKER,
@@ -296,7 +298,7 @@ describe("POST /api/invitations/accept", () => {
 
       expect(res.status).toBe(503);
       expect(res.headers.get("cache-control")).toBe("no-store");
-      expect(await res.json()).toEqual({
+      await expect(res.json()).resolves.toEqual({
         error: "This organization is busy right now. Try again.",
         code: "RETRY",
       });

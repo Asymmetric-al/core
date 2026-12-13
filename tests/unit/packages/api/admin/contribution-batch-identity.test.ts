@@ -225,7 +225,7 @@ it("rejects a replay whose posted refund amount or confirmed reason changes", as
     reason: "Verified gift",
   };
 
-  expect(await replayContributionBatch(base)).not.toBeNull();
+  await expect(replayContributionBatch(base)).resolves.not.toBeNull();
   await expect(
     replayContributionBatch({
       ...base,
@@ -273,9 +273,11 @@ it("calls the selected staff session once per posted batch item with the same ke
     /revision/i,
   );
   expect(calls).toHaveLength(0);
-  expect(await send(input)).toBe(true);
-  expect(await send(input)).toBe(true);
-  expect(await send({ ...input, contributionId: BATCH_ID })).toBe(true);
+  await expect(send(input)).resolves.toBe(true);
+  await expect(send(input)).resolves.toBe(true);
+  await expect(send({ ...input, contributionId: BATCH_ID })).resolves.toBe(
+    true,
+  );
   expect(calls[0]).toMatchObject({
     p_action: "refund",
     p_revision: 2,
@@ -284,7 +286,7 @@ it("calls the selected staff session once per posted batch item with the same ke
   });
   expect(calls[1]).toEqual(calls[0]);
   expect(calls[2]!.p_command).not.toBe(calls[0]!.p_command);
-  expect(await send(input, null)).toBe(false);
+  await expect(send(input, null)).resolves.toBe(false);
   expect(calls).toHaveLength(3);
   await expect(
     executePostedBatchItem(

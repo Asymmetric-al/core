@@ -282,9 +282,9 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     expect(within(dialog).queryByText(/newer version/i)).toBeNull();
 
     rerender(controls(RELEASE_N1, 2));
-    expect(
-      await within(dialog).findByText(/newer version went live/i),
-    ).toBeTruthy();
+    await expect(
+      within(dialog).findByText(/newer version went live/i),
+    ).resolves.toBeTruthy();
 
     fireEvent.change(within(dialog).getByLabelText("Reason"), {
       target: { value: "Campaign ended" },
@@ -299,7 +299,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Withdraw now" }),
     );
-    expect(await within(dialog).findByText(refusal)).toBeTruthy();
+    await expect(within(dialog).findByText(refusal)).resolves.toBeTruthy();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [, init] = fetchMock.mock.calls[0]!;
     expect(JSON.parse(String(init?.body))).toMatchObject({
@@ -1362,9 +1362,9 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       </QueryClientProvider>,
     );
 
-    expect(
-      await screen.findByRole("button", { name: "Withdraw" }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("button", { name: "Withdraw" }),
+    ).resolves.toBeTruthy();
 
     payloadUiMocks.docInfo = {
       ...payloadUiMocks.docInfo,
@@ -1390,9 +1390,9 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     await waitFor(() =>
       expect(screen.getByTestId("i5-status").textContent).toBe("ready"),
     );
-    expect(
-      await screen.findByRole("button", { name: "Withdraw" }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("button", { name: "Withdraw" }),
+    ).resolves.toBeTruthy();
   });
 
   it("item 13: submitting Publish or Withdraw dialogs never bubbles submit to an ancestor editor form", async () => {

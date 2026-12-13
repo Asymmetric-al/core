@@ -106,7 +106,7 @@ it.each([
       current_claim: false,
     });
 
-    expect(await mail.run()).toMatchObject({
+    await expect(mail.run()).resolves.toMatchObject({
       status,
       errorCode,
       errorMessage,
@@ -121,7 +121,7 @@ it("refuses a Unicode recipient domain at the gateway before opening a delivery"
     recipient: { ...submission.recipient, email: "reader@bücher.de" },
   });
 
-  expect(await mail.run()).toMatchObject({
+  await expect(mail.run()).resolves.toMatchObject({
     status: "not_sent",
     errorCode: "recipient_invalid",
     called: false,

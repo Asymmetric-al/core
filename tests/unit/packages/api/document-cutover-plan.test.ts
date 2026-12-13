@@ -40,7 +40,9 @@ describe("the Phase 18 destructive cutover plan contract", () => {
     );
 
     edited.surfaces = edited.surfaces.slice(1);
-    expect(await digestDestructiveCutoverPlan(edited)).not.toBe(digest);
+    await expect(digestDestructiveCutoverPlan(edited)).resolves.not.toBe(
+      digest,
+    );
   });
 
   it("rejects duplicate or unnamed plan surfaces", () => {

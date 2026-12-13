@@ -630,21 +630,21 @@ describe.skipIf(!ADMIN_URL)(
           "update public.parties set security_level = 'critical' where id = $1",
           [id.pM2],
         );
-        expect(await name(), "an unknown level, no alias").toBeNull();
+        await expect(name()).resolves.toBeNull();
         await withoutAliasCheck(
           `update public.parties set security_level = null where id = '${id.pM2}'`,
         );
-        expect(await name(), "a NULL level, no alias").toBeNull();
+        await expect(name()).resolves.toBeNull();
         await db.query(
           "update public.parties set public_alias = 'Willow' where id = $1",
           [id.pM2],
         );
-        expect(await name(), "a NULL level with an alias").toBe("Willow");
+        await expect(name()).resolves.toBe("Willow");
         await db.query(
           "update public.parties set security_level = 'critical' where id = $1",
           [id.pM2],
         );
-        expect(await name(), "an unknown level with an alias").toBe("Willow");
+        await expect(name()).resolves.toBe("Willow");
       } finally {
         await db.query("rollback to savepoint s");
       }
@@ -851,9 +851,9 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         await comment(id.postOrg, [id.UM, id.UM2, id.UX, id.UDA]);
-        expect(
-          await authorsAs(caller(id, "UBS", "mBS", "TB"), id.postOrg),
-        ).toEqual({});
+        await expect(
+          authorsAs(caller(id, "UBS", "mBS", "TB"), id.postOrg),
+        ).resolves.toEqual({});
       } finally {
         await db.query("rollback to savepoint s");
       }
@@ -1202,7 +1202,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query("rollback to savepoint g");
         expect(refused).toBe("23502");
-        expect(await authorsAs(member, postG)).toEqual({});
+        await expect(authorsAs(member, postG)).resolves.toEqual({});
       } finally {
         await db.query("rollback to savepoint s");
       }

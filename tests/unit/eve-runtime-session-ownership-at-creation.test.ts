@@ -1456,7 +1456,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       );
 
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         ok: true,
         sessionId: "session-2",
       });
@@ -1625,7 +1625,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       );
 
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         ok: true,
         sessionId: "session-1",
       });
@@ -1766,7 +1766,7 @@ describe("AL-2910 fix round H6: every Eve channel route is a verified AAL2 platf
       storeState.operatorLevels.delete(USER_P);
       const { response, reached } = await run(probe);
       expect(response.status).toBe(403);
-      expect(await errorOf(response)).toBe(NOT_AN_OPERATOR);
+      await expect(errorOf(response)).resolves.toBe(NOT_AN_OPERATOR);
       expect(storeState.operatorChecks).toEqual([USER_P]);
       expectNothingCreatedOrRead(reached);
     },
@@ -1778,7 +1778,7 @@ describe("AL-2910 fix round H6: every Eve channel route is a verified AAL2 platf
       storeState.operatorLevels.set(USER_P, "aal1");
       const { response, reached } = await run(probe);
       expect(response.status).toBe(403);
-      expect(await errorOf(response)).toBe(NOT_AN_OPERATOR);
+      await expect(errorOf(response)).resolves.toBe(NOT_AN_OPERATOR);
       expectNothingCreatedOrRead(reached);
     },
   );
@@ -1789,7 +1789,7 @@ describe("AL-2910 fix round H6: every Eve channel route is a verified AAL2 platf
       storeState.operatorCheckFailure = "error";
       const { response, reached } = await run(probe);
       expect(response.status).toBe(403);
-      expect(await errorOf(response)).toBe(UNAVAILABLE);
+      await expect(errorOf(response)).resolves.toBe(UNAVAILABLE);
       expect(storeState.operatorChecks).toEqual([USER_P]);
       expectNothingCreatedOrRead(reached);
     },
@@ -1801,7 +1801,7 @@ describe("AL-2910 fix round H6: every Eve channel route is a verified AAL2 platf
       storeState.operatorCheckFailure = "throw";
       const { response, reached } = await run(probe);
       expect(response.status).toBe(403);
-      expect(await errorOf(response)).toBe(UNAVAILABLE);
+      await expect(errorOf(response)).resolves.toBe(UNAVAILABLE);
       expectNothingCreatedOrRead(reached);
     },
   );
@@ -1812,7 +1812,7 @@ describe("AL-2910 fix round H6: every Eve channel route is a verified AAL2 platf
       storeState.adminClientAvailable = false;
       const { response, reached } = await run(probe);
       expect(response.status).toBe(403);
-      expect(await errorOf(response)).toBe(UNAVAILABLE);
+      await expect(errorOf(response)).resolves.toBe(UNAVAILABLE);
       expect(storeState.operatorChecks).toEqual([]);
       expectNothingCreatedOrRead(reached);
     },
@@ -1826,7 +1826,7 @@ describe("AL-2910 fix round H6: every Eve channel route is a verified AAL2 platf
       expect(response.status).toBe(probe.admitted.status);
 
       if (probe.admitted.body) {
-        expect(await response.json()).toEqual(probe.admitted.body);
+        await expect(response.json()).resolves.toEqual(probe.admitted.body);
       }
 
       expect(reached()).toBeGreaterThan(0);

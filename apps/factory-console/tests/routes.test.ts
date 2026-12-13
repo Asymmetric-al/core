@@ -170,7 +170,7 @@ describe("dispatch over the factory seams", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       outcome: "applied",
       observed: { recorded: true },
     });

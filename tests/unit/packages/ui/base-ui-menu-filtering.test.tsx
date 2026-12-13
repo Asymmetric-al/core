@@ -291,9 +291,12 @@ describe("shared Base UI menu filtering", () => {
         }),
       );
       fireEvent.click(trigger);
-      expect(
-        await screen.findByRole("searchbox", { name: "Filter actions" }),
-      ).toHaveProperty("value", preserveQuery ? "unmatched query" : "");
+      await expect(
+        screen.findByRole("searchbox", { name: "Filter actions" }),
+      ).resolves.toHaveProperty(
+        "value",
+        preserveQuery ? "unmatched query" : "",
+      );
     },
   );
 });

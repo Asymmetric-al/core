@@ -107,9 +107,9 @@ describe("sync-agent-skills EXDEV fallback", () => {
         expect(existsSync(path.join(mirror, "reference/obsolete.md"))).toBe(
           false,
         );
-        expect(await readFile(path.join(mirror, "SKILL.md"), "utf-8")).toBe(
-          current,
-        );
+        await expect(
+          readFile(path.join(mirror, "SKILL.md"), "utf-8"),
+        ).resolves.toBe(current);
       }
 
       expect(leftoverSwapDirectories(tempRoot)).toEqual([]);
@@ -185,28 +185,25 @@ async function rm(target, options) {
       const live = path.join(tempRoot, ".agents/skills/vitest");
 
       if (fault === "occupied") {
-        expect(await readFile(path.join(live, "concurrent.txt"), "utf-8")).toBe(
-          "preserve concurrent destination",
-        );
+        await expect(
+          readFile(path.join(live, "concurrent.txt"), "utf-8"),
+        ).resolves.toBe("preserve concurrent destination");
 
         const backup = readdirSync(path.dirname(live)).find((name) =>
           name.startsWith(".vitest.backup-"),
         );
 
         expect(backup).toBeDefined();
-        expect(
-          await readFile(
-            path.join(path.dirname(live), backup!, "SKILL.md"),
-            "utf-8",
-          ),
-        ).toBe("# Original\n");
+        await expect(
+          readFile(path.join(path.dirname(live), backup!, "SKILL.md"), "utf-8"),
+        ).resolves.toBe("# Original\n");
       } else {
-        expect(await readFile(path.join(live, "SKILL.md"), "utf-8")).toBe(
-          "# Original\n",
-        );
-        expect(await readFile(path.join(live, "second.txt"), "utf-8")).toBe(
-          "keep complete tree\n",
-        );
+        await expect(
+          readFile(path.join(live, "SKILL.md"), "utf-8"),
+        ).resolves.toBe("# Original\n");
+        await expect(
+          readFile(path.join(live, "second.txt"), "utf-8"),
+        ).resolves.toBe("keep complete tree\n");
       }
     },
   );

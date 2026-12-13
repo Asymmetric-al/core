@@ -250,7 +250,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
     }
 
     expect(sent()).toEqual([[mail.tenant, mail.id]]);
-    expect(await ledger()).toEqual([
+    await expect(ledger()).resolves.toEqual([
       expect.objectContaining({ status: "dispatched", dispatch_attempts: 1 }),
     ]);
   });
@@ -289,7 +289,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
         await db.query("ROLLBACK");
       }
 
-      expect(await Promise.race(scans)).toMatchObject({
+      await expect(Promise.race(scans)).resolves.toMatchObject({
         scanned: 1,
         skippedClaimed: 1,
         dispatched: 0,
@@ -300,11 +300,11 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
       await settled;
     }
 
-    expect(await Promise.all(scans)).toContainEqual(
+    await expect(Promise.all(scans)).resolves.toContainEqual(
       expect.objectContaining({ scanned: 1, dispatched: 1, failed: 0 }),
     );
     expect(sent()).toEqual([[mail.tenant, mail.id]]);
-    expect(await ledger()).toEqual([
+    await expect(ledger()).resolves.toEqual([
       expect.objectContaining({
         subject_id: mail.id,
         status: "dispatched",
@@ -343,11 +343,11 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
   it("dispatches a stored message with no ledger request and a second scan sends nothing", async () => {
     const mail = await store(owners[0]!);
     expect(mail.stored).toBe(true);
-    expect(await ledger()).toEqual([]);
+    await expect(ledger()).resolves.toEqual([]);
     await scan();
     await scan();
     expect(sent()).toEqual([[mail.tenant, mail.id]]);
-    expect(await ledger()).toEqual([
+    await expect(ledger()).resolves.toEqual([
       {
         tenant_id: mail.tenant,
         subject_id: mail.id,
@@ -393,7 +393,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
       "INSERT INTO public.email_inbound_messages(tenant_id,resend_email_id,from_email) VALUES(NULL,$1,'old@example.org')",
       [randomUUID()],
     );
-    expect(await scan()).toMatchObject({
+    await expect(scan()).resolves.toMatchObject({
       scanned: 2,
       dispatched: 2,
       failed: 0,
@@ -407,7 +407,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
     expect(
       (await db.query("SELECT message_id FROM private.mail_event_holds")).rows,
     ).toEqual([{ message_id: held.email }]);
-    expect(await ledger()).toHaveLength(2);
+    await expect(ledger()).resolves.toHaveLength(2);
   });
   it("dispatches equal-time messages in id order on separate runs at the chosen limit", async () => {
     const pair = [await store(owners[0]!), await store(owners[1]!)].sort(
@@ -426,7 +426,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
     const one = () => recoveryScan({ client: client as never }, { limit: 1 });
 
     for (const [index, mail] of pair.entries()) {
-      expect(await one()).toMatchObject({
+      await expect(one()).resolves.toMatchObject({
         scanned: 1,
         dispatched: 1,
         failed: 0,
@@ -436,7 +436,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
     }
 
     expect((await one()).scanned).toBe(0);
-    expect(await ledger()).toHaveLength(2);
+    await expect(ledger()).resolves.toHaveLength(2);
   });
   it.each(["webhook", "scan"] as const)(
     "preserves the %s delivery when releasing its claim fails",
@@ -460,7 +460,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
         if (path === "webhook") {
           const response = await webhook(mail);
           expect(response.status).toBe(200);
-          expect(await response.json()).toMatchObject({
+          await expect(response.json()).resolves.toMatchObject({
             accepted: true,
             dispatch: "dispatched",
           });
@@ -557,7 +557,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
         } else {
           const response = await webhook(mail);
           expect(response.status).toBe(200);
-          expect(await response.json()).toMatchObject({
+          await expect(response.json()).resolves.toMatchObject({
             dispatch: "pending",
             tenantId: mail.tenant,
             inboundEmailRowId: mail.id,
@@ -569,7 +569,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
       }
 
       expect(sent()).toEqual([[mail.tenant, mail.id]]);
-      expect(await ledger()).toEqual([
+      await expect(ledger()).resolves.toEqual([
         expect.objectContaining({ status: "dispatched", dispatch_attempts: 1 }),
       ]);
     },
@@ -628,21 +628,21 @@ it.runIf(ADMIN_URL)(
           )
         ).rows[0].request;
 
-      expect(await pointer(linked.id)).toBe(request);
-      expect(await pointer(missing.id)).toBeNull();
+      await expect(pointer(linked.id)).resolves.toBe(request);
+      await expect(pointer(missing.id)).resolves.toBeNull();
       const next = await initial(b, missing.id, missing.email);
-      expect(await pointer(missing.id)).toBe(next);
+      await expect(pointer(missing.id)).resolves.toBe(next);
       await expect(
         db.query("DELETE FROM public.workflow_dispatch_requests WHERE id=$1", [
           request,
         ]),
       ).rejects.toMatchObject({ code: "23503" });
-      expect(await pointer(linked.id)).toBe(request);
-      expect(
-        await runDispatchRecoveryScan({
+      await expect(pointer(linked.id)).resolves.toBe(request);
+      await expect(
+        runDispatchRecoveryScan({
           client: serviceClient(replay.url) as never,
         }),
-      ).toMatchObject({
+      ).resolves.toMatchObject({
         scanned: 0,
         dispatched: 0,
         failed: 0,
@@ -689,7 +689,7 @@ it.runIf(ADMIN_URL)(
           )
         ).rows,
       ).toEqual([]);
-      expect(await pointer(missing.id)).toBe(next);
+      await expect(pointer(missing.id)).resolves.toBe(next);
     } finally {
       try {
         await db.end();

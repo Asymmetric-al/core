@@ -159,7 +159,7 @@ describe("issue #2066 — --help (addendum item 3)", () => {
 
     expect(result.exitCode).toBe(0);
     expect(calls).toEqual([]);
-    expect(await store.list()).toEqual([]);
+    await expect(store.list()).resolves.toEqual([]);
   });
 });
 
@@ -197,7 +197,7 @@ describe("issue #2066 — DC3 exit codes", () => {
 
     expect(result.exitCode).not.toBe(0);
     expect(result.stdout).toMatch(/stop_the_line/);
-    expect(await store.list()).toEqual([]);
+    await expect(store.list()).resolves.toEqual([]);
   });
 
   it("DC3: exits non-zero on indeterminate/incomplete evidence", async () => {
@@ -248,7 +248,7 @@ describe("issue #2066 — DC3 exit codes", () => {
       });
 
       expect(result.exitCode).not.toBe(0);
-      expect(await store.list()).toEqual([]);
+      await expect(store.list()).resolves.toEqual([]);
     },
   );
 
@@ -263,7 +263,7 @@ describe("issue #2066 — DC3 exit codes", () => {
     });
 
     expect(result.exitCode).not.toBe(0);
-    expect(await store.list()).toEqual([]);
+    await expect(store.list()).resolves.toEqual([]);
   });
 
   it("DC3: --verify on a clean proof with exactly one byte changed exits non-zero", async () => {

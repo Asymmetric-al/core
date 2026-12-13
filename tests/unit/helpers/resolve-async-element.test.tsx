@@ -82,10 +82,10 @@ describe("resolveAsyncElement", () => {
   it("leaves synchronous components and plain values for render to handle", async () => {
     const Sync = vi.fn(() => <p>sync</p>);
     const element = <Sync />;
-    expect(await resolveAsyncElement(element)).toBe(element);
+    await expect(resolveAsyncElement(element)).resolves.toBe(element);
     expect(Sync).not.toHaveBeenCalled();
-    expect(await resolveAsyncElement(null)).toBeNull();
-    expect(await resolveAsyncElement("text")).toBe("text");
+    await expect(resolveAsyncElement(null)).resolves.toBeNull();
+    await expect(resolveAsyncElement("text")).resolves.toBe("text");
   });
 
   it("rejects with what an async component throws", async () => {

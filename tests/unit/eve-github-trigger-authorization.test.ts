@@ -22,7 +22,9 @@ describe("Eve GitHub trigger authorization", () => {
     "accepts active private member with %s access",
     async (permission) => {
       const request = github("active", permission);
-      expect(await authorizeEveGithubActor({ actor, request })).toBe(true);
+      await expect(authorizeEveGithubActor({ actor, request })).resolves.toBe(
+        true,
+      );
       expect(request.mock.calls.map(([call]) => call.path)).toEqual([
         "/orgs/Asymmetric-al/memberships/member",
         "/repos/Asymmetric-al/core/collaborators/member/permission",
@@ -35,89 +37,91 @@ describe("Eve GitHub trigger authorization", () => {
     ["pending", "write"],
     ["inactive", "admin"],
   ])("denies %s membership with %s permission", async (state, permission) => {
-    expect(
-      await authorizeEveGithubActor({
+    await expect(
+      authorizeEveGithubActor({
         actor,
         request: github(state, permission),
       }),
-    ).toBe(false);
+    ).resolves.toBe(false);
   });
 
   it("fails closed on revoked membership and lookup failure", async () => {
     const first = github("active", "write");
-    expect(await authorizeEveGithubActor({ actor, request: first })).toBe(true);
-    expect(
-      await authorizeEveGithubActor({
+    await expect(
+      authorizeEveGithubActor({ actor, request: first }),
+    ).resolves.toBe(true);
+    await expect(
+      authorizeEveGithubActor({
         actor,
         request: github("inactive", "write"),
       }),
-    ).toBe(false);
+    ).resolves.toBe(false);
     const onLookupError = vi.fn();
-    expect(
-      await authorizeEveGithubActor({
+    await expect(
+      authorizeEveGithubActor({
         actor,
         request: async () => {
           throw new Error("Members: read unavailable");
         },
         onLookupError,
       }),
-    ).toBe(false);
+    ).resolves.toBe(false);
     expect(onLookupError).toHaveBeenCalledOnce();
   });
 
   it("rejects mismatched numeric identity and bot-name spoofing", async () => {
-    expect(
-      await authorizeEveGithubActor({
+    await expect(
+      authorizeEveGithubActor({
         actor: { ...actor, id: 99 },
         request: github("active", "admin"),
       }),
-    ).toBe(false);
-    expect(
-      await authorizeEveGithubActor({
+    ).resolves.toBe(false);
+    await expect(
+      authorizeEveGithubActor({
         actor: { id: 99, login: "member[bot]", type: "Bot" },
         request: github("active", "admin"),
       }),
-    ).toBe(false);
+    ).resolves.toBe(false);
   });
 
   it("allows only a configured App proven by the signed event payload", async () => {
     const bot = { id: 99, login: "approved[bot]", type: "Bot" };
     const request = github("inactive", "none");
     const approvedAppIds = new Set([1234]);
-    expect(
-      await authorizeEveGithubActor({
+    await expect(
+      authorizeEveGithubActor({
         actor: bot,
         appProof: { id: 1234, slug: "approved" },
         approvedAppIds,
         request,
       }),
-    ).toBe(true);
+    ).resolves.toBe(true);
     expect(request).not.toHaveBeenCalled();
-    expect(
-      await authorizeEveGithubActor({
+    await expect(
+      authorizeEveGithubActor({
         actor: bot,
         appProof: { id: 4321, slug: "unknown" },
         approvedAppIds,
         request,
       }),
-    ).toBe(false);
+    ).resolves.toBe(false);
   });
 
   it("accepts a configured immutable App bot account on signed PR events", async () => {
-    expect(
-      await authorizeEveGithubActor({
+    await expect(
+      authorizeEveGithubActor({
         actor: { id: 206_951_365, login: "cursor[bot]", type: "Bot" },
         approvedBotAccountIds: APPROVED_PR_AUTOMATION_BOT_IDS,
         request: github("inactive", "none"),
       }),
-    ).toBe(true);
-    expect(
-      await authorizeEveGithubActor({
+    ).resolves.toBe(true);
+    await expect(
+      authorizeEveGithubActor({
         actor: { id: 999, login: "cursor[bot]", type: "Bot" },
         approvedBotAccountIds: APPROVED_PR_AUTOMATION_BOT_IDS,
         request: github("inactive", "none"),
       }),
-    ).toBe(false);
+    ).resolves.toBe(false);
   });
 
   it.each([
@@ -128,13 +132,13 @@ describe("Eve GitHub trigger authorization", () => {
   ])(
     "rejects the retired bot account and keeps approved App bot accounts (%i -> %s)",
     async (id, expected) => {
-      expect(
-        await authorizeEveGithubActor({
+      await expect(
+        authorizeEveGithubActor({
           actor: { id, login: "automation[bot]", type: "Bot" },
           approvedBotAccountIds: APPROVED_PR_AUTOMATION_BOT_IDS,
           request: github("inactive", "none"),
         }),
-      ).toBe(expected);
+      ).resolves.toBe(expected);
     },
   );
 

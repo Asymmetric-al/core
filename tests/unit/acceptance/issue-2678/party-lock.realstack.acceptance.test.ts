@@ -315,7 +315,7 @@ describe.skipIf(!ADMIN_URL)(
         const claim = await session(user, w.tenant);
 
         try {
-          expect(await redeem(claim, w.tenant, t)).toEqual({
+          await expect(redeem(claim, w.tenant, t)).resolves.toEqual({
             status: "linked",
           });
           await claim.query("commit");
@@ -389,7 +389,7 @@ describe.skipIf(!ADMIN_URL)(
           const again = await session(user, w.tenant);
 
           try {
-            expect(await redeem(again, w.tenant, t)).toEqual({
+            await expect(redeem(again, w.tenant, t)).resolves.toEqual({
               status: "refused",
             });
             await again.query("commit");
@@ -414,7 +414,7 @@ describe.skipIf(!ADMIN_URL)(
         const claim = await session(user, w.tenant);
 
         try {
-          expect(await redeem(claim, w.tenant, t)).toEqual({
+          await expect(redeem(claim, w.tenant, t)).resolves.toEqual({
             status: "refused",
           });
           await claim.query("commit");
@@ -451,7 +451,7 @@ describe.skipIf(!ADMIN_URL)(
             const claim = await session(user, w.tenant);
 
             try {
-              expect(await redeem(claim, w.tenant, t)).toEqual({
+              await expect(redeem(claim, w.tenant, t)).resolves.toEqual({
                 status: "refused",
               });
               await claim.query("commit");
@@ -487,7 +487,7 @@ describe.skipIf(!ADMIN_URL)(
         const claim = await session(user, w.tenant);
 
         try {
-          expect(await redeem(claim, w.tenant, t)).toEqual({
+          await expect(redeem(claim, w.tenant, t)).resolves.toEqual({
             status: "refused",
           });
           await claim.query("commit");
@@ -525,7 +525,7 @@ describe.skipIf(!ADMIN_URL)(
 
           try {
             second = await session(secondUser, w.tenant);
-            expect(await redeem(first, w.tenant, firstToken)).toEqual({
+            await expect(redeem(first, w.tenant, firstToken)).resolves.toEqual({
               status: "refused",
             });
             pending = redeem(second, w.tenant, secondToken);
@@ -538,7 +538,7 @@ describe.skipIf(!ADMIN_URL)(
             );
 
             await first.query("commit");
-            expect(await pending).toEqual({ status: "refused" });
+            await expect(pending).resolves.toEqual({ status: "refused" });
             await second.query("commit");
             expect(
               (await state(w, a.user)).candidates

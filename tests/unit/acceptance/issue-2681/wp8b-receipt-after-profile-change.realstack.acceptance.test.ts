@@ -360,7 +360,7 @@ describe.skipIf(!ADMIN_URL)(
         if (fx) {
           const made = { tenants: [fx.A.tenant, fx.B.tenant], users };
           await removeTenantsAndLogins(db, made);
-          expect(await leftovers(db, made)).toEqual({});
+          await expect(leftovers(db, made)).resolves.toEqual({});
         }
       } finally {
         await db.end();
@@ -368,7 +368,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("stores the file once from the facts at posting, then serves the same bytes and hash after the donor renames themself, moves, and the Party is renamed; the job claims only this file, though another organization's older receipt waits in the queue", async () => {
-      expect(await otherFile()).toEqual([
+      await expect(otherFile()).resolves.toEqual([
         { status: "pending", attempts: 0, claim_token: null },
       ]);
       const claimed: string[] = [];
@@ -416,7 +416,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       expect(claimed).toEqual([fileId]);
-      expect(await otherFile()).toEqual([
+      await expect(otherFile()).resolves.toEqual([
         { status: "pending", attempts: 0, claim_token: null },
       ]);
       expect(job).toEqual({
@@ -517,7 +517,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(text(second.bytes)).toContain(`${BEFORE.first} ${BEFORE.last}`);
       expect(text(second.bytes)).not.toContain(AFTER.name);
       expect(text(second.bytes)).not.toContain(AFTER.address.line1);
-      expect(await receiptRows()).toEqual(issued);
+      await expect(receiptRows()).resolves.toEqual(issued);
     });
   },
 );

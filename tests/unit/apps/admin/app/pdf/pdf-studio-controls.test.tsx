@@ -277,9 +277,9 @@ describe("PDF Studio controls", () => {
     expect(document.activeElement?.closest('[role="menu"]')).not.toBeNull();
 
     expect(press({ key: "s", ctrlKey: true }).defaultPrevented).toBe(true);
-    expect(
-      await screen.findByRole("dialog", { name: /Save PDF Template/ }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("dialog", { name: /Save PDF Template/ }),
+    ).resolves.toBeTruthy();
   });
 
   it("runs undo, redo and export from the page with this platform's modifier only", async () => {
@@ -487,9 +487,9 @@ describe("PDF Studio controls", () => {
     shellAlert.unmount();
     (document.activeElement as HTMLElement | null)?.blur();
     expect(press({ key: "s", ctrlKey: true }).defaultPrevented).toBe(true);
-    expect(
-      await screen.findByRole("dialog", { name: /Save PDF Template/ }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("dialog", { name: /Save PDF Template/ }),
+    ).resolves.toBeTruthy();
   });
 
   it("never opens Save over a dialog the studio does not track", async () => {
@@ -515,9 +515,9 @@ describe("PDF Studio controls", () => {
     outsideDialog.unmount();
     (document.activeElement as HTMLElement | null)?.blur();
     expect(press({ key: "s", ctrlKey: true }).defaultPrevented).toBe(true);
-    expect(
-      await screen.findByRole("dialog", { name: /Save PDF Template/ }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("dialog", { name: /Save PDF Template/ }),
+    ).resolves.toBeTruthy();
   });
 
   it("saves from a form: Enter submits once, never blank or busy", () => {
@@ -599,9 +599,9 @@ describe("PDF Studio controls", () => {
     (document.activeElement as HTMLElement | null)?.blur();
     expect(press({ key: "Escape" }).defaultPrevented).toBe(true);
     openMore();
-    expect(
-      await screen.findByRole("menuitem", { name: /^Full screen/ }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("menuitem", { name: /^Full screen/ }),
+    ).resolves.toBeTruthy();
   });
 
   it.each([

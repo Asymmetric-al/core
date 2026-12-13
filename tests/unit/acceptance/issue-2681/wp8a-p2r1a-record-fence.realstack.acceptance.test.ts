@@ -42,10 +42,12 @@ describe.skipIf(!ADMIN_URL)(
 
     async function parkedRow(fx: Fixture) {
       const intake = await guardIntake(db, fx.A, { maxAttempts: 1 });
-      expect(await claim(db, intake.operationId)).toMatchObject({
+      await expect(claim(db, intake.operationId)).resolves.toMatchObject({
         outcome: "claimed",
       });
-      expect(await report(db, intake.operationId, 1, unknown)).toMatchObject({
+      await expect(
+        report(db, intake.operationId, 1, unknown),
+      ).resolves.toMatchObject({
         outcome: "parked",
       });
 
@@ -274,7 +276,9 @@ describe.skipIf(!ADMIN_URL)(
           (sent.send_deadline as Date).getTime() -
             (sent.first_sent_at as Date).getTime(),
         ).toBe(23 * 3600 * 1000);
-        expect(await report(db, intake.operationId, 1, unknown)).toMatchObject({
+        await expect(
+          report(db, intake.operationId, 1, unknown),
+        ).resolves.toMatchObject({
           outcome: "parked",
         });
         expect((await rowOf(db, intake.operationId)).parked_at).toBeInstanceOf(
@@ -299,7 +303,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         for (const i of [linked, parked, dead, refused, waiting]) {
-          expect(await claim(db, i.operationId)).toMatchObject({
+          await expect(claim(db, i.operationId)).resolves.toMatchObject({
             outcome: "claimed",
           });
         }

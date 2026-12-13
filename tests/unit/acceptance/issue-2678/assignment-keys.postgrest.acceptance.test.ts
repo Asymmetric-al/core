@@ -355,7 +355,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(ids.MA).not.toBe(user.P);
 
       for (const donor of [ids.DQ!, ids.DR!]) {
-        expect(await owner("staffA", donor)).toMatchObject({
+        await expect(owner("staffA", donor)).resolves.toMatchObject({
           missionaryName: null,
           ownerAssignmentId: null,
         });

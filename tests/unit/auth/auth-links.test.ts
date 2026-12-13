@@ -106,12 +106,12 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
     vi.stubEnv("SUPABASE_SECRET_KEY", "");
     expect(links.isAuthLinkKeyConfigured()).toBe(false);
     const calls = stubProvider(() => json(200, {}));
-    expect(
-      await links.generateProviderToken("recovery", "a@example.test", VISITOR),
-    ).toBe("unavailable");
-    expect(
-      await links.redeemProviderToken("recovery", TOKEN_HASH, VISITOR),
-    ).toBe("unavailable");
+    await expect(
+      links.generateProviderToken("recovery", "a@example.test", VISITOR),
+    ).resolves.toBe("unavailable");
+    await expect(
+      links.redeemProviderToken("recovery", TOKEN_HASH, VISITOR),
+    ).resolves.toBe("unavailable");
     expect(links.visitorForwardingFetch(VISITOR)).toBeUndefined();
     expect(calls).toEqual([]);
   });
@@ -127,13 +127,9 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
       }),
     );
 
-    expect(
-      await links.generateProviderToken(
-        "recovery",
-        "Known@Example.test",
-        VISITOR,
-      ),
-    ).toEqual({
+    await expect(
+      links.generateProviderToken("recovery", "Known@Example.test", VISITOR),
+    ).resolves.toEqual({
       userId: USER_ID,
       email: "known@example.test",
       tokenHash: TOKEN_HASH,
@@ -162,47 +158,27 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
         msg: "User not found",
       }),
     );
-    expect(
-      await links.generateProviderToken(
-        "recovery",
-        "nobody@example.test",
-        VISITOR,
-      ),
-    ).toBeNull();
+    await expect(
+      links.generateProviderToken("recovery", "nobody@example.test", VISITOR),
+    ).resolves.toBeNull();
     stubProvider(() => json(422, { error_code: "validation_failed" }));
-    expect(
-      await links.generateProviderToken(
-        "recovery",
-        "nobody@example.test",
-        VISITOR,
-      ),
-    ).toBeNull();
+    await expect(
+      links.generateProviderToken("recovery", "nobody@example.test", VISITOR),
+    ).resolves.toBeNull();
     stubProvider(() => json(503, { msg: "down" }));
-    expect(
-      await links.generateProviderToken(
-        "recovery",
-        "known@example.test",
-        VISITOR,
-      ),
-    ).toBe("unavailable");
+    await expect(
+      links.generateProviderToken("recovery", "known@example.test", VISITOR),
+    ).resolves.toBe("unavailable");
     stubProvider(() => {
       throw new TypeError("fetch failed");
     });
-    expect(
-      await links.generateProviderToken(
-        "recovery",
-        "known@example.test",
-        VISITOR,
-      ),
-    ).toBe("unavailable");
+    await expect(
+      links.generateProviderToken("recovery", "known@example.test", VISITOR),
+    ).resolves.toBe("unavailable");
     stubProvider(() => json(200, { id: USER_ID }));
-    expect(
-      await links.generateProviderToken(
-        "recovery",
-        "known@example.test",
-        VISITOR,
-      ),
-    ).toBe("unavailable");
+    await expect(
+      links.generateProviderToken("recovery", "known@example.test", VISITOR),
+    ).resolves.toBe("unavailable");
   });
 
   it("redeems a token hash for a session on the server, refusing a used or expired token", async () => {
@@ -214,9 +190,9 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
       }),
     );
 
-    expect(
-      await links.redeemProviderToken("recovery", TOKEN_HASH, VISITOR),
-    ).toEqual({
+    await expect(
+      links.redeemProviderToken("recovery", TOKEN_HASH, VISITOR),
+    ).resolves.toEqual({
       accessToken: "access-fixture",
       refreshToken: "refresh-fixture",
       userId: USER_ID,
@@ -227,13 +203,13 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
     expect(calls[0].headers.get("sb-forwarded-for")).toBe(VISITOR);
 
     stubProvider(() => json(403, { error_code: "otp_expired" }));
-    expect(
-      await links.redeemProviderToken("recovery", TOKEN_HASH, VISITOR),
-    ).toBe("refused");
+    await expect(
+      links.redeemProviderToken("recovery", TOKEN_HASH, VISITOR),
+    ).resolves.toBe("refused");
     stubProvider(() => json(500, {}));
-    expect(
-      await links.redeemProviderToken("recovery", TOKEN_HASH, VISITOR),
-    ).toBe("unavailable");
+    await expect(
+      links.redeemProviderToken("recovery", TOKEN_HASH, VISITOR),
+    ).resolves.toBe("unavailable");
   });
 
   it("generates a sign-up token for a registration with a fresh random password nobody keeps, and none for an address whose login is confirmed (N4 2b, ruling D4)", async () => {
@@ -248,18 +224,18 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
     );
 
     for (let i = 0; i < 2; i += 1) {
-      expect(
-        await links.generateProviderToken("signup", "new@example.test", null),
-      ).toEqual({
+      await expect(
+        links.generateProviderToken("signup", "new@example.test", null),
+      ).resolves.toEqual({
         userId: USER_ID,
         email: "new@example.test",
         tokenHash: TOKEN_HASH,
       });
     }
 
-    expect(
-      await links.generateProviderToken("signup", "taken@example.test", null),
-    ).toBeNull();
+    await expect(
+      links.generateProviderToken("signup", "taken@example.test", null),
+    ).resolves.toBeNull();
     const bodies = calls.map((call) => generateSignupBody.parse(call.body));
     expect(
       calls.every((call) => call.url.endsWith("/admin/generate_link")),
@@ -303,9 +279,9 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
       type: "recovery",
       email: "known@example.test",
     });
-    expect(
-      await links.redeemProviderToken("signup", TOKEN_HASH, VISITOR),
-    ).toEqual({
+    await expect(
+      links.redeemProviderToken("signup", TOKEN_HASH, VISITOR),
+    ).resolves.toEqual({
       accessToken: "access-fixture",
       refreshToken: "refresh-fixture",
       userId: USER_ID,
@@ -315,29 +291,21 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
 
   it("reads a provider that refuses Core's own key (401) as unavailable, never as an unknown address or a refused token (issue 2877 item 24)", async () => {
     stubProvider(() => json(401, { message: "Invalid API key" }));
-    expect(
-      await links.generateProviderToken(
-        "recovery",
-        "known@example.test",
-        VISITOR,
-      ),
-    ).toBe("unavailable");
-    expect(
-      await links.redeemProviderToken("recovery", TOKEN_HASH, VISITOR),
-    ).toBe("unavailable");
+    await expect(
+      links.generateProviderToken("recovery", "known@example.test", VISITOR),
+    ).resolves.toBe("unavailable");
+    await expect(
+      links.redeemProviderToken("recovery", TOKEN_HASH, VISITOR),
+    ).resolves.toBe("unavailable");
   });
 
   it("parses each provider answer through its named schema, so an answer of the wrong shape is unavailable (issue 2877 item 24)", async () => {
     stubProvider(() =>
       json(200, { id: USER_ID, email: 42, hashed_token: TOKEN_HASH }),
     );
-    expect(
-      await links.generateProviderToken(
-        "recovery",
-        "known@example.test",
-        VISITOR,
-      ),
-    ).toBe("unavailable");
+    await expect(
+      links.generateProviderToken("recovery", "known@example.test", VISITOR),
+    ).resolves.toBe("unavailable");
     stubProvider(() =>
       json(200, {
         access_token: "access-fixture",
@@ -345,9 +313,9 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
         user: { id: 7 },
       }),
     );
-    expect(
-      await links.redeemProviderToken("recovery", TOKEN_HASH, VISITOR),
-    ).toBe("unavailable");
+    await expect(
+      links.redeemProviderToken("recovery", TOKEN_HASH, VISITOR),
+    ).resolves.toBe("unavailable");
   });
 
   it("forwards the visitor's address on the provider's Auth calls only, with the secret key, and never to the Data API", async () => {
@@ -469,9 +437,9 @@ describe("AL-2671 N4 2c (rulings D2 and D3): the one address update", () => {
       json(200, { id: USER_ID, email: "next@example.test" }),
     );
 
-    expect(await links.setLoginAddress(USER_ID, "next@example.test")).toBe(
-      "changed",
-    );
+    await expect(
+      links.setLoginAddress(USER_ID, "next@example.test"),
+    ).resolves.toBe("changed");
     expect(calls).toHaveLength(1);
     const call = calls[0]!;
     expect(call.method).toBe("PUT");
@@ -489,13 +457,13 @@ describe("AL-2671 N4 2c (rulings D2 and D3): the one address update", () => {
     stubProvider(() =>
       json(422, { code: 422, error_code: "email_exists", msg: "exists" }),
     );
-    expect(await links.setLoginAddress(USER_ID, "next@example.test")).toBe(
-      "taken",
-    );
+    await expect(
+      links.setLoginAddress(USER_ID, "next@example.test"),
+    ).resolves.toBe("taken");
     stubProvider(() => json(400, { error_code: "validation_failed" }));
-    expect(await links.setLoginAddress(USER_ID, "next@example.test")).toBe(
-      "refused",
-    );
+    await expect(
+      links.setLoginAddress(USER_ID, "next@example.test"),
+    ).resolves.toBe("refused");
 
     for (const answer of [
       json(503, {}),
@@ -505,21 +473,21 @@ describe("AL-2671 N4 2c (rulings D2 and D3): the one address update", () => {
       json(200, { id: USER_ID }),
     ]) {
       stubProvider(() => answer.clone());
-      expect(await links.setLoginAddress(USER_ID, "next@example.test")).toBe(
-        "unavailable",
-      );
+      await expect(
+        links.setLoginAddress(USER_ID, "next@example.test"),
+      ).resolves.toBe("unavailable");
     }
   });
 
   it("calls nothing for a login that is not an identifier, or without the key", async () => {
     const calls = stubProvider(() => json(200, {}));
-    expect(
-      await links.setLoginAddress("../settings", "next@example.test"),
-    ).toBe("refused");
+    await expect(
+      links.setLoginAddress("../settings", "next@example.test"),
+    ).resolves.toBe("refused");
     vi.stubEnv("SUPABASE_SECRET_KEY", "");
-    expect(await links.setLoginAddress(USER_ID, "next@example.test")).toBe(
-      "unavailable",
-    );
+    await expect(
+      links.setLoginAddress(USER_ID, "next@example.test"),
+    ).resolves.toBe("unavailable");
     expect(calls).toEqual([]);
   });
 });

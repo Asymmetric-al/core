@@ -114,9 +114,9 @@ it.each([
         "Your organization can change it.",
       );
       fireEvent.click(screen.getByRole("tab", { name: /security/i }));
-      expect(
-        await screen.findByRole("form", { name: "Change sign-in e-mail" }),
-      ).toBeTruthy();
+      await expect(
+        screen.findByRole("form", { name: "Change sign-in e-mail" }),
+      ).resolves.toBeTruthy();
     } finally {
       vi.unstubAllEnvs();
     }

@@ -230,7 +230,9 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
     h.getUser.mockResolvedValueOnce({ data: { user: null }, error: null });
     const signedOut = await ask();
     expect(signedOut.status).toBe(401);
-    expect(await signedOut.json()).toMatchObject({ code: "CLAIM_SIGN_IN" });
+    await expect(signedOut.json()).resolves.toMatchObject({
+      code: "CLAIM_SIGN_IN",
+    });
 
     const formPost = await POST(
       new Request("https://give.asymmetric.al/api/account/claim", {
@@ -250,7 +252,9 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
     h.entry.mockResolvedValueOnce(null);
     const noSite = await ask();
     expect(noSite.status).toBe(409);
-    expect(await noSite.json()).toMatchObject({ code: "CLAIM_NO_SITE" });
+    await expect(noSite.json()).resolves.toMatchObject({
+      code: "CLAIM_NO_SITE",
+    });
     await settle();
 
     for (const fn of work()) {
@@ -503,9 +507,9 @@ describe("AL-2678 WP5 claim B: what the claim page shows", () => {
 
   it("asks a signed-out visitor to sign in, and a visitor with no entry Site to come from an organization's website", async () => {
     h.getUser.mockResolvedValueOnce({ data: { user: null }, error: null });
-    expect(await page()).toBe("signed_out");
+    await expect(page()).resolves.toBe("signed_out");
     h.entry.mockResolvedValueOnce(null);
-    expect(await page()).toBe("no_site");
+    await expect(page()).resolves.toBe("no_site");
   });
 
   it("says the history is already linked when the login redeemed a claim in the Site's organization, asking with that organization only", async () => {
@@ -513,7 +517,7 @@ describe("AL-2678 WP5 claim B: what the claim page shows", () => {
       data: [{ status: "verified" }],
       error: null,
     }));
-    expect(await page()).toBe("linked");
+    await expect(page()).resolves.toBe("linked");
     expect(callsOf("account_claim_status")).toEqual([
       {
         name: "account_claim_status",
@@ -522,6 +526,6 @@ describe("AL-2678 WP5 claim B: what the claim page shows", () => {
       },
     ]);
     h.answer.mockImplementation(() => ({ data: [], error: null }));
-    expect(await page()).toBe("claim");
+    await expect(page()).resolves.toBe("claim");
   });
 });

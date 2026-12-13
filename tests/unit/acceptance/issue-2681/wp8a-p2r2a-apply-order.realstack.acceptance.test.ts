@@ -99,7 +99,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(replay).toEqual({ ...first, replayed: true });
         expect(digest(await moneyRows(db, fx.A.tenant))).toBe(before);
         expect((await eventRow(db, e.id)).processing_status).toBe("processed");
-        expect(await syncLease(db, fx.A)).toBeNull();
+        await expect(syncLease(db, fx.A)).resolves.toBeNull();
       }));
 
     it("C2 (:1137): two events with one success: the second is no_change; one success observation, one staged gift with its lines once, one audit row", () =>
@@ -151,12 +151,14 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect((await work(db, success.id)).outcome).toBe("applied");
-        expect(await work(db, olderProcessing.id)).toMatchObject({
+        await expect(work(db, olderProcessing.id)).resolves.toMatchObject({
           outcome: "stale",
           effect: "processing",
           status: "completed",
         });
-        expect(await intakeStatus(a.intake.donationId)).toBe("completed");
+        await expect(intakeStatus(a.intake.donationId)).resolves.toBe(
+          "completed",
+        );
 
         const b = await paid(fx);
 
@@ -176,15 +178,15 @@ describe.skipIf(!ADMIN_URL)(
           b.intake,
         );
 
-        expect(await work(db, failure.id)).toMatchObject({
+        await expect(work(db, failure.id)).resolves.toMatchObject({
           outcome: "applied",
           status: "failed",
         });
-        expect(await work(db, older.id)).toMatchObject({
+        await expect(work(db, older.id)).resolves.toMatchObject({
           outcome: "stale",
           status: "failed",
         });
-        expect(await intakeStatus(b.intake.donationId)).toBe("failed");
+        await expect(intakeStatus(b.intake.donationId)).resolves.toBe("failed");
 
         const c = await paid(fx);
         const steps: string[] = [];
@@ -233,7 +235,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect((await work(db, failure.id)).status).toBe("failed");
-        expect(await work(db, processing.id)).toMatchObject({
+        await expect(work(db, processing.id)).resolves.toMatchObject({
           outcome: "stale",
           status: "failed",
         });
@@ -258,7 +260,7 @@ describe.skipIf(!ADMIN_URL)(
           intake,
         );
 
-        expect(await work(db, failed.id)).toMatchObject({
+        await expect(work(db, failed.id)).resolves.toMatchObject({
           outcome: "applied",
           status: "failed",
         });
@@ -304,7 +306,7 @@ describe.skipIf(!ADMIN_URL)(
           second.intake,
         );
 
-        expect(await work(db, canceled.id)).toMatchObject({
+        await expect(work(db, canceled.id)).resolves.toMatchObject({
           outcome: "applied",
           effect: "canceled",
           status: "failed",
@@ -318,7 +320,7 @@ describe.skipIf(!ADMIN_URL)(
           second.intake,
         );
 
-        expect(await work(db, again.id)).toMatchObject({
+        await expect(work(db, again.id)).resolves.toMatchObject({
           outcome: "no_change",
         });
 
@@ -330,10 +332,12 @@ describe.skipIf(!ADMIN_URL)(
           second.intake,
         );
 
-        expect(await work(db, processing.id)).toMatchObject({
+        await expect(work(db, processing.id)).resolves.toMatchObject({
           outcome: "stale",
         });
-        expect(await intakeStatus(second.intake.donationId)).toBe("failed");
+        await expect(intakeStatus(second.intake.donationId)).resolves.toBe(
+          "failed",
+        );
       }));
 
     it("C13: the copy: the allocations equal the intake's lines in number, order, targets, fee flag and amount; the gift carries the intake's tenant, entity, amount, currency, payment and Stripe event, split for more than one line, and no header target (D-18, AL-2681 rest PR 1: the first success now names the giver, so the gift carries the donor the apply wrote, matched and awaiting review)", () =>

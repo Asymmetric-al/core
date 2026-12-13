@@ -123,7 +123,10 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
 
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(await res.json()).toEqual({ funds: [row], requestId: "req-1" });
+    await expect(res.json()).resolves.toEqual({
+      funds: [row],
+      requestId: "req-1",
+    });
     expect(calls).toContainEqual(["from", "funds"]);
     expect(calls).toContainEqual(["eq", "tenant_id", TENANT_ID]);
     expect(calls).toContainEqual(["eq", "fund_kind", "organization"]);
@@ -164,7 +167,10 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
     });
 
     expect(res.status).toBe(201);
-    expect(await res.json()).toEqual({ fund: created, requestId: "req-2" });
+    await expect(res.json()).resolves.toEqual({
+      fund: created,
+      requestId: "req-2",
+    });
     expect(rpc).toHaveBeenCalledWith("create_organization_fund", {
       p_tenant_id: TENANT_ID,
       p_legal_entity_id: ENTITY_ID,
@@ -219,7 +225,7 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
     );
 
     expect(res.status).toBe(409);
-    expect(await res.json()).toMatchObject({
+    await expect(res.json()).resolves.toMatchObject({
       error: R1_MESSAGE,
       requestId: "req-r1",
     });
@@ -346,7 +352,7 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
     );
 
     expect(a4Res.status).toBe(409);
-    expect(await a4Res.json()).toMatchObject({
+    await expect(a4Res.json()).resolves.toMatchObject({
       error: a4Message,
       requestId: "req-a4",
     });

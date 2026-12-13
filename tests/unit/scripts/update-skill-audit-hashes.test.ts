@@ -117,7 +117,7 @@ describe("targeted installed skill audit hashes", () => {
     });
     const first = await readFile(auditPath, "utf-8");
     expect(update(root, "example").status).toBe(0);
-    expect(await readFile(auditPath, "utf-8")).toBe(first);
+    await expect(readFile(auditPath, "utf-8")).resolves.toBe(first);
   });
   it.each(["changed", "missing", "extra"])(
     "refuses to stamp a canonical record when the source payload is %s",
@@ -149,7 +149,7 @@ describe("targeted installed skill audit hashes", () => {
       expect(result.stderr).toContain(
         "Canonical and installed skill payloads differ",
       );
-      expect(await readFile(auditPath, "utf-8")).toBe(original);
+      await expect(readFile(auditPath, "utf-8")).resolves.toBe(original);
     },
   );
   it("rejects canonical symlinks before changing the audit", async () => {
@@ -162,13 +162,13 @@ describe("targeted installed skill audit hashes", () => {
     const result = update(root, "example");
     expect(result.status, result.stdout + result.stderr).not.toBe(0);
     expect(result.stderr).toContain("symlink");
-    expect(await readFile(auditPath, "utf-8")).toBe(original);
+    await expect(readFile(auditPath, "utf-8")).resolves.toBe(original);
   });
   it("validates every selection before writing and rejects symlink payloads", async () => {
     const { root, auditPath } = await fixture();
     const first = await readFile(auditPath, "utf-8");
     expect(update(root, "example", "missing").status).not.toBe(0);
-    expect(await readFile(auditPath, "utf-8")).toBe(first);
+    await expect(readFile(auditPath, "utf-8")).resolves.toBe(first);
     await symlink(
       "raw.md",
       path.join(root, ".agents/skills/example/references/link.md"),
@@ -176,6 +176,6 @@ describe("targeted installed skill audit hashes", () => {
     const result = update(root, "example");
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain("symlink");
-    expect(await readFile(auditPath, "utf-8")).toBe(first);
+    await expect(readFile(auditPath, "utf-8")).resolves.toBe(first);
   });
 });

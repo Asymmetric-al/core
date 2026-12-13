@@ -90,15 +90,17 @@ it("keeps protected bytes and ordering, but formats the currency mirror", async 
     expect(written.status, written.stderr).toBe(0);
 
     for (const file of protectedPaths) {
-      expect(await readFile(path.join(root, file), "utf-8")).toBe(
+      await expect(readFile(path.join(root, file), "utf-8")).resolves.toBe(
         "const  value=1\r\n",
       );
     }
 
-    expect(await readFile(path.join(root, mirror), "utf-8")).toBe(
+    await expect(readFile(path.join(root, mirror), "utf-8")).resolves.toBe(
       "const value = 1;\n",
     );
-    expect(await readFile(path.join(root, "source.tsx"), "utf-8")).toMatch(
+    await expect(
+      readFile(path.join(root, "source.tsx"), "utf-8"),
+    ).resolves.toMatch(
       /from "\.\/z";\nimport .*from "\.\/a";[\s\S]*className="p-2 flex"/u,
     );
   } finally {

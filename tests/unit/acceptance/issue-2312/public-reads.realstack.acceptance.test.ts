@@ -514,7 +514,7 @@ describe.skipIf(!ADMIN_URL)(
               H.TABLES.map(async (t) => (await acl(t)).service_role ?? []),
             );
 
-            expect(await rerun()).toBeNull();
+            await expect(rerun()).resolves.toBeNull();
 
             const after = await Promise.all(
               H.TABLES.map(async (t) => (await acl(t)).service_role ?? []),
@@ -570,17 +570,25 @@ describe.skipIf(!ADMIN_URL)(
               ).toBe("23502");
             }
 
-            expect(await sees(user("UD1", "A"), t, keys(t))).toEqual([]);
-            expect(await sees(user("UD3", "B"), t, keys(t))).toEqual([]);
+            await expect(sees(user("UD1", "A"), t, keys(t))).resolves.toEqual(
+              [],
+            );
+            await expect(sees(user("UD3", "B"), t, keys(t))).resolves.toEqual(
+              [],
+            );
 
             if (serverOnlyMissionaries(t)) {
-              expect(await sees(user("M1", "A"), t, keys(t))).toEqual(["MA"]);
-              expect(await sees(user("M2", "B"), t, keys(t))).toEqual(["MB"]);
+              await expect(sees(user("M1", "A"), t, keys(t))).resolves.toEqual([
+                "MA",
+              ]);
+              await expect(sees(user("M2", "B"), t, keys(t))).resolves.toEqual([
+                "MB",
+              ]);
             } else {
-              expect(await sees(user("SA", "A"), t, keys(t))).toEqual([
+              await expect(sees(user("SA", "A"), t, keys(t))).resolves.toEqual([
                 ROWS[t]![0],
               ]);
-              expect(await sees(user("SB", "B"), t, keys(t))).toEqual([
+              await expect(sees(user("SB", "B"), t, keys(t))).resolves.toEqual([
                 ROWS[t]![1],
               ]);
             }
@@ -590,8 +598,8 @@ describe.skipIf(!ADMIN_URL)(
         "2: on public.%s no tenant, or a malformed tenant, sees 0 rows",
         (t) =>
           tx(async () => {
-            expect(await sees(user("UD1"), t, keys(t))).toEqual([]);
-            expect(await sees(user("SA"), t, keys(t))).toEqual([]);
+            await expect(sees(user("UD1"), t, keys(t))).resolves.toEqual([]);
+            await expect(sees(user("SA"), t, keys(t))).resolves.toEqual([]);
 
             // Amended by AL-2675 (record D-18): a malformed tenant arrives as
             // the request header and is refused with 22P02, not read as none.
@@ -626,9 +634,9 @@ describe.skipIf(!ADMIN_URL)(
             // The CI database may lack Supabase's default grants; the grant is
             // rolled back and only shows that RLS does not filter service_role.
             await db.query(`grant select on public.${t} to service_role`);
-            expect(await sees({ role: "service_role" }, t, keys(t))).toEqual(
-              keys(t).sort(),
-            );
+            await expect(
+              sees({ role: "service_role" }, t, keys(t)),
+            ).resolves.toEqual(keys(t).sort());
           }),
       );
     });
@@ -655,10 +663,11 @@ describe.skipIf(!ADMIN_URL)(
         ],
         ["D1 with tenant B sees 0 rows", user("UD1", "B"), []],
       ] as const)("2b: %s", (_n, who, expected) =>
-        tx(async () =>
-          expect(await sees(who, "follows", FOLLOWS)).toEqual(
-            sorted([...expected]),
-          ),
+        tx(
+          async () =>
+            await expect(sees(who, "follows", FOLLOWS)).resolves.toEqual(
+              sorted([...expected]),
+            ),
         ),
       );
       it("2b: anon SELECT on public.follows raises 42501", () =>
@@ -682,7 +691,7 @@ describe.skipIf(!ADMIN_URL)(
       it('3 (i): all five carry "public read" (live state): succeeds, with criterion 1\'s post-state', () =>
         tx(async () => {
           await prepare(all(["public read"]));
-          expect(await rerun()).toBeNull();
+          await expect(rerun()).resolves.toBeNull();
           await postState();
 
           for (const t of H.TABLES) {
@@ -692,7 +701,7 @@ describe.skipIf(!ADMIN_URL)(
       it("3 (ii): develop's post-backlog state succeeds", () =>
         tx(async () => {
           await prepare(DEVELOP());
-          expect(await rerun()).toBeNull();
+          await expect(rerun()).resolves.toBeNull();
           await postState();
         }));
       it("3 (iii): both legacy names on one table succeeds", () =>
@@ -701,7 +710,7 @@ describe.skipIf(!ADMIN_URL)(
             ...DEVELOP(),
             missionaries: ["public read", "tanstack browser read"],
           });
-          expect(await rerun()).toBeNull();
+          await expect(rerun()).resolves.toBeNull();
           await postState();
         }));
       it('3 (iv): an extra policy "x" raises, naming the table and x', () =>

@@ -201,14 +201,14 @@ describe.skipIf(!ADMIN_URL)(
         error_code: "email.bounced",
         error_message: "Permanent",
       });
-      expect(await suppressionsOf(s.tenant)).toEqual([
+      await expect(suppressionsOf(s.tenant)).resolves.toEqual([
         { email: s.email, suppression_type: "bounce" },
       ]);
-      expect(await giftReceipt(db, s.gift)).toMatchObject({
+      await expect(giftReceipt(db, s.gift)).resolves.toMatchObject({
         receipt_status: "sent",
         receipt_send_log_id: s.record.id,
       });
-      expect(await eventsOf(s.tenant)).toBe(2);
+      await expect(eventsOf(s.tenant)).resolves.toBe(2);
       noAddress([delivered.body, bounced.body]);
     });
 
@@ -250,7 +250,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(bounced.status).toBe(200);
-      expect(await suppressionsOf(s.tenant)).toEqual([
+      await expect(suppressionsOf(s.tenant)).resolves.toEqual([
         { email: s.email, suppression_type: "bounce" },
       ]);
       const p = provider();
@@ -280,12 +280,12 @@ describe.skipIf(!ADMIN_URL)(
         suppression_type: "bounce",
       });
       noAddress(after);
-      expect(await giftReceipt(db, second.gift)).toMatchObject({
+      await expect(giftReceipt(db, second.gift)).resolves.toMatchObject({
         receipt_status: "suppressed",
         receipt_send_log_id: null,
         last_error_code: "suppressed",
       });
-      expect(await giftReceipt(db, s.gift)).toMatchObject({
+      await expect(giftReceipt(db, s.gift)).resolves.toMatchObject({
         receipt_status: "sent",
         receipt_send_log_id: s.record.id,
       });
@@ -308,9 +308,9 @@ describe.skipIf(!ADMIN_URL)(
           accepted: true,
           tenantId: s.tenant,
         });
-        expect(await suppressionsOf(other.tenant)).toEqual([]);
-        expect(await eventsOf(other.tenant)).toBe(0);
-        expect(await suppressionsOf(s.tenant)).toEqual([
+        await expect(suppressionsOf(other.tenant)).resolves.toEqual([]);
+        await expect(eventsOf(other.tenant)).resolves.toBe(0);
+        await expect(suppressionsOf(s.tenant)).resolves.toEqual([
           { email: s.email, suppression_type: "spam" },
         ]);
         expect(warn).toHaveBeenCalledWith(
@@ -337,7 +337,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(first.body).toMatchObject({ accepted: true, duplicate: false });
       expect(again.status).toBe(200);
       expect(again.body).toMatchObject({ accepted: true, duplicate: true });
-      expect(await eventsOf(s.tenant)).toBe(1);
+      await expect(eventsOf(s.tenant)).resolves.toBe(1);
       await deliver(
         outbound("email.complained", s.messageId, {
           to: [s.email],
@@ -352,7 +352,7 @@ describe.skipIf(!ADMIN_URL)(
         status: "bounced",
         error_code: "email.bounced",
       });
-      expect(await giftReceipt(db, s.gift)).toMatchObject({
+      await expect(giftReceipt(db, s.gift)).resolves.toMatchObject({
         receipt_status: "sent",
       });
     });
@@ -370,7 +370,7 @@ describe.skipIf(!ADMIN_URL)(
       expect((await recordsOf(db, moved.tenant))[0]).toMatchObject({
         status: "sent",
       });
-      expect(await giftReceipt(db, moved.gift)).toMatchObject({
+      await expect(giftReceipt(db, moved.gift)).resolves.toMatchObject({
         receipt_status: "sent",
         receipt_send_log_id: moved.record.id,
       });
@@ -387,7 +387,7 @@ describe.skipIf(!ADMIN_URL)(
       expect((await recordsOf(db, kept.tenant))[0]).toMatchObject({
         status: "sent",
       });
-      expect(await giftReceipt(db, kept.gift)).toMatchObject({
+      await expect(giftReceipt(db, kept.gift)).resolves.toMatchObject({
         receipt_status: "sent",
         receipt_send_log_id: null,
       });
@@ -397,11 +397,11 @@ describe.skipIf(!ADMIN_URL)(
       const s = await sent("Repair");
       await setReceipt(db, s.gift, "failed", null);
       const p = provider([]);
-      expect(await receipt(s, p.send)).toEqual({
+      await expect(receipt(s, p.send)).resolves.toEqual({
         sendLogId: s.record.id,
         status: "already_sent",
       });
-      expect(await giftReceipt(db, s.gift)).toMatchObject({
+      await expect(giftReceipt(db, s.gift)).resolves.toMatchObject({
         receipt_status: "sent",
         receipt_send_log_id: s.record.id,
       });
@@ -411,12 +411,12 @@ describe.skipIf(!ADMIN_URL)(
         outbound("email.bounced", b.messageId, { to: [b.email], tags: MARK }),
       );
       await setReceipt(db, b.gift, "failed", null);
-      expect(await receipt(b, p.send)).toEqual({
+      await expect(receipt(b, p.send)).resolves.toEqual({
         sendLogId: b.record.id,
         status: "bounced",
       });
       expect(p.calls).toHaveLength(0);
-      expect(await giftReceipt(db, b.gift)).toMatchObject({
+      await expect(giftReceipt(db, b.gift)).resolves.toMatchObject({
         receipt_status: "sent",
         receipt_send_log_id: b.record.id,
       });
@@ -441,7 +441,7 @@ describe.skipIf(!ADMIN_URL)(
           accepted: false,
           code: "mail_record_not_found",
         });
-        expect(await eventsOf(s.tenant)).toBe(0);
+        await expect(eventsOf(s.tenant)).resolves.toBe(0);
 
         const unmarked = await deliver(
           outbound("email.delivered", unmarkedMessage, {
@@ -452,7 +452,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(unmarked.status).toBe(200);
         expect(unmarked.body).toMatchObject({ accepted: true, held: true });
-        expect(await eventsOf(s.tenant)).toBe(0);
+        await expect(eventsOf(s.tenant)).resolves.toBe(0);
 
         const held = await db.query(
           "SELECT count(*)::int AS n FROM private.mail_event_holds WHERE message_id = $1",
@@ -487,7 +487,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(answer.status).toBe(200);
-        expect(await suppressionsOf(s.tenant)).toEqual([]);
+        await expect(suppressionsOf(s.tenant)).resolves.toEqual([]);
         const [r] = await recordsOf(db, s.tenant);
         expect(r!.status).toBe("bounced");
         noAddress(r);
@@ -552,7 +552,7 @@ describe.skipIf(!ADMIN_URL)(
       ).rows;
 
       expect(rows).toEqual([{ status: "bounced", purpose: null }]);
-      expect(await giftReceipt(db, legacy.gift)).toEqual(giftBefore);
+      await expect(giftReceipt(db, legacy.gift)).resolves.toEqual(giftBefore);
       expect((await recordsOf(db, s.tenant))[0]).toMatchObject({
         status: "bounced",
       });

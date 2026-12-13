@@ -130,10 +130,9 @@ describe.skipIf(!ADMIN_URL)(
 
       for (const slug of FREED) {
         const site = await s.site(A);
-        expect(
-          await s.settle(s.page(A, site.id, { slug })),
-          `create ${slug}`,
-        ).toMatchObject({ ok: true });
+        await expect(
+          s.settle(s.page(A, site.id, { slug })),
+        ).resolves.toMatchObject({ ok: true });
       }
     });
 

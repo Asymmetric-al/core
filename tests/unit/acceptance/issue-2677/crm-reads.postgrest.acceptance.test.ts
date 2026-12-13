@@ -580,7 +580,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         const denied = await post(key, {}, sole, tenantB);
         expect(denied.status).toBe(401);
         expect(denied.headers.has("x-asym-scope-refused")).toBe(true);
-        expect(await persisted(key)).toEqual({ notes: [], logs: [] });
+        await expect(persisted(key)).resolves.toEqual({ notes: [], logs: [] });
         expect((await post(key, {}, sole)).status).toBe(201);
         expect((await persisted(key)).notes).toEqual([
           expect.objectContaining({ tenant_id: tenantA }),
@@ -632,7 +632,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         const key = randomUUID();
         const refused = await post(key, { visibility: "restricted" });
         expect(refused.status).toBe(403);
-        expect(await persisted(key)).toEqual({ notes: [], logs: [] });
+        await expect(persisted(key)).resolves.toEqual({ notes: [], logs: [] });
         expect(
           (await post(key, { visibility: "restricted" }, sole)).status,
         ).toBe(201);
@@ -668,7 +668,10 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           const refused = await post(key);
           expect(refused.status).toBe(401);
           expect(refused.headers.has("x-asym-scope-refused")).toBe(true);
-          expect(await persisted(key)).toEqual({ notes: [], logs: [] });
+          await expect(persisted(key)).resolves.toEqual({
+            notes: [],
+            logs: [],
+          });
         } finally {
           await db.query(
             "update public.tenants set status='active' where id=$1",
@@ -700,7 +703,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           409,
         );
         expect((await post(key, {}, sole)).status).toBe(409);
-        expect(await persisted(key)).toEqual(rows);
+        await expect(persisted(key)).resolves.toEqual(rows);
         expect(getAdminClient).not.toHaveBeenCalled();
       });
 
@@ -795,7 +798,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           expect(res.headers.has("x-asym-scope-refused"), name).toBe(true);
         }
 
-        expect(await exportAuditCount()).toBe(before);
+        await expect(exportAuditCount()).resolves.toBe(before);
       } finally {
         await db.query("update public.tenants set status=$2 where id=$1", [
           tenantA,
@@ -846,7 +849,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         const refused = await invoke(sole, tenantB);
         expect(refused.status).toBe(401);
         expect(refused.headers.has("x-asym-scope-refused")).toBe(true);
-        expect(await auditCount()).toBe(before);
+        await expect(auditCount()).resolves.toBe(before);
 
         const stamp = (await db.query("select clock_timestamp()::text as ts"))
           .rows[0].ts;
@@ -1138,7 +1141,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
 
         const denied = await run(sole, tenantB);
         expect(denied.status).toBe(401);
-        expect(await audit()).toEqual([]);
+        await expect(audit()).resolves.toEqual([]);
 
         for (const finance of [false, true]) {
           const person = finance ? { ...dual, assignment } : dual;
@@ -1467,11 +1470,11 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             "application/json",
           );
           expect(refused.headers.has("content-disposition")).toBe(false);
-          expect(await refused.json()).toEqual({
+          await expect(refused.json()).resolves.toEqual({
             error: "Failed to export CRM report.",
             requestId: expect.any(String),
           });
-          expect(await exportAuditCount()).toBe(before);
+          await expect(exportAuditCount()).resolves.toBe(before);
           expect(serialize).not.toHaveBeenCalled();
         }
       } finally {

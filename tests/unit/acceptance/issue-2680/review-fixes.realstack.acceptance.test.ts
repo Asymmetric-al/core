@@ -232,7 +232,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(shared.code).toBe("42501");
         expect(shared.message).toBe(NO_MINISTRY);
-        expect(await counts(db, id.TA)).toEqual(before);
+        await expect(counts(db, id.TA)).resolves.toEqual(before);
       }));
 
     it("S1: a writer that supplies another worker's key gets the key the post's missionary derives: a restricted worker's update waits and is withheld, not approved under the other worker's automatic policy", () =>
@@ -246,7 +246,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const post = inserted.rows[0].id as string;
-        expect(await state(post)).toMatchObject({
+        await expect(state(post)).resolves.toMatchObject({
           ministry_assignment_id: id.m2,
           review_state: "submitted",
           worker_withheld: true,
@@ -255,7 +255,7 @@ describe.skipIf(!ADMIN_URL)(
         await anonRefused(post);
 
         for (const caller of [follower, nonFollower]) {
-          expect(await sees(caller, post)).toBe(false);
+          await expect(sees(caller, post)).resolves.toBe(false);
         }
       }));
 
@@ -274,7 +274,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(r.message).toBe(CHANGED);
         }
 
-        expect(await state(post)).toMatchObject({
+        await expect(state(post)).resolves.toMatchObject({
           title: "Version two",
           review_state: "submitted",
         });
@@ -289,11 +289,11 @@ describe.skipIf(!ADMIN_URL)(
           id.UDA,
           id.TA,
         ]);
-        expect(await versionOf(db, post)).toBe(current);
+        await expect(versionOf(db, post)).resolves.toBe(current);
         const approved = await act(reviewer, approveSql(id.TA, post, current));
         expect(approved.code, approved.message).toBeNull();
-        expect(await versionOf(db, post)).toBe(current);
-        expect(await sees(follower, post)).toBe(true);
+        await expect(versionOf(db, post)).resolves.toBe(current);
+        await expect(sees(follower, post)).resolves.toBe(true);
         await anonRefused(post);
       }));
 
@@ -341,8 +341,10 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(edit.code, edit.message).toBeNull();
-        expect(await state(post)).toMatchObject({ review_state: "submitted" });
-        expect(await sees(follower, post)).toBe(false);
+        await expect(state(post)).resolves.toMatchObject({
+          review_state: "submitted",
+        });
+        await expect(sees(follower, post)).resolves.toBe(false);
         await anonRefused(post);
       }));
 
@@ -404,7 +406,7 @@ describe.skipIf(!ADMIN_URL)(
         for (const post of [rejected, pulled, own]) {
           await submit(missionary, "Edited after", { post });
           expect((await state(post)).review_state, post).toBe("submitted");
-          expect(await sees(follower, post)).toBe(false);
+          await expect(sees(follower, post)).resolves.toBe(false);
           await anonRefused(post);
         }
 
@@ -418,7 +420,7 @@ describe.skipIf(!ADMIN_URL)(
       await anonRefused(post);
 
       for (const caller of [follower, nonFollower]) {
-        expect(await sees(caller, post)).toBe(false);
+        await expect(sees(caller, post)).resolves.toBe(false);
       }
     };
 
@@ -474,11 +476,11 @@ describe.skipIf(!ADMIN_URL)(
         await approve(post);
         await automatic();
         await submit(missionary, "Edited under automatic", { post });
-        expect(await state(post)).toMatchObject({
+        await expect(state(post)).resolves.toMatchObject({
           review_state: "approved",
           review_reason: "automatic",
         });
-        expect(await sees(follower, post)).toBe(true);
+        await expect(sees(follower, post)).resolves.toBe(true);
         await anonRefused(post);
       }));
 
@@ -486,11 +488,11 @@ describe.skipIf(!ADMIN_URL)(
       inSavepoint(async () => {
         await automatic();
         const post = await submit(missionary, "New under automatic");
-        expect(await state(post)).toMatchObject({
+        await expect(state(post)).resolves.toMatchObject({
           review_state: "approved",
           review_reason: "automatic",
         });
-        expect(await sees(follower, post)).toBe(true);
+        await expect(sees(follower, post)).resolves.toBe(true);
         await anonRefused(post);
       }));
 
@@ -501,7 +503,7 @@ describe.skipIf(!ADMIN_URL)(
           const post = await submit(missionary, "Moves to another worker");
           await approve(post);
           const version = await versionOf(db, post);
-          expect(await sees(follower, post)).toBe(true);
+          await expect(sees(follower, post)).resolves.toBe(true);
           await restrict(id.pM2, "restricted", "Cedar", null);
 
           if (move === "login only") {
@@ -516,14 +518,14 @@ describe.skipIf(!ADMIN_URL)(
             );
           }
 
-          expect(await state(post)).toMatchObject({
+          await expect(state(post)).resolves.toMatchObject({
             author_user_id: id.UM,
             ministry_assignment_id: id.m2,
             review_state: "approved",
             worker_withheld: true,
           });
-          expect(await versionOf(db, post)).toBe(version);
-          expect(await sees(follower, post)).toBe(false);
+          await expect(versionOf(db, post)).resolves.toBe(version);
+          await expect(sees(follower, post)).resolves.toBe(false);
           await anonRefused(post);
         }),
     );
@@ -627,7 +629,7 @@ describe.skipIf(!ADMIN_URL)(
           const r = await act(missionary, withdrawOwnSql(id.TA, post));
           expect(r.code, post).toBe("22023");
           expect(r.message).toBe(OWN_WITHDRAW);
-          expect(await state(post)).toMatchObject({
+          await expect(state(post)).resolves.toMatchObject({
             reviewed_by: by,
             review_reason: reason,
           });
@@ -650,9 +652,9 @@ describe.skipIf(!ADMIN_URL)(
           [post],
         );
         await approve(post);
-        expect(await sees(follower, post)).toBe(false);
-        expect(await sees(nonFollower, post)).toBe(false);
-        expect(await sees(reviewer, post)).toBe(true);
+        await expect(sees(follower, post)).resolves.toBe(false);
+        await expect(sees(nonFollower, post)).resolves.toBe(false);
+        await expect(sees(reviewer, post)).resolves.toBe(true);
 
         for (const status of ["hidden", "flagged"]) {
           const moderated = await submit(missionary, `Becomes ${status}`);
@@ -661,11 +663,11 @@ describe.skipIf(!ADMIN_URL)(
             status,
             moderated,
           ]);
-          expect(await sees(reviewer, moderated), status).toBe(true);
+          await expect(sees(reviewer, moderated)).resolves.toBe(true);
           await anonRefused(moderated);
 
           for (const caller of [follower, nonFollower]) {
-            expect(await sees(caller, moderated), status).toBe(false);
+            await expect(sees(caller, moderated)).resolves.toBe(false);
           }
         }
       }));
@@ -678,11 +680,11 @@ describe.skipIf(!ADMIN_URL)(
         await anonRefused(post);
 
         for (const caller of [follower, nonFollower, missionary]) {
-          expect(await sees(caller, post)).toBe(false);
+          await expect(sees(caller, post)).resolves.toBe(false);
         }
 
-        expect(await sees(secondMissionary, post)).toBe(true);
-        expect(await sees(reviewer, post)).toBe(true);
+        await expect(sees(secondMissionary, post)).resolves.toBe(true);
+        await expect(sees(reviewer, post)).resolves.toBe(true);
       }));
 
     it("T5 partners.4: a follower of M does not read M2's partners-only update", () =>
@@ -692,9 +694,9 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await approve(post);
-        expect(await sees(follower, post)).toBe(false);
-        expect(await sees(nonFollower, post)).toBe(false);
-        expect(await sees(reviewer, post)).toBe(true);
+        await expect(sees(follower, post)).resolves.toBe(false);
+        await expect(sees(nonFollower, post)).resolves.toBe(false);
+        await expect(sees(reviewer, post)).resolves.toBe(true);
       }));
 
     it("T5 reads.21: the author's withdrawal and a reviewer's rejection each write exactly their audit rows, with person, assignment and reason", () =>
@@ -704,7 +706,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           (await act(missionary, withdrawOwnSql(id.TA, own))).code,
         ).toBeNull();
-        expect(await audits(own)).toEqual([
+        await expect(audits(own)).resolves.toEqual([
           {
             action: "ministry_update.approved",
             user_id: id.UST,
@@ -732,7 +734,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(r.code, r.message).toBeNull();
-        expect(await audits(rejected)).toEqual([
+        await expect(audits(rejected)).resolves.toEqual([
           {
             action: "ministry_update.rejected",
             user_id: id.UST,
@@ -763,7 +765,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(r.message).toBe(NO_MINISTRY);
         }
 
-        expect(await counts(db, id.TA)).toEqual(before);
+        await expect(counts(db, id.TA)).resolves.toEqual(before);
       }));
 
     it("T5 reads.31: every staff sub-role holds updates.review and a staff assignment needs a sub-role, so no staff caller reaches the policy's staff branch without the reviewer's", async () => {

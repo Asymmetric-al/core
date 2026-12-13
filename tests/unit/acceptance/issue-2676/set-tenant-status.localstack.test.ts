@@ -342,13 +342,13 @@ describe.skipIf(!READY)(
       const unchanged = { status: "active", changes: 0 };
 
       expect((await post(null)).status).toBe(401);
-      expect(await stored()).toEqual(unchanged);
+      await expect(stored()).resolves.toEqual(unchanged);
 
       expect(claims(operatorAal1).aal).toBe("aal1");
       const aal1 = await post(operatorAal1);
       expect(aal1.status, JSON.stringify(aal1.json)).toBe(403);
       expect(aal1.json).toMatchObject({ code: "FORBIDDEN" });
-      expect(await stored()).toEqual(unchanged);
+      await expect(stored()).resolves.toEqual(unchanged);
 
       const outsiderAal1 = await signIn(outsider.email);
       const outsiderAal2 = await secondFactor(outsiderAal1);
@@ -358,7 +358,7 @@ describe.skipIf(!READY)(
         const refused = await post(token);
         expect(refused.status, JSON.stringify(refused.json)).toBe(403);
         expect(refused.json).toMatchObject({ code: "FORBIDDEN" });
-        expect(await stored()).toEqual(unchanged);
+        await expect(stored()).resolves.toEqual(unchanged);
       }
     });
 
@@ -369,7 +369,7 @@ describe.skipIf(!READY)(
       expect((await post(operatorAal2, "admin.asymmetric.al")).status).toBe(
         404,
       );
-      expect(await stored()).toEqual({ status: "active", changes: 0 });
+      await expect(stored()).resolves.toEqual({ status: "active", changes: 0 });
 
       const changed = await post(operatorAal2);
       expect(changed.status, JSON.stringify(changed.json)).toBe(200);
@@ -379,7 +379,10 @@ describe.skipIf(!READY)(
         status: "suspended",
         changed: true,
       });
-      expect(await stored()).toEqual({ status: "suspended", changes: 1 });
+      await expect(stored()).resolves.toEqual({
+        status: "suspended",
+        changes: 1,
+      });
     });
   },
 );

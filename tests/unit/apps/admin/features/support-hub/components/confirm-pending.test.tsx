@@ -87,7 +87,7 @@ it("keeps a failed deletion open for retry and blocks Escape while pending", asy
   fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "Escape" });
   expect(screen.getByRole("alertdialog")).toBeTruthy();
   reject(new Error("network failed"));
-  expect(await screen.findByRole("alert")).toBeTruthy();
+  await expect(screen.findByRole("alert")).resolves.toBeTruthy();
   expect(
     screen.getByRole("button", { name: "Cancel" }).hasAttribute("disabled"),
   ).toBe(false);

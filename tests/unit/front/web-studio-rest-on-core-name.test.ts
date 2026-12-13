@@ -200,7 +200,7 @@ describe("with paths on, Web Studio's REST calls on Core's name pass the real ga
       const cookie = await selection(tenantId, rowId);
       const read = await throughProxy("GET", "/pages", cookie);
       expect(read.status).toBe(200);
-      expect(await read.text()).toBe("served");
+      await expect(read.text()).resolves.toBe("served");
 
       const write = await throughProxy("PATCH", "/pages/1", cookie, {
         "x-asym-tenant": tenantId,

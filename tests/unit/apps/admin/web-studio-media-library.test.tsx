@@ -65,9 +65,9 @@ function fill({ file = photo(), alt = "A new well" } = {}) {
 describe("the media library's upload control (WP6 rest, pull request 2)", () => {
   it("is a named button that opens a form with a named file field and alt text", async () => {
     openUpload();
-    expect(
-      await screen.findByRole("dialog", { name: "Upload image" }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("dialog", { name: "Upload image" }),
+    ).resolves.toBeTruthy();
     expect(screen.getByLabelText("Image file")).toBeTruthy();
     expect(screen.getByLabelText("Alt text")).toBeTruthy();
     expect(screen.getByLabelText("Credit")).toBeTruthy();
@@ -77,7 +77,9 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
   it("asks for a file and alt text before it sends anything", async () => {
     openUpload();
     fireEvent.click(await screen.findByRole("button", { name: "Upload" }));
-    expect(await screen.findByText("Choose an image to upload.")).toBeTruthy();
+    await expect(
+      screen.findByText("Choose an image to upload."),
+    ).resolves.toBeTruthy();
     expect(
       screen.getByText("Describe the image for people who cannot see it."),
     ).toBeTruthy();
@@ -119,7 +121,7 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
     const onUploaded = openUpload();
     fill();
     fireEvent.click(await screen.findByRole("button", { name: "Upload" }));
-    expect(await screen.findByRole("alert")).toHaveProperty(
+    await expect(screen.findByRole("alert")).resolves.toHaveProperty(
       "textContent",
       expect.stringContaining("Image exceeds 25 megapixel limit"),
     );
@@ -157,9 +159,9 @@ describe("the media library's delete control (WP6 rest, pull request 2)", () => 
       <MediaDeleteButton id={ASSET} label="A new well" onDeleted={onDeleted} />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Delete image" }));
-    expect(
-      await screen.findByRole("alertdialog", { name: "Delete this image?" }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("alertdialog", { name: "Delete this image?" }),
+    ).resolves.toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(onDeleted).toHaveBeenCalled());
     expect(adapter.remove).toHaveBeenCalledWith(ASSET);
@@ -173,7 +175,7 @@ describe("the media library's delete control (WP6 rest, pull request 2)", () => 
     );
     fireEvent.click(screen.getByRole("button", { name: "Delete image" }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    expect(await screen.findByRole("alert")).toHaveProperty(
+    await expect(screen.findByRole("alert")).resolves.toHaveProperty(
       "textContent",
       expect.stringContaining("Forbidden"),
     );
@@ -187,7 +189,7 @@ describe("the media library's dialogs are never left busy, and keep a stored fil
     openUpload();
     fill();
     fireEvent.click(await screen.findByRole("button", { name: "Upload" }));
-    expect(await screen.findByRole("alert")).toBeTruthy();
+    await expect(screen.findByRole("alert")).resolves.toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Upload" }).hasAttribute("disabled"),
     ).toBe(false);
@@ -224,7 +226,7 @@ describe("the media library's dialogs are never left busy, and keep a stored fil
     );
     fireEvent.click(screen.getByRole("button", { name: "Delete image" }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    expect(await screen.findByRole("alert")).toBeTruthy();
+    await expect(screen.findByRole("alert")).resolves.toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Delete" }).hasAttribute("disabled"),
     ).toBe(false);

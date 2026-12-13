@@ -123,7 +123,7 @@ describe("GET /api/posts/[postId]/comments", () => {
     );
 
     expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({ error: "Post not found" });
+    await expect(response.json()).resolves.toEqual({ error: "Post not found" });
     expect(state.selected).toEqual([]);
     expect(state.rpcCalls).toEqual([]);
   });

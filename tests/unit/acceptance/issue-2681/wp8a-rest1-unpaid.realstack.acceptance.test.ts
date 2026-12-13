@@ -101,7 +101,7 @@ describe.skipIf(!ADMIN_URL)(
           const fx = await seedTwoTenants(db);
           const young = await giftIntake(db, fx.A);
           await ageIntake(db, young.donationId, 6);
-          expect(await sweep(young.donationId)).toMatchObject({
+          await expect(sweep(young.donationId)).resolves.toMatchObject({
             outcome: "not_due",
           });
           const intake = await giftIntake(db, fx.A);
@@ -114,11 +114,13 @@ describe.skipIf(!ADMIN_URL)(
             outcome: "abandoned",
             abandoned_requests: [],
           });
-          expect(await intakeRow(db, intake.donationId)).toMatchObject({
-            status: "abandoned",
-            abandoned_by: "sweep",
-            donor_id: null,
-          });
+          await expect(intakeRow(db, intake.donationId)).resolves.toMatchObject(
+            {
+              status: "abandoned",
+              abandoned_by: "sweep",
+              donor_id: null,
+            },
+          );
           const requests = await requestsOf(intake.donationId);
           expect(requests).toEqual([
             expect.objectContaining({
@@ -131,12 +133,12 @@ describe.skipIf(!ADMIN_URL)(
               },
             }),
           ]);
-          expect(await sweep(intake.donationId)).toMatchObject({
+          await expect(sweep(intake.donationId)).resolves.toMatchObject({
             outcome: "closed",
             status: "abandoned",
           });
-          expect(await requestsOf(intake.donationId)).toHaveLength(1);
-          expect(await identityRows(db, fx.A.tenant)).toEqual(before);
+          await expect(requestsOf(intake.donationId)).resolves.toHaveLength(1);
+          await expect(identityRows(db, fx.A.tenant)).resolves.toEqual(before);
           const rows = await moneyRows(db, fx.A.tenant);
           expect(rows.gifts).toEqual([]);
         }));
@@ -154,7 +156,7 @@ describe.skipIf(!ADMIN_URL)(
             abandoned_requests: [created.rows[0]!.id],
             cancel_operation_id: null,
           });
-          expect(await requestsOf(intake.donationId)).toEqual([
+          await expect(requestsOf(intake.donationId)).resolves.toEqual([
             expect.objectContaining({
               request_kind: "create_payment",
               status: "abandoned",
@@ -196,15 +198,19 @@ describe.skipIf(!ADMIN_URL)(
             }
 
             await ageIntake(db, intake.donationId, 8);
-            expect(await sweep(intake.donationId)).toMatchObject({
+            await expect(sweep(intake.donationId)).resolves.toMatchObject({
               outcome: "in_flight",
               donation_id: intake.donationId,
             });
-            expect(await intakeRow(db, intake.donationId)).toMatchObject({
+            await expect(
+              intakeRow(db, intake.donationId),
+            ).resolves.toMatchObject({
               status: "pending",
               abandoned_by: null,
             });
-            expect(await requestRow(db, op)).toMatchObject({ status: target });
+            await expect(requestRow(db, op)).resolves.toMatchObject({
+              status: target,
+            });
           }
         }));
 
@@ -228,12 +234,14 @@ describe.skipIf(!ADMIN_URL)(
             status: "completed",
           });
           expect(outcome.donor_id).toEqual(expect.any(String));
-          expect(await intakeRow(db, intake.donationId)).toMatchObject({
-            status: "completed",
-            abandoned_by: "sweep",
-          });
+          await expect(intakeRow(db, intake.donationId)).resolves.toMatchObject(
+            {
+              status: "completed",
+              abandoned_by: "sweep",
+            },
+          );
           expect((await moneyRows(db, fx.A.tenant)).gifts).toHaveLength(1);
-          expect(await requestsOf(intake.donationId)).toEqual([
+          await expect(requestsOf(intake.donationId)).resolves.toEqual([
             expect.objectContaining({
               request_kind: "cancel_payment",
               status: "abandoned",
@@ -245,7 +253,7 @@ describe.skipIf(!ADMIN_URL)(
             amount: intake.amount,
           });
 
-          expect(await work(db, again.id)).toMatchObject({
+          await expect(work(db, again.id)).resolves.toMatchObject({
             outcome: "no_change",
           });
           expect((await moneyRows(db, fx.A.tenant)).gifts).toHaveLength(1);
@@ -290,11 +298,13 @@ describe.skipIf(!ADMIN_URL)(
           ]);
           const rows = await moneyRows(db, fx.A.tenant);
           expect([rows.gifts, rows.observations]).toEqual([[], []]);
-          expect(await intakeRow(db, intake.donationId)).toMatchObject({
-            status: "abandoned",
-            donor_id: null,
-          });
-          expect(await identityRows(db, fx.A.tenant)).toEqual(before);
+          await expect(intakeRow(db, intake.donationId)).resolves.toMatchObject(
+            {
+              status: "abandoned",
+              donor_id: null,
+            },
+          );
+          await expect(identityRows(db, fx.A.tenant)).resolves.toEqual(before);
           await role(db, null);
           await db.query("SET LOCAL ROLE tenant_guard");
           await db.query("SELECT tenant_guard.enter($1)", [fx.A.tenant]);
@@ -311,7 +321,7 @@ describe.skipIf(!ADMIN_URL)(
             outcome: "case_opened",
             case_id: cases[0]!.id,
           });
-          expect(await eventCases(fx.A.tenant)).toHaveLength(1);
+          await expect(eventCases(fx.A.tenant)).resolves.toHaveLength(1);
         }));
     });
 
@@ -332,13 +342,13 @@ describe.skipIf(!ADMIN_URL)(
             attempt: 1,
             request_kind: "cancel_payment",
           });
-          expect(
-            await report(db, op, 1, {
+          await expect(
+            report(db, op, 1, {
               result: "unknown",
               retry_delay_seconds: 30,
               error_code: "stripe_timeout",
             }),
-          ).toMatchObject({ outcome: "retry_scheduled" });
+          ).resolves.toMatchObject({ outcome: "retry_scheduled" });
 
           for (let n = 2; n <= 5; n += 1) {
             await makeDue(db, op);
@@ -352,12 +362,14 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           await makeDue(db, op);
-          expect(await claim(db, op)).toMatchObject({ outcome: "parked" });
-          expect(await requestRow(db, op)).toMatchObject({
+          await expect(claim(db, op)).resolves.toMatchObject({
+            outcome: "parked",
+          });
+          await expect(requestRow(db, op)).resolves.toMatchObject({
             status: "parked",
             outcome_unknown: true,
           });
-          expect(await casesOf(db, op)).toHaveLength(1);
+          await expect(casesOf(db, op)).resolves.toHaveLength(1);
         }));
 
       it("a cancel's parameters name its intake's PaymentIntent and nothing else; another object is refused 23514", () =>
@@ -416,16 +428,16 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const fx = await seedTwoTenants(db);
           const event = await unmatchedEvent(fx.A, 2);
-          expect(await claimEvent(db, event.id)).toMatchObject({
+          await expect(claimEvent(db, event.id)).resolves.toMatchObject({
             outcome: "claimed",
             attempt: 1,
           });
-          expect(await apply(db, event.id, 1)).toMatchObject({
+          await expect(apply(db, event.id, 1)).resolves.toMatchObject({
             outcome: "unmatched",
             reason: "no_operation",
           });
-          expect(await eventCases(fx.A.tenant)).toEqual([]);
-          expect(await eventRow(db, event.id)).toMatchObject({
+          await expect(eventCases(fx.A.tenant)).resolves.toEqual([]);
+          await expect(eventRow(db, event.id)).resolves.toMatchObject({
             processing_status: "failed",
             lease_expires_at: null,
             processing_outcome: expect.objectContaining({
@@ -434,8 +446,8 @@ describe.skipIf(!ADMIN_URL)(
               attempt: 1,
             }),
           });
-          expect(await syncLease(db, fx.A)).toBeNull();
-          expect(await claimEvent(db, event.id)).toMatchObject({
+          await expect(syncLease(db, fx.A)).resolves.toBeNull();
+          await expect(claimEvent(db, event.id)).resolves.toMatchObject({
             claimed: false,
             outcome: "not_due",
           });
@@ -444,7 +456,7 @@ describe.skipIf(!ADMIN_URL)(
             "UPDATE public.stripe_connect_events SET next_attempt_at = pg_catalog.clock_timestamp() - interval '1 second' WHERE id = $1",
             [event.id],
           );
-          expect(await claimEvent(db, event.id)).toMatchObject({
+          await expect(claimEvent(db, event.id)).resolves.toMatchObject({
             outcome: "claimed",
             attempt: 2,
           });
@@ -454,7 +466,7 @@ describe.skipIf(!ADMIN_URL)(
             reason: "no_operation",
             payment_object_id: event.pi,
           });
-          expect(await eventCases(fx.A.tenant)).toEqual([
+          await expect(eventCases(fx.A.tenant)).resolves.toEqual([
             expect.objectContaining({
               kind: "unmatched_payment",
               event_id: event.id,
@@ -478,11 +490,11 @@ describe.skipIf(!ADMIN_URL)(
               attempt: 2,
             }),
           });
-          expect(await apply(db, event.id, 2)).toMatchObject({
+          await expect(apply(db, event.id, 2)).resolves.toMatchObject({
             outcome: "parked",
             replayed: true,
           });
-          expect(await eventCases(fx.A.tenant)).toHaveLength(1);
+          await expect(eventCases(fx.A.tenant)).resolves.toHaveLength(1);
           const rows = await moneyRows(db, fx.A.tenant);
           expect([rows.intakes, rows.gifts, rows.observations]).toEqual([
             [],
@@ -544,17 +556,17 @@ describe.skipIf(!ADMIN_URL)(
             outcome: "applied",
             status: "disconnected",
           });
-          expect(await requestRow(db, queuedOp)).toMatchObject({
+          await expect(requestRow(db, queuedOp)).resolves.toMatchObject({
             status: "parked",
             outcome_unknown: false,
             park_reason: "binding_disconnected",
           });
-          expect(await requestRow(db, knownOp)).toMatchObject({
+          await expect(requestRow(db, knownOp)).resolves.toMatchObject({
             status: "parked",
             outcome_unknown: false,
             park_reason: "binding_disconnected",
           });
-          expect(await requestRow(db, unknownOp)).toMatchObject({
+          await expect(requestRow(db, unknownOp)).resolves.toMatchObject({
             status: "retry_wait",
             outcome_unknown: true,
           });
@@ -579,15 +591,15 @@ describe.skipIf(!ADMIN_URL)(
               .map((r) => r.record_id)
               .sort(),
           ).toEqual([queuedOp, knownOp].sort());
-          expect(await claim(db, queuedOp)).toMatchObject({
+          await expect(claim(db, queuedOp)).resolves.toMatchObject({
             outcome: "parked",
             case_id: null,
           });
           await makeDue(db, unknownOp);
-          expect(await claim(db, unknownOp)).toMatchObject({
+          await expect(claim(db, unknownOp)).resolves.toMatchObject({
             outcome: "binding_inactive",
           });
-          expect(await casesOf(db, queuedOp)).toEqual([]);
+          await expect(casesOf(db, queuedOp)).resolves.toEqual([]);
         }));
 
       it("a known request cannot park while its binding is active, and an unsent one cannot park as unknown (23514)", () =>
@@ -631,20 +643,22 @@ describe.skipIf(!ADMIN_URL)(
           const withoutPi = await giftIntake(db, fx.A);
           await ageIntake(db, withPi.donationId, 8);
           await ageIntake(db, withoutPi.donationId, 8);
-          expect(await disconnect(fx.A)).toMatchObject({
+          await expect(disconnect(fx.A)).resolves.toMatchObject({
             outcome: "applied",
             status: "disconnected",
           });
-          expect(await sweep(withPi.donationId)).toMatchObject({
+          await expect(sweep(withPi.donationId)).resolves.toMatchObject({
             outcome: "binding_disconnected",
             donation_id: withPi.donationId,
           });
-          expect(await requestsOf(withPi.donationId)).toEqual([]);
-          expect(await intakeRow(db, withPi.donationId)).toMatchObject({
-            status: "pending",
-            abandoned_by: null,
-          });
-          expect(await sweep(withoutPi.donationId)).toMatchObject({
+          await expect(requestsOf(withPi.donationId)).resolves.toEqual([]);
+          await expect(intakeRow(db, withPi.donationId)).resolves.toMatchObject(
+            {
+              status: "pending",
+              abandoned_by: null,
+            },
+          );
+          await expect(sweep(withoutPi.donationId)).resolves.toMatchObject({
             outcome: "abandoned",
             cancel_operation_id: null,
           });
@@ -685,17 +699,21 @@ describe.skipIf(!ADMIN_URL)(
             metadata: { asym_operation: op, asym_intake: intake.donationId },
           });
 
-          expect(await work(db, event.id)).toMatchObject({
+          await expect(work(db, event.id)).resolves.toMatchObject({
             outcome: "case_opened",
             kind: "paid_while_parked",
             donation_id: intake.donationId,
           });
-          expect(await giftOf(db, intake.donationId)).toBeUndefined();
-          expect(await intakeRow(db, intake.donationId)).toMatchObject({
-            status: "pending",
-            donor_id: null,
+          await expect(giftOf(db, intake.donationId)).resolves.toBeUndefined();
+          await expect(intakeRow(db, intake.donationId)).resolves.toMatchObject(
+            {
+              status: "pending",
+              donor_id: null,
+            },
+          );
+          await expect(requestRow(db, op)).resolves.toMatchObject({
+            status: "parked",
           });
-          expect(await requestRow(db, op)).toMatchObject({ status: "parked" });
         }));
 
       it("F13: an event case is written by the guard alone: an update by any other role, its owner included, is refused 42501", () =>
@@ -839,7 +857,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect([validated.ok, validated.code ?? null]).toEqual([true, null]);
-          expect(await requestRow(db, op)).toMatchObject({
+          await expect(requestRow(db, op)).resolves.toMatchObject({
             status: "parked",
             park_reason: "outcome_unknown",
           });
@@ -862,7 +880,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).ok,
         ).toBe(true);
-        expect(await intakeRow(db, intake.donationId)).toMatchObject({
+        await expect(intakeRow(db, intake.donationId)).resolves.toMatchObject({
           status: "abandoned",
           abandoned_by: "staff",
         });
@@ -873,11 +891,11 @@ describe.skipIf(!ADMIN_URL)(
           amount: intake.amount,
         });
 
-        expect(await work(db, canceled.id)).toMatchObject({
+        await expect(work(db, canceled.id)).resolves.toMatchObject({
           outcome: "applied",
           status: "abandoned",
         });
-        expect(await intakeRow(db, intake.donationId)).toMatchObject({
+        await expect(intakeRow(db, intake.donationId)).resolves.toMatchObject({
           status: "abandoned",
           abandoned_by: "staff",
         });

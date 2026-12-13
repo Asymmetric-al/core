@@ -306,11 +306,14 @@ describe("AL-2681 P4a staff receipt-file route", () => {
     tables.parties = [{ tenant_id: TENANT_A, id: party, do_not_publish: true }];
     const key = `gift-files/${TENANT_A}/${FILE_V1}.pdf`;
     const client = fakeClient({ tables, objects: { [key]: PDF_BYTES } });
-    expect(
-      await (
+    await expect(
+      (
         await call(GET_RECEIPT_FILE_STATE, { client, contributionId: DONATION })
       ).json(),
-    ).toMatchObject({ state: "pending", reason: "awaiting_safe_reissue" });
+    ).resolves.toMatchObject({
+      state: "pending",
+      reason: "awaiting_safe_reissue",
+    });
     expect(
       (await call(GET_RECEIPT_FILE_PDF, { client, contributionId: DONATION }))
         .status,
@@ -476,7 +479,7 @@ describe("AL-2681 P4a staff receipt-file route", () => {
     });
 
     expect(state.status).toBe(200);
-    expect(await state.json()).toEqual({
+    await expect(state.json()).resolves.toEqual({
       state: "pending",
       reason: "renderer_not_configured",
       receiptNumber: 1042,
@@ -491,7 +494,9 @@ describe("AL-2681 P4a staff receipt-file route", () => {
     });
 
     expect(pdf.status).toBe(409);
-    expect(await pdf.json()).toMatchObject({ code: "renderer_not_configured" });
+    await expect(pdf.json()).resolves.toMatchObject({
+      code: "renderer_not_configured",
+    });
     expect(client.downloads).toEqual([]);
   });
 
@@ -541,7 +546,7 @@ describe("AL-2681 P4a staff receipt-file route", () => {
         contributionId: DONATION,
       });
 
-      expect(await state.json()).toEqual({
+      await expect(state.json()).resolves.toEqual({
         state: "pending",
         reason: "renderer_not_configured",
         receiptNumber: 1042,
@@ -564,7 +569,7 @@ describe("AL-2681 P4a staff receipt-file route", () => {
         contributionId: DONATION,
       });
 
-      expect(await state.json()).toEqual({
+      await expect(state.json()).resolves.toEqual({
         state: "pending",
         reason,
         receiptNumber: 1042,

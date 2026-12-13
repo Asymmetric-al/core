@@ -21,7 +21,7 @@ async function expectRefused(path: string, headers: Record<string, string>) {
   expect(trustedMutationSource(write(path, headers), signed)).toBe(false);
   const refusal = await admitApiMutation(write(path, headers), path);
   expect(refusal?.status).toBe(403);
-  expect(await refusal?.json()).toEqual({
+  await expect(refusal?.json()).resolves.toEqual({
     error: "Mutation origin not accepted.",
   });
 }
@@ -29,7 +29,9 @@ async function expectRefused(path: string, headers: Record<string, string>) {
 async function expectAdmitted(path: string, headers: Record<string, string>) {
   const signed = path === SIGNED_ROUTE;
   expect(trustedMutationSource(write(path, headers), signed)).toBe(true);
-  expect(await admitApiMutation(write(path, headers), path)).toBeNull();
+  await expect(
+    admitApiMutation(write(path, headers), path),
+  ).resolves.toBeNull();
 }
 
 describe("AL-2671 A-G8: a write with no Origin is refused when Fetch Metadata says same-site", () => {

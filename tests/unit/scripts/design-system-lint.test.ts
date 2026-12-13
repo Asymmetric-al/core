@@ -25,7 +25,7 @@ describe("Core design-system lint", () => {
 
     for (const cwd of [root, path.join(root, "apps/admin")]) {
       const eslint = new ESLint({ cwd, overrideConfigFile: uiConfig });
-      expect(await eslint.isPathIgnored(generated)).toBe(true);
+      await expect(eslint.isPathIgnored(generated)).resolves.toBe(true);
       const config = await eslint.calculateConfigForFile(authored);
       expect(config.rules["shadcn/no-restyle"][0]).toBe(2);
     }

@@ -372,7 +372,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         });
 
         expect(feed.status).toBe(200);
-        expect(await body(feed)).toEqual([]);
+        await expect(body(feed)).resolves.toEqual([]);
 
         s.auth = asDonor();
 
@@ -700,11 +700,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             );
           };
 
-          expect(await feed()).toEqual({ [postV]: "Party Vale" });
+          await expect(feed()).resolves.toEqual({ [postV]: "Party Vale" });
           await restrictV();
 
           try {
-            expect(await feed()).toEqual({});
+            await expect(feed()).resolves.toEqual({});
           } finally {
             await restoreV();
           }

@@ -372,16 +372,16 @@ describe.skipIf(!ADMIN_URL)(
     it("answers foreign and absent gift and request IDs alike for a dual member", () =>
       inTx(db, async () => {
         const b = answer(await request(dualB, foreign.id));
-        expect(await decision(admin, b.id)).toEqual(
+        await expect(decision(admin, b.id)).resolves.toEqual(
           await decision(admin, randomUUID()),
         );
         expect((await decision(admin, b.id)).code).toBe("P0002");
-        expect(await request(admin, foreign.id)).toEqual(
+        await expect(request(admin, foreign.id)).resolves.toEqual(
           await request(admin, randomUUID()),
         );
-        expect(await asCaller(db, admin, readSql, [foreign.id])).toEqual(
-          await asCaller(db, admin, readSql, [randomUUID()]),
-        );
+        await expect(
+          asCaller(db, admin, readSql, [foreign.id]),
+        ).resolves.toEqual(await asCaller(db, admin, readSql, [randomUUID()]));
         expect(
           answer(await asCaller(db, dualB, readSql, [foreign.id])),
         ).toMatchObject({ requests: [{ id: b.id, status: "pending" }] });
@@ -410,9 +410,9 @@ describe.skipIf(!ADMIN_URL)(
 
         const denied = await asCaller(db, admin, inner, [fx.B.tenant]);
         expect(denied).toMatchObject({ code: "42501", rows: [] });
-        expect(await asCaller(db, admin, inner, [randomUUID()])).toEqual(
-          denied,
-        );
+        await expect(
+          asCaller(db, admin, inner, [randomUUID()]),
+        ).resolves.toEqual(denied);
         expect((await readB()).rows).toEqual(before.rows);
       }));
 
@@ -435,7 +435,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rowCount,
         ).toBe(1);
-        expect(await decision(second, r.id)).toMatchObject({
+        await expect(decision(second, r.id)).resolves.toMatchObject({
           ok: false,
           code: "42501",
         });
@@ -550,7 +550,7 @@ describe.skipIf(!ADMIN_URL)(
             false,
           ]);
 
-        expect(await proposed("\u0085\u3000")).toMatchObject({
+        await expect(proposed("\u0085\u3000")).resolves.toMatchObject({
           ok: false,
           code: "22023",
         });
@@ -579,7 +579,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(answer(read).requests).toEqual([
           expect.objectContaining({ id: r.id, canDecide: true }),
         ]);
-        expect(await decision(admin, r.id)).toMatchObject({
+        await expect(decision(admin, r.id)).resolves.toMatchObject({
           ok: false,
           code: "42501",
         });
@@ -743,7 +743,7 @@ describe.skipIf(!ADMIN_URL)(
           true,
         ]);
 
-        expect(await blockedBy(db, rivalPid)).toBe(true);
+        await expect(blockedBy(db, rivalPid)).resolves.toBe(true);
         await db.query("COMMIT");
         const returned = await rival;
         await right.query("COMMIT");
@@ -753,7 +753,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(after.operations).toBe(before.operations);
         await db.query("BEGIN");
         expect(answer(await decision(admin, r.id)).status).toBe("approved");
-        expect(await counts()).toEqual(after);
+        await expect(counts()).resolves.toEqual(after);
         expect(
           (
             await db.query(

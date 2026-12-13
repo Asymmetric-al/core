@@ -188,7 +188,9 @@ describe("A refund reads its route's answer (rule A, money)", () => {
       const routes = stubRoutes(answerAction);
       const view = await submitRefund();
 
-      expect(await view.findByText("Refund may have been sent")).toBeTruthy();
+      await expect(
+        view.findByText("Refund may have been sent"),
+      ).resolves.toBeTruthy();
       expect(view.getByText(UNKNOWN)).toBeTruthy();
       expect(view.queryByTestId("operation-result-panel")).toBeNull();
       await waitFor(() => expect(routes.detailReads()).toBeGreaterThan(1));
@@ -229,12 +231,14 @@ describe("A refund reads its route's answer (rule A, money)", () => {
       }),
     );
     const view = await submitRefund();
-    expect(await view.findByText(READ_FAILED_TOO)).toBeTruthy();
+    await expect(view.findByText(READ_FAILED_TOO)).resolves.toBeTruthy();
 
     view.rerender(shell(false));
     view.rerender(shell(true));
 
-    expect(await view.findByText("Refund may have been sent")).toBeTruthy();
+    await expect(
+      view.findByText("Refund may have been sent"),
+    ).resolves.toBeTruthy();
     expect(view.getByText(UNKNOWN)).toBeTruthy();
     expect(view.getByText(READ_FAILED_TOO)).toBeTruthy();
 
@@ -297,7 +301,7 @@ describe("A refund reads its route's answer (rule A, money)", () => {
 
     view.rerender(shell(true, DONATION_ID));
 
-    expect(await view.findByText(UNKNOWN)).toBeTruthy();
+    await expect(view.findByText(UNKNOWN)).resolves.toBeTruthy();
     heldRead.open();
     await waitFor(() => expect(view.queryByText(UNKNOWN)).toBeNull());
   }, 15_000);
@@ -411,9 +415,9 @@ describe("A refund reads its route's answer (rule A, money)", () => {
     readsFail = false;
     fireEvent.click(view.getByRole("button", { name: "Reload latest gift" }));
 
-    expect(
-      await view.findByRole("button", { name: "Refund gift" }),
-    ).toBeTruthy();
+    await expect(
+      view.findByRole("button", { name: "Refund gift" }),
+    ).resolves.toBeTruthy();
     expect(view.getByText("Current amount")).toBeTruthy();
     expect((view.getByLabelText("Reason") as HTMLTextAreaElement).value).toBe(
       "Donor requested a refund",
@@ -429,7 +433,7 @@ describe("A refund reads its route's answer (rule A, money)", () => {
     );
     const view = await submitRefund();
 
-    expect(await view.findByText(NO_CONNECTED_ACCOUNT)).toBeTruthy();
+    await expect(view.findByText(NO_CONNECTED_ACCOUNT)).resolves.toBeTruthy();
     expect(view.queryByText("Refund may have been sent")).toBeNull();
     expect(view.getByRole("button", { name: "Retry" })).toHaveProperty(
       "disabled",
@@ -454,6 +458,8 @@ describe("A refund reads its route's answer (rule A, money)", () => {
     routes.reread.open();
     const view = await submitRefund();
 
-    expect(await view.findByTestId("operation-result-panel")).toBeTruthy();
+    await expect(
+      view.findByTestId("operation-result-panel"),
+    ).resolves.toBeTruthy();
   }, 15_000);
 });

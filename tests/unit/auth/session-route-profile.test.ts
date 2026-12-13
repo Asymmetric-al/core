@@ -71,7 +71,10 @@ describe("AL-2671 N6 PR 1, invariant 3: Core's session route answers the profile
   it("answers the person and the profile, the own row read on the session that verified the person, with no tenant scope, never cached", async () => {
     const response = await ask("?profile=1");
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ user: USER, profile: PROFILE });
+    await expect(response.json()).resolves.toEqual({
+      user: USER,
+      profile: PROFILE,
+    });
     expect(response.headers.get("cache-control")).toBe(
       "private, no-cache, no-store, must-revalidate, max-age=0",
     );
@@ -83,16 +86,16 @@ describe("AL-2671 N6 PR 1, invariant 3: Core's session route answers the profile
 
   it("answers the own profile to a stale tab whose scope the resolver refuses, so its page still sends its reads and shows their refusal", async () => {
     h.context.mockRejectedValue(new Error("ambiguous scope"));
-    expect(await (await ask("?profile=1")).json()).toEqual({
+    await expect((await ask("?profile=1")).json()).resolves.toEqual({
       user: USER,
       profile: PROFILE,
     });
   });
 
   it("reads no profile unless asked, and none for a signed-out request", async () => {
-    expect(await (await ask()).json()).toEqual({ user: USER });
+    await expect((await ask()).json()).resolves.toEqual({ user: USER });
     h.user = null;
-    expect(await (await ask("?profile=1")).json()).toEqual({
+    await expect((await ask("?profile=1")).json()).resolves.toEqual({
       user: null,
       profile: null,
     });
@@ -103,7 +106,7 @@ describe("AL-2671 N6 PR 1, invariant 3: Core's session route answers the profile
     h.eq.mockReturnValue({
       maybeSingle: async () => ({ data: null, error: { code: "42501" } }),
     });
-    expect(await (await ask("?profile=1")).json()).toEqual({
+    await expect((await ask("?profile=1")).json()).resolves.toEqual({
       user: USER,
       profile: null,
     });

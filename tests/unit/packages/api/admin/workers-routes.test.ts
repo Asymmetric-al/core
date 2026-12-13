@@ -317,7 +317,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
     const response = await GET(get("/api/admin/workers"));
     expect(response.status).toBe(200);
-    expect(await read(response)).toEqual({
+    await expect(read(response)).resolves.toEqual({
       workers: [
         {
           assignmentId: WORKER,
@@ -396,7 +396,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     expect(response.status).toBe(500);
     const raw = (await response.clone().json()) as Record<string, unknown>;
     expect(typeof raw.requestId).toBe("string");
-    expect(await read(response)).toEqual({ error: FAILURE });
+    await expect(read(response)).resolves.toEqual({ error: FAILURE });
     expect(h.captureError).toHaveBeenCalledTimes(1);
   });
 
@@ -433,7 +433,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       ),
     ]) {
       expect(response.status).toBe(401);
-      expect(await read(response)).toEqual({ error: "Unauthorized" });
+      await expect(read(response)).resolves.toEqual({ error: "Unauthorized" });
     }
   });
 
@@ -469,7 +469,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     );
 
     expect(response.status).toBe(200);
-    expect(await read(response)).toEqual({ count: 1234 });
+    await expect(read(response)).resolves.toEqual({ count: 1234 });
     expect(rpc).toHaveBeenCalledWith(
       "unreviewed_worker_security_levels",
       {},
@@ -487,7 +487,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       );
 
       expect(failed.status).toBe(500);
-      expect(await read(failed)).toEqual({ error: FAILURE });
+      await expect(read(failed)).resolves.toEqual({ error: FAILURE });
     }
   });
 
@@ -516,7 +516,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     );
 
     expect(bad.status).toBe(404);
-    expect(await read(bad)).toEqual({
+    await expect(read(bad)).resolves.toEqual({
       error: "Worker not found.",
       code: "NOT_FOUND",
     });
@@ -528,7 +528,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     );
 
     expect(unknown.status).toBe(404);
-    expect(await read(unknown)).toEqual({
+    await expect(read(unknown)).resolves.toEqual({
       error: "Worker not found.",
       code: "NOT_FOUND",
     });
@@ -546,7 +546,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       );
 
       expect(response.status).toBe(403);
-      expect(await read(response)).toEqual({
+      await expect(read(response)).resolves.toEqual({
         error: NOT_PERMITTED,
         code: "NOT_PERMITTED",
       });
@@ -567,7 +567,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         );
 
         expect(response.status).toBe(400);
-        expect(await read(response)).toEqual({
+        await expect(read(response)).resolves.toEqual({
           error: "Check the form and try again.",
           code: "INVALID_INPUT",
         });
@@ -579,7 +579,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       );
 
       expect(text.status).toBe(415);
-      expect(await read(text)).toEqual({
+      await expect(read(text)).resolves.toEqual({
         error: "Check the form and try again.",
         code: "INVALID_INPUT",
       });
@@ -593,7 +593,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       );
 
       expect(long.status).toBe(400);
-      expect(await read(long)).toEqual({
+      await expect(read(long)).resolves.toEqual({
         error: "Check the form and try again.",
         code: "INVALID_INPUT",
       });
@@ -605,7 +605,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         );
 
         expect(blank.status).toBe(400);
-        expect(await read(blank)).toEqual({
+        await expect(read(blank)).resolves.toEqual({
           error: "Give a reason.",
           code: "REASON_REQUIRED",
         });
@@ -743,7 +743,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     );
 
     expect(reveal.status).toBe(404);
-    expect(await read(reveal)).toEqual({
+    await expect(read(reveal)).resolves.toEqual({
       error: "No legal name is recorded for this worker.",
       code: "NO_IDENTITY",
     });
@@ -792,7 +792,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       );
 
       expect(response.status).toBe(409);
-      expect(await read(response)).toEqual({
+      await expect(read(response)).resolves.toEqual({
         error: "This worker's level has changed. Reload to see it.",
         code: "LEVEL_CHANGED",
       });
@@ -855,7 +855,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     );
 
     expect(response.status).toBe(409);
-    expect(await read(response)).toEqual({
+    await expect(read(response)).resolves.toEqual({
       error: "This worker's level has changed. Reload to see it.",
       code: "LEVEL_CHANGED",
     });
@@ -1107,7 +1107,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       );
 
       expect(response.status).toBe(200);
-      expect(await read(response)).toEqual({
+      await expect(read(response)).resolves.toEqual({
         legalName: SECRET,
         realCountry: "Country Kestrel",
         preciseLocation: null,
@@ -1350,7 +1350,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
     expect(response.status).toBe(201);
     expect(response.headers.get("referrer-policy")).toBe("no-referrer");
-    expect(await read(response)).toEqual({
+    await expect(read(response)).resolves.toEqual({
       invitation: {
         invitationId: INVITATION,
         email: "heron@example.org",
@@ -1416,7 +1416,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         );
 
         expect(refused.status).toBe(503);
-        expect(await read(refused)).toMatchObject({
+        await expect(read(refused)).resolves.toMatchObject({
           code: "INVITATION_MAIL_UNAVAILABLE",
         });
         expect(refusedRpc).not.toHaveBeenCalledWith(
@@ -1586,7 +1586,10 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       );
 
       expect(response.status).toBe(status);
-      expect(await read(response)).toEqual({ error: text, code: errorCode });
+      await expect(read(response)).resolves.toEqual({
+        error: text,
+        code: errorCode,
+      });
     },
   );
 
@@ -1616,7 +1619,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       );
 
       expect(response.status).toBe(400);
-      expect(await read(response)).toEqual({
+      await expect(read(response)).resolves.toEqual({
         error: "Give a reason.",
         code: "REASON_REQUIRED",
       });
@@ -1658,7 +1661,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     );
 
     expect(response.status).toBe(200);
-    expect(await read(response)).toEqual({
+    await expect(read(response)).resolves.toEqual({
       legalEntities: [
         { id: "00000000-0000-4000-8000-0000000000e1", name: "Give Hope UK" },
         { id: "00000000-0000-4000-8000-0000000000e2", name: "Give Hope US" },
@@ -1714,7 +1717,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       );
 
       expect(response.status).toBe(403);
-      expect(await read(response)).toEqual({
+      await expect(read(response)).resolves.toEqual({
         error: text,
         code: "NOT_PERMITTED",
       });
@@ -1744,7 +1747,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     );
 
     expect(response.status).toBe(403);
-    expect(await read(response)).toEqual({
+    await expect(read(response)).resolves.toEqual({
       error:
         "Your permissions here have changed. Reload the page to see what you can do.",
       code: "NOT_PERMITTED",
@@ -1769,7 +1772,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     );
 
     expect(response.status).toBe(400);
-    expect(await read(response)).toEqual({
+    await expect(read(response)).resolves.toEqual({
       error: "Give a reason.",
       code: "REASON_REQUIRED",
     });

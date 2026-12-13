@@ -850,7 +850,7 @@ describe.skipIf(!ADMIN_URL)(
         const prior = await versions();
         expect(prior).toHaveLength(1);
         await work(db, (await storeEvent(db, A, { pi, amount: 10000 })).id);
-        expect(await versions()).toEqual(prior);
+        await expect(versions()).resolves.toEqual(prior);
         expect((await read(who)).items).toMatchObject([
           {
             id: before.items[0]!.id,
@@ -899,7 +899,7 @@ describe.skipIf(!ADMIN_URL)(
         const before = await history();
         expect(before).toHaveLength(3);
         await work(db, (await storeEvent(db, A, { pi, amount: 10000 })).id);
-        expect(await history()).toEqual(before);
+        await expect(history()).resolves.toEqual(before);
         expect((await read(who)).items).toEqual([]);
       }));
 
@@ -1010,7 +1010,7 @@ describe.skipIf(!ADMIN_URL)(
           "update public.mission_control_tasks set description=description where id=$1",
           [a.task],
         );
-        expect(await read(who)).toEqual(result);
+        await expect(read(who)).resolves.toEqual(result);
       }));
 
     it("preserves staff dismissals, urgency and unrelated staff work across repeated changes", () =>
@@ -1114,7 +1114,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows;
 
-        expect(await snapshot()).toEqual([]);
+        await expect(snapshot()).resolves.toEqual([]);
 
         const runInTransaction = async () => {
           await runner.query("begin");
@@ -1168,7 +1168,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await runInTransaction();
-        expect(await snapshot()).toEqual(reconciled);
+        await expect(snapshot()).resolves.toEqual(reconciled);
       }));
   },
 );

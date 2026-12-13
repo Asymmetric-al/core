@@ -398,7 +398,7 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
 
     const res = await route.POST(req({ authorization: "Bearer s3cret" }));
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({
+    await expect(res.json()).resolves.toMatchObject({
       success: true,
       deletedCount: 0,
       retained: [{ id: PLAIN, reason: "giving history" }],
@@ -421,7 +421,7 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
 
     const res = await route.POST(req({ authorization: "Bearer s3cret" }));
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({
+    await expect(res.json()).resolves.toMatchObject({
       success: true,
       deletedCount: 0,
       retained: [{ id: LOCKED, reason: "giving history" }],
@@ -440,7 +440,7 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
 
     const res = await route.POST(req({ authorization: "Bearer s3cret" }));
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({
+    await expect(res.json()).resolves.toMatchObject({
       success: true,
       deletedCount: 0,
       retained: [{ id: PLAIN, reason: "giving history" }],
@@ -459,7 +459,7 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
 
     const res = await route.POST(req({ authorization: "Bearer s3cret" }));
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({
+    await expect(res.json()).resolves.toMatchObject({
       success: true,
       deletedCount: 0,
       retained: [{ id: PLAIN, reason: "giving history" }],
@@ -508,7 +508,7 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
 
       const res = await route.POST(req({ authorization: "Bearer s3cret" }));
       expect(res.status).toBe(200);
-      expect(await res.json()).toMatchObject({
+      await expect(res.json()).resolves.toMatchObject({
         success: true,
         deletedCount: 0,
         retained: [{ id: PLAIN, reason: "giving history" }],
@@ -533,7 +533,7 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
 
     const res = await route.POST(req({ authorization: "Bearer s3cret" }));
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({
+    await expect(res.json()).resolves.toMatchObject({
       success: true,
       deletedCount: 0,
       retained: [{ id: PLAIN, reason: "giving history" }],
@@ -584,7 +584,7 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
 
     const res = await route.POST(req({ authorization: "Bearer s3cret" }));
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({
+    await expect(res.json()).resolves.toMatchObject({
       success: true,
       deletedCount: 0,
       retained: [
@@ -608,7 +608,7 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
 
     const res = await route.POST(req({ authorization: "Bearer s3cret" }));
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({
+    await expect(res.json()).resolves.toMatchObject({
       success: true,
       deletedCount: 0,
       retained: [{ id: PLAIN, reason: "giving history" }],

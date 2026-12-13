@@ -193,7 +193,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
 
       expect(lookup.status).toBe(200);
-      expect(await lookup.json()).toMatchObject([
+      await expect(lookup.json()).resolves.toMatchObject([
         {
           tenant_id: tenant,
           site_id: site,
@@ -344,11 +344,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         primary_domain: null,
       });
       created = second.id;
-      expect(await call("set_site_status")).toMatchObject({
+      await expect(call("set_site_status")).resolves.toMatchObject({
         id: created,
         status: "inactive",
       });
-      expect(await call("set_account_brand")).toEqual({
+      await expect(call("set_account_brand")).resolves.toEqual({
         tenant_id: tenant,
         display_name: "Renamed",
       });
@@ -368,7 +368,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
 
       expect(lookup.status).toBe(200);
-      expect(await lookup.json()).toMatchObject([
+      await expect(lookup.json()).resolves.toMatchObject([
         { tenant_id: tenant, site_id: site, is_home: false },
       ]);
     });
@@ -469,10 +469,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     it("lets anon read the home of an active Site name, 200 with the one row, and [] for the home itself", async () => {
       const site = await homeRead(siteHost.toUpperCase());
       expect(site.status).toBe(200);
-      expect(await site.json()).toEqual([{ primary_domain: homeHost }]);
+      await expect(site.json()).resolves.toEqual([
+        { primary_domain: homeHost },
+      ]);
       const itself = await homeRead(homeHost);
       expect(itself.status).toBe(200);
-      expect(await itself.json()).toEqual([]);
+      await expect(itself.json()).resolves.toEqual([]);
     });
 
     it("gives PUBLIC no EXECUTE on the home read", async () => {
@@ -804,7 +806,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const loaded = await read(await routeRequest("/api/admin/sites"));
       expect(loaded.status).toBe(200);
       expect(loaded.headers.get("cache-control")).toBe("no-store");
-      expect(await loaded.json()).toEqual({
+      await expect(loaded.json()).resolves.toEqual({
         sites: await siteSettingsOf(tenant),
         brand: { display_name: "Settings brand" },
       });
@@ -833,7 +835,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       expect(foreign.status).toBe(404);
       expect((await foreign.json()).code).toBe("SITE_NOT_FOUND");
-      expect(await sitesOf(other)).toEqual(before);
+      await expect(sitesOf(other)).resolves.toEqual(before);
 
       const renamed = await brand(
         await routeRequest("/api/admin/sites/brand", {
@@ -842,7 +844,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(renamed.status).toBe(200);
-      expect(await renamed.json()).toEqual({
+      await expect(renamed.json()).resolves.toEqual({
         brand: { display_name: "Renamed by route" },
       });
       expect(
@@ -882,7 +884,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
         expect(created.status).toBe(403);
         expect((await created.json()).code).toBe("FORBIDDEN");
-        expect(await snapshotOther()).toEqual(before);
+        await expect(snapshotOther()).resolves.toEqual(before);
 
         const direct = await fetch(url + "/rest/v1/rpc/create_site", {
           method: "POST",
@@ -900,12 +902,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         });
 
         expect(direct.status).toBe(403);
-        expect(await direct.json()).toMatchObject({ code: "42501" });
+        await expect(direct.json()).resolves.toMatchObject({ code: "42501" });
       } finally {
         forged = false;
       }
 
-      expect(await snapshotOther()).toEqual(before);
+      await expect(snapshotOther()).resolves.toEqual(before);
     });
   },
 );

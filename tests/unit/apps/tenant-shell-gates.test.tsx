@@ -112,7 +112,9 @@ describe("Mission Control's tenant shell", () => {
       await import("../../../apps/admin/lib/admin-access");
 
     state.scope = null;
-    expect(await redirectOf(() => getTenantShell("/care/directory"))).toBe(
+    await expect(
+      redirectOf(() => getTenantShell("/care/directory")),
+    ).resolves.toBe(
       `/choose-organization?next=${encodeURIComponent("/care/directory")}`,
     );
   });
@@ -129,12 +131,14 @@ describe("Mission Control's tenant shell", () => {
       await import("../../../apps/admin/lib/admin-access");
 
     state.auth = { isAuthenticated: false, userId: null };
-    expect(await redirectOf(() => getTenantShell("/care"))).toBe(
+    await expect(redirectOf(() => getTenantShell("/care"))).resolves.toBe(
       `/login?next=${encodeURIComponent("/care")}`,
     );
     state.auth = SIGNED_IN;
     state.allowed = false;
-    expect(await redirectOf(() => getTenantShell("/care"))).toBe("/no-access");
+    await expect(redirectOf(() => getTenantShell("/care"))).resolves.toBe(
+      "/no-access",
+    );
   });
 });
 
@@ -222,7 +226,7 @@ describe("the missionary workspace's gate", () => {
   it("sends a person who is not a missionary to /no-access", async () => {
     state.pathname = `/${TENANT}/tasks`;
     state.allowed = false;
-    expect(await redirectOf((await missionaryWorkspace()).run)).toBe(
+    await expect(redirectOf((await missionaryWorkspace()).run)).resolves.toBe(
       "/no-access",
     );
   });
@@ -230,7 +234,7 @@ describe("the missionary workspace's gate", () => {
   it("sends a page that arrives without a document scope to the chooser", async () => {
     state.pathname = `/${TENANT}/tasks`;
     state.scope = null;
-    expect(await redirectOf((await missionaryWorkspace()).run)).toBe(
+    await expect(redirectOf((await missionaryWorkspace()).run)).resolves.toBe(
       `/choose-organization?next=${encodeURIComponent(`/${TENANT}/tasks`)}`,
     );
   });

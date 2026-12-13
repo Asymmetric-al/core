@@ -72,19 +72,19 @@ describe.skipIf(!ADMIN_URL)(
         "%s replay: none of the 21 demo policies remains",
         async (kind) => {
           const r = replays()[kind];
-          expect(
-            await r.rows(
+          await expect(
+            r.rows(
               "select tablename from pg_policies where schemaname = 'public' and policyname = 'public read'",
             ),
-          ).toEqual([]);
-          expect(
-            await r.rows(
+          ).resolves.toEqual([]);
+          await expect(
+            r.rows(
               `select tablename, policyname from pg_policies where schemaname = 'public'
            and tablename = any($1) and qual = 'true'
            and (roles @> array['anon']::name[] or roles @> array['public']::name[])`,
               [H.DEMO_TABLES],
             ),
-          ).toEqual([]);
+          ).resolves.toEqual([]);
         },
       );
 
@@ -92,12 +92,12 @@ describe.skipIf(!ADMIN_URL)(
         "%s replay: postgres's default privileges in public grant nothing to anon or authenticated",
         async (kind) => {
           const r = replays()[kind];
-          expect(
-            await r.rows(`select d.defaclobjtype as kind, a.grantee::regrole::text as role, a.privilege_type as p
+          await expect(
+            r.rows(`select d.defaclobjtype as kind, a.grantee::regrole::text as role, a.privilege_type as p
           from pg_default_acl d cross join lateral aclexplode(d.defaclacl) a
           where d.defaclrole = 'postgres'::regrole and d.defaclnamespace = 'public'::regnamespace
             and a.grantee in ('anon'::regrole, 'authenticated'::regrole)`),
-          ).toEqual([]);
+          ).resolves.toEqual([]);
         },
       );
 
@@ -429,11 +429,11 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(present).toEqual([...H.KEPT_CRM_TABLES].sort());
-          expect(
-            await r.rows(
+          await expect(
+            r.rows(
               "select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relname like 'backup\\_%'",
             ),
-          ).toEqual([]);
+          ).resolves.toEqual([]);
         },
       );
 

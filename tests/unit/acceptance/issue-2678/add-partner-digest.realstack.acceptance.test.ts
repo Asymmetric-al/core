@@ -116,11 +116,11 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].n as number;
 
-        expect(await exposed()).toBe(3);
-        expect(await typedAnywhere()).toBe(3);
+        await expect(exposed()).resolves.toBe(3);
+        await expect(typedAnywhere()).resolves.toBe(3);
         await db.query(text.slice(start, end));
-        expect(await exposed()).toBe(0);
-        expect(await typedAnywhere()).toBe(0);
+        await expect(exposed()).resolves.toBe(0);
+        await expect(typedAnywhere()).resolves.toBe(0);
         expect(
           (
             await db.query(

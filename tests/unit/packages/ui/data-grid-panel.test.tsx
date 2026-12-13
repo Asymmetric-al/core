@@ -418,7 +418,7 @@ describe("DataGridPanel", () => {
       fireEvent.click(trigger);
     }
 
-    expect(await screen.findByRole("menu")).toBeTruthy();
+    await expect(screen.findByRole("menu")).resolves.toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "Edit" })).toBeTruthy();
     expect(screen.queryByText(/selected$/)).toBeNull();
 

@@ -47,7 +47,7 @@ it("names each icon-only view toggle in a visible tooltip", async () => {
   fireEvent.pointerEnter(kanban, { pointerType: "mouse" });
   fireEvent.mouseEnter(kanban);
   fireEvent.mouseMove(kanban);
-  expect(
-    await screen.findByText("Board by status", undefined, { timeout: 2000 }),
-  ).toBeTruthy();
+  await expect(
+    screen.findByText("Board by status", undefined, { timeout: 2000 }),
+  ).resolves.toBeTruthy();
 });

@@ -490,17 +490,17 @@ describe.skipIf(!ADMIN_URL)(
         ).toBe("42501");
 
         for (const reason of ["", "   ", "\u200b ", "\u00a0\u2003"]) {
-          expect(await reveal(admin, id.pK, reason)).toMatchObject({
+          await expect(reveal(admin, id.pK, reason)).resolves.toMatchObject({
             code: "22023",
             message: "A reason is required",
           });
         }
 
-        expect(await reveal(admin, id.pZ, "check")).toMatchObject({
+        await expect(reveal(admin, id.pZ, "check")).resolves.toMatchObject({
           code: "P0002",
           message: "No Party with that id in this organization",
         });
-        expect(await reveal(admin, id.pU, "check")).toMatchObject({
+        await expect(reveal(admin, id.pU, "check")).resolves.toMatchObject({
           code: "P0002",
           message: "No private identity for that worker",
         });
@@ -516,7 +516,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.mS],
         );
         expect((await reveal(admin, id.pK, "check")).code).toBe("42501");
-        expect(await count()).toBe(start);
+        await expect(count()).resolves.toBe(start);
       } finally {
         await db.query("rollback to savepoint s");
       }
@@ -573,34 +573,32 @@ describe.skipIf(!ADMIN_URL)(
         ["public_alias", "'Other'"],
         ["do_not_publish", "true"],
       ] as const) {
-        expect(
-          await asService(
+        await expect(
+          asService(
             `update public.parties set ${column} = ${value} where id = $1`,
             [id.pK],
           ),
-          `UPDATE ${column}`,
-        ).toMatchObject({
+        ).resolves.toMatchObject({
           code: "42501",
           message: "permission denied for table parties",
         });
-        expect(
-          await asService(
+        await expect(
+          asService(
             `insert into public.parties (tenant_id, display_name, ${column}) values ($1, 'Q6', ${value})`,
             [id.TA],
           ),
-          `INSERT ${column}`,
-        ).toMatchObject({
+        ).resolves.toMatchObject({
           code: "42501",
           message: "permission denied for table parties",
         });
       }
 
-      expect(
-        await asService(
+      await expect(
+        asService(
           "insert into public.parties (id, tenant_id, display_name, import_batch_id, created_at, updated_at) values ($1, $2, 'Q6', null, now(), now()) returning security_level, security_level_source",
           [randomUUID(), id.TA],
         ),
-      ).toMatchObject({
+      ).resolves.toMatchObject({
         code: null,
         rows: [
           {
@@ -609,12 +607,12 @@ describe.skipIf(!ADMIN_URL)(
           },
         ],
       });
-      expect(
-        await asService(
+      await expect(
+        asService(
           "update public.parties set display_name = 'Worker Kestrel Renamed', updated_at = now() where id = $1",
           [id.pK],
         ),
-      ).toMatchObject({ code: null });
+      ).resolves.toMatchObject({ code: null });
       const donorId = randomUUID();
       await db.query("savepoint q6donor");
 
@@ -716,7 +714,7 @@ describe.skipIf(!ADMIN_URL)(
           const label = codePoints(alias);
           const raised = await restrictDirect(id.pS, "sensitive", alias, null);
           expect(raised.code, `${label}: ${raised.message}`).toBeNull();
-          expect(await partyRow(id.pS), label).toEqual({
+          await expect(partyRow(id.pS)).resolves.toEqual({
             security_level: "sensitive",
             public_alias: "Ash",
             do_not_publish: false,
@@ -735,7 +733,7 @@ describe.skipIf(!ADMIN_URL)(
             { code: nothing.code, message: nothing.message },
             label,
           ).toEqual({ code: "22023", message: "Nothing to change" });
-          expect(await partyRow(id.pS), label).toEqual({
+          await expect(partyRow(id.pS)).resolves.toEqual({
             security_level: "standard",
             public_alias: "Ash",
             do_not_publish: false,
@@ -749,7 +747,7 @@ describe.skipIf(!ADMIN_URL)(
           const label = codePoints(alias);
           const kept = await restrictDirect(id.pX, null, alias, true);
           expect(kept.code, `${label}: ${kept.message}`).toBeNull();
-          expect(await partyRow(id.pX), label).toEqual({
+          await expect(partyRow(id.pX)).resolves.toEqual({
             security_level: "restricted",
             public_alias: "Elm",
             do_not_publish: true,
@@ -763,7 +761,7 @@ describe.skipIf(!ADMIN_URL)(
       inSavepoint(async () => {
         const real = await restrictDirect(id.pY, null, REAL_ALIAS, null);
         expect(real.code, real.message).toBeNull();
-        expect(await partyRow(id.pY)).toEqual({
+        await expect(partyRow(id.pY)).resolves.toEqual({
           security_level: "standard",
           public_alias: "Oak Two",
           do_not_publish: false,
@@ -876,11 +874,11 @@ describe.skipIf(!ADMIN_URL)(
 
     it("the committed check is false before the file and true after; a second run stops at its first CREATE FUNCTION (42723) and changes nothing; the Down, as the header writes it, returns the catalog to the chain without the file, column privileges included", async () => {
       const base = captureFingerprint({ databaseUrl: url });
-      expect(await committed(), "before the file").toBe(false);
+      await expect(committed()).resolves.toBe(false);
 
       const first = psql(file);
       expect(first.status, first.stderr).toBe(0);
-      expect(await committed(), "after the file").toBe(true);
+      await expect(committed()).resolves.toBe(true);
       const applied = captureFingerprint({ databaseUrl: url });
       expect(diffFingerprints(base, applied)).toMatchObject({ equal: false });
 
@@ -900,7 +898,7 @@ describe.skipIf(!ADMIN_URL)(
       ).toMatchObject({ equal: true });
 
       await db.query(downSql(file));
-      expect(await committed(), "after the Down").toBe(false);
+      await expect(committed()).resolves.toBe(false);
       expect(
         diffFingerprints(base, captureFingerprint({ databaseUrl: url })),
       ).toMatchObject({
@@ -960,7 +958,7 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows;
 
-      expect(await committed(), "before the file").toBe(false);
+      await expect(committed()).resolves.toBe(false);
       const base = await catalog();
       expect(base.owner).toBe("tenant_guard");
       const createBase = await schemasWithCreate();
@@ -974,12 +972,12 @@ describe.skipIf(!ADMIN_URL)(
         "v_alias := private.normalize_safety_text(p_public_alias);",
       );
       expect({ ...after, def: null }).toEqual({ ...base, def: null });
-      expect(await schemasWithCreate()).toEqual(createBase);
+      await expect(schemasWithCreate()).resolves.toEqual(createBase);
 
       await db.query(down);
-      expect(await committed(), "after the Down").toBe(false);
-      expect(await catalog()).toEqual(base);
-      expect(await schemasWithCreate()).toEqual(createBase);
+      await expect(committed()).resolves.toBe(false);
+      await expect(catalog()).resolves.toEqual(base);
+      await expect(schemasWithCreate()).resolves.toEqual(createBase);
     }, 300_000);
   },
 );

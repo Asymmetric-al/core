@@ -240,7 +240,9 @@ describe.each([
           p_touch: expect.any(Boolean),
         });
         expect(response.status).toBe(503);
-        expect(await response.json()).toEqual({ code: "SESSION_UNAVAILABLE" });
+        await expect(response.json()).resolves.toEqual({
+          code: "SESSION_UNAVAILABLE",
+        });
         expect(response.headers.get("cache-control")).toContain("no-store");
         expect(response.headers.has("x-middleware-next")).toBe(false);
         expect(response.headers.has("x-middleware-rewrite")).toBe(false);

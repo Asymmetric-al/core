@@ -314,7 +314,7 @@ describe.skipIf(!ADMIN_URL)(
           "parked",
           p1.case_id,
         ]);
-        expect(await committedState(fx)).toEqual({
+        await expect(committedState(fx)).resolves.toEqual({
           tasks: afterReport.tasks + 1,
           links: afterReport.links + 1,
           cases: afterReport.cases + 1,
@@ -447,7 +447,9 @@ describe.skipIf(!ADMIN_URL)(
           [intake.donationId, other],
         );
         await holder.query("COMMIT");
-        expect(await pending).toBe("23514 intake_names_another_object");
+        await expect(pending).resolves.toBe(
+          "23514 intake_names_another_object",
+        );
         await reporter.query("ROLLBACK");
         await role(db, null);
         expect(

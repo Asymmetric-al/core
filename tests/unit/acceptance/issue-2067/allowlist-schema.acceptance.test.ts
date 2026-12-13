@@ -229,10 +229,12 @@ describe("issue #2067 addendum 4 m4 — DC11 with a populated nonProductionProje
   }
 
   it("DC11 (m4): a hosted project listed in the scripted allowlist's nonProductionProjects classifies as non_production", async () => {
-    expect(await classificationWith(LISTED_REF)).toBe("non_production");
+    await expect(classificationWith(LISTED_REF)).resolves.toBe(
+      "non_production",
+    );
   });
 
   it("DC11 (m4) control: with the same populated allowlist, an unlisted hosted project stays unknown", async () => {
-    expect(await classificationWith(UNLISTED_REF)).toBe("unknown");
+    await expect(classificationWith(UNLISTED_REF)).resolves.toBe("unknown");
   });
 });

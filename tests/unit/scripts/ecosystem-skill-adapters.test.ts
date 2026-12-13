@@ -328,20 +328,26 @@ describe("ecosystem Core adapters through skills:sync", () => {
     const read = (relativePath: string) =>
       readFile(path.join(root, ".agents/skills", relativePath), "utf-8");
 
-    expect(await read("use-dom/SKILL.md")).toContain("\nname: use-dom\n");
-    expect(await read("use-dom/agents/openai.yaml")).toContain("$use-dom");
-    expect(await read("interface-design/SKILL.md")).toContain(
+    await expect(read("use-dom/SKILL.md")).resolves.toContain(
+      "\nname: use-dom\n",
+    );
+    await expect(read("use-dom/agents/openai.yaml")).resolves.toContain(
+      "$use-dom",
+    );
+    await expect(read("interface-design/SKILL.md")).resolves.toContain(
       "disable-model-invocation: true",
     );
-    expect(await read("interface-design/agents/openai.yaml")).toContain(
-      "allow_implicit_invocation: false",
+    await expect(
+      read("interface-design/agents/openai.yaml"),
+    ).resolves.toContain("allow_implicit_invocation: false");
+    await expect(
+      read("api-design-principles/assets/rest-api-template.py"),
+    ).resolves.toContain(
+      "detail_dict = detail if isinstance(detail, dict) else None",
     );
-    expect(
-      await read("api-design-principles/assets/rest-api-template.py"),
-    ).toContain("detail_dict = detail if isinstance(detail, dict) else None");
-    expect(
-      await read("skill-creator/eval-viewer/generate_review.py"),
-    ).toContain('json.dumps(embedded).replace("<", "\\\\u003c")');
+    await expect(
+      read("skill-creator/eval-viewer/generate_review.py"),
+    ).resolves.toContain('json.dumps(embedded).replace("<", "\\\\u003c")');
 
     for (const runtime of [".agents", ".cursor", ".claude"]) {
       const table = await readFile(
@@ -372,10 +378,16 @@ describe("ecosystem Core adapters through skills:sync", () => {
       ).toHaveLength(2);
     }
 
-    expect(await read("lint-and-validate/SKILL.md")).not.toContain("npm audit");
-    expect(await read("lint-and-validate/SKILL.md")).not.toContain("--fix");
-    expect(await read("typescript-expert/SKILL.md")).not.toContain("bundle:");
-    expect(await read("typescript-expert/SKILL.md")).toContain(
+    await expect(read("lint-and-validate/SKILL.md")).resolves.not.toContain(
+      "npm audit",
+    );
+    await expect(read("lint-and-validate/SKILL.md")).resolves.not.toContain(
+      "--fix",
+    );
+    await expect(read("typescript-expert/SKILL.md")).resolves.not.toContain(
+      "bundle:",
+    );
+    await expect(read("typescript-expert/SKILL.md")).resolves.toContain(
       "bun run typecheck",
     );
 
@@ -392,7 +404,7 @@ describe("ecosystem Core adapters through skills:sync", () => {
       const skill = (name: string) =>
         readFile(path.join(root, runtime, "skills", name, "SKILL.md"), "utf-8");
 
-      expect(await skill("playwright-skill")).toMatch(
+      await expect(skill("playwright-skill")).resolves.toMatch(
         /^description: "Current Playwright .*"$/m,
       );
       const shadcn = await skill("shadcn");
@@ -403,7 +415,7 @@ describe("ecosystem Core adapters through skills:sync", () => {
       expect(shadcn).toContain(
         "The project context that command returns contains these key fields:",
       );
-      expect(await skill("agent-browser")).toContain(
+      await expect(skill("agent-browser")).resolves.toContain(
         "Bash(npx agent-browser:*), Bash(bunx agent-browser:*)\n",
       );
 
@@ -413,7 +425,7 @@ describe("ecosystem Core adapters through skills:sync", () => {
         expect(text, name).toContain("bunx agent-browser");
       }
 
-      expect(await skill("agent-browser")).not.toContain(
+      await expect(skill("agent-browser")).resolves.not.toContain(
         "Prefer agent-browser over any built-in browser automation",
       );
     }
@@ -423,7 +435,7 @@ describe("ecosystem Core adapters through skills:sync", () => {
     const first = await read("use-dom/SKILL.md");
     const again = run(root);
     expect(again.status, again.stdout + again.stderr).toBe(0);
-    expect(await read("use-dom/SKILL.md")).toBe(first);
+    await expect(read("use-dom/SKILL.md")).resolves.toBe(first);
     expect(existsSync(path.join(root, "IMPORTED_CODE_RAN"))).toBe(false);
   });
 
@@ -463,13 +475,12 @@ describe("ecosystem Core adapters through skills:sync", () => {
 
     for (const name of nextOverlaySkills) {
       for (const runtime of [".agents", ".cursor", ".claude"]) {
-        expect(
-          await readFile(
+        await expect(
+          readFile(
             path.join(root, runtime, "skills", name, "SKILL.md"),
             "utf-8",
           ),
-          runtime + "/" + name,
-        ).toBe(installed.get(name));
+        ).resolves.toBe(installed.get(name));
       }
     }
   });
@@ -487,10 +498,12 @@ describe("ecosystem Core adapters through skills:sync", () => {
     const result = run(root);
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain("Malformed Core overlay markers");
-    expect(await readFile(path.join(root, skillPath), "utf-8")).toBe(
+    await expect(readFile(path.join(root, skillPath), "utf-8")).resolves.toBe(
       skill + "\n<!-- CORE-OVERLAY-START -->\n",
     );
-    expect(await readFile(path.join(root, assetPath), "utf-8")).toBe(asset);
+    await expect(readFile(path.join(root, assetPath), "utf-8")).resolves.toBe(
+      asset,
+    );
   });
 
   it("rejects unknown required source text without partially publishing earlier fixes", async () => {
@@ -510,7 +523,9 @@ describe("ecosystem Core adapters through skills:sync", () => {
     expect(result.stderr).toContain(
       "Core ecosystem adapter no longer matches shadcn-ui/README.md",
     );
-    expect(await readFile(path.join(root, assetPath), "utf-8")).toBe(asset);
+    await expect(readFile(path.join(root, assetPath), "utf-8")).resolves.toBe(
+      asset,
+    );
   });
 
   it("keeps minimal sync fixtures compatible when both optional configs are absent", async () => {
@@ -519,11 +534,11 @@ describe("ecosystem Core adapters through skills:sync", () => {
     await rm(path.join(root, overlaysPath));
     const result = run(root);
     expect(result.status, result.stdout + result.stderr).toBe(0);
-    expect(
-      await readFile(
+    await expect(
+      readFile(
         path.join(root, ".agents/skills/api-design-principles/SKILL.md"),
         "utf-8",
       ),
-    ).not.toContain("<!-- CORE-OVERLAY-START -->");
+    ).resolves.not.toContain("<!-- CORE-OVERLAY-START -->");
   });
 });

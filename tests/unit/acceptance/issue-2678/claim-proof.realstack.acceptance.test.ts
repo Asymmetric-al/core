@@ -200,7 +200,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(open, `${user}: one new claim`).toHaveLength(1);
       const t = token();
-      expect(await issue(open[0].id as string, t)).toMatchObject({
+      await expect(issue(open[0].id as string, t)).resolves.toMatchObject({
         issued: true,
       });
 
@@ -252,9 +252,12 @@ describe.skipIf(!ADMIN_URL)(
       it("a new gift's donor is proven by the giver at revision 1; a donor the gift command writes with no address stays unproven", () =>
         savepoint(async () => {
           await giverDonor("dG", "TA", mail("G"));
-          expect(await proof("dG")).toEqual({ source: "giver", revision: 1 });
+          await expect(proof("dG")).resolves.toEqual({
+            source: "giver",
+            revision: 1,
+          });
           await giverDonor("dG0", "TA", null);
-          expect(await proof("dG0")).toEqual({
+          await expect(proof("dG0")).resolves.toEqual({
             source: "unproven",
             revision: 1,
           });
@@ -271,7 +274,7 @@ describe.skipIf(!ADMIN_URL)(
               await staffProves("transferDonor", "TA");
             }
 
-            expect(await proof("transferDonor")).toEqual({
+            await expect(proof("transferDonor")).resolves.toEqual({
               source,
               revision: 1,
             });
@@ -301,12 +304,12 @@ describe.skipIf(!ADMIN_URL)(
       it("any other write starts a donor unproven at revision 1 in the private table, and deleting the donor removes its row", () =>
         savepoint(async () => {
           await staffEntered("dP1", "TA", mail("P1"));
-          expect(await proof("dP1")).toEqual({
+          await expect(proof("dP1")).resolves.toEqual({
             source: "unproven",
             revision: 1,
           });
           await db.query("delete from public.donors where id = $1", [id.dP1]);
-          expect(await proof("dP1")).toBeUndefined();
+          await expect(proof("dP1")).resolves.toBeUndefined();
         }));
 
       it("(B2) authenticated, service_role and tenant_guard can neither read nor write the private table; a donors write the guard is granted moves the address through the trigger and leaves it unproven", () =>
@@ -341,7 +344,10 @@ describe.skipIf(!ADMIN_URL)(
             }
           }
 
-          expect(await proof("dW")).toEqual({ source: "giver", revision: 1 });
+          await expect(proof("dW")).resolves.toEqual({
+            source: "giver",
+            revision: 1,
+          });
 
           await db.query(
             "grant update (email), insert (id, tenant_id, party_id, name, email) on public.donors to tenant_guard",
@@ -368,11 +374,11 @@ describe.skipIf(!ADMIN_URL)(
             [key("dWI"), id.TA, party, mail("WI")],
           );
           await db.query("reset role");
-          expect(await proof("dW")).toEqual({
+          await expect(proof("dW")).resolves.toEqual({
             source: "unproven",
             revision: 2,
           });
-          expect(await proof("dWI")).toEqual({
+          await expect(proof("dWI")).resolves.toEqual({
             source: "unproven",
             revision: 1,
           });
@@ -385,22 +391,28 @@ describe.skipIf(!ADMIN_URL)(
             "update public.donors set email = upper(email) where id = $1",
             [id.dR],
           );
-          expect(await proof("dR")).toEqual({ source: "giver", revision: 1 });
+          await expect(proof("dR")).resolves.toEqual({
+            source: "giver",
+            revision: 1,
+          });
           await db.query("update public.donors set email = $2 where id = $1", [
             id.dR,
             mail("R-other"),
           ]);
-          expect(await proof("dR")).toEqual({
+          await expect(proof("dR")).resolves.toEqual({
             source: "unproven",
             revision: 2,
           });
           await staffProves("dR", "TA");
-          expect(await proof("dR")).toEqual({ source: "staff", revision: 2 });
+          await expect(proof("dR")).resolves.toEqual({
+            source: "staff",
+            revision: 2,
+          });
           await db.query("update public.donors set email = $2 where id = $1", [
             id.dR,
             mail("R"),
           ]);
-          expect(await proof("dR")).toEqual({
+          await expect(proof("dR")).resolves.toEqual({
             source: "unproven",
             revision: 3,
           });
@@ -408,7 +420,7 @@ describe.skipIf(!ADMIN_URL)(
             "update public.donors set email = null where id = $1",
             [id.dR],
           );
-          expect(await proof("dR")).toEqual({
+          await expect(proof("dR")).resolves.toEqual({
             source: "unproven",
             revision: 4,
           });
@@ -480,7 +492,10 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows,
           ).toEqual([{ n: 0 }]);
-          expect(await proof("dL")).toEqual({ source: "giver", revision: 1 });
+          await expect(proof("dL")).resolves.toEqual({
+            source: "giver",
+            revision: 1,
+          });
         }));
     });
 
@@ -495,18 +510,16 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(opened).toEqual({ rows: RECEIVED, why: ["email_unproven"] });
-          expect(await claims("U")).toEqual([]);
+          await expect(claims("U")).resolves.toEqual([]);
           const stale = await planted("U", "dU", false);
-          expect(await issue(stale.claim, token())).toMatchObject({
+          await expect(issue(stale.claim, token())).resolves.toMatchObject({
             issued: false,
           });
           const forged = await planted("U", "dU");
-          expect(
-            await reasons("account_claim_refused", "U", () =>
-              redeem("U", forged.t),
-            ),
-          ).toEqual({ rows: REFUSED, why: ["email_unproven"] });
-          expect(await links("U")).toEqual([]);
+          await expect(
+            reasons("account_claim_refused", "U", () => redeem("U", forged.t)),
+          ).resolves.toEqual({ rows: REFUSED, why: ["email_unproven"] });
+          await expect(links("U")).resolves.toEqual([]);
 
           await login("P");
           await giverDonor("dPA", "TA", mail("P"));
@@ -521,9 +534,9 @@ describe.skipIf(!ADMIN_URL)(
             ).rows,
           ).toEqual([{ donor_email_at_issue: mail("P"), revision: 1 }]);
           expect((await redeem("P", own.t)).rows).toEqual(LINKED);
-          expect(await links("P")).toEqual([await partyOf("dPA")]);
-          expect(await links("P", "TB")).toEqual([]);
-          expect(await claims("P", "TB")).toEqual([]);
+          await expect(links("P")).resolves.toEqual([await partyOf("dPA")]);
+          await expect(links("P", "TB")).resolves.toEqual([]);
+          await expect(claims("P", "TB")).resolves.toEqual([]);
         }));
 
       it("another's address: a start matches only the login's own confirmed address, and a claim naming the login for another's record is refused at the token step and at redemption", () =>
@@ -531,22 +544,20 @@ describe.skipIf(!ADMIN_URL)(
           await login("X");
           await login("V");
           await giverDonor("dV", "TA", mail("V"));
-          expect(
-            await reasons("account_claim_started", "X", () => start("X")),
-          ).toEqual({ rows: RECEIVED, why: ["no_matching_donor"] });
-          expect(await claims("X")).toEqual([]);
+          await expect(
+            reasons("account_claim_started", "X", () => start("X")),
+          ).resolves.toEqual({ rows: RECEIVED, why: ["no_matching_donor"] });
+          await expect(claims("X")).resolves.toEqual([]);
           const pending = await planted("X", "dV", false);
-          expect(await issue(pending.claim, token())).toMatchObject({
+          await expect(issue(pending.claim, token())).resolves.toMatchObject({
             issued: false,
           });
           const forged = await planted("X", "dV");
-          expect(
-            await reasons("account_claim_refused", "X", () =>
-              redeem("X", forged.t),
-            ),
-          ).toEqual({ rows: REFUSED, why: ["login_email_changed"] });
-          expect(await links("X")).toEqual([]);
-          expect(await links("V")).toEqual([]);
+          await expect(
+            reasons("account_claim_refused", "X", () => redeem("X", forged.t)),
+          ).resolves.toEqual({ rows: REFUSED, why: ["login_email_changed"] });
+          await expect(links("X")).resolves.toEqual([]);
+          await expect(links("V")).resolves.toEqual([]);
         }));
 
       it("a forged id: the redemption takes only a token, another login's token is refused, the token step is closed to signed-in callers, and another organization's name finds nothing", () =>
@@ -555,11 +566,9 @@ describe.skipIf(!ADMIN_URL)(
           await login("FO");
           await giverDonor("dF", "TA", mail("F"));
           const own = await openAndIssue("F");
-          expect(
-            await reasons("account_claim_refused", "FO", () =>
-              redeem("FO", own.t),
-            ),
-          ).toEqual({ rows: REFUSED, why: ["wrong_user"] });
+          await expect(
+            reasons("account_claim_refused", "FO", () => redeem("FO", own.t)),
+          ).resolves.toEqual({ rows: REFUSED, why: ["wrong_user"] });
 
           const direct = await act(
             "authenticated",
@@ -568,16 +577,16 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(direct.code).toBe("42501");
-          expect(
-            await reasons("account_claim_refused", "F", () =>
+          await expect(
+            reasons("account_claim_refused", "F", () =>
               redeem("F", own.t, "TB"),
             ),
-          ).toEqual({ rows: REFUSED, why: ["unknown_token"] });
+          ).resolves.toEqual({ rows: REFUSED, why: ["unknown_token"] });
           expect((await redeem("F", own.t, "TB", "TA")).code).toBe("42501");
-          expect(await links("FO")).toEqual([]);
-          expect(await links("F", "TB")).toEqual([]);
+          await expect(links("FO")).resolves.toEqual([]);
+          await expect(links("F", "TB")).resolves.toEqual([]);
           expect((await redeem("F", own.t)).rows).toEqual(LINKED);
-          expect(await links("F")).toEqual([await partyOf("dF")]);
+          await expect(links("F")).resolves.toEqual([await partyOf("dF")]);
         }));
 
       it("a replay: a new request supersedes the open claim, so its link is refused; the newer link works once", () =>
@@ -596,18 +605,14 @@ describe.skipIf(!ADMIN_URL)(
             { id: first.claim, status: "expired", closed: true },
             { id: second.claim, status: "pending", closed: false },
           ]);
-          expect(
-            await reasons("account_claim_refused", "R", () =>
-              redeem("R", first.t),
-            ),
-          ).toEqual({ rows: REFUSED, why: ["not_pending"] });
+          await expect(
+            reasons("account_claim_refused", "R", () => redeem("R", first.t)),
+          ).resolves.toEqual({ rows: REFUSED, why: ["not_pending"] });
           expect((await redeem("R", second.t)).rows).toEqual(LINKED);
-          expect(
-            await reasons("account_claim_refused", "R", () =>
-              redeem("R", second.t),
-            ),
-          ).toEqual({ rows: REFUSED, why: ["already_redeemed"] });
-          expect(await links("R")).toEqual([await partyOf("dRr")]);
+          await expect(
+            reasons("account_claim_refused", "R", () => redeem("R", second.t)),
+          ).resolves.toEqual({ rows: REFUSED, why: ["already_redeemed"] });
+          await expect(links("R")).resolves.toEqual([await partyOf("dRr")]);
         }));
 
       it("a changed own address: a link issued before the login's address changed is refused, and the token step refuses the requester", () =>
@@ -620,15 +625,13 @@ describe.skipIf(!ADMIN_URL)(
             id.C,
             mail("C-moved"),
           ]);
-          expect(
-            await reasons("account_claim_refused", "C", () =>
-              redeem("C", issued.t),
-            ),
-          ).toEqual({ rows: REFUSED, why: ["login_email_changed"] });
-          expect(await issue(pending.claim, token())).toMatchObject({
+          await expect(
+            reasons("account_claim_refused", "C", () => redeem("C", issued.t)),
+          ).resolves.toEqual({ rows: REFUSED, why: ["login_email_changed"] });
+          await expect(issue(pending.claim, token())).resolves.toMatchObject({
             issued: false,
           });
-          expect(await links("C")).toEqual([]);
+          await expect(links("C")).resolves.toEqual([]);
         }));
 
       it("a changed donor address and back again: the link is refused, also after staff prove the address again; a new claim then links", () =>
@@ -644,21 +647,17 @@ describe.skipIf(!ADMIN_URL)(
             id.dD,
             mail("D"),
           ]);
-          expect(
-            await reasons("account_claim_refused", "D", () =>
-              redeem("D", issued.t),
-            ),
-          ).toEqual({ rows: REFUSED, why: ["contact_changed"] });
+          await expect(
+            reasons("account_claim_refused", "D", () => redeem("D", issued.t)),
+          ).resolves.toEqual({ rows: REFUSED, why: ["contact_changed"] });
           await staffProves("dD", "TA");
-          expect(
-            await reasons("account_claim_refused", "D", () =>
-              redeem("D", issued.t),
-            ),
-          ).toEqual({ rows: REFUSED, why: ["contact_changed"] });
-          expect(await links("D")).toEqual([]);
+          await expect(
+            reasons("account_claim_refused", "D", () => redeem("D", issued.t)),
+          ).resolves.toEqual({ rows: REFUSED, why: ["contact_changed"] });
+          await expect(links("D")).resolves.toEqual([]);
           const again = await openAndIssue("D");
           expect((await redeem("D", again.t)).rows).toEqual(LINKED);
-          expect(await links("D")).toEqual([await partyOf("dD")]);
+          await expect(links("D")).resolves.toEqual([await partyOf("dD")]);
         }));
 
       it("a worker record another login owns: its donor counts as linked at the start, the token step and the redemption (D-18, AL-2678 WP5-Expand: the other login owns the worker record through its account link to the record's Party, here the one WP8b's catch-up gave it, never missionaries.profile_id)", () =>
@@ -674,21 +673,19 @@ describe.skipIf(!ADMIN_URL)(
             "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
             [id.TA, id.Kw, await partyOf("dK")],
           );
-          expect(
-            await reasons("account_claim_started", "K", () => start("K")),
-          ).toEqual({ rows: RECEIVED, why: ["donor_already_linked"] });
-          expect(await claims("K")).toEqual([]);
+          await expect(
+            reasons("account_claim_started", "K", () => start("K")),
+          ).resolves.toEqual({ rows: RECEIVED, why: ["donor_already_linked"] });
+          await expect(claims("K")).resolves.toEqual([]);
           const pending = await planted("K", "dK", false);
-          expect(await issue(pending.claim, token())).toMatchObject({
+          await expect(issue(pending.claim, token())).resolves.toMatchObject({
             issued: false,
           });
           const forged = await planted("K", "dK");
-          expect(
-            await reasons("account_claim_refused", "K", () =>
-              redeem("K", forged.t),
-            ),
-          ).toEqual({ rows: REFUSED, why: ["donor_already_linked"] });
-          expect(await links("K")).toEqual([]);
+          await expect(
+            reasons("account_claim_refused", "K", () => redeem("K", forged.t)),
+          ).resolves.toEqual({ rows: REFUSED, why: ["donor_already_linked"] });
+          await expect(links("K")).resolves.toEqual([]);
         }));
 
       it("the login's own worker record on the donor's Party does not block its claim: the start opens it, the token step issues it and the redemption links that Party (at the base: donor_already_linked)", () =>
@@ -700,12 +697,10 @@ describe.skipIf(!ADMIN_URL)(
             [id.TA, await partyOf("dKO"), id.KO],
           );
           const own = await openAndIssue("KO");
-          expect(
-            await reasons("account_claim_refused", "KO", () =>
-              redeem("KO", own.t),
-            ),
-          ).toEqual({ rows: LINKED, why: [] });
-          expect(await links("KO")).toEqual([await partyOf("dKO")]);
+          await expect(
+            reasons("account_claim_refused", "KO", () => redeem("KO", own.t)),
+          ).resolves.toEqual({ rows: LINKED, why: [] });
+          await expect(links("KO")).resolves.toEqual([await partyOf("dKO")]);
         }));
 
       it("a deleted or operator login: the token step refuses its claim and the redemption refuses its link", () =>
@@ -721,14 +716,14 @@ describe.skipIf(!ADMIN_URL)(
             "update auth.users set deleted_at = now() where id = $1",
             [id.G],
           );
-          expect(await issue(gonePending.claim, token())).toMatchObject({
+          await expect(
+            issue(gonePending.claim, token()),
+          ).resolves.toMatchObject({
             issued: false,
           });
-          expect(
-            await reasons("account_claim_refused", "G", () =>
-              redeem("G", gone.t),
-            ),
-          ).toEqual({ rows: REFUSED, why: ["login_not_confirmed"] });
+          await expect(
+            reasons("account_claim_refused", "G", () => redeem("G", gone.t)),
+          ).resolves.toEqual({ rows: REFUSED, why: ["login_not_confirmed"] });
 
           await login("O");
           await giverDonor("dO", "TA", mail("O"));
@@ -738,18 +733,18 @@ describe.skipIf(!ADMIN_URL)(
             "insert into authz.platform_operators (user_id, added_by, reason) values ($1, 'claim-proof', 'fixture operator')",
             [id.O],
           );
-          expect(await issue(opened.id as string, token())).toMatchObject({
+          await expect(
+            issue(opened.id as string, token()),
+          ).resolves.toMatchObject({
             issued: false,
           });
           const forged = await planted("O", "dO");
-          expect(
-            await reasons("account_claim_refused", "O", () =>
-              redeem("O", forged.t),
-            ),
-          ).toEqual({ rows: REFUSED, why: ["platform_operator"] });
+          await expect(
+            reasons("account_claim_refused", "O", () => redeem("O", forged.t)),
+          ).resolves.toEqual({ rows: REFUSED, why: ["platform_operator"] });
 
           for (const user of ["G", "O"]) {
-            expect(await links(user), user).toEqual([]);
+            await expect(links(user)).resolves.toEqual([]);
           }
         }));
     });
@@ -897,11 +892,13 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }
 
-      expect(await startClaim(claimant, w)).toEqual({ status: "received" });
+      await expect(startClaim(claimant, w)).resolves.toEqual({
+        status: "received",
+      });
       const t = token();
-      expect(
-        await issueToken(await pendingClaim(claimant, w), t),
-      ).toMatchObject({ issued: true });
+      await expect(
+        issueToken(await pendingClaim(claimant, w), t),
+      ).resolves.toMatchObject({ issued: true });
 
       return { w, g, giverLogin: g.user, claimant, donor, t, gift };
     }
@@ -1003,7 +1000,7 @@ describe.skipIf(!ADMIN_URL)(
             ).rowCount,
           ).toBe(1);
           await writer.query("commit");
-          expect(await result).toEqual({ status: "refused" });
+          await expect(result).resolves.toEqual({ status: "refused" });
           await caller.query("commit");
           expect((await outcome({ ...s, claimant: s.g.user })).refused).toEqual(
             ["expired"],
@@ -1026,7 +1023,9 @@ describe.skipIf(!ADMIN_URL)(
         const holder = await pidOf(writer);
         const waiter = await pidOf(caller);
         await writer.query("begin");
-        expect(await redemption(writer, s)).toEqual({ status: "linked" });
+        await expect(redemption(writer, s)).resolves.toEqual({
+          status: "linked",
+        });
 
         const decision = await db.query(
           `insert into public.signed_in_repeat_checks
@@ -1055,7 +1054,7 @@ describe.skipIf(!ADMIN_URL)(
             [tenant, s.g.user],
           );
           await writer.query("commit");
-          expect(await result).toMatchObject({
+          await expect(result).resolves.toMatchObject({
             ok: false,
             message: "repeat_check_expired",
           });
@@ -1076,17 +1075,17 @@ describe.skipIf(!ADMIN_URL)(
     it("the claim first: it holds the address while it refuses, the gift's settlement waits for it, and the gift lands on the address's record, which no login holds", () =>
       committedRace(scene, async (s, s1, s2) => {
         await s2.query("begin");
-        expect(await redemption(s2, s)).toEqual({ status: "refused" });
+        await expect(redemption(s2, s)).resolves.toEqual({ status: "refused" });
         await s1.query("begin");
         const settling = settledDonor(s1, s.w.A, s.gift);
         await waitsOn(db, await pidOf(s1), await pidOf(s2));
         await s2.query("commit");
-        expect(await settling).toMatchObject({
+        await expect(settling).resolves.toMatchObject({
           outcome: "applied",
           donor: s.donor,
         });
         await s1.query("commit");
-        expect(await outcome(s)).toEqual({
+        await expect(outcome(s)).resolves.toEqual({
           gift_donor: s.donor,
           links: 0,
           refused: ["other_giver"],
@@ -1096,7 +1095,7 @@ describe.skipIf(!ADMIN_URL)(
     it("the gift first: its settlement holds the address, the claim waits for it, then refuses the record that now holds another login's gift", () =>
       committedRace(scene, async (s, s1, s2) => {
         await s1.query("begin");
-        expect(await settledDonor(s1, s.w.A, s.gift)).toMatchObject({
+        await expect(settledDonor(s1, s.w.A, s.gift)).resolves.toMatchObject({
           outcome: "applied",
           donor: s.donor,
         });
@@ -1104,9 +1103,9 @@ describe.skipIf(!ADMIN_URL)(
         const redeeming = redemption(s2, s);
         await waitsOn(db, await pidOf(s2), await pidOf(s1));
         await s1.query("commit");
-        expect(await redeeming).toEqual({ status: "refused" });
+        await expect(redeeming).resolves.toEqual({ status: "refused" });
         await s2.query("commit");
-        expect(await outcome(s)).toEqual({
+        await expect(outcome(s)).resolves.toEqual({
           gift_donor: s.donor,
           links: 0,
           refused: ["other_giver"],
@@ -1127,17 +1126,19 @@ describe.skipIf(!ADMIN_URL)(
         const gift = (begun as { r: Record<string, unknown> }).r;
         await s2.query("begin");
         const redeeming = redemption(s2, s);
-        expect(await waitsOrSettles(db, redeeming, p2, p1)).toBe("waiting");
+        await expect(waitsOrSettles(db, redeeming, p2, p1)).resolves.toBe(
+          "waiting",
+        );
         await s1.query("commit");
-        expect(await redeeming).toEqual({ status: "refused" });
+        await expect(redeeming).resolves.toEqual({ status: "refused" });
         await s2.query("commit");
         await s1.query("begin");
-        expect(await settledDonor(s1, s.w.A, gift)).toMatchObject({
+        await expect(settledDonor(s1, s.w.A, gift)).resolves.toMatchObject({
           outcome: "applied",
           donor: s.donor,
         });
         await s1.query("commit");
-        expect(await outcome(s, gift)).toEqual({
+        await expect(outcome(s, gift)).resolves.toEqual({
           gift_donor: s.donor,
           links: 0,
           refused: ["other_giver"],
@@ -1148,7 +1149,7 @@ describe.skipIf(!ADMIN_URL)(
       committedRace(ready, async (s, s1, s2) => {
         const [p1, p2] = [await pidOf(s1), await pidOf(s2)];
         await s2.query("begin");
-        expect(await redemption(s2, s)).toEqual({ status: "linked" });
+        await expect(redemption(s2, s)).resolves.toEqual({ status: "linked" });
         const key = randomUUID();
 
         const beginning = stepIn(s1, { fund: s.w.A.fund }, "begin", {
@@ -1157,7 +1158,9 @@ describe.skipIf(!ADMIN_URL)(
           lines: lines(s.w),
         });
 
-        expect(await waitsOrSettles(db, beginning, p1, p2)).toBe("waiting");
+        await expect(waitsOrSettles(db, beginning, p1, p2)).resolves.toBe(
+          "waiting",
+        );
 
         const probe = await db.query(
           "select pg_try_advisory_xact_lock(hashtextextended($1,0)) as available",
@@ -1172,7 +1175,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await s2.query("commit");
-        expect(await beginning).toMatchObject({
+        await expect(beginning).resolves.toMatchObject({
           ok: false,
           code: "42501",
           message: "donor_assignment_required",
@@ -1193,18 +1196,20 @@ describe.skipIf(!ADMIN_URL)(
       committedRace(ready, async (s, s1, s2) => {
         const [p1, p2] = [await pidOf(s1), await pidOf(s2)];
         const request = { giver: s.g, lines: lines(s.w), key: randomUUID() };
-        expect(
-          await stepIn(s1, { fund: s.w.A.fund }, "check", request),
-        ).toMatchObject({ ok: true, r: { state: "clear" } });
+        await expect(
+          stepIn(s1, { fund: s.w.A.fund }, "check", request),
+        ).resolves.toMatchObject({ ok: true, r: { state: "clear" } });
         await s2.query("begin");
-        expect(await redemption(s2, s)).toEqual({ status: "linked" });
+        await expect(redemption(s2, s)).resolves.toEqual({ status: "linked" });
 
         const beginning = stepIn(s1, { fund: s.w.A.fund }, "checked_begin", {
           ...request,
           repeatCheck: "clear",
         });
 
-        expect(await waitsOrSettles(db, beginning, p1, p2)).toBe("waiting");
+        await expect(waitsOrSettles(db, beginning, p1, p2)).resolves.toBe(
+          "waiting",
+        );
 
         const probe = await db.query(
           "select pg_try_advisory_xact_lock(hashtextextended($1,0)) as available",
@@ -1219,7 +1224,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await s2.query("commit");
-        expect(await beginning).toMatchObject({
+        await expect(beginning).resolves.toMatchObject({
           ok: false,
           code: "42501",
           message: "donor_assignment_required",
@@ -1269,7 +1274,7 @@ describe.skipIf(!ADMIN_URL)(
 
           try {
             expect((await db.query(sql, [...params])).rowCount, how).toBe(1);
-            expect(await settledDonor(db, w.A, gift), how).toMatchObject({
+            await expect(settledDonor(db, w.A, gift)).resolves.toMatchObject({
               outcome: "applied",
               donor: null,
             });
@@ -1289,7 +1294,7 @@ describe.skipIf(!ADMIN_URL)(
           }
         }
 
-        expect(await settledDonor(db, w.A, gift)).toMatchObject({
+        await expect(settledDonor(db, w.A, gift)).resolves.toMatchObject({
           outcome: "applied",
           donor: s.donor,
         });
@@ -1310,11 +1315,17 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("delete from authz.memberships where user_id = $1", [
           claimant,
         ]);
-        expect(await startClaim(claimant, w)).toEqual({ status: "received" });
+        await expect(startClaim(claimant, w)).resolves.toEqual({
+          status: "received",
+        });
         const claim = await pendingClaim(claimant, w);
-        expect(await issueToken(claim)).toMatchObject({ issued: false });
+        await expect(issueToken(claim)).resolves.toMatchObject({
+          issued: false,
+        });
         await settledDonor(db, w.A, gift);
-        expect(await issueToken(claim)).toMatchObject({ issued: false });
+        await expect(issueToken(claim)).resolves.toMatchObject({
+          issued: false,
+        });
         expect(
           (
             await db.query(
@@ -1329,10 +1340,10 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const w = await world(db);
         const s = await scene(w, true);
-        expect(await redemption(db, s)).toEqual({ status: "linked" });
+        await expect(redemption(db, s)).resolves.toEqual({ status: "linked" });
         const settled = await settledDonor(db, w.A, s.gift);
         expect(settled).toMatchObject({ outcome: "applied", donor: s.donor });
-        expect(await outcome(s)).toEqual({
+        await expect(outcome(s)).resolves.toEqual({
           gift_donor: s.donor,
           links: 1,
           refused: null,

@@ -314,13 +314,13 @@ describe.skipIf(!ADMIN_URL)(
         { privilege: "UPDATE", held: false },
         { privilege: "DELETE", held: false },
       ]);
-      expect(
-        await errorCode(() =>
+      await expect(
+        errorCode(() =>
           runtime.query(
             "INSERT INTO cms.payload_migrations (name, batch) VALUES ('forged', 99)",
           ),
         ),
-      ).toBe(INSUFFICIENT_PRIVILEGE);
+      ).resolves.toBe(INSUFFICIENT_PRIVILEGE);
     });
 
     it("connects Payload's runtime as current_user = cms_runtime", async () => {
@@ -378,9 +378,9 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it("serves a session that logs in and runs as cms_runtime", async () => {
-        expect(
-          await firstQuery(loginUrl("cms_runtime", runtimePassword)),
-        ).toEqual([
+        await expect(
+          firstQuery(loginUrl("cms_runtime", runtimePassword)),
+        ).resolves.toEqual([
           { current_user: "cms_runtime", session_user: "cms_runtime" },
         ]);
       });
@@ -453,7 +453,7 @@ describe.skipIf(!ADMIN_URL)(
           const pool = protectedPool(uri());
 
           try {
-            expect(await readPayloadPoolVerdict(pool)).toBe(verdict);
+            await expect(readPayloadPoolVerdict(pool)).resolves.toBe(verdict);
           } finally {
             await pool.end();
           }
@@ -475,7 +475,7 @@ describe.skipIf(!ADMIN_URL)(
         const pool = protectedPool(switched);
 
         try {
-          expect(await readPayloadPoolVerdict(pool)).toBe("refused");
+          await expect(readPayloadPoolVerdict(pool)).resolves.toBe("refused");
         } finally {
           await pool.end();
         }
@@ -494,9 +494,9 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("refuses cms_runtime a select from public.donors", async () => {
-      expect(
-        await errorCode(() => runtime.query("SELECT 1 FROM public.donors")),
-      ).toBe(INSUFFICIENT_PRIVILEGE);
+      await expect(
+        errorCode(() => runtime.query("SELECT 1 FROM public.donors")),
+      ).resolves.toBe(INSUFFICIENT_PRIVILEGE);
     });
 
     it("refuses cms_runtime a new table, in cms or in public, and a new schema", async () => {
@@ -505,7 +505,7 @@ describe.skipIf(!ADMIN_URL)(
         "CREATE TABLE public.cms_runtime_probe (id int)",
         "CREATE SCHEMA cms_runtime_probe",
       ]) {
-        expect(await errorCode(() => runtime.query(statement)), statement).toBe(
+        await expect(errorCode(() => runtime.query(statement))).resolves.toBe(
           INSUFFICIENT_PRIVILEGE,
         );
       }
@@ -518,7 +518,7 @@ describe.skipIf(!ADMIN_URL)(
         `TRUNCATE cms.${PROBE}`,
         `CREATE INDEX ON cms.${PROBE} (note)`,
       ]) {
-        expect(await errorCode(() => runtime.query(statement)), statement).toBe(
+        await expect(errorCode(() => runtime.query(statement))).resolves.toBe(
           INSUFFICIENT_PRIVILEGE,
         );
       }
@@ -540,15 +540,15 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("keeps cms_owner inside cms: no public.donors, no table in public, no new schema", async () => {
-      expect(
-        await errorCode(() => owner.query("SELECT 1 FROM public.donors")),
-      ).toBe(INSUFFICIENT_PRIVILEGE);
+      await expect(
+        errorCode(() => owner.query("SELECT 1 FROM public.donors")),
+      ).resolves.toBe(INSUFFICIENT_PRIVILEGE);
 
       for (const statement of [
         "CREATE TABLE public.cms_owner_probe (id int)",
         "CREATE SCHEMA cms_owner_probe",
       ]) {
-        expect(await errorCode(() => owner.query(statement)), statement).toBe(
+        await expect(errorCode(() => owner.query(statement))).resolves.toBe(
           INSUFFICIENT_PRIVILEGE,
         );
       }
@@ -668,10 +668,9 @@ describe.skipIf(!ADMIN_URL)(
         const sql = renamedRoleMigrationSql(prefix);
 
         for (const round of ["first", "again"]) {
-          expect(
-            await errorCode(() => client.query(sql)),
-            `${round} application`,
-          ).toBe("succeeded");
+          await expect(errorCode(() => client.query(sql))).resolves.toBe(
+            "succeeded",
+          );
         }
 
         const { rows } = await client.query(
@@ -775,7 +774,7 @@ describe.skipIf(!ADMIN_URL)(
           connectionString: loginUrl("cms_runtime", runtimePassword),
         });
 
-        expect(await errorCode(() => eleventh.connect())).toBe(
+        await expect(errorCode(() => eleventh.connect())).resolves.toBe(
           TOO_MANY_CONNECTIONS,
         );
         await eleventh.end().catch(() => {});

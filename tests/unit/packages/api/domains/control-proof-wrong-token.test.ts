@@ -369,7 +369,7 @@ describe.each(claimSurfaces)(
         const response = await check();
 
         expect(response.status).toBe(200);
-        expect(await response.json()).toMatchObject({
+        await expect(response.json()).resolves.toMatchObject({
           ok: false,
           code: "CONTROL_PROOF_MISSING",
           missingProof: "control",
@@ -398,7 +398,7 @@ describe.each(claimSurfaces)(
       const response = await check();
 
       expect(response.status).toBe(200);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         ok: true,
         phase: "claimed",
       });
@@ -426,7 +426,7 @@ describe("AL-2671 A-G2: activation re-checks the claim's own TXT token", () => {
       const response = await activate();
 
       expect(response.status).toBe(409);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         code: "CONTROL_PROOF_MISSING",
         missingProof: "control",
       });

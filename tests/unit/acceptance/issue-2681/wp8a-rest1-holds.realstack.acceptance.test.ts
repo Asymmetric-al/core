@@ -217,15 +217,15 @@ describe.skipIf(!ADMIN_URL)(
             "DELETE FROM public.contribution_approval_policies WHERE tenant_id = $1",
             [fx.A.tenant],
           );
-          expect(await held()).toEqual([]);
+          await expect(held()).resolves.toEqual([]);
           await setThreshold(db, fx.A, null);
-          expect(await held()).toEqual([]);
+          await expect(held()).resolves.toEqual([]);
           await setThreshold(db, fx.A, 10001);
-          expect(await held()).toEqual([]);
+          await expect(held()).resolves.toEqual([]);
           await setThreshold(db, fx.A, 10000);
-          expect(await held()).toEqual(["large_gift"]);
+          await expect(held()).resolves.toEqual(["large_gift"]);
           await setThreshold(db, fx.A, 9999);
-          expect(await held()).toEqual(["large_gift"]);
+          await expect(held()).resolves.toEqual(["large_gift"]);
         }));
 
       it("a currency other than usd holds as threshold_currency_unknown when a threshold is set (no entity can be non-usd today, so the rule is read on its helper)", () =>

@@ -303,7 +303,7 @@ describe("Core's sign-in route (AL-2671 N4 PR 1)", () => {
       );
 
       expect(response.status).toBe(503);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         code: "SIGN_IN_UNAVAILABLE",
       });
       expect(fixture.take).not.toHaveBeenCalled();
@@ -364,10 +364,9 @@ describe("Core's sign-in route (AL-2671 N4 PR 1)", () => {
       "KNOWN@EXAMPLE.TEST".replace("K", "\u0130"),
       `${"\u0130".repeat(300)}@example.test`,
     ]) {
-      expect(
-        await answer(await signIn({ email, password: RIGHT })),
-        email,
-      ).toEqual(unknown);
+      await expect(
+        answer(await signIn({ email, password: RIGHT })),
+      ).resolves.toEqual(unknown);
     }
 
     expect(fixture.take).not.toHaveBeenCalled();

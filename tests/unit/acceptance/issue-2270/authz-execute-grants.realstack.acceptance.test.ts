@@ -346,30 +346,31 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
             { role: "staff", staff_role: "member_care" },
           ],
         });
-        expect(
-          await as("authenticated", U, `select * from ${CUM}`, [TB]),
-        ).toEqual({ code: null, rows: [] });
+        await expect(
+          as("authenticated", U, `select * from ${CUM}`, [TB]),
+        ).resolves.toEqual({ code: null, rows: [] });
 
         for (const h of HELPERS.slice(1)) {
-          expect(await as("authenticated", U, `select ${h} ok`)).toEqual({
+          await expect(
+            as("authenticated", U, `select ${h} ok`),
+          ).resolves.toEqual({
             code: null,
             rows: [{ ok: true }],
           });
         }
 
-        expect(
-          await as("authenticated", U, "select authz.is_super_admin() ok"),
-        ).toEqual({ code: null, rows: [{ ok: false }] });
+        await expect(
+          as("authenticated", U, "select authz.is_super_admin() ok"),
+        ).resolves.toEqual({ code: null, rows: [{ ok: false }] });
 
         for (const t of LIVE_CRM_TABLES) {
-          expect(
-            await as(
+          await expect(
+            as(
               "authenticated",
               U,
               `select count(*)::int n from public.${t} where tenant_id = $1`,
             ),
-            t,
-          ).toEqual({
+          ).resolves.toEqual({
             code: null,
             rows: [{ n: t === "crm_command_logs" ? 1 : 0 }],
           });
@@ -383,10 +384,9 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
 
       for (const sub of [null, U]) {
         for (const t of LIVE_CRM_TABLES) {
-          expect(
-            await as("anon", sub, `select count(*)::int n from public.${t}`),
-            `anon ${t}`,
-          ).toEqual({ code: null, rows: [{ n: 0 }] });
+          await expect(
+            as("anon", sub, `select count(*)::int n from public.${t}`),
+          ).resolves.toEqual({ code: null, rows: [{ n: 0 }] });
         }
       }
     }));

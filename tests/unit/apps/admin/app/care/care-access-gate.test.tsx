@@ -206,9 +206,9 @@ describe("Member Care capability-aware navigation and Home (W4b-R14)", () => {
     });
 
     fireEvent.change(careInput, { target: { value: "Member Care" } });
-    expect(
-      await careView.findByRole("option", { name: "Member Care" }),
-    ).toBeTruthy();
+    await expect(
+      careView.findByRole("option", { name: "Member Care" }),
+    ).resolves.toBeTruthy();
   });
 
   it("hides Member Care tile and workflow for admin without care.access and shows them for staff with care.access", () => {

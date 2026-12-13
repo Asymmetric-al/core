@@ -257,7 +257,7 @@ describe("OpenSpec skill refresh", () => {
     expect(result.stderr).toContain(
       "Unsupported OpenSpec completion guidance in openspec-verify-change",
     );
-    expect(await readFile(lock, "utf-8")).toBe(before);
+    await expect(readFile(lock, "utf-8")).resolves.toBe(before);
   });
 
   it("retains Core wrapper permission, upstream permissions, overlays and final-byte hashes on repeated refresh", async () => {

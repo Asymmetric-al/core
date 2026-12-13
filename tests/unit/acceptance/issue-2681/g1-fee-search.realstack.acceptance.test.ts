@@ -328,9 +328,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const logged = await nestedPlans(async () => {
-          expect(
-            await read(finance, lookup, [A.tenant, "GiVeR 501"]),
-          ).toHaveLength(1);
+          await expect(
+            read(finance, lookup, [A.tenant, "GiVeR 501"]),
+          ).resolves.toHaveLength(1);
         });
 
         const matches = logged.filter((plan) =>
@@ -390,12 +390,12 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([{ cents: "0" }]);
 
         async function check(designated: number, feeCents: number) {
-          expect(
-            await expectReaderParity(
+          await expect(
+            expectReaderParity(
               giver,
               "SELECT * FROM public.donor_own_lifetime()",
             ),
-          ).toEqual([
+          ).resolves.toEqual([
             {
               given_cents: String(designated + feeCents),
               gift_count: designated + feeCents > 0 ? "1" : "0",
@@ -465,29 +465,29 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
         ).toEqual([{ cents: "300" }]);
         const zero = await gift(A, giver.donor!, worker.worker!, 0, true);
-        expect(
-          await expectReaderParity(
+        await expect(
+          expectReaderParity(
             giver,
             "SELECT * FROM public.donor_own_lifetime()",
           ),
-        ).toEqual([{ given_cents: "10000", gift_count: "1" }]);
+        ).resolves.toEqual([{ given_cents: "10000", gift_count: "1" }]);
         await db.query(
           `INSERT INTO public.donations(tenant_id,donor_id,amount,refund_amount,currency,status,gift_date)
            VALUES ($1,$2,500,200,'usd','completed',current_date)`,
           [A.tenant, giver.donor],
         );
-        expect(
-          await expectReaderParity(
+        await expect(
+          expectReaderParity(
             giver,
             "SELECT * FROM public.donor_own_lifetime()",
           ),
-        ).toEqual([{ given_cents: "10300", gift_count: "2" }]);
-        expect(
-          await expectReaderParity(
+        ).resolves.toEqual([{ given_cents: "10300", gift_count: "2" }]);
+        await expect(
+          expectReaderParity(
             giver,
             "SELECT * FROM public.donor_own_gift_page('',100)",
           ),
-        ).toContainEqual(
+        ).resolves.toContainEqual(
           expect.objectContaining({
             donation: expect.objectContaining({
               amount: 500,
@@ -496,13 +496,13 @@ describe.skipIf(!ADMIN_URL)(
             posted_lines: [],
           }),
         );
-        expect(
-          await expectReaderParity(
+        await expect(
+          expectReaderParity(
             worker,
             "SELECT * FROM public.missionary_posted_effective_lines() WHERE posted_gift_id=$1",
             [zero],
           ),
-        ).toEqual([
+        ).resolves.toEqual([
           expect.objectContaining({
             donor_id: null,
             fee_cover_amount_cents: "0",
@@ -572,29 +572,29 @@ describe.skipIf(!ADMIN_URL)(
             total_given: "10000",
           }),
         );
-        expect(
-          await expectReaderParity(development, lookup, [A.tenant, "100\\%"]),
-        ).toContainEqual(
+        await expect(
+          expectReaderParity(development, lookup, [A.tenant, "100\\%"]),
+        ).resolves.toContainEqual(
           expect.objectContaining({
             id: giver.donor,
             total_given: "0",
             last_gift_date: null,
           }),
         );
-        expect(
-          await expectReaderParity(giver, lookup, [A.tenant, "giver"]),
-        ).toEqual([]);
-        expect(
-          await expectReaderParity(finance, lookup, [B.tenant, "giver"]),
-        ).toEqual([]);
+        await expect(
+          expectReaderParity(giver, lookup, [A.tenant, "giver"]),
+        ).resolves.toEqual([]);
+        await expect(
+          expectReaderParity(finance, lookup, [B.tenant, "giver"]),
+        ).resolves.toEqual([]);
         const second = await person(db, A);
         await db.query(
           "INSERT INTO public.account_links(tenant_id,user_id,party_id,linked_via) VALUES($1,$2,$3,'account_claim')",
           [A.tenant, second.user, giver.party],
         );
-        expect(
-          await expectReaderParity(finance, lookup, [A.tenant, "100\\%"]),
-        ).toContainEqual(
+        await expect(
+          expectReaderParity(finance, lookup, [A.tenant, "100\\%"]),
+        ).resolves.toContainEqual(
           expect.objectContaining({ id: giver.donor, profile_id: null }),
         );
       }));

@@ -307,6 +307,6 @@ describe.each(surfaces)("%s", (_surface, appName, render) => {
   it("renders no reporter for a session with no limit", async () => {
     const mount = findElement(await render(), StaffIdleLimitFromRequest);
     expect(mount).not.toBeNull();
-    expect(await resolveAsyncElement(mount)).toBeNull();
+    await expect(resolveAsyncElement(mount)).resolves.toBeNull();
   });
 });

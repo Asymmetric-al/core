@@ -249,7 +249,7 @@ describe.skipIf(!ADMIN_URL)(
         const sequence = await sequenceOf(fx.A);
 
         await failWith(db, [id], "P0001");
-        expect(await autoPost(id)).toMatchObject({
+        await expect(autoPost(id)).resolves.toMatchObject({
           ok: true,
           rows: [
             {
@@ -264,18 +264,20 @@ describe.skipIf(!ADMIN_URL)(
           ],
         });
 
-        expect(await holdsOf(db, id)).toEqual([
+        await expect(holdsOf(db, id)).resolves.toEqual([
           expect.objectContaining({
             reason: "auto_post_failed",
             details: { sqlstate: "P0001", failed_runs: 1 },
             resolved_at: null,
           }),
         ]);
-        expect(await stateOf(id)).toMatchObject({ review_reason: "held" });
+        await expect(stateOf(id)).resolves.toMatchObject({
+          review_reason: "held",
+        });
         expect((await stateOf(id)).status).not.toBe("posted");
-        expect(await postedOf(id)).toEqual([]);
-        expect(await sequenceOf(fx.A)).toEqual(sequence);
-        expect(await heldAuditOf(id)).toEqual([
+        await expect(postedOf(id)).resolves.toEqual([]);
+        await expect(sequenceOf(fx.A)).resolves.toEqual(sequence);
+        await expect(heldAuditOf(id)).resolves.toEqual([
           expect.objectContaining({
             held_by_mode: "auto",
             reasons: ["auto_post_failed"],
@@ -283,8 +285,8 @@ describe.skipIf(!ADMIN_URL)(
             failed_runs: 1,
           }),
         ]);
-        expect(await dueOf([id])).toEqual([]);
-        expect(await approve(financeA, id)).toMatchObject({
+        await expect(dueOf([id])).resolves.toEqual([]);
+        await expect(approve(financeA, id)).resolves.toMatchObject({
           ok: false,
           code: "23514",
           message: expect.stringContaining("staged_gift_held"),
@@ -332,15 +334,15 @@ describe.skipIf(!ADMIN_URL)(
                 },
               },
             );
-            expect(await failuresOf(id)).toEqual([
+            await expect(failuresOf(id)).resolves.toEqual([
               { failed_runs: run, last_sqlstate: sqlstate },
             ]);
-            expect(await holdsOf(db, id)).toEqual([]);
-            expect(await postedOf(id)).toEqual([]);
+            await expect(holdsOf(db, id)).resolves.toEqual([]);
+            await expect(postedOf(id)).resolves.toEqual([]);
           }
 
-          expect(await sequenceOf(fx.A)).toEqual(sequence);
-          expect(await dueOf(gifts.map((g) => g.id))).toEqual(
+          await expect(sequenceOf(fx.A)).resolves.toEqual(sequence);
+          await expect(dueOf(gifts.map((g) => g.id))).resolves.toEqual(
             gifts.map((g) => g.id),
           );
         }
@@ -353,7 +355,7 @@ describe.skipIf(!ADMIN_URL)(
             failed_sqlstate: sqlstate,
             failed_runs: 3,
           });
-          expect(await holdsOf(db, id)).toEqual([
+          await expect(holdsOf(db, id)).resolves.toEqual([
             expect.objectContaining({
               reason: "auto_post_failed",
               details: { sqlstate, failed_runs: 3 },
@@ -361,7 +363,7 @@ describe.skipIf(!ADMIN_URL)(
           ]);
         }
 
-        expect(await dueOf(gifts.map((g) => g.id))).toEqual([]);
+        await expect(dueOf(gifts.map((g) => g.id))).resolves.toEqual([]);
       }));
 
     it("twenty-five gifts that fail no longer keep a twenty-sixth clean gift from posting", () =>
@@ -387,11 +389,13 @@ describe.skipIf(!ADMIN_URL)(
           await autoPost(id);
         }
 
-        expect(await dueOf([...failing, clean])).toEqual([clean]);
+        await expect(dueOf([...failing, clean])).resolves.toEqual([clean]);
         expect(outcomeOf(await autoPost(clean))).toMatchObject({
           outcome: "posted",
         });
-        expect(await postedOf(clean)).toEqual([{ posted_by_mode: "auto" }]);
+        await expect(postedOf(clean)).resolves.toEqual([
+          { posted_by_mode: "auto" },
+        ]);
       }));
 
     it("two runs on one gift at once count once (two sessions, committed)", async () => {
@@ -445,7 +449,7 @@ describe.skipIf(!ADMIN_URL)(
         const follower = await pidOf(s2);
         await prepare(s2);
         const pending = launch(s2, AUTO_POST, [id]);
-        expect(await blockedBy(db, follower)).toBe(true);
+        await expect(blockedBy(db, follower)).resolves.toBe(true);
         await s1.query("COMMIT");
         const followed = await pending;
         await s2.query(followed.ok ? "COMMIT" : "ROLLBACK");
@@ -462,7 +466,7 @@ describe.skipIf(!ADMIN_URL)(
             },
           ],
         });
-        expect(await failuresOf(id)).toEqual([
+        await expect(failuresOf(id)).resolves.toEqual([
           { failed_runs: 1, last_sqlstate: "40001" },
         ]);
 
@@ -472,11 +476,11 @@ describe.skipIf(!ADMIN_URL)(
           failed_runs: 2,
         });
         await s1.query("COMMIT");
-        expect(await failuresOf(id)).toEqual([
+        await expect(failuresOf(id)).resolves.toEqual([
           { failed_runs: 2, last_sqlstate: "40001" },
         ]);
-        expect(await holdsOf(db, id)).toEqual([]);
-        expect(await postedOf(id)).toEqual([]);
+        await expect(holdsOf(db, id)).resolves.toEqual([]);
+        await expect(postedOf(id)).resolves.toEqual([]);
       } finally {
         await Promise.allSettled([s1.end(), s2.end()]);
         await db.query("ROLLBACK").catch(() => undefined);

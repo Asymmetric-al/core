@@ -197,14 +197,16 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query("rollback to savepoint dropped");
         expect(code).toBe("42883");
-        expect(await split(db, fixture.giftId)).toEqual(before);
+        await expect(split(db, fixture.giftId)).resolves.toEqual(before);
       }));
 
     it("replaces the split of a gift still in the status the caller checked", () =>
       tx(async () => {
         const fixture = await makeFixture(db, "needs_review");
-        expect(await callAsService(fixture, "needs_review")).toBeNull();
-        expect(await split(db, fixture.giftId)).toEqual(NEW_SPLIT);
+        await expect(
+          callAsService(fixture, "needs_review"),
+        ).resolves.toBeNull();
+        await expect(split(db, fixture.giftId)).resolves.toEqual(NEW_SPLIT);
       }));
 
     it.each(["refunded", "posted", "ready_to_post"])(
@@ -218,16 +220,22 @@ describe.skipIf(!ADMIN_URL)(
             "update public.staged_gifts set status = $2 where id = $1",
             [fixture.giftId, moved],
           );
-          expect(await callAsService(fixture, "needs_review")).toBe(CHANGED);
-          expect(await split(db, fixture.giftId)).toEqual(ORIGINAL_SPLIT);
+          await expect(callAsService(fixture, "needs_review")).resolves.toBe(
+            CHANGED,
+          );
+          await expect(split(db, fixture.giftId)).resolves.toEqual(
+            ORIGINAL_SPLIT,
+          );
         }),
     );
 
     it("refuses a call that names no checked status", () =>
       tx(async () => {
         const fixture = await makeFixture(db, "needs_review");
-        expect(await callAsService(fixture, null)).toBe("22023");
-        expect(await split(db, fixture.giftId)).toEqual(ORIGINAL_SPLIT);
+        await expect(callAsService(fixture, null)).resolves.toBe("22023");
+        await expect(split(db, fixture.giftId)).resolves.toEqual(
+          ORIGINAL_SPLIT,
+        );
       }));
 
     it("waits on a refund in flight and refuses once it commits: the check runs under the lock", async () => {
@@ -278,9 +286,11 @@ describe.skipIf(!ADMIN_URL)(
           .toBe("Lock");
 
         await other.query("commit");
-        expect(await call).toBe(CHANGED);
+        await expect(call).resolves.toBe(CHANGED);
         await db.query("rollback");
-        expect(await split(db, fixture.giftId)).toEqual(ORIGINAL_SPLIT);
+        await expect(split(db, fixture.giftId)).resolves.toEqual(
+          ORIGINAL_SPLIT,
+        );
       } finally {
         await other.query("rollback").catch(() => undefined);
         await db.query("rollback").catch(() => undefined);

@@ -231,13 +231,13 @@ process.stdout.write(readFileSync(${JSON.stringify(recording())}, "utf8"));`,
 
     it("lists every expected application and marks an undiscovered one as not discovered", async () => {
       const output = path.join(root, "discovery");
-      expect(
-        await main(["--output", output], {
+      await expect(
+        main(["--output", output], {
           root: workspace,
           scanner: recordedScanner(),
           ...capture(),
         }),
-      ).toBe(0);
+      ).resolves.toBe(0);
 
       const summary: Summary = JSON.parse(
         readFileSync(path.join(output, "shadscan.summary.json"), "utf-8"),

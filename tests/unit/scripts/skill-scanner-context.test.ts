@@ -167,9 +167,9 @@ describe("skill scanner context preservation", () => {
       );
       expect(blocks[2]![1]).toBe(samples["heredoc.sh"]);
       expect(blocks[3]![1]).toBe(samples["template.mjs"]);
-      expect(
-        await readFile(path.join(destination, "simple.py"), "utf-8"),
-      ).toContain(`# ${pragma}`);
+      await expect(
+        readFile(path.join(destination, "simple.py"), "utf-8"),
+      ).resolves.toContain(`# ${pragma}`);
 
       const first = await readFile(
         path.join(destination, "examples.md"),
@@ -177,9 +177,9 @@ describe("skill scanner context preservation", () => {
       );
 
       expect(invoke().status).toBe(0);
-      expect(
-        await readFile(path.join(destination, "examples.md"), "utf-8"),
-      ).toBe(first);
+      await expect(
+        readFile(path.join(destination, "examples.md"), "utf-8"),
+      ).resolves.toBe(first);
     },
   );
 });
@@ -403,21 +403,23 @@ it.each(
     expect(baseline.stderr).toBe("");
     expect(baseline.stdout).toContain(token);
     expect(semantics(path.join(destination, file))).toEqual(baseline);
-    expect(await readFile(path.join(destination, file), "utf-8")).toBe(content);
-    expect(await readFile(path.join(destination, "payload.md"), "utf-8")).toBe(
-      markdown,
+    await expect(readFile(path.join(destination, file), "utf-8")).resolves.toBe(
+      content,
     );
+    await expect(
+      readFile(path.join(destination, "payload.md"), "utf-8"),
+    ).resolves.toBe(markdown);
 
     if (extension === "yaml") {
-      expect(
-        await readFile(path.join(destination, "frontmatter.md"), "utf-8"),
-      ).toBe(`---\n${content}---\n\n# Payload\n`);
+      await expect(
+        readFile(path.join(destination, "frontmatter.md"), "utf-8"),
+      ).resolves.toBe(`---\n${content}---\n\n# Payload\n`);
     }
 
     for (const control of ["ordinary.sh", "ordinary.yaml"]) {
-      expect(
-        await readFile(path.join(destination, control), "utf-8"),
-      ).toContain(`# ${pragma}`);
+      await expect(
+        readFile(path.join(destination, control), "utf-8"),
+      ).resolves.toContain(`# ${pragma}`);
       const inspect = control.endsWith(".yaml") ? parseYaml : execute;
       const ordinary = inspect(path.join(source, control));
       expect(ordinary.exit, ordinary.stderr).toBe(0);

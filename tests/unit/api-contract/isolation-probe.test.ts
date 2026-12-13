@@ -67,19 +67,23 @@ function cappedDataApi(total: number, cap: number) {
 describe("readAllPages", () => {
   it("reads every row when the Data API caps each response at the page size", async () => {
     const api = cappedDataApi(7, 3);
-    expect(await readAllPages(api.readRange, 3)).toEqual({ rows: api.rows });
+    await expect(readAllPages(api.readRange, 3)).resolves.toEqual({
+      rows: api.rows,
+    });
   });
 
   it("reads every row when the Data API caps responses below the page size", async () => {
     // A max_rows lower than the pager assumed must not end the read early.
     const api = cappedDataApi(7, 3);
-    expect(await readAllPages(api.readRange, 1000)).toEqual({
+    await expect(readAllPages(api.readRange, 1000)).resolves.toEqual({
       rows: api.rows,
     });
   });
 
   it("reads an empty relation", async () => {
-    expect(await readAllPages(cappedDataApi(0, 3).readRange, 3)).toEqual({
+    await expect(
+      readAllPages(cappedDataApi(0, 3).readRange, 3),
+    ).resolves.toEqual({
       rows: [],
     });
   });

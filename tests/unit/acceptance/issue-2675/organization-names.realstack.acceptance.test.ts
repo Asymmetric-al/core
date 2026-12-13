@@ -101,20 +101,22 @@ describe.skipIf(!ADMIN_URL)(
       it("a member sees the name of each organization they hold a live row in, once", () =>
         tx(async () => {
           // Two staff rows in TA give one organization.
-          expect(await names("UFC")).toEqual([
+          await expect(names("UFC")).resolves.toEqual([
             { tenant: "TA", name: NAMES.TA },
           ]);
-          expect(await names("UDON")).toEqual([
+          await expect(names("UDON")).resolves.toEqual([
             { tenant: "TA", name: NAMES.TA },
             { tenant: "TB", name: NAMES.TB },
           ]);
-          expect(await names("UB")).toEqual([{ tenant: "TB", name: NAMES.TB }]);
+          await expect(names("UB")).resolves.toEqual([
+            { tenant: "TB", name: NAMES.TB },
+          ]);
         }));
 
       it("a person whose row in a tenant is revoked sees no name for that tenant", () =>
         tx(async () => {
           // UREV's only row, hr in TA, is revoked.
-          expect(await names("UREV")).toEqual([]);
+          await expect(names("UREV")).resolves.toEqual([]);
 
           // A revoked row beside a live row elsewhere names only the live one.
           await db.query(
@@ -122,14 +124,16 @@ describe.skipIf(!ADMIN_URL)(
              values ($1, $2, $3, 'donor', null, false)`,
             [randomUUID(), id.UB, id.TA],
           );
-          expect(await names("UB")).toEqual([{ tenant: "TB", name: NAMES.TB }]);
+          await expect(names("UB")).resolves.toEqual([
+            { tenant: "TB", name: NAMES.TB },
+          ]);
 
           // Revoking the live row takes its name away too.
           await db.query(
             "update authz.memberships set revoked_at = now() where id = $1",
             [id.mB],
           );
-          expect(await names("UB")).toEqual([]);
+          await expect(names("UB")).resolves.toEqual([]);
         }));
 
       it("no person ever sees the name of a tenant they hold no live row in", () =>
@@ -143,15 +147,14 @@ describe.skipIf(!ADMIN_URL)(
               ),
             ].sort();
 
-            expect(
-              await names(user),
-              `${user} sees the names of its own live tenants and no others`,
-            ).toEqual(own.map((tenant) => ({ tenant, name: NAMES[tenant] })));
+            await expect(names(user)).resolves.toEqual(
+              own.map((tenant) => ({ tenant, name: NAMES[tenant] })),
+            );
           }
         }));
 
       it("a signed-in request with no session caller sees nothing", () =>
-        tx(async () => expect(await names(null)).toEqual([])));
+        tx(async () => await expect(names(null)).resolves.toEqual([])));
 
       it.each([
         ["anon", null],

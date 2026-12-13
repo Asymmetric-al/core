@@ -305,7 +305,7 @@ function criteria(hosted: boolean) {
         );
 
         expect(b!.public).toBe(true);
-        expect(await s.limits()).toEqual({
+        await expect(s.limits()).resolves.toEqual({
           size: String(H.LIMIT),
           types: H.TYPES,
         });
@@ -314,49 +314,49 @@ function criteria(hosted: boolean) {
           rows.filter((r) => r.id !== "profiles");
 
         expect(others(await s.buckets())).toEqual(others(s.pre.buckets));
-        expect(
-          await s.rows(
+        await expect(
+          s.rows(
             `select bucket_id, file_size_limit::text as size, allowed_mime_types as types from ${H.BACKUP}`,
           ),
-        ).toEqual([{ bucket_id: "profiles", ...H.PRIOR }]);
-        expect(await s.privileges(H.BACKUP)).toEqual([]);
+        ).resolves.toEqual([{ bucket_id: "profiles", ...H.PRIOR }]);
+        await expect(s.privileges(H.BACKUP)).resolves.toEqual([]);
       },
     );
     check(
       "3: U inserts avatars/T/U/<uuid>.webp and covers/T/U/<uuid>.jpg, also with RETURNING id",
       async () => {
-        expect(await inserts(s, allow3(s), [])).toEqual([]);
+        await expect(inserts(s, allow3(s), [])).resolves.toEqual([]);
       },
     );
     check(
       "4: RLS refuses every off-layout or unauthenticated INSERT with 42501 and adds no row (M1-M4)",
       async () => {
-        expect(await inserts(s, [], deny4(s))).toEqual([]);
+        await expect(inserts(s, [], deny4(s))).resolves.toEqual([]);
       },
     );
     check(
       "5: super_admin without tenant uses demo only; super_admin with tenant never demo (OQ4, M17)",
       async () => {
-        expect(await inserts(s, allow5(s), deny5(s))).toEqual([]);
+        await expect(inserts(s, allow5(s), deny5(s))).resolves.toEqual([]);
       },
     );
     check(
       "5 (addendum 1): donor Z with NULL tenant: INSERT into avatars/T/Z, avatars/demo/Z and covers/demo/Z refused 42501, no row; legacy UPDATE into avatars/demo/Z refused, unchanged",
       async () => {
-        expect(await inserts(s, [], denyZ(s))).toEqual([]);
-        expect(await zUpdate(s)).toEqual([]);
+        await expect(inserts(s, [], denyZ(s))).resolves.toEqual([]);
+        await expect(zUpdate(s)).resolves.toEqual([]);
       },
     );
     check(
       "6: owner UPDATE stays in folder, non-owner 0 rows, legacy can only move in (OQ5, M5)",
       async () => {
-        expect(await updates(s)).toEqual([]);
+        await expect(updates(s)).resolves.toEqual([]);
       },
     );
     check(
       "7: anon lists 0 rows, U sees only own rows, owner-only DELETE, delete policy unchanged (M14)",
       async () => {
-        expect(await reads(s)).toEqual([]);
+        await expect(reads(s)).resolves.toEqual([]);
 
         const del = (rows: Record<string, unknown>[]) =>
           rows.find((p) => p.policyname === H.DELETE_POLICY);
@@ -486,12 +486,12 @@ function criteria(hosted: boolean) {
         await s.db
           .query(`alter policy "profiles owner folder update" on storage.objects
           with check (bucket_id = 'profiles' and owner = (select auth.uid()))`);
-        expect(await updates(s)).toContain("rename outside folder");
+        await expect(updates(s)).resolves.toContain("rename outside folder");
         await s.db.query("rollback to savepoint probe");
         await s.db.query(
           `alter policy "profiles owner select" on storage.objects using (bucket_id = 'profiles')`,
         );
-        expect(await reads(s)).toContain("U sees others' rows");
+        await expect(reads(s)).resolves.toContain("U sees others' rows");
         await s.db.query("rollback to savepoint probe");
         await s.db.query(
           `create policy "Public read profiles" on storage.objects for select using (bucket_id = 'profiles')`,
@@ -506,11 +506,11 @@ function criteria(hosted: boolean) {
         H.migrated();
         expect(s.priorApplied).toBe(true);
         run(H.ROLLBACK);
-        expect(await s.policies()).toEqual(s.pre.policies);
-        expect(await s.limits()).toEqual(H.PRIOR);
-        expect(await s.regclass(H.BACKUP)).toBeNull();
+        await expect(s.policies()).resolves.toEqual(s.pre.policies);
+        await expect(s.limits()).resolves.toEqual(H.PRIOR);
+        await expect(s.regclass(H.BACKUP)).resolves.toBeNull();
         run(H.FORWARD);
-        expect(await s.limits()).toEqual({
+        await expect(s.limits()).resolves.toEqual({
           size: String(H.LIMIT),
           types: H.TYPES,
         });
@@ -523,13 +523,13 @@ function criteria(hosted: boolean) {
           "update storage.buckets set file_size_limit=null, allowed_mime_types=null where id='profiles'",
         );
         run(H.FORWARD);
-        expect(await s.limits()).toEqual({
+        await expect(s.limits()).resolves.toEqual({
           size: String(H.LIMIT),
           types: H.TYPES,
         });
         run(H.ROLLBACK);
-        expect(await s.limits()).toEqual({ size: null, types: null });
-        expect(await s.policies()).toEqual(s.pre.policies);
+        await expect(s.limits()).resolves.toEqual({ size: null, types: null });
+        await expect(s.policies()).resolves.toEqual(s.pre.policies);
         run(H.FORWARD);
       });
       it("#2406 criterion 10: rollback without the recorded row raises and changes nothing", async () => {

@@ -614,7 +614,10 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     });
 
     sendEmailMock.mockClear();
-    expect(await underAdmin(client)).toMatchObject({ called: 0, failures: 1 });
+    await expect(underAdmin(client)).resolves.toMatchObject({
+      called: 0,
+      failures: 1,
+    });
     expect(client.rpcs).toContainEqual([
       "mail_delivery_settle_anchored",
       expect.objectContaining({
@@ -651,7 +654,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     });
 
     sendEmailMock.mockClear();
-    expect(await underAdmin(client)).toMatchObject({
+    await expect(underAdmin(client)).resolves.toMatchObject({
       called: 0,
       withheld: 1,
       failures: 0,

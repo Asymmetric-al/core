@@ -660,7 +660,7 @@ describe("conditionalWrite", () => {
 
   it("gives up after four contended attempts", async () => {
     const archon = store([1, 2, 3, 4, 5]);
-    expect(await conditionalWrite(archon, "core/x", plan)).toEqual({
+    await expect(conditionalWrite(archon, "core/x", plan)).resolves.toEqual({
       conflict: true,
     });
   });

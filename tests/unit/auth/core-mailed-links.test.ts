@@ -277,7 +277,7 @@ describe.each([
 
     for (const arrange of cases) {
       arrange();
-      expect(await answerOf(await ask(recovery))).toEqual(sent);
+      await expect(answerOf(await ask(recovery))).resolves.toEqual(sent);
       await settle();
     }
 
@@ -342,7 +342,9 @@ describe.each([
     ];
 
     for (const options of forged) {
-      expect(await answerOf(await ask(recovery, options))).toEqual(plain);
+      await expect(answerOf(await ask(recovery, options))).resolves.toEqual(
+        plain,
+      );
       await settle();
     }
 

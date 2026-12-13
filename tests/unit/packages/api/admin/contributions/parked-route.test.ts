@@ -79,7 +79,7 @@ describe("parked provider command routes", () => {
     );
 
     expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({
+    await expect(res.json()).resolves.toEqual({
       code: "SESSION_EXPIRED",
       error: "Sign in again.",
     });

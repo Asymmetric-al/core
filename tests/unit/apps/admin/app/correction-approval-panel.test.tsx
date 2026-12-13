@@ -243,7 +243,7 @@ describe("CorrectionApprovalPanel", () => {
       </QueryProvider>,
     );
 
-    expect(await view.findByText("Posted request")).toBeTruthy();
+    await expect(view.findByText("Posted request")).resolves.toBeTruthy();
     expect(view.getAllByText("Donor reported the wrong amount")).toHaveLength(
       1,
     );
@@ -537,9 +537,9 @@ describe("CorrectionApprovalPanel", () => {
     });
     fireEvent.click(v.getByRole("checkbox", { name: "Confirm this request" }));
     fireEvent.click(await v.findByRole("button", { name: "Queue refund" }));
-    expect(
-      await v.findByRole("button", { name: "Apply correction" }),
-    ).toBeTruthy();
+    await expect(
+      v.findByRole("button", { name: "Apply correction" }),
+    ).resolves.toBeTruthy();
     expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toMatchObject({
       action: "refund",
       execute: true,

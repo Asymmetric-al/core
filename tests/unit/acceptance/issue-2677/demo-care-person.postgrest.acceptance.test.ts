@@ -184,7 +184,7 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
     });
 
     it("the seed's care person holds one live staff row in the demonstration organization: member_care, not an administrator", async () => {
-      expect(await liveStaffRows(CARE.userId)).toEqual([
+      await expect(liveStaffRows(CARE.userId)).resolves.toEqual([
         {
           id: expect.any(String),
           staff_role: "member_care",
@@ -220,7 +220,7 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
         },
       ]);
       const token = await signIn(OWNER.email, SEEDED_PASSWORD);
-      expect(await opens(token, rows[0]!.id)).toEqual({
+      await expect(opens(token, rows[0]!.id)).resolves.toEqual({
         dashboard: 403,
         directory: 403,
         total: 0,
@@ -294,7 +294,7 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
       expect(atCare.dashboard).toBe(200);
       expect(atCare.directory).toBe(200);
       expect(atCare.total).toBeGreaterThan(0);
-      expect(await opens(token, development)).toEqual({
+      await expect(opens(token, development)).resolves.toEqual({
         dashboard: 403,
         directory: 403,
         total: 0,

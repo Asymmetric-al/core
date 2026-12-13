@@ -175,8 +175,8 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       );
 
       expect(grants.rows).toEqual([]);
-      expect(
-        await write(
+      await expect(
+        write(
           "amount_correction",
           { amountCents: 900 },
           0,
@@ -184,7 +184,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
           original.id,
           viewer,
         ),
-      ).toMatchObject({ ok: false, code: "42501" });
+      ).resolves.toMatchObject({ ok: false, code: "42501" });
     }));
   it("returns one successor on identical replay and refuses a changed digest or stale revision", () =>
     inTx(db, async () => {
@@ -237,16 +237,16 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       expect(
         (await write("amount_correction", { amountCents: 800 }, 0, key)).rows,
       ).toEqual(first.rows);
-      expect(
-        await write("amount_correction", { amountCents: 700 }, 0, key),
-      ).toMatchObject({ ok: false, code: "23505" });
-      expect(
-        await write("amount_correction", { amountCents: 700 }),
-      ).toMatchObject({ ok: false, code: "40001" });
-      expect(await priorFacts()).toEqual(issued);
+      await expect(
+        write("amount_correction", { amountCents: 700 }, 0, key),
+      ).resolves.toMatchObject({ ok: false, code: "23505" });
+      await expect(
+        write("amount_correction", { amountCents: 700 }),
+      ).resolves.toMatchObject({ ok: false, code: "40001" });
+      await expect(priorFacts()).resolves.toEqual(issued);
 
       if (issuedFile) {
-        expect(await file()).toEqual(issuedFile);
+        await expect(file()).resolves.toEqual(issuedFile);
       }
 
       expect(
@@ -386,15 +386,15 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
     }));
   it("keeps a reissue on the existing money and prevents a restriction from reviving a void", () =>
     inTx(db, async () => {
-      expect(
-        await attempt(db, factsCopy, [original.id, "worker_restricted", 2000]),
-      ).toMatchObject({ ok: false, code: "23514" });
-      expect(
-        await attempt(db, factsCopy, [original.id, "void", 0]),
-      ).toMatchObject({ ok: true });
-      expect(
-        await attempt(db, factsCopy, [original.id, "worker_restricted", 1000]),
-      ).toMatchObject({ ok: false, code: "23514" });
+      await expect(
+        attempt(db, factsCopy, [original.id, "worker_restricted", 2000]),
+      ).resolves.toMatchObject({ ok: false, code: "23514" });
+      await expect(
+        attempt(db, factsCopy, [original.id, "void", 0]),
+      ).resolves.toMatchObject({ ok: true });
+      await expect(
+        attempt(db, factsCopy, [original.id, "worker_restricted", 1000]),
+      ).resolves.toMatchObject({ ok: false, code: "23514" });
     }));
   it("withholds a pre-P1 worker fund snapshot without a missionary_id", () =>
     inTx(db, async () => {
@@ -499,17 +499,9 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
     }));
   it("voids an imported gift once without originating an intake or an official receipt", () =>
     inTx(db, async () => {
-      expect(
-        await write(
-          "imported_void",
-          {},
-          0,
-          randomUUID(),
-          imported.id,
-          finance,
-          " ",
-        ),
-      ).toMatchObject({ ok: false, code: "22023" });
+      await expect(
+        write("imported_void", {}, 0, randomUUID(), imported.id, finance, " "),
+      ).resolves.toMatchObject({ ok: false, code: "22023" });
       const key = randomUUID();
       const r = await write("imported_void", {}, 0, key, imported.id);
       expect(
@@ -554,14 +546,14 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       const first = { line_number: 1, amount_cents: 0 };
 
       for (const last of [{ amount_cents: 1 }, {}, { amount_cents: null }]) {
-        expect(
-          await attempt(db, insert, [
+        await expect(
+          attempt(db, insert, [
             original.id,
             "void",
             0,
             JSON.stringify([first, { line_number: 2, ...last }]),
           ]),
-        ).toMatchObject({ ok: false, code: "23514" });
+        ).resolves.toMatchObject({ ok: false, code: "23514" });
       }
 
       const lines = [first, { line_number: 2, amount_cents: 0 }];
@@ -578,15 +570,15 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
     }));
   it("allows a zero receipt total only on void facts", () =>
     inTx(db, async () => {
-      expect(
-        await attempt(db, factsCopy, [original.id, "void", 1000]),
-      ).toMatchObject({ ok: false, code: "23514" });
-      expect(
-        await attempt(db, factsCopy, [original.id, "correction", 0]),
-      ).toMatchObject({ ok: false, code: "23514" });
-      expect(
-        await attempt(db, factsCopy, [original.id, "void", 0]),
-      ).toMatchObject({ ok: true });
+      await expect(
+        attempt(db, factsCopy, [original.id, "void", 1000]),
+      ).resolves.toMatchObject({ ok: false, code: "23514" });
+      await expect(
+        attempt(db, factsCopy, [original.id, "correction", 0]),
+      ).resolves.toMatchObject({ ok: false, code: "23514" });
+      await expect(
+        attempt(db, factsCopy, [original.id, "void", 0]),
+      ).resolves.toMatchObject({ ok: true });
     }));
   it("admits only the latest non-void facts and holds an unsafe worker label", () =>
     inTx(db, async () => {
@@ -599,7 +591,9 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
           )
         ).rows;
 
-      expect(await current()).toEqual([{ facts_version: 1, admitted: true }]);
+      await expect(current()).resolves.toEqual([
+        { facts_version: 1, admitted: true },
+      ]);
 
       const moved = await write("fund_correction", {
         fundId: newFund,
@@ -607,7 +601,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       });
 
       expect(moved.ok, moved.message).toBe(true);
-      expect(await current()).toEqual([
+      await expect(current()).resolves.toEqual([
         { facts_version: 1, admitted: false },
         { facts_version: 2, admitted: true },
       ]);
@@ -620,9 +614,9 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
 
       expect(changed.rowCount).toBe(1);
       expect((await current()).at(-1)?.admitted).toBe(false);
-      expect(
-        await attempt(db, factsCopy, [original.id, "void", 0]),
-      ).toMatchObject({ ok: true });
+      await expect(
+        attempt(db, factsCopy, [original.id, "void", 0]),
+      ).resolves.toMatchObject({ ok: true });
       expect((await current()).at(-1)?.admitted).toBe(false);
     }));
   it("projects a corrected designation for a publishable worker and normalizes its whitespace", () =>
@@ -633,13 +627,9 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       });
 
       expect(transfer.ok, transfer.message).toBe(true);
-      expect(
-        await write(
-          "designation_correction",
-          { designation: "\u0085\u3000" },
-          1,
-        ),
-      ).toMatchObject({ ok: false, code: "22023" });
+      await expect(
+        write("designation_correction", { designation: "\u0085\u3000" }, 1),
+      ).resolves.toMatchObject({ ok: false, code: "22023" });
 
       const result = await write(
         "designation_correction",
@@ -733,7 +723,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
           )
         ).rows[0].current;
 
-      expect(await current()).toBe(true);
+      await expect(current()).resolves.toBe(true);
 
       const claimSnapshot = async () => {
         const log = await db.query(
@@ -759,7 +749,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         return claim.rows[0].result;
       };
 
-      expect(await claimSnapshot()).toMatchObject({
+      await expect(claimSnapshot()).resolves.toMatchObject({
         claimed: true,
         status: "submitting",
       });
@@ -771,8 +761,8 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       );
 
       expect(change.rowCount).toBe(1);
-      expect(await current()).toBe(false);
-      expect(await claimSnapshot()).toMatchObject({
+      await expect(current()).resolves.toBe(false);
+      await expect(claimSnapshot()).resolves.toMatchObject({
         claimed: false,
         withheld: true,
         status: "not_sent",
@@ -860,7 +850,9 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       const earlier = await makeCorrection("1 minute");
       const originalSnapshot = await seal(earlier);
       expect(originalSnapshot.outcome).toBe("proceed");
-      expect(await current(earlier, originalSnapshot.snapshot_id)).toBe(true);
+      await expect(
+        current(earlier, originalSnapshot.snapshot_id),
+      ).resolves.toBe(true);
 
       expect(
         (
@@ -889,8 +881,10 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
           safe: true,
         },
       ]);
-      expect(await current(earlier, originalSnapshot.snapshot_id)).toBe(false);
-      expect(await seal(earlier)).toEqual(originalSnapshot);
+      await expect(
+        current(earlier, originalSnapshot.snapshot_id),
+      ).resolves.toBe(false);
+      await expect(seal(earlier)).resolves.toEqual(originalSnapshot);
       expect(
         (
           await db.query(
@@ -904,12 +898,14 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
           )
         ).rows,
       ).toEqual([{ earlier_correction: true, retried_after_reissue: true }]);
-      expect(await current(earlier, originalSnapshot.snapshot_id)).toBe(false);
+      await expect(
+        current(earlier, originalSnapshot.snapshot_id),
+      ).resolves.toBe(false);
 
       const later = await makeCorrection("0 seconds");
       const updated = await seal(later);
       expect(updated.outcome).toBe("proceed");
-      expect(await current(later, updated.snapshot_id)).toBe(true);
+      await expect(current(later, updated.snapshot_id)).resolves.toBe(true);
 
       await db.query("savepoint before_provider_refund");
       await db.query(
@@ -918,7 +914,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         ),
         [postedId, "refund", 800],
       );
-      expect(await current(later, updated.snapshot_id)).toBe(false);
+      await expect(current(later, updated.snapshot_id)).resolves.toBe(false);
       await db.query("rollback to savepoint before_provider_refund");
 
       const financial = await write(
@@ -931,7 +927,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       );
 
       expect(financial.ok, financial.message).toBe(true);
-      expect(await current(later, updated.snapshot_id)).toBe(false);
+      await expect(current(later, updated.snapshot_id)).resolves.toBe(false);
     }));
 
   it("keeps CRM totals on the effective view when a receipt records a void", () =>
@@ -946,11 +942,11 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
           )
         ).rows;
 
-      expect(await summarize()).toEqual([{ posted_cents: "1000" }]);
-      expect(
-        await attempt(db, factsCopy, [original.id, "void", 0]),
-      ).toMatchObject({ ok: true });
-      expect(await summarize()).toEqual([{ posted_cents: "1000" }]);
+      await expect(summarize()).resolves.toEqual([{ posted_cents: "1000" }]);
+      await expect(
+        attempt(db, factsCopy, [original.id, "void", 0]),
+      ).resolves.toMatchObject({ ok: true });
+      await expect(summarize()).resolves.toEqual([{ posted_cents: "1000" }]);
     }));
   it("moves the worker's full net to the second worker and limits successor history to the selected finance tenant", () =>
     inTx(db, async () => {
@@ -975,12 +971,12 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
           )
         ).rows[0].cents;
 
-      expect(await total(workerId)).toBe(1000);
-      expect(await total(laterWorker)).toBe(0);
+      await expect(total(workerId)).resolves.toBe(1000);
+      await expect(total(laterWorker)).resolves.toBe(0);
       const next = await write("fund_correction", { fundId: laterFund }, 1);
       expect(next.ok, next.message).toBe(true);
-      expect(await total(workerId)).toBe(0);
-      expect(await total(laterWorker)).toBe(1000);
+      await expect(total(workerId)).resolves.toBe(0);
+      await expect(total(laterWorker)).resolves.toBe(1000);
 
       const read =
         "select id from public.posted_gift_successors where posted_gift_id=$1 order by revision";
@@ -990,11 +986,15 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         first.rows[0].id,
         next.rows[0].id,
       ]);
-      expect(await asCaller(db, other, read, [original.id])).toMatchObject({
+      await expect(
+        asCaller(db, other, read, [original.id]),
+      ).resolves.toMatchObject({
         ok: true,
         rows: [],
       });
-      expect(await asCaller(db, viewer, read, [original.id])).toMatchObject({
+      await expect(
+        asCaller(db, viewer, read, [original.id]),
+      ).resolves.toMatchObject({
         ok: true,
         rows: [],
       });
@@ -1013,9 +1013,9 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
           "delete from public.posted_gift_successors where id=$1",
           "truncate table public.posted_gift_successors",
         ]) {
-          expect(
-            await attempt(db, sql, sql.includes("$1") ? [r.rows[0].id] : []),
-          ).toMatchObject({ ok: false, code: "23514" });
+          await expect(
+            attempt(db, sql, sql.includes("$1") ? [r.rows[0].id] : []),
+          ).resolves.toMatchObject({ ok: false, code: "23514" });
         }
       }),
   );
@@ -1030,15 +1030,15 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       );
 
       expect(tryForeign).toMatchObject({ ok: false, code: "P0002" });
-      expect(
-        await write(
+      await expect(
+        write(
           "amount_correction",
           { amountCents: 900 },
           0,
           randomUUID(),
           randomUUID(),
         ),
-      ).toMatchObject({ ok: false, code: tryForeign.code });
+      ).resolves.toMatchObject({ ok: false, code: tryForeign.code });
       expect(
         (
           await db.query(
@@ -1047,8 +1047,8 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
           )
         ).rows,
       ).toEqual([{ n: 0 }]);
-      expect(
-        await write(
+      await expect(
+        write(
           "amount_correction",
           { amountCents: 900 },
           0,
@@ -1056,7 +1056,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
           foreign.id,
           other,
         ),
-      ).toMatchObject({ ok: true });
+      ).resolves.toMatchObject({ ok: true });
     }));
   it("refuses a stale restriction blocked behind a financial write and reissues the new amount", async () => {
     const peer = new pg.Client({ connectionString: ADMIN_URL });
@@ -1084,7 +1084,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         1000,
       ]);
 
-      expect(await blockedBy(db, waitingPid)).toBe(true);
+      await expect(blockedBy(db, waitingPid)).resolves.toBe(true);
       await db.query("commit");
       const stale = await waiting;
       expect(stale).toMatchObject({ ok: false, code: "40001" });
@@ -1154,9 +1154,12 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         "Concurrent correction",
       ]);
 
-      expect(await blockedBy(db, waiter)).toBe(true);
+      await expect(blockedBy(db, waiter)).resolves.toBe(true);
       await db.query("commit");
-      expect(await pending).toMatchObject({ ok: false, code: "40001" });
+      await expect(pending).resolves.toMatchObject({
+        ok: false,
+        code: "40001",
+      });
 
       const valid = await asCaller(peer, finance, call, [
         original.id,

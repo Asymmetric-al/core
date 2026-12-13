@@ -94,7 +94,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(r.request_digest).toMatch(/^[0-9a-f]{64}$/);
       expect(answer.sendLogId).toBe(r.id);
       expect(p.calls[0]!.options.idempotencyKey).toBe(r.idempotency_key);
-      expect(await giftReceipt(db, s.gift)).toMatchObject({
+      await expect(giftReceipt(db, s.gift)).resolves.toMatchObject({
         receipt_status: "failed",
         receipt_send_log_id: r.id,
       });
@@ -107,7 +107,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(answer.status).toBe("in_progress");
       const r = (await recordsOf(db, s.tenant))[0]!;
       expect(r.status).toBe("submitting");
-      expect(await giftReceipt(db, s.gift)).toMatchObject({
+      await expect(giftReceipt(db, s.gift)).resolves.toMatchObject({
         receipt_status: "pending",
         receipt_send_log_id: null,
       });
@@ -193,7 +193,7 @@ describe.skipIf(!ADMIN_URL)(
         reason: "do_not_contact",
         flags: { do_not_contact: true, do_not_email: false },
       });
-      expect(await giftReceipt(db, blocked.gift)).toMatchObject({
+      await expect(giftReceipt(db, blocked.gift)).resolves.toMatchObject({
         receipt_status: "suppressed",
         last_error_code: "do_not_contact",
       });
@@ -300,7 +300,7 @@ describe.skipIf(!ADMIN_URL)(
           })
         ).error,
       ).toMatchObject({ code: "42501", message: "mail_anchor_not_found" });
-      expect(await recordsOf(db, b.tenant)).toHaveLength(0);
+      await expect(recordsOf(db, b.tenant)).resolves.toHaveLength(0);
       await send(a, mailDeps(replay.url, provider([refused(422)]).send));
       const record = (await recordsOf(db, a.tenant))[0]!;
       expect(
@@ -351,7 +351,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(p.calls[1]!.options.idempotencyKey).toBe(resent.idempotency_key);
       expect(resent.idempotency_key).not.toBe(failed.idempotency_key);
       expect(again.sendLogId).toBe(resent.id);
-      expect(await giftReceipt(db, s.gift)).toMatchObject({
+      await expect(giftReceipt(db, s.gift)).resolves.toMatchObject({
         receipt_status: "sent",
         receipt_send_log_id: resent.id,
       });

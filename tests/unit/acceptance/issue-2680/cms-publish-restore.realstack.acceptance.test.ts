@@ -888,8 +888,8 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
           }),
         );
 
-        expect(await readHeadState(pageOrderA.id)).toBe("live");
-        expect(await countPageRows(pageOrderA.id)).toBe(1);
+        await expect(readHeadState(pageOrderA.id)).resolves.toBe("live");
+        await expect(countPageRows(pageOrderA.id)).resolves.toBe(1);
         expect(bulkResA.ok).toBe(false);
         expect(bulkResA.status).toBe(409);
       } finally {
@@ -994,8 +994,8 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         });
 
         expect(fulfilRes.error, JSON.stringify(fulfilRes.error)).toBeNull();
-        expect(await readHeadState(pageOrderB.id)).toBe("live");
-        expect(await countPageRows(pageOrderB.id)).toBe(1);
+        await expect(readHeadState(pageOrderB.id)).resolves.toBe("live");
+        await expect(countPageRows(pageOrderB.id)).resolves.toBe(1);
       } finally {
         SESSION_HOOKS.delete(tokenB);
         SESSION_SPECS.delete(tokenB);
@@ -1018,7 +1018,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
       });
 
       expect(wOrderA.error).toBeNull();
-      expect(await readHeadState(pageOrderA.id)).toBe("withdrawn");
+      await expect(readHeadState(pageOrderA.id)).resolves.toBe("withdrawn");
 
       const tokenW = `n6-w-${randomUUID().slice(0, 8)}`;
       SESSION_SPECS.set(tokenW, SESSION_SPECS.get("pub-a")!);
@@ -1054,8 +1054,8 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
 
         expect(bulkResW.ok).toBe(false);
         expect(bulkResW.status).toBe(409);
-        expect(await readHeadState(pageOrderA.id)).toBe("live");
-        expect(await countPageRows(pageOrderA.id)).toBe(1);
+        await expect(readHeadState(pageOrderA.id)).resolves.toBe("live");
+        await expect(countPageRows(pageOrderA.id)).resolves.toBe(1);
       } finally {
         SESSION_HOOKS.delete(tokenW);
         SESSION_SPECS.delete(tokenW);
@@ -1078,7 +1078,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
       });
 
       expect(wOrderB.error, JSON.stringify(wOrderB.error)).toBeNull();
-      expect(await readHeadState(pageOrderB.id)).toBe("withdrawn");
+      await expect(readHeadState(pageOrderB.id)).resolves.toBe("withdrawn");
 
       const tokenWB = `n6-wb-${randomUUID().slice(0, 8)}`;
       SESSION_SPECS.set(tokenWB, SESSION_SPECS.get("pub-a")!);
@@ -1155,8 +1155,8 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         });
 
         expect(republished.error, JSON.stringify(republished.error)).toBeNull();
-        expect(await readHeadState(pageOrderB.id)).toBe("live");
-        expect(await countPageRows(pageOrderB.id)).toBe(1);
+        await expect(readHeadState(pageOrderB.id)).resolves.toBe("live");
+        await expect(countPageRows(pageOrderB.id)).resolves.toBe(1);
       } finally {
         SESSION_HOOKS.delete(tokenWB);
         SESSION_SPECS.delete(tokenWB);

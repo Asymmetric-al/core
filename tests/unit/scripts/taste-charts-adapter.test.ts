@@ -61,7 +61,7 @@ describe("reviewed Taste chart refresh repair", () => {
     expect(repaired.match(/\.innerHTML\s*=/gu)).toHaveLength(5);
     expect(repaired.match(/\.innerHTML\s*=\s*"";/gu)).toHaveLength(5);
     await applyTasteChartCompatibility(root);
-    expect(await readFile(file, "utf-8")).toBe(repaired);
+    await expect(readFile(file, "utf-8")).resolves.toBe(repaired);
   });
 
   it("uses trusted repository formatting without executing source-local config or lifecycle code", async () => {
@@ -83,7 +83,7 @@ describe("reviewed Taste chart refresh repair", () => {
     );
     await applyTasteChartCompatibility(root);
     await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
-    expect(await readFile(file, "utf-8")).toBe(
+    await expect(readFile(file, "utf-8")).resolves.toBe(
       await readFile(canonicalPath, "utf-8"),
     );
   });
@@ -106,7 +106,7 @@ describe("reviewed Taste chart refresh repair", () => {
       await expect(applyTasteChartCompatibility(root)).rejects.toThrow(
         /drifted or mixes upstream\/Core/u,
       );
-      expect(await readFile(file, "utf-8")).toBe(changed);
+      await expect(readFile(file, "utf-8")).resolves.toBe(changed);
     },
   );
 
@@ -123,9 +123,9 @@ describe("reviewed Taste chart refresh repair", () => {
       await expect(applyTasteChartCompatibility(root)).rejects.toThrow(
         /regular files\/directories/u,
       );
-      expect(await readFile(path.join(outside, "charts.js"), "utf-8")).toBe(
-        original,
-      );
+      await expect(
+        readFile(path.join(outside, "charts.js"), "utf-8"),
+      ).resolves.toBe(original);
     },
   );
 });

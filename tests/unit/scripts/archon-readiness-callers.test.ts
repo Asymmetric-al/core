@@ -339,7 +339,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
       }
 
       await runScript("feedback-facts");
-      expect(await runScript("readiness")).toMatchObject({
+      await expect(runScript("readiness")).resolves.toMatchObject({
         verdict: "BLOCKED",
       });
       expect(state.document.value.pr.mergeRequest).toMatchObject({
@@ -348,7 +348,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
       });
       mergedPull();
       await runScript("feedback-facts");
-      expect(await runScript("readiness")).toMatchObject({
+      await expect(runScript("readiness")).resolves.toMatchObject({
         verdict: "MERGED",
         merged_by: "external",
       });
@@ -365,7 +365,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
       return { merged: true, sha: MERGE };
     });
     await runScript("feedback-facts");
-    expect(await runScript("readiness")).toMatchObject({
+    await expect(runScript("readiness")).resolves.toMatchObject({
       verdict: "MERGED",
       merged_by: "factory",
     });
@@ -385,18 +385,18 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
         Object.assign(new Error("Merge response lost"), { outcome }),
       );
       await runScript("feedback-facts");
-      expect(await runScript("readiness")).toMatchObject({
+      await expect(runScript("readiness")).resolves.toMatchObject({
         verdict: "BLOCKED",
       });
       expect(state.document.value.pr.mergeRequest.status).toBe("unknown");
       await runScript("feedback-facts");
-      expect(await runScript("readiness")).toMatchObject({
+      await expect(runScript("readiness")).resolves.toMatchObject({
         verdict: "BLOCKED",
       });
       expect(state.github.merge).toHaveBeenCalledOnce();
       mergedPull();
       await runScript("feedback-facts");
-      expect(await runScript("readiness")).toMatchObject({
+      await expect(runScript("readiness")).resolves.toMatchObject({
         verdict: "MERGED",
         merged_by: "external",
       });
@@ -423,7 +423,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
       mergeCommit: MERGE,
     });
     await runScript("feedback-facts");
-    expect(await runScript("readiness")).toMatchObject({
+    await expect(runScript("readiness")).resolves.toMatchObject({
       verdict: "MERGED",
       merged_by: "factory",
     });
@@ -440,7 +440,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
         ...(status === "confirmed" ? { mergeCommit: MERGE } : {}),
       };
       await runScript("feedback-facts");
-      expect(await runScript("readiness")).toMatchObject({
+      await expect(runScript("readiness")).resolves.toMatchObject({
         verdict: "BLOCKED",
       });
       expect(entries.readiness.blocked.code).toBe("merge-unconfirmed");
@@ -462,7 +462,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
       });
     });
     await runScript("feedback-facts");
-    expect(await runScript("readiness")).toMatchObject({
+    await expect(runScript("readiness")).resolves.toMatchObject({
       verdict: "MERGED",
       merged_by: "external",
     });
@@ -480,7 +480,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
         return response;
       });
       await runScript("feedback-facts");
-      expect(await runScript("readiness")).toMatchObject({
+      await expect(runScript("readiness")).resolves.toMatchObject({
         verdict: "MERGED",
         merged_by: "external",
       });
@@ -496,7 +496,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
       return { merged: true, sha: MERGE };
     });
     await runScript("feedback-facts");
-    expect(await runScript("readiness")).toMatchObject({
+    await expect(runScript("readiness")).resolves.toMatchObject({
       verdict: "MERGED",
       merged_by: "factory",
     });
@@ -545,7 +545,9 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
     authorizeMerge();
     requireMergeQueue();
     await runScript("feedback-facts");
-    expect(await runScript("readiness")).toMatchObject({ verdict: "WAIT" });
+    await expect(runScript("readiness")).resolves.toMatchObject({
+      verdict: "WAIT",
+    });
     // Next round: GitHub has not merged it (still queued, or the queue
     // removed it; the pull request looks the same either way).
     await runScript("feedback-facts");
@@ -583,7 +585,9 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
     };
 
     await runScript("feedback-facts");
-    expect(await runScript("readiness")).toMatchObject({ verdict: "BLOCKED" });
+    await expect(runScript("readiness")).resolves.toMatchObject({
+      verdict: "BLOCKED",
+    });
     expect(entries.readiness.blocked.code).toBe("merge-unconfirmed");
     expectQueueRecovery();
     expect(state.document.value.pr.mergeRequest).toMatchObject({
@@ -592,7 +596,9 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
     });
     // A later round on the same open, unmerged pull request stays blocked.
     await runScript("feedback-facts");
-    expect(await runScript("readiness")).toMatchObject({ verdict: "BLOCKED" });
+    await expect(runScript("readiness")).resolves.toMatchObject({
+      verdict: "BLOCKED",
+    });
     expect(entries.readiness.blocked.code).toBe("merge-unconfirmed");
     expectQueueRecovery();
     expect(state.github.merge).toHaveBeenCalledOnce();
@@ -604,13 +610,15 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
     authorizeMerge();
     requireMergeQueue();
     await runScript("feedback-facts");
-    expect(await runScript("readiness")).toMatchObject({ verdict: "WAIT" });
+    await expect(runScript("readiness")).resolves.toMatchObject({
+      verdict: "WAIT",
+    });
     mergedPull();
     pr.merged_by = { login: "github-merge-queue[bot]" };
     await runScript("feedback-facts");
     // Factory attribution needs a confirmed receipt for the exact merge
     // commit (F3); GitHub's queue made this one, so it is external.
-    expect(await runScript("readiness")).toStrictEqual({
+    await expect(runScript("readiness")).resolves.toStrictEqual({
       verdict: "MERGED",
       reason: expect.stringContaining(`Merged as ${MERGE} on develop`),
       merged_by: "external",
@@ -633,7 +641,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
       return { merged: true, sha: MERGE };
     });
     await runScript("feedback-facts");
-    expect(await runScript("readiness")).toMatchObject({
+    await expect(runScript("readiness")).resolves.toMatchObject({
       verdict: "MERGED",
       merged_by: "external",
     });
@@ -694,7 +702,9 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
         },
       ],
     };
-    expect(await runScript("readiness")).toMatchObject({ verdict: "REPAIR" });
+    await expect(runScript("readiness")).resolves.toMatchObject({
+      verdict: "REPAIR",
+    });
     expect(entries.readiness.repair.implementation[0]).toContain(current);
     expect(entries.readiness.repair.implementation[0]).not.toContain(
       "Obsolete allegation",
@@ -715,14 +725,16 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
     documents.get("core/issues/7/feedback").value.dispositions = {
       PRRT_1: { action: "rebut", head: HEAD, lastComment: "C50" },
     };
-    expect(await runScript("feedback-facts")).toMatchObject({
+    await expect(runScript("feedback-facts")).resolves.toMatchObject({
       dispose: "no",
       samson_assignment: "",
     });
     expect(entries["feedback-facts"]).toMatchObject({
       blocked: { code: "feedback-content-unavailable" },
     });
-    expect(await runScript("readiness")).toMatchObject({ verdict: "BLOCKED" });
+    await expect(runScript("readiness")).resolves.toMatchObject({
+      verdict: "BLOCKED",
+    });
     expect(state.github.resolveThread).not.toHaveBeenCalled();
     expect(state.github.merge).not.toHaveBeenCalled();
   });
@@ -750,7 +762,9 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
         },
       ],
     };
-    expect(await runScript("readiness")).toMatchObject({ verdict: "WAIT" });
+    await expect(runScript("readiness")).resolves.toMatchObject({
+      verdict: "WAIT",
+    });
     expect(
       documents.get("core/issues/7/feedback").value.dispositions.PRRT_1
         .lastComment,
@@ -818,7 +832,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
         task_status: "DONE",
         items: [{ id: "PRRT_1", action: "rebut", reason: "Unread", reply: "" }],
       };
-      expect(await runScript("readiness")).toMatchObject({
+      await expect(runScript("readiness")).resolves.toMatchObject({
         verdict: "BLOCKED",
       });
       expect(state.github.resolveThread).not.toHaveBeenCalled();
@@ -890,7 +904,9 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
   );
 
   it("completes feedback -> oracle -> same-head review -> resolution -> PR_READY (F1)", async () => {
-    expect(await runScript("feedback-facts")).toMatchObject({ dispose: "yes" });
+    await expect(runScript("feedback-facts")).resolves.toMatchObject({
+      dispose: "yes",
+    });
     expect(entries["feedback-facts"].acceptanceRevision).toBe(BEFORE);
     state.dispose = {
       task_status: "DONE",
@@ -902,7 +918,9 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
         },
       ],
     };
-    expect(await runScript("readiness")).toMatchObject({ verdict: "REPAIR" });
+    await expect(runScript("readiness")).resolves.toMatchObject({
+      verdict: "REPAIR",
+    });
 
     const disposition = documents.get("core/issues/7/feedback").value
       .dispositions.PRRT_1;
@@ -941,8 +959,12 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
     };
     expect(publicationGate({ value, candidate: HEAD })).toEqual([]);
     state.dispose = null;
-    expect(await runScript("feedback-facts")).toMatchObject({ dispose: "no" });
-    expect(await runScript("readiness")).toMatchObject({ verdict: "WAIT" });
+    await expect(runScript("feedback-facts")).resolves.toMatchObject({
+      dispose: "no",
+    });
+    await expect(runScript("readiness")).resolves.toMatchObject({
+      verdict: "WAIT",
+    });
     expect(state.github.resolveThread).toHaveBeenCalledWith("PRRT_1");
     expect(
       documents.get("core/issues/7/feedback").value.dispositions.PRRT_1,
@@ -951,8 +973,12 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
       fixedIn: HEAD,
       status: "fixed",
     });
-    expect(await runScript("feedback-facts")).toMatchObject({ dispose: "no" });
-    expect(await runScript("readiness")).toMatchObject({ verdict: "PR_READY" });
+    await expect(runScript("feedback-facts")).resolves.toMatchObject({
+      dispose: "no",
+    });
+    await expect(runScript("readiness")).resolves.toMatchObject({
+      verdict: "PR_READY",
+    });
     expect(state.document.value.head).toBe(HEAD);
     expect(state.github.merge).not.toHaveBeenCalled();
     expect(state.round.git.ok).not.toHaveBeenCalled();

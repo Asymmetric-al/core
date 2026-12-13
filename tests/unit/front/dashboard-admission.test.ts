@@ -774,7 +774,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
     );
 
     expect(foreignOrigin.status).toBe(403);
-    expect(await foreignOrigin.json()).toEqual({
+    await expect(foreignOrigin.json()).resolves.toEqual({
       error: "Mutation origin not accepted.",
     });
 
@@ -792,7 +792,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
     );
 
     expect(studioForeign.status).toBe(403);
-    expect(await studioForeign.json()).toEqual({
+    await expect(studioForeign.json()).resolves.toEqual({
       errors: [
         {
           message:

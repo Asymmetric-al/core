@@ -60,7 +60,7 @@ it("preserves the directory array contract and exposes total and cap headers", a
   );
 
   expect(response.status).toBe(200);
-  expect(await response.json()).toEqual([{ id: "member" }]);
+  await expect(response.json()).resolves.toEqual([{ id: "member" }]);
   expect(response.headers.get("X-Total-Count")).toBe("290");
   expect(response.headers.get("X-Directory-Limit")).toBe("250");
 });

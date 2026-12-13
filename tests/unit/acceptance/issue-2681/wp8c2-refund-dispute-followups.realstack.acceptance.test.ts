@@ -262,9 +262,9 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       );
 
       expect(relink.ok, relink.message).toBe(true);
-      expect(await portal(f.A.tenant, f.donor, login)).toEqual([]);
-      expect(await portal(f.A.tenant, next, login)).toEqual([]);
-      expect(await portal(f.A.tenant, next, nextLogin)).toMatchObject([
+      await expect(portal(f.A.tenant, f.donor, login)).resolves.toEqual([]);
+      await expect(portal(f.A.tenant, next, login)).resolves.toEqual([]);
+      await expect(portal(f.A.tenant, next, nextLogin)).resolves.toMatchObject([
         { donation: { id: f.id, lines: [{ amount: 10000 }] } },
       ]);
       expect(
@@ -276,7 +276,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
           )
         ).length,
       ).toBe(1);
-      expect(await portal(f.A.tenant, next, nextLogin)).toEqual([]);
+      await expect(portal(f.A.tenant, next, nextLogin)).resolves.toEqual([]);
     }));
   it("includes a donorless counted intake only for its own actor and organization", () =>
     inTx(db, async () => {
@@ -297,12 +297,14 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
           (r: { donation: { id: string } | null }) => r.donation?.id,
         );
 
-      expect(await ids(f.A.tenant, f.donor, login)).toContain(open.donationId);
-      expect(await ids(f.A.tenant, other, otherLogin)).not.toContain(
+      await expect(ids(f.A.tenant, f.donor, login)).resolves.toContain(
+        open.donationId,
+      );
+      await expect(ids(f.A.tenant, other, otherLogin)).resolves.not.toContain(
         open.donationId,
       );
       const { B } = await seedTwoTenants(db);
-      expect(await ids(B.tenant, f.donor, login)).toEqual([]);
+      await expect(ids(B.tenant, f.donor, login)).resolves.toEqual([]);
     }));
   it("shows a gift moved on donations or attributed on staged_gifts to the target donor and hides it from the original actor", () =>
     inTx(db, async () => {
@@ -371,7 +373,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
           (r: { donation: { id: string } | null }) => r.donation?.id,
         );
 
-      expect(await idsOf(alice, aliceLogin)).toEqual(
+      await expect(idsOf(alice, aliceLogin)).resolves.toEqual(
         expect.arrayContaining([
           attributed.donationId,
           relinked.donationId,
@@ -439,12 +441,12 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         designation: { name: "Missionary support" },
         missionary: { name: "Missionary support" },
       });
-      expect(
-        await machine(
+      await expect(
+        machine(
           "select jsonb_build_array(public.donor_fund_label(f),public.donor_worker_label(m)) r from public.funds f join public.missionaries m on (m.tenant_id,m.id)=(f.tenant_id,f.missionary_id) where f.tenant_id=$1 and f.id=$2",
           [f.A.tenant, f.workerFund],
         ),
-      ).toEqual(["Missionary support", "Missionary support"]);
+      ).resolves.toEqual(["Missionary support", "Missionary support"]);
     }));
   it("reads the posted net and refunded cents from the same gift version", () =>
     inTx(db, async () => {
@@ -594,9 +596,9 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
           ],
         },
       ]);
-      expect(
-        await portal(f.A.tenant, f.donor, login, next[0].gift_key, 1),
-      ).toEqual([]);
+      await expect(
+        portal(f.A.tenant, f.donor, login, next[0].gift_key, 1),
+      ).resolves.toEqual([]);
     }));
   it.each([false, true])(
     "masks staged, posted and legacy worker-fund names with do_not_publish=%s",
@@ -684,12 +686,12 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
 
         expect(post.ok, post.message).toBe(true);
         await check();
-        expect(
-          await machine(
+        await expect(
+          machine(
             "select jsonb_build_array(public.donor_fund_label(f),public.donor_worker_label(m)) r from public.funds f join public.missionaries m on (m.tenant_id,m.id)=(f.tenant_id,f.missionary_id) where f.tenant_id=$1 and f.id=$2",
             [f.A.tenant, f.workerFund],
           ),
-        ).toEqual([expected, expected]);
+        ).resolves.toEqual([expected, expected]);
 
         const publish = async (level: string, dnp: boolean) => {
           expect(
@@ -866,24 +868,24 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         "select to_jsonb(a) r from public.claim_contribution_refund_attempt_locked($1,$2,3500,$3) a",
         [f.A.tenant, f.id, key],
       );
-      expect(await available(f)).toBe(6500);
+      await expect(available(f)).resolves.toBe(6500);
       expect((await dispute(f, id, "needs_response", 7000)).outcome).toBe(
         "needs_review",
       );
       expect((await dispute(f, id, "under_review", 7000)).outcome).toBe(
         "needs_review",
       );
-      expect(await available(f)).toBe(0);
-      expect(await available(other)).toBe(10000);
-      expect(
-        await machine(
+      await expect(available(f)).resolves.toBe(0);
+      await expect(available(other)).resolves.toBe(10000);
+      await expect(
+        machine(
           "select to_jsonb(v) r from public.contribution_refund_attempts a cross join lateral public.finalize_contribution_refund_attempt_locked(a.tenant_id,a.idempotency_key,a.updated_at,$2::jsonb,null) v where a.idempotency_key=$1",
           [key, { status: "failed" }],
         ),
-      ).toMatchObject({ applied: true });
-      expect(await available(f)).toBe(3000);
+      ).resolves.toMatchObject({ applied: true });
+      await expect(available(f)).resolves.toBe(3000);
       expect((await dispute(f, id, "prevented", 7000)).outcome).toBe("applied");
-      expect(await available(f)).toBe(10000);
+      await expect(available(f)).resolves.toBe(10000);
     }));
   it("reserves a reviewed loss until a matching win, even after a warning closure", () =>
     inTx(db, async () => {
@@ -915,13 +917,13 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
           )
         ).rows[0].processing_status;
 
-      expect(
-        await machine(
+      await expect(
+        machine(
           "select to_jsonb(v) r from public.contribution_refund_attempts a cross join lateral public.finalize_contribution_refund_attempt_locked(a.tenant_id,a.idempotency_key,a.updated_at,$2::jsonb,null) v where a.idempotency_key=$1",
           [key, { status: "failed" }],
         ),
-      ).toMatchObject({ applied: true });
-      expect(await available(f)).toBe(3000);
+      ).resolves.toMatchObject({ applied: true });
+      await expect(available(f)).resolves.toBe(3000);
       await role(db, "service_role");
 
       const excess = await attempt(
@@ -935,11 +937,11 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       expect((await event("warning_closed", 1700000010)).outcome).toBe(
         "applied",
       );
-      expect(await state()).toBe("deferred");
-      expect(await available(f)).toBe(3000);
+      await expect(state()).resolves.toBe("deferred");
+      await expect(available(f)).resolves.toBe(3000);
       expect((await event("won", 1700000020)).outcome).toBe("applied");
-      expect(await state()).toBe("processed");
-      expect(await available(f)).toBe(10000);
+      await expect(state()).resolves.toBe("processed");
+      await expect(available(f)).resolves.toBe(10000);
     }));
   it("reserves only the excess of conflicting loss evidence over an already booked loss", () =>
     inTx(db, async () => {
@@ -948,7 +950,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
 
       expect((await dispute(f, id, "lost", 5000)).outcome).toBe("applied");
       expect((await dispute(f, id, "lost", 7000)).outcome).toBe("needs_review");
-      expect(await available(f)).toBe(3000);
+      await expect(available(f)).resolves.toBe(3000);
     }));
   it("restores only the refund worker grants when resuming after a pause", () =>
     inTx(db, async () => {
@@ -1022,7 +1024,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       const before = await definitions(),
         privileges = await acl();
 
-      expect(await due()).toEqual(["dispute_event", "refund_event"]);
+      await expect(due()).resolves.toEqual(["dispute_event", "refund_event"]);
       await apply(pause);
       expect((await acl()).map((row) => row.enabled)).toEqual([
         false,
@@ -1030,15 +1032,15 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         false,
         false,
       ]);
-      expect(await due()).toEqual(["dispute_event"]);
+      await expect(due()).resolves.toEqual(["dispute_event"]);
       expect(pause).toContain("scripts/sql/resume-refund-reduction.sql");
       await apply(
         readFileSync("scripts/sql/resume-refund-reduction.sql", "utf-8"),
       );
-      expect(await acl()).toEqual(privileges);
-      expect(await definitions()).toEqual(before);
-      expect(await due()).toEqual(["dispute_event", "refund_event"]);
-      expect(await available(f)).toBe(7500);
+      await expect(acl()).resolves.toEqual(privileges);
+      await expect(definitions()).resolves.toEqual(before);
+      await expect(due()).resolves.toEqual(["dispute_event", "refund_event"]);
+      await expect(available(f)).resolves.toBe(7500);
     }));
   it.each(["matching", "different ID", "different amount"] as const)(
     "credits only a proven staff refund against an open dispute: %s",
@@ -1064,12 +1066,12 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
             )
           ).rowCount,
         ).toBe(1);
-        expect(
-          await machine(
+        await expect(
+          machine(
             "select to_jsonb(v) r from public.contribution_refund_attempts a cross join lateral public.finalize_contribution_refund_attempt_locked(a.tenant_id,a.idempotency_key,a.updated_at,$2::jsonb,$3) v where a.idempotency_key=$1",
             [key, { status: "succeeded", referenceId: ref }, ref],
           ),
-        ).toMatchObject({ applied: true });
+        ).resolves.toMatchObject({ applied: true });
 
         const incoming = () =>
           deliver(f, "refund.updated", {
@@ -1084,7 +1086,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
 
         if (mode !== "matching") {
           expect((await incoming()).outcome).toBe("needs_review");
-          expect(await available(f)).toBe(0);
+          await expect(available(f)).resolves.toBe(0);
 
           return;
         }
@@ -1099,7 +1101,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
             )
           ).rows,
         ).toEqual([{ state: "confirmed", amount: 7500 }]);
-        expect(await available(f)).toBe(0);
+        await expect(available(f)).resolves.toBe(0);
         expect((await dispute(f, dp, "prevented", 2500)).outcome).toBe(
           "applied",
         );
@@ -1168,14 +1170,26 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
           ).rows[0];
 
         if (mode !== "eligible") {
-          expect(await booked()).toEqual({ gifts: 0, entries: 0, delta: 0 });
+          await expect(booked()).resolves.toEqual({
+            gifts: 0,
+            entries: 0,
+            delta: 0,
+          });
 
           return;
         }
 
-        expect(await booked()).toEqual({ gifts: 1, entries: 2, delta: -total });
+        await expect(booked()).resolves.toEqual({
+          gifts: 1,
+          entries: 2,
+          delta: -total,
+        });
         await machine("select public.auto_post_staged_gift($1) r", [f.stage]);
-        expect(await booked()).toEqual({ gifts: 1, entries: 2, delta: -total });
+        await expect(booked()).resolves.toEqual({
+          gifts: 1,
+          entries: 2,
+          delta: -total,
+        });
       }),
   );
   it.each([false, true])(
@@ -1384,7 +1398,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
             )
           ).rows,
         ).toEqual([{ n: 0 }]);
-        expect(await readCash()).toEqual(cashBefore);
+        await expect(readCash()).resolves.toEqual(cashBefore);
       }),
   );
 });

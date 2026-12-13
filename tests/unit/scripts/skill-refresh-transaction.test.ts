@@ -374,15 +374,15 @@ describe("skill refresh transaction", () => {
       expect(result.output).toContain(
         "Reviewed support file must remain executable",
       );
-      expect(await readFile(path.join(canonical, "SKILL.md"), "utf-8")).toBe(
-        "# Existing reviewed tree\n",
-      );
+      await expect(
+        readFile(path.join(canonical, "SKILL.md"), "utf-8"),
+      ).resolves.toBe("# Existing reviewed tree\n");
       expect(
         (await stat(path.join(canonical, "scripts/impeccable"))).mode & 0o777,
       ).toBe(0o755);
-      expect(await readFile(path.join(root, "skills-lock.json"))).toEqual(
-        lockBefore,
-      );
+      await expect(
+        readFile(path.join(root, "skills-lock.json")),
+      ).resolves.toEqual(lockBefore);
     },
   );
   it.skipIf(process.platform === "win32").each(["mode-exdev", "partial-lock"])(
@@ -463,9 +463,9 @@ ${copy}`,
 
       if (fault === "partial-lock") {
         expect(result.output).toContain("REACHED_PARTIAL_LOCK_WRITE");
-        expect(
-          await readFile(path.join(canonical, "launcher.sh"), "utf-8"),
-        ).toBe("#!/bin/sh\n# Original executable\n");
+        await expect(
+          readFile(path.join(canonical, "launcher.sh"), "utf-8"),
+        ).resolves.toBe("#!/bin/sh\n# Original executable\n");
       } else {
         expect(
           (await stat(path.join(canonical, "ordinary.sh"))).mode & 0o777,
@@ -550,7 +550,7 @@ ${copy}`,
     expect(
       fixtureGit(parent, ["rev-parse", "HEAD"], cleanEnvironment).stdout,
     ).toBe(beforeHead);
-    expect(await readFile(path.join(parent, ".git/index"))).toEqual(
+    await expect(readFile(path.join(parent, ".git/index"))).resolves.toEqual(
       beforeIndex,
     );
     expect(
@@ -597,9 +597,9 @@ ${copy}`,
       const result = run(root, "", "cursor/plugins");
       expect(result.status).not.toBe(0);
       expect(result.output).toMatch(/Oxfmt failed/u);
-      expect(await Promise.all(outputs.map((file) => readFile(file)))).toEqual(
-        before,
-      );
+      await expect(
+        Promise.all(outputs.map((file) => readFile(file))),
+      ).resolves.toEqual(before);
     },
   );
   it("formats staged source with trusted options without executing vendor configuration, plugins or lifecycle hooks", async () => {
@@ -650,10 +650,12 @@ ${copy}`,
     const result = run(root, "", "cursor/plugins");
     expect(result.status, result.output).toBe(0);
     const canonical = path.join(root, "docs/ai/skills/weekly-review");
-    expect(
-      await readFile(path.join(canonical, "nested/probe.js"), "utf-8"),
-    ).toBe("const value = { a: 1 };\n");
-    expect(await readFile(path.join(canonical, "opaque.bin"))).toEqual(binary);
+    await expect(
+      readFile(path.join(canonical, "nested/probe.js"), "utf-8"),
+    ).resolves.toBe("const value = { a: 1 };\n");
+    await expect(readFile(path.join(canonical, "opaque.bin"))).resolves.toEqual(
+      binary,
+    );
     await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
   });
   it("restores the original skill after source removal fails during an EXDEV backup", async () => {
@@ -864,31 +866,31 @@ ${copy}`,
         );
 
         expect(backups, name).toHaveLength(1);
-        expect(await readFile(path.join(folder, backups[0]!), "utf-8")).toBe(
-          `old ${name}\n`,
-        );
+        await expect(
+          readFile(path.join(folder, backups[0]!), "utf-8"),
+        ).resolves.toBe(`old ${name}\n`);
       }
 
       // The failed rollback leaves this new companion live; its old bytes must
       // remain in the backup above rather than being falsely reported restored.
-      expect(await readFile(path.join(folder, "ci-watcher.md"), "utf-8")).toBe(
-        "new ci-watcher.md\n",
-      );
-      expect(
-        await readFile(
+      await expect(
+        readFile(path.join(folder, "ci-watcher.md"), "utf-8"),
+      ).resolves.toBe("new ci-watcher.md\n");
+      await expect(
+        readFile(
           path.join(folder, "thermo-nuclear-code-quality-review.md"),
           "utf-8",
         ),
-      ).toBe("old thermo-nuclear-code-quality-review.md\n");
-      expect(
-        await readFile(
+      ).resolves.toBe("old thermo-nuclear-code-quality-review.md\n");
+      await expect(
+        readFile(
           path.join(root, "docs/ai/skills/weekly-review/SKILL.md"),
           "utf-8",
         ),
-      ).toBe("# Old weekly review\n");
-      expect(await readFile(path.join(root, "skills-lock.json"), "utf-8")).toBe(
-        originalLock,
-      );
+      ).resolves.toBe("# Old weekly review\n");
+      await expect(
+        readFile(path.join(root, "skills-lock.json"), "utf-8"),
+      ).resolves.toBe(originalLock);
     },
   );
 
@@ -999,6 +1001,8 @@ async function readFile(target, ...options) {
   );
   expect(result.output).not.toContain("REACHED_UNEXPECTED_CANONICAL_READ");
   expect((await lstat(target)).isSymbolicLink()).toBe(true);
-  expect(await readlink(target)).toBe(linked);
-  expect(await readFile(path.join(linked, "SKILL.md"), "utf-8")).toBe(original);
+  await expect(readlink(target)).resolves.toBe(linked);
+  await expect(readFile(path.join(linked, "SKILL.md"), "utf-8")).resolves.toBe(
+    original,
+  );
 });

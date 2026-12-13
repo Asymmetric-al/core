@@ -131,10 +131,13 @@ describe("legacy Unlayer adapter", () => {
     );
     await waitFor(() => expect(onReady).toHaveBeenCalled());
 
-    expect(await ref.current?.exportDesign()).toEqual(state.design);
-    expect(
-      await ref.current?.exportHtml({ minify: false, cleanup: true }),
-    ).toEqual({ design: state.design, html: "<p>Legacy template</p>" });
+    await expect(ref.current?.exportDesign()).resolves.toEqual(state.design);
+    await expect(
+      ref.current?.exportHtml({ minify: false, cleanup: true }),
+    ).resolves.toEqual({
+      design: state.design,
+      html: "<p>Legacy template</p>",
+    });
     expect(state.exportHtml).toHaveBeenCalledWith({
       minify: false,
       cleanup: true,
@@ -144,7 +147,7 @@ describe("legacy Unlayer adapter", () => {
       design: state.design,
       html: "<p>Legacy template</p>",
     });
-    expect(await ref.current?.saveDesign()).toEqual(state.design);
+    await expect(ref.current?.saveDesign()).resolves.toEqual(state.design);
     expect(onSave).toHaveBeenCalledWith({
       design: state.design,
       html: "<p>Legacy template</p>",

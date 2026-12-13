@@ -378,13 +378,13 @@ describe("shared dialog scrolling geometry", () => {
   const viewportCap = "max-h-[calc(100dvh-var(--spacing)*8)]";
 
   it("allows the spacing-derived viewport cap only in its owning dialog primitive", async () => {
-    expect(
-      await lint(
+    await expect(
+      lint(
         `export const Probe = () => <div className="${viewportCap} overflow-y-auto" />;`,
         "packages/ui",
         "components/shadcn/dialog.tsx",
       ),
-    ).toEqual([]);
+    ).resolves.toEqual([]);
   });
 
   it.each([

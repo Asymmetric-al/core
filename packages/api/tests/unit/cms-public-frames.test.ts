@@ -143,7 +143,9 @@ describe("readPublicWorkerFrame", () => {
         ],
       },
     ];
-    expect(await readPublicWorkerFrame(HOST, "/w-ok", R1)).toMatchObject({
+    await expect(
+      readPublicWorkerFrame(HOST, "/w-ok", R1),
+    ).resolves.toMatchObject({
       photoAssetId: R1,
       updates: [
         {
@@ -157,7 +159,9 @@ describe("readPublicWorkerFrame", () => {
     });
     expect(state.calls).toHaveLength(1);
     state.answer.data = [{ ...WORKER_ROW, photo_asset_id: `/api/media/${R1}` }];
-    expect(await readPublicWorkerFrame(HOST, "/w-ok", R1)).toMatchObject({
+    await expect(
+      readPublicWorkerFrame(HOST, "/w-ok", R1),
+    ).resolves.toMatchObject({
       photoAssetId: null,
       name: "Alias ok",
     });

@@ -60,7 +60,9 @@ describe("The moderation page reads each answer through its route's schema", () 
         : undefined,
     );
     mount();
-    expect(await screen.findByText("Couldn’t load review queue")).toBeTruthy();
+    await expect(
+      screen.findByText("Couldn’t load review queue"),
+    ).resolves.toBeTruthy();
     expect(screen.getAllByText(UNREAD).length).toBeGreaterThan(0);
     expect(
       screen.queryByRole("region", { name: "Moderation summary" }),
@@ -74,7 +76,9 @@ describe("The moderation page reads each answer through its route's schema", () 
         : undefined,
     );
     mount();
-    expect(await screen.findByText("Couldn’t load review queue")).toBeTruthy();
+    await expect(
+      screen.findByText("Couldn’t load review queue"),
+    ).resolves.toBeTruthy();
     expect(screen.getAllByText(UNREAD).length).toBeGreaterThan(0);
     expect(screen.queryByText("Waiting update")).toBeNull();
   });
@@ -86,7 +90,9 @@ describe("The moderation page reads each answer through its route's schema", () 
         : undefined,
     );
     mount();
-    expect(await screen.findByText("Couldn’t load comments")).toBeTruthy();
+    await expect(
+      screen.findByText("Couldn’t load comments"),
+    ).resolves.toBeTruthy();
     expect(screen.getAllByText(UNREAD).length).toBeGreaterThan(0);
   });
 
@@ -97,7 +103,9 @@ describe("The moderation page reads each answer through its route's schema", () 
         : undefined,
     );
     mount();
-    expect(await screen.findByText("Couldn’t load comments")).toBeTruthy();
+    await expect(
+      screen.findByText("Couldn’t load comments"),
+    ).resolves.toBeTruthy();
     expect(screen.getByText("Could not load moderation data.")).toBeTruthy();
   });
 
@@ -128,9 +136,9 @@ describe("The moderation page reads each answer through its route's schema", () 
     });
     mount();
     fireEvent.click(await screen.findByRole("tab", { name: "Profiles" }));
-    expect(
-      await screen.findByText("Couldn’t load profile revisions."),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("Couldn’t load profile revisions."),
+    ).resolves.toBeTruthy();
     expect(screen.queryByText("River")).toBeNull();
   });
 
@@ -171,6 +179,8 @@ describe("The moderation page reads each answer through its route's schema", () 
       within(dialog).getByRole("button", { name: "Don’t approve" }),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(await screen.findByText(unconfirmed("Clinic opens"))).toBeTruthy();
+    await expect(
+      screen.findByText(unconfirmed("Clinic opens")),
+    ).resolves.toBeTruthy();
   });
 });

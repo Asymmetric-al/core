@@ -231,7 +231,7 @@ describe.each(credentials)(
         h.read.mockImplementation(read);
         const response = await GET(route(headers));
         expect(response.status).toBe(503);
-        expect(await response.json()).toMatchObject({
+        await expect(response.json()).resolves.toMatchObject({
           code: "SESSION_UNAVAILABLE",
           error: "Session verification is unavailable.",
         });
