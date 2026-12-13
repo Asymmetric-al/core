@@ -668,7 +668,7 @@ describe("lint scopes through the real root config", () => {
   });
 
   it(
-    "enforces all 45 rules newly cleared from pending.json in M2 (VR-4)",
+    "enforces all 46 rules newly cleared from pending.json in M2 (VR-4)",
     () => {
       const directory = policyFixture();
 
@@ -691,6 +691,13 @@ describe("lint scopes through the real root config", () => {
           file: "packages/probe/arrow-body.ts",
           fail: "export const inc = (n: number) => {\n  return n + 1;\n};\n",
           clean: "export const inc = (n: number) => n + 1;\n",
+        },
+        {
+          rule: "eslint/no-case-declarations",
+          file: "packages/probe/no-case-declarations.ts",
+          fail: "export function pickCase(value: number): number {\n  switch (value) {\n    case 1:\n      const next = value + 1;\n      return next;\n    default:\n      return 0;\n  }\n}\n",
+          clean:
+            "export function pickCase(value: number): number {\n  switch (value) {\n    case 1: {\n      const next = value + 1;\n\n      return next;\n    }\n\n    default: {\n      return 0;\n    }\n  }\n}\n",
         },
         {
           rule: "eslint/no-else-return",

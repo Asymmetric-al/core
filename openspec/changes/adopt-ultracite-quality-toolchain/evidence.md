@@ -3117,9 +3117,10 @@ tests) and Vitest test-name parity verification:
 - **Pending reduction:** `tooling/quality/pending.json` dropped from `737` to
   `565` entries (`-172` net entries, including 2 bonus clean entries cleared
   automatically: `eslint/no-case-declarations` in `packages/eve-runtime` and
-  `typescript/no-import-type-side-effects` across all workspaces). **46 rules**
+  `typescript/no-import-type-side-effects` across all workspaces). **47 rules**
   were removed completely from `pending.json` (`import/newline-after-import`
-  already seeded in M1, plus **45 new VR-4 failing/clean seed pairs** added in
+  already seeded in M1, plus **46 new VR-4 failing/clean seed pairs** including
+  `eslint/no-case-declarations` added in
   `tests/unit/scripts/quality-lint-scopes.test.ts`, all 56/56 cases passing).
 - **Unsafe / compile- or test-breaking autofix rules documented in `docs/ai/rules/code-quality.md`:**
   - Excluded completely from M2 after full compile + 34,450-test qualification:
@@ -3132,26 +3133,55 @@ tests) and Vitest test-name parity verification:
     (`.append()` returns `undefined` instead of the appended element in
     `donor-task-completion-focus.test.tsx`), and `vitest/prefer-comparison-matcher`
     (`toBeGreaterThan` rejects string comparisons across 7 migration/release tests).
-  - Kept in M2 with failing files reverted and pending scope retained:
-    `unicorn/prefer-import-meta-properties` (4 `scripts/` files with `TS6133`
-    unused `fileURLToPath`), `unicorn/no-useless-fallback-in-spread` (3
-    `apps/factory-console/tests/` files with `TS2698`),
-    `vitest/prefer-expect-resolves` (2 test files awaiting non-Promise union
-    values: `payload-configuration-contract.test.ts`, `wallet.test.ts`), and
-    `vitest/prefer-expect-type-of` (1 test file checking `typeof document`
-    without a DOM global: `server-html-outputs.test.ts`).
+  - Kept in M2 with conservative per-file reverts and pending scope retained:
+    `eslint/curly` (`capability-grants.oracle.ts`),
+    `vitest/prefer-expect-resolves` (`payload-configuration-contract.test.ts`,
+    `wallet.test.ts`), `vitest/prefer-called-once` (`workflow-ledger.test.ts`),
+    `unicorn/prefer-import-meta-properties` (6 files with `TS6133` unused
+    `fileURLToPath`), `vitest/prefer-expect-type-of`
+    (`server-html-outputs.test.ts`), `typescript/prefer-includes`
+    (`mirror-ci-images.test.ts`), `typescript/no-duplicate-type-constituents`
+    (`doorway-invitation.ts`, `inbound-routing.ts`),
+    `typescript/prefer-string-starts-ends-with`
+    (`supporter-names.static.acceptance.test.ts`, `mail-gateway-emulation.ts`),
+    and `unicorn/no-useless-fallback-in-spread` (3
+    `apps/factory-console/tests/` files with `TS2698`).
+  - **Cross-rule `--fix` overlap disclosure (L7):** Commits 18
+    (`1bb82ae2d3`, 1 hunk in
+    `tests/unit/acceptance/issue-2678/worker-record.postgrest.acceptance.test.ts:393`)
+    and 19 (`d7d5a89a01`, 5 hunks in
+    `tests/unit/acceptance/issue-2681/wp8a-p2r1a-machine-guards.realstack.acceptance.test.ts`
+    and
+    `tests/unit/acceptance/issue-2681/wp8c2-refund-dispute-followups.realstack.acceptance.test.ts`)
+    also received `vitest/prefer-expect-resolves` rewrites during their
+    `--fix` pass when those lines matched; each is a single-await async
+    assertion with unchanged behavior.
+  - **Post-CI & independent Opus 5.5 review follow-ups (`ae6ad5f831` and
+    review-polish commit):** Restored PostgreSQL `pg_encoding_to_char` exact
+    `UTF8` checks (`identity.realstack.acceptance.test.ts:155` via
+    `toMatch(/^UTF8$/)` and `static.acceptance.test.ts:321` via `/\\bUTF8\\b/`);
+    rewrote all 23 stateful/realstack `.resolves.<matcher>(await ...)` sites
+    across 14 test files as sequential `await` statements to eliminate
+    concurrent PostgreSQL client interleaving; reconciled all 97 `packages/api`
+    and 2 `packages/auth` oracle gap-ledger keys 1-to-1 after `eslint/curly`,
+    `typescript/return-await`, and `unicorn/catch-error-name`; added the
+    `vitest/prefer-expect-resolves` concurrency caveat and
+    `unicorn/text-encoding-identifier-case` non-Node `UTF8` caveat to
+    `docs/ai/rules/code-quality.md`; and added the `eslint/no-case-declarations`
+    VR-4 seed pair.
 - **Vitest test-name parity:** `node node_modules/vitest/vitest.mjs list --json`
   (excluding `tests/unit/acceptance/**` and the two ESLint `RuleTester` files)
   confirmed all `19,521` pre-M2 unit test names are preserved verbatim (`0`
-  missing; `+1` PR #3232 symlink test and `+1` M2 VR-4 45-rule seed test).
+  missing; `+1` PR #3232 symlink test and `+1` M2 VR-4 46-rule seed test).
 - **Baselines, blame-ignore, and inventories refreshed:** Added all 59
   mechanical commit SHAs to `.git-blame-ignore-revs`; refreshed
-  `tooling/shadcn/upstream-review-baseline.json` (`17` registry diffs + `54`
+  `tooling/shadcn/upstream-review-baseline.json` (`17` registry diffs and `54`
   local hashes via `shadcn-diff.mjs`), `docs/security/service-role-client-allowlist.json`
   (`media-store.ts` line `294 -> 305`), `scripts/refresh-overlays/taste-preview-safety.json`
-  - `design-taste-frontend` mirrors (`skills:sync`) + `docs/ai/skill-source-audit.json`
-  - `docs/ai/skills-maintenance-log.md`, `performance.acceptance.test.ts`
-    (`HEAD` digest `36852bd489...`, thresholds and 3 s window unchanged), 14
-    contract-test source-text/line-number pins, `records/module-mock-inventory.json`,
-    `records/supabase-client-inventory.json`, `program-inventory.json`, and
-    `lint-counts.json`.
+  with `design-taste-frontend` mirrors (`skills:sync`),
+  `docs/ai/skill-source-audit.json`, and `docs/ai/skills-maintenance-log.md`,
+  `performance.acceptance.test.ts` (`HEAD` digest `36852bd489...`, thresholds
+  and 3 s window unchanged), 14 contract-test source-text/line-number pins,
+  oracle gap ledgers (`packages/api` 97 keys, `packages/auth` 2 keys),
+  `records/module-mock-inventory.json`, `records/supabase-client-inventory.json`,
+  and `lint-counts.json` (`program-inventory.json` verified unchanged).
