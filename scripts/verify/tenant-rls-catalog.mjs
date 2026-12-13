@@ -189,6 +189,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.tenant_member_directory(p_tenant_id uuid)",
   "public.tenant_member_directory(p_tenant_id uuid, p_profile_ids uuid[])",
   "public.tenant_membership_invitations(p_tenant_id uuid)",
+  "public.tenant_membership_invitations_list(p_tenant_id uuid)",
   "public.unreviewed_worker_security_levels()",
   "public.update_crm_table_named_view(p_tenant_id uuid, p_table_id text, p_view_id text, p_name text, p_name_is_set boolean, p_is_default boolean, p_is_default_is_set boolean, p_schema_version integer, p_pinned_action_id text, p_pinned_action_id_is_set boolean, p_settings jsonb, p_settings_is_set boolean)",
   "public.update_donor_portal_profile(p_tenant_id uuid, p_profile_patch jsonb, p_donor_patch jsonb)",
