@@ -23,8 +23,8 @@ import {
   laneSender,
   pauseLaneOrgs,
   removeLaneOrgs,
-  type LaneOrg,
 } from "./notification-lane-harness";
+import type { LaneOrg } from "./notification-lane-harness";
 import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
 import { runEveNotificationSweep } from "../../../../packages/eve-runtime/src/notifications/sweep";
 
@@ -61,7 +61,7 @@ vi.mock("@asym/database/supabase/admin", async () => {
                   data: null,
                   error: { message: "connection reset by peer" },
                 }
-              : client.rpc(name, params),
+              : await client.rpc(name, params),
         },
         error: null,
       };
@@ -91,12 +91,12 @@ vi.mock("@asym/api/eve/governance", () => ({
 }));
 
 const consults = vi.hoisted(() => ({
-  calls: [] as Array<{
+  calls: [] as {
     actorId: string;
     sessionId: string;
     targetKey: string;
     tenantId: string;
-  }>,
+  }[],
   refused: new Set<string>(),
 }));
 
@@ -237,15 +237,16 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const offRecords: string[] = [];
 
-        for (let i = 0; i < 51; i += 1)
+        for (let i = 0; i < 51; i += 1) {
           offRecords.push(
-            await laneRecord(db, off.tenant, { nextIn: -3_600 - i }),
+            await laneRecord(db, off.tenant, { nextIn: -3600 - i }),
           );
+        }
 
         const pastDeadline = await laneRecord(db, old.tenant, {
-          createdIn: -8 * 3_600,
-          nextIn: -7 * 3_600,
-          deliveryIn: -2 * 3_600,
+          createdIn: -8 * 3600,
+          nextIn: -7 * 3600,
+          deliveryIn: -2 * 3600,
         });
 
         const aRecord = await laneRecord(db, a.tenant, { nextIn: -30 });
@@ -271,7 +272,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(discord).toHaveLength(1);
-        expect(await laneRow(db, aRecord)).toMatchObject({
+        await expect(laneRow(db, aRecord)).resolves.toMatchObject({
           status: "delivered",
           provider_message_id: expect.stringMatching(/^discord-/u),
         });
@@ -299,21 +300,23 @@ describe.skipIf(!ADMIN_URL)(
           [mailA, aMail],
           [mailB, bMail],
         ] as const) {
-          expect(await laneRow(db, id)).toMatchObject({ status: "delivered" });
-          expect(await laneAttempts(db, id)).toEqual([
+          await expect(laneRow(db, id)).resolves.toMatchObject({
+            status: "delivered",
+          });
+          await expect(laneAttempts(db, id)).resolves.toEqual([
             { tenant_id: side.tenant, attempt_number: 1, status: "delivered" },
           ]);
-          expect(await sessionOrg(id)).toBe(side.tenant);
-          expect(await auditOrgs(id)).toEqual([side.tenant]);
+          await expect(sessionOrg(id)).resolves.toBe(side.tenant);
+          await expect(auditOrgs(id)).resolves.toEqual([side.tenant]);
         }
 
         for (const id of [...offRecords, pastDeadline]) {
-          expect(await laneRow(db, id)).toMatchObject({
+          await expect(laneRow(db, id)).resolves.toMatchObject({
             status: "pending",
             lease_token: null,
             attempt_count: 0,
           });
-          expect(await sessionOrg(id)).toBeUndefined();
+          await expect(sessionOrg(id)).resolves.toBeUndefined();
         }
       } finally {
         await pauseLaneOrgs(db, [a, mailA, mailB, off, old]);
@@ -332,10 +335,10 @@ describe.skipIf(!ADMIN_URL)(
         const result = await runEveNotificationSweep();
 
         expect(result.failed).toBeGreaterThanOrEqual(1);
-        expect(await laneRow(db, first)).toMatchObject({
+        await expect(laneRow(db, first)).resolves.toMatchObject({
           status: "delivered",
         });
-        expect(await laneRow(db, faulty)).toMatchObject({
+        await expect(laneRow(db, faulty)).resolves.toMatchObject({
           status: "pending",
           lease_token: null,
           attempt_count: 0,
@@ -358,15 +361,17 @@ describe.skipIf(!ADMIN_URL)(
 
         const posts = http.calls.filter((call) => call.url.startsWith(WEBHOOK));
         expect(posts).toHaveLength(1);
-        expect(await laneRow(db, own)).toMatchObject({ status: "delivered" });
-        expect(await laneRow(db, foreign)).toMatchObject({
+        await expect(laneRow(db, own)).resolves.toMatchObject({
+          status: "delivered",
+        });
+        await expect(laneRow(db, foreign)).resolves.toMatchObject({
           status: "terminal_failed",
           last_error_code: "discord_channel_of_another_organization",
           provider_response_class: "configuration_error",
           provider_message_id: null,
           lease_token: null,
         });
-        expect(await laneAttempts(db, foreign)).toEqual([
+        await expect(laneAttempts(db, foreign)).resolves.toEqual([
           { tenant_id: b.tenant, attempt_number: 1, status: "terminal_failed" },
         ]);
 
@@ -375,7 +380,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT tenant_id, action, to_jsonb(e)::text AS written FROM public.eve_audit_events AS e WHERE target = $1",
             [`notification:${foreign}`],
           )
-        ).rows as Array<{ tenant_id: string; action: string; written: string }>;
+        ).rows as { tenant_id: string; action: string; written: string }[];
 
         expect(audits.map((row) => [row.tenant_id, row.action])).toEqual([
           [b.tenant, "notification.delivery_failed"],
@@ -386,7 +391,7 @@ describe.skipIf(!ADMIN_URL)(
         http.calls.length = 0;
         await runEveNotificationSweep();
         expect(http.calls).toEqual([]);
-        expect(await laneAttempts(db, foreign)).toHaveLength(1);
+        await expect(laneAttempts(db, foreign)).resolves.toHaveLength(1);
       } finally {
         await pauseLaneOrgs(db, [a, b]);
       }
@@ -410,11 +415,11 @@ describe.skipIf(!ADMIN_URL)(
         for (const offset of [3_600_000, -3_600_000]) {
           const soon = await laneRecord(db, a.tenant, {
             nextIn: -30,
-            deliveryIn: 1_800,
+            deliveryIn: 1800,
           });
 
           await sweepAt(offset);
-          expect(await laneRow(db, soon)).toMatchObject({
+          await expect(laneRow(db, soon)).resolves.toMatchObject({
             status: "delivered",
           });
 
@@ -422,12 +427,12 @@ describe.skipIf(!ADMIN_URL)(
 
           const failing = await laneRecord(db, a.tenant, {
             nextIn: -30,
-            deliveryIn: 1_800,
+            deliveryIn: 1800,
           });
 
           await sweepAt(offset);
           http.status = 200;
-          expect(await laneRow(db, failing)).toMatchObject({
+          await expect(laneRow(db, failing)).resolves.toMatchObject({
             status: "retryable_failed",
             attempt_count: 1,
           });
@@ -501,10 +506,10 @@ describe.skipIf(!ADMIN_URL)(
           });
         }
 
-        expect(await laneRow(db, aRecord)).toMatchObject({
+        await expect(laneRow(db, aRecord)).resolves.toMatchObject({
           status: "delivered",
         });
-        expect(await laneRow(db, bRecord)).toMatchObject({
+        await expect(laneRow(db, bRecord)).resolves.toMatchObject({
           status: "suppressed",
           last_error_code: "budget_exhausted",
           provider_response_class: "policy_denied",
@@ -532,10 +537,9 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const backlog: string[] = [];
 
-        for (let i = 0; i < 51; i += 1)
-          backlog.push(
-            await laneRecord(db, big.tenant, { nextIn: -3_600 - i }),
-          );
+        for (let i = 0; i < 51; i += 1) {
+          backlog.push(await laneRecord(db, big.tenant, { nextIn: -3600 - i }));
+        }
 
         const newer = await laneRecord(db, small.tenant, {
           channel: "email",
@@ -546,7 +550,7 @@ describe.skipIf(!ADMIN_URL)(
         const result = await runEveNotificationSweep();
 
         expect(result.claimed).toBe(50);
-        expect(await laneRow(db, newer)).toMatchObject({
+        await expect(laneRow(db, newer)).resolves.toMatchObject({
           status: "delivered",
         });
 
@@ -555,7 +559,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT status, count(*)::int AS n FROM public.eve_notification_records WHERE id = ANY($1::uuid[]) GROUP BY status",
             [backlog],
           )
-        ).rows as Array<{ status: string; n: number }>;
+        ).rows as { status: string; n: number }[];
 
         const pending = states.find((row) => row.status === "pending")?.n ?? 0;
 
@@ -596,7 +600,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           "UPDATE public.eve_governance_state SET release_enabled = true, emergency_off = false, policy_status = 'ready' WHERE id = 'global'",
         );
-        expect(await consult(spent.tenant)).toMatchObject({
+        await expect(consult(spent.tenant)).resolves.toMatchObject({
           decision: "allow",
         });
         await db.query(
@@ -609,15 +613,15 @@ describe.skipIf(!ADMIN_URL)(
               AND u.tenant_id = $1`,
           [spent.tenant],
         );
-        expect(await consult(spent.tenant)).toMatchObject({
+        await expect(consult(spent.tenant)).resolves.toMatchObject({
           decision: "pause",
           reason: "budget_exhausted",
         });
-        expect(await consult(fresh.tenant)).toMatchObject({
+        await expect(consult(fresh.tenant)).resolves.toMatchObject({
           decision: "allow",
           reason: "operational_policy_allowed",
         });
-        expect(await consult(spent.tenant)).toMatchObject({
+        await expect(consult(spent.tenant)).resolves.toMatchObject({
           decision: "pause",
           reason: "budget_exhausted",
         });
@@ -637,7 +641,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(runEveNotificationSweep()).rejects.toThrow(
           "Eve notification tenant configuration is unavailable.",
         );
-        expect(await laneRow(db, id)).toMatchObject({
+        await expect(laneRow(db, id)).resolves.toMatchObject({
           status: "pending",
           lease_token: null,
         });

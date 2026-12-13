@@ -59,6 +59,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     const stored = async (id: string) => {
@@ -100,7 +101,7 @@ describe.skipIf(!ADMIN_URL)(
         const rows: Record<string, unknown>[] = [];
 
         for (const [method, lines] of [
-          [null, [{ amount: 10000 }, { fund: fee, fee: true, amount: 300 }]],
+          [null, [{ amount: 10_000 }, { fund: fee, fee: true, amount: 300 }]],
           ["card", [{ amount: 5000 }]],
           ["ach", [{ amount: 2500 }, { amount: 2500 }]],
           ["wallet", [{ amount: 700 }]],
@@ -147,13 +148,13 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         expect(rows.map((r) => r.request_params)).toEqual([
-          expectedParams(rows[0]!, 10300, 10000, 300),
+          expectedParams(rows[0]!, 10_300, 10_000, 300),
           expectedParams(rows[1]!, 5000, 5000, 0),
           expectedParams(rows[2]!, 5000, 5000, 0),
           expectedParams(rows[3]!, 700, 700, 0),
         ]);
 
-        for (const r of rows)
+        for (const r of rows) {
           expect(r).toMatchObject({
             kind: "provider_request",
             tenant_id: fx.A.tenant,
@@ -173,6 +174,7 @@ describe.skipIf(!ADMIN_URL)(
             first_sent_at: null,
             outcome_unknown: false,
           });
+        }
       }));
 
     it("B2: each refusal of index section 5: not_found (another tenant, a legacy intake, none) 42501; not pending or a reference recorded 55000 intake_not_payable; a binding not active 55000 binding_inactive; no donor line or lines that do not sum 23514 intake_lines_incomplete; a second request 23505", () =>

@@ -30,13 +30,20 @@ async function blockedOrSettled(
   const end = Date.now() + ms;
 
   for (;;) {
-    if (settled) return false;
+    if (settled) {
+      return false;
+    }
+
     const r = await observer.query(BLOCKED, [waiter, holder]);
 
-    if (r.rows[0].blocked) return true;
+    if (r.rows[0].blocked) {
+      return true;
+    }
 
-    if (Date.now() > end)
+    if (Date.now() > end) {
       throw new Error(`backend ${waiter} neither finished nor waited`);
+    }
+
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
 }
@@ -48,10 +55,10 @@ type Outcome =
 const outcome = (call: Promise<pg.QueryResult>): Promise<Outcome> =>
   call.then(
     (r) => ({ ok: true as const, r: r.rows[0].r as Record<string, unknown> }),
-    (e: { code?: string; message?: string }) => ({
+    (error: { code?: string; message?: string }) => ({
       ok: false as const,
-      code: e.code,
-      message: e.message,
+      code: error.code,
+      message: error.message,
     }),
   );
 
@@ -111,11 +118,12 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows[0].id as string;
 
-      if (profile)
+      if (profile) {
         await admin.query(
           "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
           [tenant, profile, p],
         );
+      }
 
       return { party: p, worker: id };
     }
@@ -169,7 +177,9 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const answer = await run(c);
 
-        if (answer.ok) await c.query("commit");
+        if (answer.ok) {
+          await c.query("commit");
+        }
 
         return answer;
       } finally {
@@ -307,11 +317,13 @@ describe.skipIf(!ADMIN_URL)(
           "missionaries",
           "parties",
           "legal_entities",
-        ])
+        ]) {
           await admin.query(
             `delete from public.${table} where tenant_id = $1`,
             [tenant],
           );
+        }
+
         await admin.query(
           "delete from authz.memberships where tenant_id = $1 or user_id = any($2::uuid[])",
           [tenant, users],
@@ -342,8 +354,8 @@ describe.skipIf(!ADMIN_URL)(
         staff_role: null,
         is_tenant_admin: false,
       });
-      expect(typeof r.selector).toBe("string");
-      expect(typeof r.verifier).toBe("string");
+      expect(r.selector).toBeTypeOf("string");
+      expect(r.verifier).toBeTypeOf("string");
 
       const [made] = await q(
         "select p.id, p.security_level, p.security_level_source, m.id worker, m.profile_id from public.parties p join public.missionaries m on m.party_id = p.id and m.tenant_id = p.tenant_id where p.tenant_id = $1 and p.id = $2",
@@ -356,12 +368,14 @@ describe.skipIf(!ADMIN_URL)(
         worker: r.assignment_id,
         profile_id: null,
       });
-      expect(
-        await q(
+      await expect(
+        q(
           "select party_id, role::text, email from public.membership_invitations where tenant_id = $1 and id = $2",
           [tenant, r.invitation_id],
         ),
-      ).toEqual([{ party_id: r.party_id, role: "missionary", email: mail }]);
+      ).resolves.toEqual([
+        { party_id: r.party_id, role: "missionary", email: mail },
+      ]);
       expect(
         (
           await q(
@@ -378,7 +392,7 @@ describe.skipIf(!ADMIN_URL)(
           "membership_invitation_issued",
         ].sort(),
       );
-      expect(await counts()).toEqual({
+      await expect(counts()).resolves.toEqual({
         ...before,
         parties: before.parties + 1,
         workers: before.workers + 1,
@@ -430,7 +444,7 @@ describe.skipIf(!ADMIN_URL)(
         expect([name, answer.ok ? "ok" : answer.code]).toEqual([name, code]);
       }
 
-      expect(await counts()).toEqual(before);
+      await expect(counts()).resolves.toEqual(before);
     });
 
     it("the invited person accepts: a missionary membership, an account link ('invitation') to the worker's Party and the worker's login, one transaction; the invitation is accepted, the answer names the Party and the worker, and the login's sole assignment is that worker, so their workspace opens with no claim step (red: no link and no login) (D-18, AL-2678 WP5-Expand: the worker's login is that account link; missionaries.profile_id is no longer written)", async () => {
@@ -445,12 +459,12 @@ describe.skipIf(!ADMIN_URL)(
         party_id: w.party,
         assignment_id: w.worker,
       });
-      expect(await written(user)).toEqual({
+      await expect(written(user)).resolves.toEqual({
         memberships: [{ role: "missionary" }],
         links: [{ party_id: w.party, linked_via: "invitation" }],
         workers: [{ id: w.worker, party_id: w.party }],
       });
-      expect(await statusOf(link.invitation_id)).toBe("accepted");
+      await expect(statusOf(link.invitation_id)).resolves.toBe("accepted");
       await admin.query("begin");
 
       try {
@@ -583,13 +597,13 @@ describe.skipIf(!ADMIN_URL)(
         await finish(second);
       }
 
-      expect(await written(one.user)).toEqual({
+      await expect(written(one.user)).resolves.toEqual({
         memberships: [{ role: "missionary" }],
         links: [{ party_id: w.party, linked_via: "invitation" }],
         workers: [{ id: w.worker, party_id: w.party }],
       });
-      expect(await written(two.user)).toEqual(nothing);
-      expect(await statusOf(linkTwo.invitation_id)).toBe("issued");
+      await expect(written(two.user)).resolves.toEqual(nothing);
+      await expect(statusOf(linkTwo.invitation_id)).resolves.toBe("issued");
     });
 
     it("an invitation that names a Party is accepted only at READ COMMITTED: under REPEATABLE READ it is refused 25001 and nothing is written (red: accepted)", async () => {
@@ -602,13 +616,15 @@ describe.skipIf(!ADMIN_URL)(
       try {
         answer = await accept(c, link);
 
-        if (answer.ok) await c.query("commit");
+        if (answer.ok) {
+          await c.query("commit");
+        }
       } finally {
         await finish(c);
       }
 
       expect(answer).toMatchObject({ ok: false, code: "25001" });
-      expect(await written(user)).toEqual(nothing);
+      await expect(written(user)).resolves.toEqual(nothing);
     });
 
     it("the acceptance takes the donor writer's lock: a donor insert for the accepting login through the Party writer, sent while the acceptance holds, waits for it, then names the worker's Party, and no other Party is made (red: the gift does not wait and makes a Party of its own) (D-18, AL-2681 WP8b: begin_donation_saga, the gift this case sent at the base, is dropped; the insert is the Party writer's that it made)", async () => {
@@ -660,11 +676,11 @@ describe.skipIf(!ADMIN_URL)(
         await accepting.query("commit");
         const made = (await gift).rows[0] as { donor_id: string };
         await giver.query("commit");
-        expect(
-          await q("select party_id from public.donors where id = $1", [
+        await expect(
+          q("select party_id from public.donors where id = $1", [
             made.donor_id,
           ]),
-        ).toEqual([{ party_id: w.party }]);
+        ).resolves.toEqual([{ party_id: w.party }]);
         expect((await counts()).parties).toBe(parties);
         expect(waited).toBe(true);
       } finally {
@@ -707,7 +723,7 @@ describe.skipIf(!ADMIN_URL)(
           "user_id",
         ].sort(),
       );
-      expect(await written(user)).toEqual({
+      await expect(written(user)).resolves.toEqual({
         memberships: [{ role: "missionary" }],
         links: [],
         workers: [],
@@ -746,6 +762,7 @@ describe.skipIf(!ADMIN_URL)(
         },
       ]);
     });
+
     it("W5 (fix round of 2869): an assignment crafted to hold Manage members without Restrict publication (no role grants that today; the capability function is replaced inside a transaction that is rolled back) passes invite_worker's preamble and is refused 42501 by its second check, writing nothing (guard: it shows the SQL check the route's sentence stands on)", async () => {
       const by = await staff();
       const { mail } = await login();
@@ -804,8 +821,9 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0].restored,
       ).toBe(true);
-      expect(await counts()).toEqual(before);
+      await expect(counts()).resolves.toEqual(before);
     });
+
     it("after the merge of #2863: a login that already has a post accepts an invitation to a restricted worker; the acceptance commits, the post takes the worker's key and leaves the feed (worker_withheld), and its approved review and content are kept, the review trigger firing inside the acceptance's lock on the Party (guard) (D-18, AL-2678 WP5-Expand: the worker's login is the account link the acceptance writes, and the account-link trigger re-keys the post)", async () => {
       const { user, mail } = await login();
       const w = await worker();
@@ -834,7 +852,7 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0];
 
-      expect(await read()).toEqual({
+      await expect(read()).resolves.toEqual({
         key: null,
         worker_withheld: false,
         review_state: "approved",
@@ -844,12 +862,12 @@ describe.skipIf(!ADMIN_URL)(
       const link = await issued(mail, w.party);
       const answer = await committed(user, (c) => accept(c, link));
       expect(answer.ok, JSON.stringify(answer)).toBe(true);
-      expect(await written(user)).toEqual({
+      await expect(written(user)).resolves.toEqual({
         memberships: [{ role: "missionary" }],
         links: [{ party_id: w.party, linked_via: "invitation" }],
         workers: [{ id: w.worker, party_id: w.party }],
       });
-      expect(await read()).toEqual({
+      await expect(read()).resolves.toEqual({
         key: w.worker,
         worker_withheld: true,
         review_state: "approved",

@@ -19,7 +19,7 @@ const TOOLTIP = "[[data-slot=tooltip-content]_&]:";
 
 const css = readFileSync(
   path.resolve(__dirname, "../../../../../../packages/ui/styles/globals.css"),
-  "utf8",
+  "utf-8",
 );
 
 function themeTokens(theme: Theme) {
@@ -96,7 +96,9 @@ function utility(
 ) {
   for (const variant of variants) {
     for (const cls of classes) {
-      if (!cls.startsWith(variant)) continue;
+      if (!cls.startsWith(variant)) {
+        continue;
+      }
 
       const match = new RegExp(`^${property}-([a-z-]+)(?:/(\\d+))?$`).exec(
         cls.slice(variant.length),

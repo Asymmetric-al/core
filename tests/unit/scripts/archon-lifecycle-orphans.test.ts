@@ -74,7 +74,7 @@ describe("orphaned factory runs", () => {
     const fetchImpl = vi.fn(async (url: string, options?: RequestInit) => {
       calls.push(`${options?.method ?? "GET"} ${new URL(url).pathname}`);
 
-      if (!options?.method)
+      if (!options?.method) {
         return new Response(
           JSON.stringify({
             runs: [
@@ -84,6 +84,7 @@ describe("orphaned factory runs", () => {
             ],
           }),
         );
+      }
 
       return new Response("{}", {
         status: url.includes("dead-2") ? 409 : 200,
@@ -97,7 +98,7 @@ describe("orphaned factory runs", () => {
     });
 
     const result = await reapOrphans({
-      port: 39190,
+      port: 39_190,
       fetchImpl,
       removeContainers,
       dockerExecutable: "/usr/bin/docker",
@@ -162,7 +163,7 @@ describe("orphaned factory runs", () => {
       });
 
       const result = await reapOrphans({
-        port: 39190,
+        port: 39_190,
         fetchImpl,
         removeContainers,
         dockerExecutable: "/usr/bin/docker",
@@ -187,27 +188,27 @@ describe("orphaned factory runs", () => {
       throw new Error("connection refused");
     });
 
-    expect(
-      await reapOrphans({
-        port: 39190,
+    await expect(
+      reapOrphans({
+        port: 39_190,
         fetchImpl,
         removeContainers: async () => ({ ok: true }),
         dockerExecutable: "/usr/bin/docker",
         ...probes,
       }),
-    ).toEqual({
+    ).resolves.toEqual({
       ok: false,
       error: "connection refused",
       orphans: [],
     });
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl).toHaveBeenCalledOnce();
   });
 
   it("runs before every admission pass and cannot fail it", () => {
     const unit = systemdUnits({
       archon: "/opt/archon/archon",
       node: "/opt/node/bin/node",
-      port: 39190,
+      port: 39_190,
       hostId: "core-dev",
       root: "/srv/core-factory",
       control: "/control",

@@ -187,6 +187,7 @@ describe("member care derivations", () => {
       ),
     ).toBe("2026-02-01T00:00:00Z");
   });
+
   it("includes today's birthday after midnight and sorts the next occurrence", () => {
     const people = [
       { ...personnel[0]!, birthDate: "1990-04-12" },
@@ -234,7 +235,7 @@ describe("member care derivations", () => {
     const withBirthdays = [
       { ...personnel[0], birthDate: "1991-04-20" },
       { ...personnel[1], birthDate: "1992-05-10" },
-    ] as Array<CarePersonnel & { birthDate: string }>;
+    ] as (CarePersonnel & { birthDate: string })[];
 
     const birthdays = getUpcomingBirthdays(withBirthdays, now, 14);
 

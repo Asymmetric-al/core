@@ -43,7 +43,7 @@ vi.mock("@supabase/ssr", () => ({
     options: {
       cookies: {
         setAll: (
-          cookies: Array<{ name: string; value: string }>,
+          cookies: { name: string; value: string }[],
           headers: Record<string, string>,
         ) => void;
       };
@@ -63,7 +63,9 @@ vi.mock("@supabase/ssr", () => ({
       },
     },
     rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
 
       return { data: state.rows, error: null };
     },
@@ -80,7 +82,10 @@ vi.mock("@supabase/supabase-js", () => ({
 
     return {
       rpc: (fn: string, args: { p_host: string }) => {
-        if (fn !== "resolve_verified_host") throw new Error(fn);
+        if (fn !== "resolve_verified_host") {
+          throw new Error(fn);
+        }
+
         state.lookups.push(args.p_host);
         const answer = state.answer(args.p_host, state.lookups.length);
 
@@ -96,7 +101,9 @@ const donorModule = await import("../../../../apps/donor/proxy");
 
 function routedFirstSegments(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    if (!entry.isDirectory() || /^[_[]/.test(entry.name)) return [];
+    if (!entry.isDirectory() || /^[_[]/.test(entry.name)) {
+      return [];
+    }
 
     return entry.name.startsWith("(")
       ? routedFirstSegments(path.join(dir, entry.name))
@@ -282,7 +289,9 @@ describe.each([
     ])(
       "%s, a reserved path that does not resolve, for every method",
       async (path) => {
-        for (const init of METHODS) await expectReservedMiss(path, init);
+        for (const init of METHODS) {
+          await expectReservedMiss(path, init);
+        }
       },
     );
 
@@ -303,7 +312,9 @@ describe.each([
     it.each(RESERVED_TRANSPORT_ON_CORE)(
       "%s, the transport path of a reserved name, for every method",
       async (path) => {
-        for (const init of METHODS) await expectReservedMiss(path, init);
+        for (const init of METHODS) {
+          await expectReservedMiss(path, init);
+        }
       },
     );
 
@@ -317,7 +328,9 @@ describe.each([
     it.each(CATCH_ALL_ONLY_TRANSPORT_ON_CORE)(
       "%s, the transport path of a page only the public catch-all would answer, for every method",
       async (path) => {
-        for (const init of METHODS) await expectReservedMiss(path, init);
+        for (const init of METHODS) {
+          await expectReservedMiss(path, init);
+        }
       },
     );
 
@@ -394,7 +407,9 @@ describe("on: a reserved first segment no donor route serves answers 404 before 
   it.each(UNRESOLVABLE)(
     "%s, a reserved path that does not resolve, for every method",
     async (path) => {
-      for (const init of METHODS) await expectReservedMiss(path, init);
+      for (const init of METHODS) {
+        await expectReservedMiss(path, init);
+      }
     },
   );
 
@@ -415,7 +430,9 @@ describe("on: a reserved first segment no donor route serves answers 404 before 
   it.each(RESERVED_TRANSPORT_ON_CORE)(
     "%s, the transport path of a reserved name, for every method",
     async (path) => {
-      for (const init of METHODS) await expectReservedMiss(path, init);
+      for (const init of METHODS) {
+        await expectReservedMiss(path, init);
+      }
     },
   );
 
@@ -429,7 +446,9 @@ describe("on: a reserved first segment no donor route serves answers 404 before 
   it.each(CATCH_ALL_ONLY_TRANSPORT_ON_CORE)(
     "%s, the transport path of a page only the public catch-all would answer, for every method",
     async (path) => {
-      for (const init of METHODS) await expectReservedMiss(path, init);
+      for (const init of METHODS) {
+        await expectReservedMiss(path, init);
+      }
     },
   );
 

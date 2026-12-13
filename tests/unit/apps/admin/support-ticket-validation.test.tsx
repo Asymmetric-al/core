@@ -28,7 +28,10 @@ describe("Support ticket form validation", () => {
       .getByRole("button", { name: "Create ticket" })
       .closest("form");
 
-    if (!form) throw new Error("Create ticket must submit its form");
+    if (!form) {
+      throw new Error("Create ticket must submit its form");
+    }
+
     fireEvent.submit(form);
     expect(
       view.getAllByRole("alert").map((error) => error.textContent),

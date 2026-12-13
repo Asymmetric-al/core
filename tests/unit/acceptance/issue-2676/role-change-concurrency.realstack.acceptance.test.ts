@@ -50,7 +50,7 @@ async function runAs(
 
     const headers = {
       ...(opts?.tenant ? { "x-asym-tenant": opts.tenant } : {}),
-      ...(opts?.headers ?? {}),
+      ...opts?.headers,
     };
 
     await client.query("select set_config('request.headers', $1, true)", [
@@ -117,7 +117,7 @@ async function runCommittedAs(
 
     const headers = {
       ...(opts?.tenant ? { "x-asym-tenant": opts.tenant } : {}),
-      ...(opts?.headers ?? {}),
+      ...opts?.headers,
     };
 
     await client.query("select set_config('request.headers', $1, true)", [
@@ -228,6 +228,7 @@ describe.skipIf(!ADMIN_URL)(
     const db = new pg.Client({ connectionString: ADMIN_URL });
 
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function tx(
@@ -506,11 +507,11 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     it("R4 & F5: concurrent role changes on the same membership (sub-role+sub-role, flag+flag, flag+sub-role) with expected_updated_at refuse the loser with 40001; a call that omits expected_updated_at is refused with 22004 (AL-2677 WP4b L4)", async () => {
-      const combos: Array<{
+      const combos: {
         name: string;
         reqA: { staff: string; admin: boolean };
         reqB: { staff: string; admin: boolean };
-      }> = [
+      }[] = [
         {
           name: "sub-role + sub-role",
           reqA: { staff: "mobilizer", admin: false },
@@ -956,7 +957,10 @@ describe.skipIf(!ADMIN_URL)(
             [pid],
           );
 
-          if (res.rows[0]?.wait_event_type === "Lock") return;
+          if (res.rows[0]?.wait_event_type === "Lock") {
+            return;
+          }
+
           await new Promise((r) => setTimeout(r, 20));
         }
 

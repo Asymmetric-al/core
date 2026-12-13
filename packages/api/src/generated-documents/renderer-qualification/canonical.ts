@@ -18,9 +18,13 @@ export const RENDERER_QUALIFICATION_SERIALIZER_VERSION = "1";
  * specification and keeps digests reproducible everywhere.
  */
 export function compareQualificationKeys(left: string, right: string): number {
-  if (left < right) return -1;
+  if (left < right) {
+    return -1;
+  }
 
-  if (left > right) return 1;
+  if (left > right) {
+    return 1;
+  }
 
   return 0;
 }

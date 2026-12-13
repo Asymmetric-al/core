@@ -33,7 +33,7 @@ const allowedConsent = {
 
 interface StubState {
   request: Record<string, unknown>;
-  requests: Array<Record<string, unknown>>;
+  requests: Record<string, unknown>[];
   failingRequestUpdateIds: Set<string>;
   failingSlaNotificationRequestIds: Set<string>;
   lostApprovalTaskUpdateTo: string | null;
@@ -42,15 +42,15 @@ interface StubState {
   approvalPolicy: Record<string, unknown> | null;
   approvalSettings: Record<string, unknown> | null;
   failingSettingsRead?: boolean;
-  approvers: Array<Record<string, unknown>>;
-  preferences: Array<Record<string, unknown>>;
-  approvalNotifications: Array<Record<string, unknown>>;
-  queues: Array<Record<string, unknown>>;
-  tasks: Array<Record<string, unknown>>;
-  taskLinks: Array<Record<string, unknown>>;
-  taskEvents: Array<Record<string, unknown>>;
-  auditEvents: Array<Record<string, unknown>>;
-  mailLogs: Array<Record<string, unknown>>;
+  approvers: Record<string, unknown>[];
+  preferences: Record<string, unknown>[];
+  approvalNotifications: Record<string, unknown>[];
+  queues: Record<string, unknown>[];
+  tasks: Record<string, unknown>[];
+  taskLinks: Record<string, unknown>[];
+  taskEvents: Record<string, unknown>[];
+  auditEvents: Record<string, unknown>[];
+  mailLogs: Record<string, unknown>[];
 }
 
 function pendingRequest(
@@ -317,9 +317,9 @@ class QueryBuilder {
       if (this.operation === "upsert") {
         const rows = (
           Array.isArray(this.payload) ? this.payload : [this.payload]
-        ) as Array<Record<string, unknown>>;
+        ) as Record<string, unknown>[];
 
-        const inserted: Array<Record<string, unknown>> = [];
+        const inserted: Record<string, unknown>[] = [];
 
         for (const row of rows) {
           const existing = this.state.approvalNotifications.some(
@@ -377,7 +377,7 @@ class QueryBuilder {
         this.state.taskLinks.push(
           ...((Array.isArray(this.payload)
             ? this.payload
-            : [this.payload]) as Array<Record<string, unknown>>),
+            : [this.payload]) as Record<string, unknown>[]),
         );
       }
 
@@ -455,7 +455,7 @@ function resolveApprovalSlaNotificationsRpc(
   }
 
   const notifications = Array.isArray(params.p_notifications)
-    ? (params.p_notifications as Array<Record<string, unknown>>)
+    ? (params.p_notifications as Record<string, unknown>[])
     : [];
 
   let notificationsCreated = 0;
@@ -518,8 +518,10 @@ function createStub(state: StubState): AdminSupabaseClient {
       // contributions.approve_corrections; profiles are read by id.
       if (name === "tenant_member_profiles") {
         // The reader goes on until a page comes back empty (round 2, R2).
-        if (params.p_after_membership_id)
+        if (params.p_after_membership_id) {
           return Promise.resolve({ data: [], error: null });
+        }
+
         const ids = params.p_profile_ids as string[] | null;
 
         return Promise.resolve({
@@ -1376,7 +1378,7 @@ describe("approval notification email delivery (#262)", () => {
     });
 
     expect(result.notificationsCreated).toBeGreaterThan(0);
-    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(sendEmail).toHaveBeenCalledOnce();
     const [apiKey, options] = sendEmail.mock.calls[0]!;
     expect(apiKey).toBe("resend-key");
     expect(options.to).toEqual({
@@ -1468,7 +1470,7 @@ describe("approval notification email delivery (#262)", () => {
       dependencies,
     });
 
-    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(sendEmail).toHaveBeenCalledOnce();
   });
 
   it("keeps the durable workflow intact when the email provider fails", async () => {
@@ -1556,7 +1558,7 @@ describe("approval notification email delivery (#262)", () => {
     const channels = state.approvalNotifications.map((row) => row.channel);
     expect(channels).toContain("in_app");
     expect(channels).toContain("email");
-    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(sendEmail).toHaveBeenCalledOnce();
     const [, options] = sendEmail.mock.calls[0]!;
     expect(options.subject).toMatch(/approved/i);
     expect(options.text).toContain("Verified with the donor.");
@@ -1744,7 +1746,7 @@ describe("approval notification email delivery (#262)", () => {
       },
     });
 
-    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(sendEmail).toHaveBeenCalledOnce();
     const [, options] = sendEmail.mock.calls[0]!;
     // Text keeps the verbatim reason; html escapes it.
     expect(options.text).toContain('a < b & "c" <img src=x onerror=alert(1)>');

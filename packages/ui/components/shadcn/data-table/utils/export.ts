@@ -19,9 +19,7 @@ export interface ExportColumn {
   header: string;
 }
 
-function getColumnHeader<TData extends RowData>(
-  column: Column<TData, unknown>,
-): string {
+function getColumnHeader<TData extends RowData>(column: Column<TData>): string {
   const columnDef = column.columnDef;
 
   if (typeof columnDef.header === "string") {
@@ -41,7 +39,9 @@ function getCellValue<TData extends RowData>(
 ): unknown {
   const cell = row.getAllCells().find((c) => c.column.id === columnId);
 
-  if (!cell) return "";
+  if (!cell) {
+    return "";
+  }
 
   return cell.getValue();
 }
@@ -81,11 +81,17 @@ export function exportToCSV<TData extends RowData>(
   const includeColumnIds = includeColumns ? new Set(includeColumns) : null;
 
   const exportColumns = allColumns.filter((column) => {
-    if (excludeColumnIds.has(column.id)) return false;
+    if (excludeColumnIds.has(column.id)) {
+      return false;
+    }
 
-    if (includeColumnIds && !includeColumnIds.has(column.id)) return false;
+    if (includeColumnIds && !includeColumnIds.has(column.id)) {
+      return false;
+    }
 
-    if (!column.getIsVisible()) return false;
+    if (!column.getIsVisible()) {
+      return false;
+    }
 
     return true;
   });
@@ -167,14 +173,14 @@ export function getExportableColumns<TData extends RowData>(
   table: Table<TData>,
 ): ExportColumn[] {
   return table.getAllLeafColumns().flatMap((column) =>
-    !["select", "actions"].includes(column.id)
-      ? [
+    ["select", "actions"].includes(column.id)
+      ? []
+      : [
           {
             id: column.id,
             header: getColumnHeader(column),
           },
-        ]
-      : [],
+        ],
   );
 }
 

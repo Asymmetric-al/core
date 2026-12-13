@@ -63,7 +63,7 @@ function runNodeScript(
 ) {
   return execFileSync(process.execPath, [relativePath, ...args], {
     cwd,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: { ...isolatedGitEnv, ...extraEnv },
     stdio: "pipe",
   });
@@ -86,7 +86,7 @@ function combinedExecError(error: unknown) {
 function gitStatusPorcelain(cwd: string) {
   return execFileSync("git", ["status", "--porcelain"], {
     cwd,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: isolatedGitEnv,
     stdio: "pipe",
   }).trim();
@@ -174,7 +174,9 @@ describe("verify-skills-sync drift reporting", () => {
     }
 
     expect(failed).toBe(true);
-    expect(await readFile(driftedPath, "utf8")).toBe("# Drifted skill\n");
+    await expect(readFile(driftedPath, "utf-8")).resolves.toBe(
+      "# Drifted skill\n",
+    );
     expect(listVerifyTempDirs(isolatedTmp)).toEqual([]);
   }, 60_000);
 
@@ -204,7 +206,9 @@ describe("verify-skills-sync drift reporting", () => {
 
     expect(failed).toBe(true);
     expect(existsSync(orphanPath)).toBe(true);
-    expect(await readFile(orphanPath, "utf8")).toBe("# Orphan skill\n");
+    await expect(readFile(orphanPath, "utf-8")).resolves.toBe(
+      "# Orphan skill\n",
+    );
     expect(listVerifyTempDirs(isolatedTmp)).toEqual([]);
   }, 60_000);
 

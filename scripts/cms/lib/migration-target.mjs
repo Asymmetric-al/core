@@ -40,8 +40,11 @@ export function assertCmsMigrationTarget({
     );
   }
 
-  if (isLoopbackDatabaseUrl(database)) return;
-  const hostname = database.hostname.replace(/^\[|\]$/g, "");
+  if (isLoopbackDatabaseUrl(database)) {
+    return;
+  }
+
+  const hostname = database.hostname.replaceAll(/^\[|\]$/g, "");
 
   // Review M1: the release check's rule. A secret has one place, the login
   // part; a password in the query is refused, not moved.
@@ -56,7 +59,10 @@ export function assertCmsMigrationTarget({
   try {
     const configured = new URL(supabaseUrl);
 
-    if (configured.protocol !== "https:") throw new Error();
+    if (configured.protocol !== "https:") {
+      throw new Error();
+    }
+
     ref = /^([a-z0-9-]+)\.supabase\.co$/.exec(configured.hostname)?.[1];
   } catch {
     // Report the configuration requirement without including private values.

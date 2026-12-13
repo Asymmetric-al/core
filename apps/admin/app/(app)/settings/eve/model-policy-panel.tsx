@@ -645,7 +645,9 @@ function EveModelPolicyOverrideCard({
     showErrors && reasonMissing ? "Enter a reason." : undefined;
 
   const review = () => {
-    if (isPending) return;
+    if (isPending) {
+      return;
+    }
 
     if (scopeIdMissing || reasonMissing) {
       setShowErrors(true);
@@ -659,7 +661,9 @@ function EveModelPolicyOverrideCard({
   };
 
   const confirm = () => {
-    if (pending !== openedFor || !onSubmit(openedFor)) setShowErrors(true);
+    if (pending !== openedFor || !onSubmit(openedFor)) {
+      setShowErrors(true);
+    }
   };
 
   return (
@@ -834,9 +838,9 @@ function EveModelPolicyOverrideCard({
                 Grant a temporary hard-limit increase?
               </AlertDialogTitle>
               <AlertDialogDescription>
-                {openedFor !== null
-                  ? `This sends again the allowance asked for earlier for ${overrideScopeType} ${scopeId}, not the values in the form, and it is applied at most once.`
-                  : `This applies only to ${overrideScopeType} ${scopeId}, expires automatically, and creates a permanent accountable audit record. It does not bypass any other governance gate.`}
+                {openedFor === null
+                  ? `This applies only to ${overrideScopeType} ${scopeId}, expires automatically, and creates a permanent accountable audit record. It does not bypass any other governance gate.`
+                  : `This sends again the allowance asked for earlier for ${overrideScopeType} ${scopeId}, not the values in the form, and it is applied at most once.`}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -1089,14 +1093,17 @@ export function EveModelPolicyPanel() {
       queryClient.setQueryData(MODEL_POLICY_QUERY_KEY, data);
       const allowance = allowanceOf(variables);
 
-      if (allowance) settleGrant("model", allowance);
+      if (allowance) {
+        settleGrant("model", allowance);
+      }
     },
     onError(error, variables) {
       reread.afterWriteError(error);
       const allowance = allowanceOf(variables);
 
-      if (allowance && error instanceof RefusedWrite)
+      if (allowance && error instanceof RefusedWrite) {
         refuseGrant("model", allowance);
+      }
     },
   });
 
@@ -1163,7 +1170,10 @@ export function EveModelPolicyPanel() {
   };
 
   const submitOverride = (resend: string | null) => {
-    if (!data.activePolicy) return false;
+    if (!data.activePolicy) {
+      return false;
+    }
+
     const policyId = data.activePolicy.id;
     const minutes = Number(overrideMinutes);
     const scopeId = overrideScopeId.trim();
@@ -1186,7 +1196,10 @@ export function EveModelPolicyPanel() {
           }))
         : resendGrant<OverrideBody>("model", scope, resend);
 
-    if (!body) return false;
+    if (!body) {
+      return false;
+    }
+
     mutation.mutate({ method: "PATCH", body });
 
     return true;

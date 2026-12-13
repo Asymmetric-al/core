@@ -1,9 +1,9 @@
 import { z } from "zod";
 
-import {
-  EVE_ENGINEERING_MONITOR_TYPES,
-  type EveEngineeringMonitorConfig,
-  type EveEngineeringMonitorType,
+import { EVE_ENGINEERING_MONITOR_TYPES } from "./types";
+import type {
+  EveEngineeringMonitorConfig,
+  EveEngineeringMonitorType,
 } from "./types";
 
 export const EVE_ENGINEERING_MONITOR_SCHEDULE = "*/5 * * * *";
@@ -57,8 +57,8 @@ const defaults: Record<
     threshold: { maxItems: 50 },
   },
   budget_rate_limit: {
-    dedupeWindowSeconds: 3_600,
-    freshnessWindowSeconds: 3_600,
+    dedupeWindowSeconds: 3600,
+    freshnessWindowSeconds: 3600,
     severityRules: { exhausted: "critical", near_limit: "high" },
     threshold: { remainingPercent: 10 },
   },

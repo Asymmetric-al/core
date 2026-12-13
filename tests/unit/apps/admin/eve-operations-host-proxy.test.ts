@@ -79,7 +79,9 @@ vi.mock("@supabase/ssr", () => ({
           return { data: [], error: null };
         }
 
-        if (state.rpcThrows) throw new Error("network down");
+        if (state.rpcThrows) {
+          throw new Error("network down");
+        }
 
         return state.listAnswer;
       },
@@ -149,7 +151,7 @@ async function expectSameAs(response: Response, expected: Response) {
   expect([...response.headers.entries()].sort()).toEqual(
     [...expected.headers.entries()].sort(),
   );
-  expect(await response.text()).toBe("");
+  await expect(response.text()).resolves.toBe("");
 }
 
 function expectNoSessionRead() {
@@ -258,7 +260,7 @@ describe.each(MODES)(
     beforeEach(() => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", mode.name === "on" ? "1" : "0");
       vi.stubEnv("CORE_APP_BASE_PATH", mode.base);
-      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      vi.spyOn(console, "error").mockReturnValue(undefined);
     });
 
     it.each([...EVE_API, ...EVE_PAGES, ...EVE_TRANSPORT_PATHS])(
@@ -339,7 +341,7 @@ describe("AL-2910 close-out: Eve on an organization's own host while the routing
   beforeEach(() => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
     vi.stubEnv("CORE_APP_BASE_PATH", "");
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockReturnValue(undefined);
   });
 
   it("forwards an operations-host Eve API request to its handler", async () => {

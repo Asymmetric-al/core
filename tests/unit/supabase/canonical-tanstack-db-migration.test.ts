@@ -18,11 +18,11 @@ const realtimeCleanupMigrationPath = fileURLToPath(
 );
 
 describe("canonical TanStack DB Supabase migration", () => {
-  const migrationSql = readFileSync(migrationPath, "utf8");
+  const migrationSql = readFileSync(migrationPath, "utf-8");
 
   const realtimeCleanupMigrationSql = readFileSync(
     realtimeCleanupMigrationPath,
-    "utf8",
+    "utf-8",
   );
 
   it("uses duplicate-safe realtime publication checks", () => {

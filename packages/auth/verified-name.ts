@@ -81,7 +81,9 @@ const CANONICAL_ID =
 export function createVerifiedNameClient(): VerifiedNameClient | null {
   const { url, key } = getSupabasePublicConfig();
 
-  if (!url || !key) return null;
+  if (!url || !key) {
+    return null;
+  }
 
   const client: VerifiedNameClient = createClient(url, key, {
     auth: { autoRefreshToken: false, persistSession: false },
@@ -99,7 +101,9 @@ interface WellFormedRow {
 }
 
 function wellFormed(raw: unknown): WellFormedRow | null {
-  if (raw === null || typeof raw !== "object") return null;
+  if (raw === null || typeof raw !== "object") {
+    return null;
+  }
 
   const {
     tenant_id: tenantId,
@@ -109,7 +113,9 @@ function wellFormed(raw: unknown): WellFormedRow | null {
     is_home: isHome,
   } = raw as Record<string, unknown>;
 
-  if (typeof tenantId !== "string" || !CANONICAL_ID.test(tenantId)) return null;
+  if (typeof tenantId !== "string" || !CANONICAL_ID.test(tenantId)) {
+    return null;
+  }
 
   if (
     typeof generation !== "number" ||
@@ -119,7 +125,9 @@ function wellFormed(raw: unknown): WellFormedRow | null {
     return null;
   }
 
-  if (typeof isHome !== "boolean") return null;
+  if (typeof isHome !== "boolean") {
+    return null;
+  }
 
   if (
     !Array.isArray(surfaces) ||
@@ -128,7 +136,9 @@ function wellFormed(raw: unknown): WellFormedRow | null {
     return null;
   }
 
-  if (typeof state !== "string") return null;
+  if (typeof state !== "string") {
+    return null;
+  }
 
   return { tenantId, generation, surfaces, state, isHome };
 }
@@ -143,7 +153,9 @@ function decide(
     return { kind: "refused", reason: "not_ready" };
   }
 
-  if (rule.home && !row.isHome) return { kind: "refused", reason: "not_home" };
+  if (rule.home && !row.isHome) {
+    return { kind: "refused", reason: "not_home" };
+  }
 
   if (!row.surfaces.includes(surface)) {
     return { kind: "refused", reason: "not_for_surface" };
@@ -196,7 +208,10 @@ async function resolveVerifiedHostRow(
   try {
     const lookupClient = client ?? createVerifiedNameClient();
 
-    if (!lookupClient) return UNAVAILABLE;
+    if (!lookupClient) {
+      return UNAVAILABLE;
+    }
+
     answer = await askWithin(lookupClient, host);
   } catch {
     return UNAVAILABLE;
@@ -210,10 +225,15 @@ async function resolveVerifiedHostRow(
     return { kind: "empty" };
   }
 
-  if (answer.data.length > 1) return UNAVAILABLE;
+  if (answer.data.length > 1) {
+    return UNAVAILABLE;
+  }
+
   const row = wellFormed(answer.data[0]);
 
-  if (!row) return UNAVAILABLE;
+  if (!row) {
+    return UNAVAILABLE;
+  }
 
   return { kind: "row", row };
 }
@@ -227,7 +247,9 @@ export async function lookUpVerifiedNameSurfaces<
 ): Promise<VerifiedNameSurfacesLookup<S>> {
   const resolved = await resolveVerifiedHostRow(host, client);
 
-  if (resolved.kind === "unavailable") return UNAVAILABLE;
+  if (resolved.kind === "unavailable") {
+    return UNAVAILABLE;
+  }
 
   if (resolved.kind === "empty") {
     const decisions = Object.fromEntries(

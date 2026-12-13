@@ -67,7 +67,9 @@ export function evaluateSupportAutomationRule(
     const result = evaluateCondition(condition, context);
     reasons.push(result.reason);
 
-    if (!result.passed) matches = false;
+    if (!result.passed) {
+      matches = false;
+    }
   }
 
   if (!matches) {
@@ -226,25 +228,41 @@ function mapActionToMacroAction(
   action: SupportAutomationAction,
 ): SupportMacroAction | null {
   switch (action.kind) {
-    case "assign_agent":
+    case "assign_agent": {
       return { kind: "assign_agent", agentId: action.agentId };
-    case "assign_team":
+    }
+
+    case "assign_team": {
       return { kind: "assign_team", teamId: action.teamId };
-    case "add_label":
+    }
+
+    case "add_label": {
       return { kind: "add_label", labelId: action.labelId };
-    case "set_priority":
+    }
+
+    case "set_priority": {
       return { kind: "set_priority", priority: action.priority };
-    case "set_status":
+    }
+
+    case "set_status": {
       return { kind: "set_status", status: action.status };
-    case "snooze":
+    }
+
+    case "snooze": {
       return { kind: "snooze", hours: action.hours };
-    case "run_macro":
+    }
+
+    case "run_macro": {
       // Macro chaining is deferred — Phase 7's runner will resolve the
       // referenced macro and flatten its actions. For now we surface the
       // intent as "unsupported" so the dry-run preview shows it explicitly.
       return null;
-    case "mark_escalated":
+    }
+
+    case "mark_escalated": {
       return null;
+    }
+
     default: {
       const _exhaustive: never = action;
 

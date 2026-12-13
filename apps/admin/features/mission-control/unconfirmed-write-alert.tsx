@@ -26,7 +26,9 @@ export function UnconfirmedWriteAlert({
   readFailed: boolean;
   onReadAgain?: () => void;
 }) {
-  if (!write) return null;
+  if (!write) {
+    return null;
+  }
 
   return (
     <Alert variant="destructive">

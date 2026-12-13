@@ -10,9 +10,13 @@ export function evaluateEveEngineeringMonitorGate(input: {
   config: EveEngineeringMonitorConfig;
   governance: EveGovernanceSnapshot;
 }): EveEngineeringMonitorGateResult {
-  if (!input.config.enabled) return { allowed: false, reason: "disabled" };
+  if (!input.config.enabled) {
+    return { allowed: false, reason: "disabled" };
+  }
 
-  if (input.config.paused) return { allowed: false, reason: "paused" };
+  if (input.config.paused) {
+    return { allowed: false, reason: "paused" };
+  }
 
   if (
     input.config.repoOwner !== "Asymmetric-al" ||

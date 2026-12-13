@@ -87,8 +87,9 @@ describe("Locations list", () => {
     expect(within(table).getByText("Partner")).toBeTruthy();
     expect(within(table).getByText("future-kind")).toBeTruthy();
   });
+
   it("is built on the shared ReUI record grid, not the older DataTable", () => {
-    const source = readFileSync(SOURCE, "utf8");
+    const source = readFileSync(SOURCE, "utf-8");
     expect(source).toContain("@asym/ui/components/data-grid-panel");
     expect(source).not.toContain("shadcn/data-table");
   });
@@ -295,7 +296,9 @@ describe("Locations list", () => {
         "Last updated: newest",
         "Last updated: oldest",
       ]) {
-        expect(await screen.findByRole("option", { name: label })).toBeTruthy();
+        await expect(
+          screen.findByRole("option", { name: label }),
+        ).resolves.toBeTruthy();
       }
 
       const newest = screen.getByRole("option", {

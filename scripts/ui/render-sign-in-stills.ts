@@ -135,12 +135,14 @@ const RENDER_IN_PAGE = `async (input) => {
 function lightMutedToken() {
   const css = readFileSync(
     path.join(repositoryRoot, "packages/ui/styles/globals.css"),
-    "utf8",
+    "utf-8",
   );
 
   const value = /--muted:\s*([^;]+);/.exec(css)?.[1]?.trim();
 
-  if (!value) throw new Error("globals.css has no light --muted token.");
+  if (!value) {
+    throw new Error("globals.css has no light --muted token.");
+  }
 
   return value;
 }
@@ -178,7 +180,10 @@ async function main() {
 
   const time = values.time ? Number(values.time) : SIGN_IN_SHADER_STILL_TIME;
 
-  if (!Number.isFinite(time)) throw new Error("--time must be a number.");
+  if (!Number.isFinite(time)) {
+    throw new Error("--time must be a number.");
+  }
+
   const outputDirectory = path.resolve(values.out ?? DEFAULT_OUTPUT);
   mkdirSync(outputDirectory, { recursive: true });
 

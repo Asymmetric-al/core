@@ -47,8 +47,8 @@ describe("the tracked expectation file", () => {
 
   it("is what the local seed verifier prints and checks: the counts and one fixture id per seeded profile (D-18: AL-2671 ruling-pin-tax Q3: the script reads the file)", () => {
     const expectations = readSeedExpectations();
-    const script = readFileSync("scripts/seed-demo.sh", "utf8");
-    const seed = readFileSync("supabase/seed.sql", "utf8");
+    const script = readFileSync("scripts/seed-demo.sh", "utf-8");
+    const seed = readFileSync("supabase/seed.sql", "utf-8");
     expect(script).toContain(
       '"$SCRIPT_DIR/../supabase/seed-expectations.json"',
     );
@@ -57,7 +57,7 @@ describe("the tracked expectation file", () => {
 
     const printed = (file: string) => {
       const r = spawnSync(process.execPath, ["-e", snippet!, file], {
-        encoding: "utf8",
+        encoding: "utf-8",
       });
 
       expect(r.status, r.stderr).toBe(0);
@@ -93,11 +93,13 @@ describe("the tracked expectation file", () => {
 
     expect(ids).toHaveLength(expectations["public.profiles"]!);
 
-    for (const id of ids) expect(seed).toContain(`('${id}', '`);
+    for (const id of ids) {
+      expect(seed).toContain(`('${id}', '`);
+    }
   });
 
   it("stops the local seed verifier, naming the key, when an expected count is missing or not a count (D-18: AL-2671 pin-tax review finding 1)", () => {
-    const script = readFileSync("scripts/seed-demo.sh", "utf8");
+    const script = readFileSync("scripts/seed-demo.sh", "utf-8");
     const snippet = /\bnode -e '([^']+)'/.exec(script)?.[1];
     expect(snippet, "seed-demo.sh reads the counts with node -e").toBeTruthy();
 
@@ -105,7 +107,7 @@ describe("the tracked expectation file", () => {
       const file = path.join(rootWith(content), EXPECTATIONS_PATH);
 
       return spawnSync(process.execPath, ["-e", snippet!, file], {
-        encoding: "utf8",
+        encoding: "utf-8",
       });
     };
 
@@ -144,14 +146,16 @@ describe("the tracked expectation file", () => {
       expect(r.status, `${label}: ${r.stdout}${r.stderr}`).not.toBe(0);
       expect(r.stdout, label).toBe("");
 
-      if (key) expect(r.stderr, label).toContain(key);
+      if (key) {
+        expect(r.stderr, label).toContain(key);
+      }
     }
   });
 
   it("is the step's only expectation: the workflow names the script, not a number", () => {
     const workflow = readFileSync(
       ".github/workflows/ci-integration.yml",
-      "utf8",
+      "utf-8",
     );
 
     expect(workflow).toContain(
@@ -213,6 +217,7 @@ describe("countSql", () => {
       'SELECT count(*) FROM "public"."profiles";',
     );
   });
+
   it("refuses an unvalidated name", () => {
     expect(() => countSql("public.profiles;--")).toThrow(/not a table name/);
   });
@@ -345,14 +350,14 @@ describe.runIf(process.platform !== "win32")(
 
       return {
         bin,
-        args: () => readFileSync(path.join(dir, "args"), "utf8"),
-        env: () => readFileSync(path.join(dir, "env"), "utf8"),
+        args: () => readFileSync(path.join(dir, "args"), "utf-8"),
+        env: () => readFileSync(path.join(dir, "env"), "utf-8"),
       };
     }
 
     const run = (bin: string, env: NodeJS.ProcessEnv = {}) =>
       spawnSync(process.execPath, ["scripts/verify/seed-counts.mjs"], {
-        encoding: "utf8",
+        encoding: "utf-8",
         env: {
           ...process.env,
           PSQL_BIN: bin,
@@ -377,10 +382,12 @@ describe.runIf(process.platform !== "win32")(
       const result = run(psql.bin, { PGHOSTADDR: "10.9.9.9" });
       expect(result.status, result.stderr).toBe(0);
 
-      for (const [table, count] of Object.entries(expectations))
+      for (const [table, count] of Object.entries(expectations)) {
         expect(result.stdout).toContain(
           `Verified ${table} seeded row count: ${count}`,
         );
+      }
+
       // Council round 2, A8b: through the shared runner (scripts/lib/psql.mjs).
       // psql gets the URL's parsed parts as libpq keywords (H11), never its
       // password; the password travels in PGPASSWORD, and an ambient

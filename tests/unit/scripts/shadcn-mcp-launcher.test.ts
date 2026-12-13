@@ -19,15 +19,12 @@ import {
   shadcnMcpSpawnSpec,
 } from "../../../scripts/shadcn/mcp.mjs";
 
-const repoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../../..",
-);
+const repoRoot = path.resolve(import.meta.dirname, "../../..");
 
 const launcher = "scripts/shadcn/mcp.mjs";
 
 function read(relativePath: string) {
-  return readFileSync(path.join(repoRoot, relativePath), "utf8");
+  return readFileSync(path.join(repoRoot, relativePath), "utf-8");
 }
 
 function components() {
@@ -99,7 +96,10 @@ describe("installed shadcn CLI detection", () => {
   let fixture: string | undefined;
 
   afterEach(() => {
-    if (fixture) rmSync(fixture, { recursive: true, force: true });
+    if (fixture) {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+
     fixture = undefined;
   });
 
@@ -142,7 +142,7 @@ describe("installed shadcn CLI detection", () => {
       const dir = path.join(repoRoot, "node_modules/shadcn");
 
       const { bin } = JSON.parse(
-        readFileSync(path.join(dir, "package.json"), "utf8"),
+        readFileSync(path.join(dir, "package.json"), "utf-8"),
       );
 
       const entry = path.join(dir, typeof bin === "string" ? bin : bin.shadcn);
@@ -196,7 +196,9 @@ describe("registry environment", () => {
     );
 
     expect(section?.[1]).toMatch(/^command = "bun"$/m);
-    expect(section?.[1].replace(/\s+/g, "")).toContain(`args=["${launcher}",]`);
+    expect(section?.[1].replaceAll(/\s+/g, "")).toContain(
+      `args=["${launcher}",]`,
+    );
     expect(section?.[1]).not.toMatch(/npx/);
   });
 

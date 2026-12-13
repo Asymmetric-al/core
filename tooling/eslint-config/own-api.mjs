@@ -155,7 +155,9 @@ function findVariable(scope, name) {
   for (let current = scope; current; current = current.upper) {
     const variable = current.set.get(name);
 
-    if (variable) return variable;
+    if (variable) {
+      return variable;
+    }
   }
 
   return null;
@@ -179,13 +181,17 @@ function isGlobalObject(sourceCode, node) {
 }
 
 function propertyName(member) {
-  if (member.type !== "MemberExpression") return null;
+  if (member.type !== "MemberExpression") {
+    return null;
+  }
 
   if (!member.computed && member.property.type === "Identifier") {
     return member.property.name;
   }
 
-  if (member.property.type === "Literal") return String(member.property.value);
+  if (member.property.type === "Literal") {
+    return String(member.property.value);
+  }
 
   return null;
 }
@@ -203,8 +209,10 @@ function isLocation(sourceCode, node) {
   if (
     target?.type !== "MemberExpression" ||
     propertyName(target) !== "location"
-  )
+  ) {
     return false;
+  }
+
   const object = unwrap(target.object);
 
   return (
@@ -220,7 +228,9 @@ function importSourceOf(sourceCode, node) {
   const variable = findVariable(sourceCode.getScope(node), node.name);
   const def = variable?.defs[0];
 
-  if (def?.type !== "ImportBinding") return null;
+  if (def?.type !== "ImportBinding") {
+    return null;
+  }
 
   return def.parent?.source?.value ?? null;
 }
@@ -230,11 +240,18 @@ function importedNameOf(sourceCode, node) {
   const variable = findVariable(sourceCode.getScope(node), node.name);
   const def = variable?.defs[0];
 
-  if (def?.type !== "ImportBinding") return null;
+  if (def?.type !== "ImportBinding") {
+    return null;
+  }
 
-  if (def.node.type === "ImportDefaultSpecifier") return "default";
+  if (def.node.type === "ImportDefaultSpecifier") {
+    return "default";
+  }
 
-  if (def.node.type !== "ImportSpecifier") return null;
+  if (def.node.type !== "ImportSpecifier") {
+    return null;
+  }
+
   const imported = def.node.imported;
 
   return imported.type === "Identifier" ? imported.name : imported.value;
@@ -269,10 +286,16 @@ function constInit(sourceCode, node) {
 function isRouter(sourceCode, rawNode) {
   let node = unwrap(rawNode);
 
-  if (node?.type === "Identifier") node = unwrap(constInit(sourceCode, node));
+  if (node?.type === "Identifier") {
+    node = unwrap(constInit(sourceCode, node));
+  }
+
   const callee = node?.type === "CallExpression" ? unwrap(node.callee) : null;
 
-  if (callee?.type !== "Identifier") return false;
+  if (callee?.type !== "Identifier") {
+    return false;
+  }
+
   const source = importSourceOf(sourceCode, callee);
   const imported = importedNameOf(sourceCode, callee);
 
@@ -289,7 +312,9 @@ function declaredFunctionOf(sourceCode, node) {
   const variable = findVariable(sourceCode.getScope(node), node.name);
 
   for (const def of variable?.defs ?? []) {
-    if (def.type === "FunctionName") return def.node;
+    if (def.type === "FunctionName") {
+      return def.node;
+    }
 
     if (
       def.type === "Variable" &&
@@ -297,8 +322,9 @@ function declaredFunctionOf(sourceCode, node) {
       ["ArrowFunctionExpression", "FunctionExpression"].includes(
         unwrap(def.node.init)?.type,
       )
-    )
+    ) {
       return unwrap(def.node.init);
+    }
   }
 
   return null;
@@ -306,14 +332,21 @@ function declaredFunctionOf(sourceCode, node) {
 
 /** The expressions a function returns, not counting nested functions. */
 function returnedExpressions(fn) {
-  if (fn.type === "ArrowFunctionExpression" && fn.expression) return [fn.body];
+  if (fn.type === "ArrowFunctionExpression" && fn.expression) {
+    return [fn.body];
+  }
+
   const found = [];
 
   const visit = (node) => {
-    if (!node || typeof node.type !== "string") return;
+    if (!node || typeof node.type !== "string") {
+      return;
+    }
 
     if (node.type === "ReturnStatement") {
-      if (node.argument) found.push(node.argument);
+      if (node.argument) {
+        found.push(node.argument);
+      }
 
       return;
     }
@@ -322,14 +355,20 @@ function returnedExpressions(fn) {
       node.type === "FunctionDeclaration" ||
       node.type === "FunctionExpression" ||
       node.type === "ArrowFunctionExpression"
-    )
+    ) {
       return;
+    }
 
     for (const [key, value] of Object.entries(node)) {
-      if (key === "parent") continue;
+      if (key === "parent") {
+        continue;
+      }
 
-      if (Array.isArray(value)) value.forEach(visit);
-      else if (value && typeof value.type === "string") visit(value);
+      if (Array.isArray(value)) {
+        value.forEach(visit);
+      } else if (value && typeof value.type === "string") {
+        visit(value);
+      }
     }
   };
 
@@ -342,7 +381,9 @@ function returnedExpressions(fn) {
 function isOrigin(sourceCode, rawNode, depth = 0) {
   const node = unwrap(rawNode);
 
-  if (!node || depth > MAX_DEPTH) return false;
+  if (!node || depth > MAX_DEPTH) {
+    return false;
+  }
 
   if (node.type === "MemberExpression" && propertyName(node) === "origin") {
     const object = unwrap(node.object);
@@ -361,12 +402,17 @@ function isOrigin(sourceCode, rawNode, depth = 0) {
 
 /** An object literal's key, when it is a fixed name. */
 function keyName(property) {
-  if (property.type !== "Property") return null;
+  if (property.type !== "Property") {
+    return null;
+  }
 
-  if (!property.computed && property.key.type === "Identifier")
+  if (!property.computed && property.key.type === "Identifier") {
     return property.key.name;
+  }
 
-  if (property.key.type === "Literal") return String(property.key.value);
+  if (property.key.type === "Literal") {
+    return String(property.key.value);
+  }
 
   return null;
 }
@@ -375,9 +421,13 @@ function keyName(property) {
 function objectLiteralOf(sourceCode, rawNode, depth = 0) {
   const node = unwrap(rawNode);
 
-  if (!node || depth > MAX_DEPTH) return null;
+  if (!node || depth > MAX_DEPTH) {
+    return null;
+  }
 
-  if (node.type === "ObjectExpression") return node;
+  if (node.type === "ObjectExpression") {
+    return node;
+  }
 
   if (node.type === "Identifier") {
     const init = constInit(sourceCode, node);
@@ -400,11 +450,18 @@ function objectLiteralOf(sourceCode, rawNode, depth = 0) {
 
 /** The function a parameter belongs to, and the name its module calls it by. */
 function functionBinding(fn) {
-  if (fn.type === "FunctionDeclaration" && fn.id) return fn.id;
+  if (fn.type === "FunctionDeclaration" && fn.id) {
+    return fn.id;
+  }
+
   const parent = fn.parent;
 
-  if (parent?.type === "VariableDeclarator" && parent.id.type === "Identifier")
+  if (
+    parent?.type === "VariableDeclarator" &&
+    parent.id.type === "Identifier"
+  ) {
     return parent.id;
+  }
 
   // `const f = useCallback((url) => …, [])` and other single wrappers.
   if (
@@ -412,8 +469,9 @@ function functionBinding(fn) {
     parent.arguments[0] === fn &&
     parent.parent?.type === "VariableDeclarator" &&
     parent.parent.id.type === "Identifier"
-  )
+  ) {
     return parent.parent.id;
+  }
 
   return null;
 }
@@ -422,21 +480,32 @@ function createResolver(sourceCode) {
   function resolvesToOwnApi(rawNode, depth, seen) {
     const node = unwrap(rawNode);
 
-    if (!node || depth > MAX_DEPTH || seen.has(node)) return false;
+    if (!node || depth > MAX_DEPTH || seen.has(node)) {
+      return false;
+    }
+
     seen.add(node);
     const next = (child) => resolvesToOwnApi(child, depth + 1, seen);
 
     switch (node.type) {
-      case "Literal":
+      case "Literal": {
         return typeof node.value === "string" && OWN_API_PATH.test(node.value);
+      }
+
       case "TemplateLiteral": {
         const head = node.quasis[0]?.value.cooked ?? "";
 
-        if (head.length > 0) return OWN_API_PATH.test(head);
+        if (head.length > 0) {
+          return OWN_API_PATH.test(head);
+        }
 
-        if (node.expressions.length === 0) return false;
+        if (node.expressions.length === 0) {
+          return false;
+        }
 
-        if (next(node.expressions[0])) return true;
+        if (next(node.expressions[0])) {
+          return true;
+        }
 
         // `${location.origin}/api/…`: the page's own origin, then the path.
         return (
@@ -445,37 +514,47 @@ function createResolver(sourceCode) {
         );
       }
 
-      case "ConditionalExpression":
+      case "ConditionalExpression": {
         return next(node.consequent) || next(node.alternate);
-      case "LogicalExpression":
+      }
+
+      case "LogicalExpression": {
         return next(node.left) || next(node.right);
-      case "BinaryExpression":
+      }
+
+      case "BinaryExpression": {
         return (
           node.operator === "+" &&
           (next(node.left) ||
             (isOrigin(sourceCode, node.left, depth + 1) && next(node.right)))
         );
-      case "NewExpression":
+      }
+
+      case "NewExpression": {
         return (
           node.callee.type === "Identifier" &&
           node.callee.name === "URL" &&
           node.arguments.length > 0 &&
           next(node.arguments[0])
         );
+      }
+
       case "CallExpression": {
         const callee = unwrap(node.callee);
 
         if (
           callee.type === "Identifier" &&
           ["String", "encodeURI"].includes(callee.name)
-        )
+        ) {
           return node.arguments.length > 0 && next(node.arguments[0]);
+        }
 
         if (
           callee.type === "MemberExpression" &&
           ["toString", "concat", "trim"].includes(propertyName(callee))
-        )
+        ) {
           return next(callee.object);
+        }
 
         // The value a function declared in this module returns (BR5).
         if (callee.type === "Identifier") {
@@ -490,33 +569,45 @@ function createResolver(sourceCode) {
       case "MemberExpression": {
         const name = propertyName(node);
 
-        if (["href", "pathname"].includes(name) && next(node.object))
+        if (["href", "pathname"].includes(name) && next(node.object)) {
           return true;
+        }
 
         // A property of an object literal held in this module.
-        if (name === null) return false;
+        if (name === null) {
+          return false;
+        }
+
         const owner = objectLiteralOf(sourceCode, node.object, depth + 1);
         const property = owner?.properties.find((p) => keyName(p) === name);
 
         return Boolean(property) && next(property.value);
       }
 
-      case "Identifier":
+      case "Identifier": {
         return resolveIdentifier(node, depth, seen);
-      default:
+      }
+
+      default: {
         return false;
+      }
     }
   }
 
   function resolveIdentifier(node, depth, seen) {
     const variable = findVariable(sourceCode.getScope(node), node.name);
 
-    if (!variable) return false;
+    if (!variable) {
+      return false;
+    }
+
     const next = (child) => resolvesToOwnApi(child, depth + 1, seen);
 
     for (const def of variable.defs) {
       if (def.type === "Variable") {
-        if (def.node.init && next(def.node.init)) return true;
+        if (def.node.init && next(def.node.init)) {
+          return true;
+        }
 
         const written = variable.references.some(
           (reference) =>
@@ -526,11 +617,17 @@ function createResolver(sourceCode) {
             next(reference.writeExpr),
         );
 
-        if (written) return true;
+        if (written) {
+          return true;
+        }
       }
 
-      if (def.type === "Parameter" && resolveParameter(def, node, depth, seen))
+      if (
+        def.type === "Parameter" &&
+        resolveParameter(def, node, depth, seen)
+      ) {
         return true;
+      }
     }
 
     return false;
@@ -545,20 +642,30 @@ function createResolver(sourceCode) {
       return target.type === "Identifier" && target.name === identifier.name;
     });
 
-    if (index === -1) return false;
+    if (index === -1) {
+      return false;
+    }
+
     const param = fn.params[index];
 
     if (
       param.type === "AssignmentPattern" &&
       resolvesToOwnApi(param.right, depth + 1, seen)
-    )
+    ) {
       return true;
+    }
+
     const binding = functionBinding(fn);
 
-    if (!binding) return false;
+    if (!binding) {
+      return false;
+    }
+
     const variable = findVariable(sourceCode.getScope(binding), binding.name);
 
-    if (!variable) return false;
+    if (!variable) {
+      return false;
+    }
 
     return variable.references.some((reference) => {
       const call = reference.identifier.parent;
@@ -588,48 +695,64 @@ function callTarget(sourceCode, node) {
     target ? { target, kind: "navigation" } : null;
 
   if (callee.type === "Identifier") {
-    if (callee.name === "fetch" && isGlobalName(sourceCode, callee, "fetch"))
+    if (callee.name === "fetch" && isGlobalName(sourceCode, callee, "fetch")) {
       return request(args[0]);
+    }
 
-    if (callee.name === "open" && isGlobalName(sourceCode, callee, "open"))
+    if (callee.name === "open" && isGlobalName(sourceCode, callee, "open")) {
       return navigation(args[0]);
+    }
+
     const source = importSourceOf(sourceCode, callee);
 
-    if (HTTP_CLIENT_MODULES.has(source)) return request(args[0]);
+    if (HTTP_CLIENT_MODULES.has(source)) {
+      return request(args[0]);
+    }
 
-    if (source === "next/navigation" && REDIRECT_FUNCTIONS.has(callee.name))
+    if (source === "next/navigation" && REDIRECT_FUNCTIONS.has(callee.name)) {
       return navigation(args[0]);
+    }
 
     return null;
   }
 
-  if (callee.type !== "MemberExpression") return null;
+  if (callee.type !== "MemberExpression") {
+    return null;
+  }
+
   const name = propertyName(callee);
   const object = unwrap(callee.object);
 
-  if (name === "fetch" && isGlobalObject(sourceCode, object))
+  if (name === "fetch" && isGlobalObject(sourceCode, object)) {
     return request(args[0]);
+  }
 
-  if (name === "open" && isGlobalObject(sourceCode, object))
+  if (name === "open" && isGlobalObject(sourceCode, object)) {
     return navigation(args[0]);
+  }
 
-  if (name === "sendBeacon") return request(args[0]);
+  if (name === "sendBeacon") {
+    return request(args[0]);
+  }
 
   if (
     (name === "assign" || name === "replace") &&
     isLocation(sourceCode, object)
-  )
+  ) {
     return navigation(args[0]);
+  }
 
-  if (ROUTER_METHODS.has(name) && isRouter(sourceCode, object))
+  if (ROUTER_METHODS.has(name) && isRouter(sourceCode, object)) {
     return navigation(args[0]);
+  }
 
   if (
     HTTP_CLIENT_METHODS.has(name) &&
     object?.type === "Identifier" &&
     HTTP_CLIENT_MODULES.has(importSourceOf(sourceCode, object))
-  )
+  ) {
     return request(args[0]);
+  }
 
   if (name === "setAttribute" && args.length >= 2) {
     const attribute = unwrap(args[0]);
@@ -638,8 +761,9 @@ function callTarget(sourceCode, node) {
       attribute?.type === "Literal" &&
       typeof attribute.value === "string" &&
       SET_ATTRIBUTE_NAMES.has(attribute.value.toLowerCase())
-    )
+    ) {
       return navigation(args[1]);
+    }
 
     return null;
   }
@@ -654,8 +778,9 @@ function callTarget(sourceCode, node) {
         typeof method.value === "string" &&
         HTTP_METHODS.has(method.value.toUpperCase())
       )
-    )
+    ) {
       return null;
+    }
 
     return request(args[1]);
   }
@@ -680,16 +805,20 @@ function isCalledOrAllowed(node) {
     parent = parent.parent;
   }
 
-  if (!parent) return false;
+  if (!parent) {
+    return false;
+  }
 
   if (
     (parent.type === "CallExpression" || parent.type === "NewExpression") &&
     parent.callee === child
-  )
+  ) {
     return true;
+  }
 
-  if (parent.type === "UnaryExpression" && parent.operator === "typeof")
+  if (parent.type === "UnaryExpression" && parent.operator === "typeof") {
     return true;
+  }
 
   return parent.type === "AssignmentExpression" && parent.left === child;
 }
@@ -713,11 +842,14 @@ export const noDirectOwnApiCall = {
     const isOwnApi = createResolver(sourceCode);
 
     const reportFetchOutOf = (pattern, source) => {
-      if (!isGlobalObject(sourceCode, source)) return;
+      if (!isGlobalObject(sourceCode, source)) {
+        return;
+      }
 
       for (const property of pattern.properties) {
-        if (keyName(property) === "fetch")
+        if (keyName(property) === "fetch") {
           context.report({ node: property, messageId: "fetchValue" });
+        }
       }
     };
 
@@ -725,7 +857,10 @@ export const noDirectOwnApiCall = {
       CallExpression(node) {
         const found = callTarget(sourceCode, node);
 
-        if (!found || !isOwnApi(found.target)) return;
+        if (!found || !isOwnApi(found.target)) {
+          return;
+        }
+
         context.report({ node: found.target, messageId: found.kind });
       },
       // `window.fetch`, `globalThis.fetch` or `self.fetch` used as a value.
@@ -734,8 +869,10 @@ export const noDirectOwnApiCall = {
           propertyName(node) !== "fetch" ||
           !isGlobalObject(sourceCode, node.object) ||
           isCalledOrAllowed(node)
-        )
+        ) {
           return;
+        }
+
         context.report({ node, messageId: "fetchValue" });
       },
       // The global `fetch` used as a value: every reference that is not a
@@ -756,20 +893,27 @@ export const noDirectOwnApiCall = {
         for (const reference of references) {
           const identifier = reference.identifier;
 
-          if (identifier.parent?.type === "TSTypeQuery") continue;
-
-          if (reference.isTypeReference && !reference.isValueReference)
+          if (identifier.parent?.type === "TSTypeQuery") {
             continue;
+          }
 
-          if (isCalledOrAllowed(identifier)) continue;
+          if (reference.isTypeReference && !reference.isValueReference) {
+            continue;
+          }
+
+          if (isCalledOrAllowed(identifier)) {
+            continue;
+          }
+
           context.report({ node: identifier, messageId: "fetchValue" });
         }
       },
       // The global `fetch` taken out of a global object
       // (`const { fetch } = window`), after which it is a local name (BR5).
       VariableDeclarator(node) {
-        if (node.id.type === "ObjectPattern" && node.init)
+        if (node.id.type === "ObjectPattern" && node.init) {
           reportFetchOutOf(node.id, node.init);
+        }
       },
       NewExpression(node) {
         const callee = unwrap(node.callee);
@@ -778,16 +922,21 @@ export const noDirectOwnApiCall = {
           callee.type !== "Identifier" ||
           !["EventSource", "Request", "WebSocket"].includes(callee.name) ||
           !isGlobalName(sourceCode, callee, callee.name)
-        )
+        ) {
           return;
+        }
+
         const target = node.arguments[0];
 
-        if (target && isOwnApi(target))
+        if (target && isOwnApi(target)) {
           context.report({ node: target, messageId: "call" });
+        }
       },
       AssignmentExpression(node) {
-        if (node.left.type === "ObjectPattern")
+        if (node.left.type === "ObjectPattern") {
           reportFetchOutOf(node.left, node.right);
+        }
+
         const left = unwrap(node.left);
 
         // A location change, or a DOM write of an address the browser loads
@@ -799,23 +948,28 @@ export const noDirectOwnApiCall = {
             NAVIGATION_ATTRIBUTES.has(propertyName(left)) &&
             propertyName(left) !== "data");
 
-        if (isAddressWrite && isOwnApi(node.right))
+        if (isAddressWrite && isOwnApi(node.right)) {
           context.report({ node: node.right, messageId: "navigation" });
+        }
       },
       JSXAttribute(node) {
         if (
           node.name.type !== "JSXIdentifier" ||
           !NAVIGATION_ATTRIBUTES.has(node.name.name) ||
           !node.value
-        )
+        ) {
           return;
+        }
 
         const value =
           node.value.type === "JSXExpressionContainer"
             ? node.value.expression
             : node.value;
 
-        if (value.type === "JSXEmptyExpression") return;
+        if (value.type === "JSXEmptyExpression") {
+          return;
+        }
+
         // An object href (`{ pathname, query }`), as next/link takes one:
         // its `pathname` is the address (BR5).
         const object = objectLiteralOf(sourceCode, value);
@@ -826,8 +980,9 @@ export const noDirectOwnApiCall = {
             )?.value
           : value;
 
-        if (target && isOwnApi(target))
+        if (target && isOwnApi(target)) {
           context.report({ node: target, messageId: "navigation" });
+        }
       },
     };
   },

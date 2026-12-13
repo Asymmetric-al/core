@@ -1143,7 +1143,7 @@ SELECT m.profile_id FROM m;`;
 
     const source = readFileSync(
       fileURLToPath(new URL(`../../../${file}`, import.meta.url)),
-      "utf8",
+      "utf-8",
     );
 
     const entries = RELEASE_12_RETIREMENT_LIST.filter(
@@ -1281,7 +1281,7 @@ SELECT m.profile_id FROM m;`;
 
     const source = readFileSync(
       fileURLToPath(new URL(`../../../${file}`, import.meta.url)),
-      "utf8",
+      "utf-8",
     );
 
     expect(scanText(file, source)).toEqual([]);

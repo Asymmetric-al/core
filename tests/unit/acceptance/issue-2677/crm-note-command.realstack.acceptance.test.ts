@@ -43,14 +43,14 @@ type Note = {
   tenant?: string;
 };
 
-const list = (path: string) => JSON.parse(readFileSync(path, "utf8"));
+const list = (path: string) => JSON.parse(readFileSync(path, "utf-8"));
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),
 );
 
 it("documents the server-minted key as this release's exception", () => {
-  const doc = readFileSync("docs/security/tenant-guard.md", "utf8").replace(
+  const doc = readFileSync("docs/security/tenant-guard.md", "utf-8").replaceAll(
     /\s+/g,
     " ",
   );
@@ -59,7 +59,7 @@ it("documents the server-minted key as this release's exception", () => {
     "A request that sends no `Idempotency-Key` gets a key the server mints for it, so a retry of that request is not idempotent: this is kept for this release only, for browser tabs still on the previous build, and refusing a request without the header is owed to a later release.",
   );
   expect(
-    readFileSync("docs/security/tenant-guard.md", "utf8")
+    readFileSync("docs/security/tenant-guard.md", "utf-8")
       .split("\n")
       .filter(
         (line) =>
@@ -99,9 +99,14 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       await db.query(`set local role ${role}`);
       const headers: Record<string, string> = {};
 
-      if (tenant) headers["x-asym-tenant"] = tenant;
+      if (tenant) {
+        headers["x-asym-tenant"] = tenant;
+      }
 
-      if (assignment) headers["x-asym-assignment"] = id[assignment]!;
+      if (assignment) {
+        headers["x-asym-assignment"] = id[assignment]!;
+      }
+
       await db.query(
         "select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', '', true), set_config('request.headers', $2, true)",
         [
@@ -254,8 +259,9 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
     });
     const text = JSON.stringify(logs[0]);
 
-    for (const value of [title, body, label, "restricted", "donor_profile"])
+    for (const value of [title, body, label, "restricted", "donor_profile"]) {
       expect(text).not.toContain(value);
+    }
   });
 
   it("refuses a restricted note without the tenant-administrator flag in the database", async () => {
@@ -263,7 +269,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
     expect(
       (await create("UDEV", "mDev", { key, visibility: "restricted" })).code,
     ).toBe("42501");
-    expect(await written(key)).toEqual({ notes: [], logs: [] });
+    await expect(written(key)).resolves.toEqual({ notes: [], logs: [] });
     expect(
       (await create("UADM", "mAdm", { key, visibility: "restricted" })).code,
     ).toBeNull();
@@ -285,7 +291,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
         (await create(user, assignment, { key, tenant })).code,
         `${user} ${assignment}`,
       ).toBe("42501");
-      expect(await written(key)).toEqual({ notes: [], logs: [] });
+      await expect(written(key)).resolves.toEqual({ notes: [], logs: [] });
     }
 
     const key = randomUUID();
@@ -339,7 +345,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
     const refused = randomUUID();
     expect((await call("UB", "mB", id.TA, refused)).code).toBe("42501");
     expect((await call("UDEV", "mDev", id.TB, refused)).code).toBe("42501");
-    expect(await written(refused)).toEqual({ notes: [], logs: [] });
+    await expect(written(refused)).resolves.toEqual({ notes: [], logs: [] });
     const key = randomUUID();
     expect((await call("UDEV", "mDev", id.TA, key)).code).toBeNull();
     expect((await written(key)).notes).toEqual([
@@ -366,7 +372,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
     );
     const key = randomUUID();
     expect((await create("UADM", "mAdm", { key })).code).toBe("42501");
-    expect(await written(key)).toEqual({ notes: [], logs: [] });
+    await expect(written(key)).resolves.toEqual({ notes: [], logs: [] });
   });
 
   it("commits the note and its log row together or not at all", async () => {
@@ -395,11 +401,13 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       ["UDEV", "mDev", { body: "Another submission" }],
       ["UDEV", "mDev", { linkedId: "donor-1", linkedType: "donor_profile" }],
       ["UADM", "mAdm", {}],
-    ] as const)
+    ] as const) {
       expect(
         (await create(user, assignment, { key, ...note })).code,
         `${user} ${JSON.stringify(note)}`,
       ).toBe("23505");
+    }
+
     const rows = await written(key);
     expect(rows.notes).toHaveLength(1);
     expect(rows.logs).toHaveLength(1);
@@ -521,12 +529,13 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
     expect((await ask("UDEV")).rows).toEqual([{ profile: id.UB }]);
     expect((await ask("UB")).rows).toEqual([{ profile: null }]);
 
-    for (const role of ["authenticated", "anon", "service_role"])
+    for (const role of ["authenticated", "anon", "service_role"]) {
       expect(
         (await act(role, "UDEV", null, "select private.caller_profile_id()"))
           .code,
         role,
       ).toBe("42501");
+    }
   });
 
   it("never takes a profile linked to another user as the caller's own (D-18, AL-2678: since W5-R3 a profile's user_id equals its id, so the legacy row is planted with that check lifted inside the test's rolled-back transaction)", async () => {
@@ -542,7 +551,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
     expect(
       (await create("UB", "mB", { key: refused, tenant: id.TB })).code,
     ).toBe("42501");
-    expect(await written(refused)).toEqual({ notes: [], logs: [] });
+    await expect(written(refused)).resolves.toEqual({ notes: [], logs: [] });
     await db.query("select set_config('app.current_tenant_id', '', true)");
     const linked = randomUUID();
     expect((await create("UDEV", "mDev", { key: linked })).code).toBeNull();
@@ -620,7 +629,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       );
     };
 
-    expect(await judge()).toEqual([]);
+    await expect(judge()).resolves.toEqual([]);
 
     const source = (
       await db.query("select pg_get_functiondef($1::regprocedure) as def", [
@@ -662,7 +671,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
     );
     const failures = await judge();
 
-    for (const kind of ["unregistered", "noCapability"])
+    for (const kind of ["unregistered", "noCapability"]) {
       expect(failures, kind).toContainEqual(
         expect.stringMatching(
           new RegExp(
@@ -670,6 +679,8 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
           ),
         ),
       );
+    }
+
     expect(failures).toContainEqual(
       expect.stringMatching(
         new RegExp(
@@ -803,7 +814,10 @@ describe.skipIf(!ADMIN_URL)(
               note: { id: string; body: string };
             } | null,
           }),
-          (e: { code?: string }) => ({ code: e.code ?? "?", result: null }),
+          (error: { code?: string }) => ({
+            code: error.code ?? "?",
+            result: null,
+          }),
         );
     }
 
@@ -814,7 +828,10 @@ describe.skipIf(!ADMIN_URL)(
           [twoPid],
         );
 
-        if (r.rows[0]?.wait_event_type === "Lock") return true;
+        if (r.rows[0]?.wait_event_type === "Lock") {
+          return true;
+        }
+
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
 
@@ -855,7 +872,7 @@ describe.skipIf(!ADMIN_URL)(
         await admin.query(CHANGES[change], [person.assignment]);
         await begin(two, person);
         const pending = create(two, key);
-        expect(await waitsOnLock()).toBe(true);
+        await expect(waitsOnLock()).resolves.toBe(true);
         await admin.query(outcome === "commits" ? "commit" : "rollback");
         const reply = await pending;
         const before = kind === "retry" ? 1 : 0;
@@ -863,12 +880,15 @@ describe.skipIf(!ADMIN_URL)(
         if (outcome === "commits") {
           expect(reply).toEqual({ code: "42501", result: null });
           await two.query("rollback");
-          expect(await stored(key)).toEqual({ notes: before, logs: before });
+          await expect(stored(key)).resolves.toEqual({
+            notes: before,
+            logs: before,
+          });
         } else {
           expect(reply.code).toBeNull();
           expect(reply.result?.duplicate).toBe(kind === "retry");
           await two.query("commit");
-          expect(await stored(key)).toEqual({ notes: 1, logs: 1 });
+          await expect(stored(key)).resolves.toEqual({ notes: 1, logs: 1 });
         }
       },
     );
@@ -901,7 +921,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         await begin(two, person);
         const pending = create(two, key);
-        expect(await waitsOnLock()).toBe(true);
+        await expect(waitsOnLock()).resolves.toBe(true);
         await admin.query("begin");
         await admin.query("set local lock_timeout = '300ms'");
 
@@ -909,7 +929,7 @@ describe.skipIf(!ADMIN_URL)(
           .query(CHANGES[change], [person.assignment])
           .then(
             () => null,
-            (e: { code?: string }) => e.code ?? "?",
+            (error: { code?: string }) => error.code ?? "?",
           );
 
         await admin.query("rollback");
@@ -919,7 +939,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(reply.code).toBeNull();
         expect(reply.result?.duplicate).toBe(outcome === "commits");
         await two.query("commit");
-        expect(await stored(key)).toEqual({ notes: 1, logs: 1 });
+        await expect(stored(key)).resolves.toEqual({ notes: 1, logs: 1 });
         await admin.query(CHANGES[change], [person.assignment]);
       },
     );

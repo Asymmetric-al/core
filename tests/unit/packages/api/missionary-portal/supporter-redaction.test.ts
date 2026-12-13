@@ -98,7 +98,9 @@ const FORBIDDEN = [
 const notShown = (value: unknown) => {
   const body = JSON.stringify(value).toLowerCase();
 
-  for (const text of FORBIDDEN) expect(body).not.toContain(text.toLowerCase());
+  for (const text of FORBIDDEN) {
+    expect(body).not.toContain(text.toLowerCase());
+  }
 };
 
 const rookDonor = {
@@ -436,8 +438,12 @@ describe("AL-2678 WP5 part 2-r2s, D3 and D4: the portal snapshot and the tasks",
     (_label, flag) => {
       const donor: Record<string, unknown> = embedOf(sageDonor);
 
-      if (flag === undefined) delete donor.named_to_worker;
-      else donor.named_to_worker = flag;
+      if (flag === undefined) {
+        delete donor.named_to_worker;
+      } else {
+        donor.named_to_worker = flag;
+      }
+
       expect(mapMissionaryTask(taskFor("task-sage", donor)).donor).toEqual({
         id: SAGE,
         name: "Anonymous partner",
@@ -529,7 +535,7 @@ const get = () =>
 
 const approve = () =>
   follower.PATCH(
-    new NextRequest("https://app.test/api/follower-requests/" + requestId, {
+    new NextRequest(`https://app.test/api/follower-requests/${requestId}`, {
       method: "PATCH",
       headers: {
         authorization: "Bearer test-token",

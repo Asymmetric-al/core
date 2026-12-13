@@ -26,8 +26,9 @@ const containerId = "a".repeat(64);
 const image = `sha256:${"b".repeat(64)}`;
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function fixture() {
@@ -94,8 +95,9 @@ function dockerFake(settings: Settings = {}) {
         stdout: new PassThrough(),
         stderr: new PassThrough(),
         kill: vi.fn(() => {
-          if (!settings.clientHangs)
+          if (!settings.clientHangs) {
             queueMicrotask(() => child.emit("close", null, "SIGKILL"));
+          }
 
           return true;
         }),
@@ -119,11 +121,15 @@ function dockerFake(settings: Settings = {}) {
           );
           stdout = containerId;
 
-          if (settings.createFails) code = 1;
+          if (settings.createFails) {
+            code = 1;
+          }
         } else if (operation === "inspect") {
           settings.onInspect?.(++inspectCount);
 
-          if (settings.inspectHangs) return;
+          if (settings.inspectHangs) {
+            return;
+          }
 
           if (settings.inspectError) {
             child.emit("error", new Error("daemon unavailable"));
@@ -137,11 +143,11 @@ function dockerFake(settings: Settings = {}) {
           ) {
             stdout = "not inspect JSON";
             code = 1;
-          } else
+          } else {
             stdout = JSON.stringify([
               {
                 Id: containerId,
-                Image: settings.wrongImage ? "sha256:" + "c".repeat(64) : image,
+                Image: settings.wrongImage ? `sha256:${"c".repeat(64)}` : image,
                 Mounts: [
                   {
                     Type: "bind",
@@ -173,20 +179,29 @@ function dockerFake(settings: Settings = {}) {
                     },
               },
             ]);
+          }
         } else if (operation === "start") {
           running = true;
           settings.onStart?.();
 
-          if (settings.overflow) child.stdout.write("x".repeat(3000));
+          if (settings.overflow) {
+            child.stdout.write("x".repeat(3000));
+          }
 
-          if (settings.hang || settings.overflow) return;
+          if (settings.hang || settings.overflow) {
+            return;
+          }
 
-          if (!settings.wrapperOnly) running = false;
+          if (!settings.wrapperOnly) {
+            running = false;
+          }
+
           stdout = "check output";
           code = settings.exitCode ?? 0;
         } else if (operation === "kill") {
-          if (settings.killFails) code = 1;
-          else {
+          if (settings.killFails) {
+            code = 1;
+          } else {
             running = false;
             killed = true;
           }
@@ -194,8 +209,13 @@ function dockerFake(settings: Settings = {}) {
           stdout = containerId;
           expect(running).toBe(false);
 
-          if (settings.removeFails) code = 1;
-        } else throw new Error(`Unexpected Docker operation: ${operation}`);
+          if (settings.removeFails) {
+            code = 1;
+          }
+        } else {
+          throw new Error(`Unexpected Docker operation: ${operation}`);
+        }
+
         child.stdout.end(stdout);
         child.emit("close", code, null);
       });
@@ -249,7 +269,10 @@ it("runs only a bounded pinned candidate with argument arrays and no inherited c
     stdio: ["ignore", "pipe", "pipe"],
   });
 
-  for (const call of fake.calls) expect(call.options.env).toEqual({});
+  for (const call of fake.calls) {
+    expect(call.options.env).toEqual({});
+  }
+
   expect(create.args[create.args.indexOf("--pull") + 1]).toBe("never");
   expect(create.args.slice(0, 4)).toEqual([
     "--config",
@@ -278,7 +301,7 @@ it("runs only a bounded pinned candidate with argument arrays and no inherited c
   expect(create.args).toContain("--read-only");
   expect(create.args.filter((arg) => arg === "--mount")).toHaveLength(1);
   expect(create.args).toContain(
-    'type=bind,"source=' + input.workspaceDirectory + '","target=/candidate"',
+    `type=bind,"source=${input.workspaceDirectory}","target=/candidate"`,
   );
   expect(create.args).toContain(
     "/tmp:rw,exec,nosuid,nodev,size=256m,mode=1777",
@@ -304,7 +327,10 @@ it("runs only a bounded pinned candidate with argument arrays and no inherited c
       .every((call) => call.args.at(-1) === containerId),
   ).toBe(true);
   expect(
-    readFileSync(path.join(input.workspaceDirectory, "unfinished.txt"), "utf8"),
+    readFileSync(
+      path.join(input.workspaceDirectory, "unfinished.txt"),
+      "utf-8",
+    ),
   ).toBe("preserve");
 });
 
@@ -371,8 +397,9 @@ it.each([
       receipt: { cleanupConfirmed: false, reusable: false },
     });
 
-    if (!settings.removeFails)
+    if (!settings.removeFails) {
       expect(fake.calls.some((call) => call.args[4] === "rm")).toBe(false);
+    }
   },
 );
 
@@ -545,7 +572,9 @@ it("retains cancellation arriving during final daemon readback", async () => {
 
   const fake = dockerFake({
     onInspect: (count) => {
-      if (count === 2) controller.abort();
+      if (count === 2) {
+        controller.abort();
+      }
     },
   });
 
@@ -661,9 +690,9 @@ it("quotes mount targets so a comma in a writer-created path cannot add mount op
   );
   const create = fake.calls.find((call) => call.args[4] === "create")!;
   expect(create.args).toContain(
-    'type=bind,"source=' +
-      source +
-      '","target=/candidate/a,readonly=false/node_modules",readonly',
+    `type=bind,"source=${
+      source
+    }","target=/candidate/a,readonly=false/node_modules",readonly`,
   );
 });
 
@@ -731,9 +760,15 @@ function listingFake(listings: string[][], { failList = false } = {}) {
       let code = 0;
 
       if (operation === "ps") {
-        if (failList) code = 1;
+        if (failList) {
+          code = 1;
+        }
+
         stdout = (listings.shift() ?? []).join("\n");
-      } else if (operation === "rm") stdout = args.at(-1)!;
+      } else if (operation === "rm") {
+        stdout = args.at(-1)!;
+      }
+
       child.stdout.end(stdout);
       child.emit("close", code, null);
     });

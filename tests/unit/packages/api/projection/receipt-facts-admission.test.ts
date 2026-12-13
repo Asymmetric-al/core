@@ -24,7 +24,7 @@ describe("WP8b PR 2a receipt facts and posted tables field-policy admission", ()
     const manifest = JSON.parse(
       readFileSync(
         path.join(REPO_ROOT, "docs/security/field-policies/manifest.json"),
-        "utf8",
+        "utf-8",
       ),
     ) as {
       record_types: Record<string, Record<string, unknown>>;
@@ -108,7 +108,7 @@ describe("WP8b PR 2a receipt facts and posted tables field-policy admission", ()
 
     const fakeSession = {
       from: () => {
-        const filters: Array<(row: (typeof fakeRows)[number]) => boolean> = [];
+        const filters: ((row: (typeof fakeRows)[number]) => boolean)[] = [];
 
         const query = {
           select: () => query,

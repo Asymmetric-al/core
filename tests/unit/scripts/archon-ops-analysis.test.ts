@@ -47,7 +47,7 @@ describe("analysis evidence packet budget", () => {
   it("is what collect.ts uses, citing only kept excerpts and recording omissions", () => {
     const source = readFileSync(
       path.resolve("scripts/archon-factory/pack/analyze/scripts/collect.ts"),
-      "utf8",
+      "utf-8",
     );
 
     expect(source).toContain("boundPacket(");
@@ -69,8 +69,9 @@ describe("analysis evidence redaction", () => {
       "whsec_QUJD",
       "abc.def",
       "ghs_123",
-    ])
+    ]) {
       expect(text).not.toContain(secret);
+    }
   });
 });
 
@@ -134,7 +135,7 @@ describe("material findings reach Samson's chat snapshot", () => {
   it("is what the chat facts script uses", () => {
     const source = readFileSync(
       path.resolve("scripts/archon-factory/pack/answer/scripts/facts.ts"),
-      "utf8",
+      "utf-8",
     );
 
     expect(source).toContain("chatSnapshot(");
@@ -149,7 +150,7 @@ describe("material findings reach Samson's chat snapshot", () => {
 describe("analysis turn budget (S11.16)", () => {
   const workflow = readFileSync(
     path.resolve("scripts/archon-factory/pack/analyze/analyze.yaml"),
-    "utf8",
+    "utf-8",
   );
 
   const analyst = workflow.slice(

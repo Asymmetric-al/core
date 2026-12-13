@@ -123,7 +123,9 @@ function GiftPaymentState({
   const showPayment = shared.paymentStatus !== "completed";
   const partlyRefunded = shared.refundState === "partial_refund";
 
-  if (!showPayment && !partlyRefunded) return null;
+  if (!showPayment && !partlyRefunded) {
+    return null;
+  }
 
   return (
     <span id={id} className="flex flex-wrap items-center gap-1">
@@ -245,7 +247,9 @@ function GiftHistoryPinnedActionNote({
   onPinRowAction: (actionId: string | null) => void;
   tablePreferences: CrmTablePreferencesResponse | undefined;
 }) {
-  if (!tablePreferences?.user?.actionId) return null;
+  if (!tablePreferences?.user?.actionId) {
+    return null;
+  }
 
   const pinned = giftRows
     .map(
@@ -263,7 +267,9 @@ function GiftHistoryPinnedActionNote({
         ? OPERATION_DEFINITIONS[pinned.actionType]?.title
         : undefined;
 
-  if (!title) return null;
+  if (!title) {
+    return null;
+  }
 
   // One muted line (each pinned row action already carries the pin glyph)
   // and, beside it or under it on phones, a small button back to each

@@ -295,9 +295,9 @@ export async function runStartupProof() {
               ids: result.value?.docs ? docIds(result) : undefined,
               totalDocs: result.value?.totalDocs,
               id:
-                result.value?.id !== undefined
-                  ? String(result.value.id)
-                  : undefined,
+                result.value?.id === undefined
+                  ? undefined
+                  : String(result.value.id),
             }
           : result,
       ]),

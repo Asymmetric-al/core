@@ -47,7 +47,9 @@ function rpcFor(claim: unknown) {
   const rpc = (async (fn: string, args: unknown): Promise<RpcResponse> => {
     calls.push({ fn, args });
 
-    if (fn === "claim_provider_operation") return { data: claim, error: null };
+    if (fn === "claim_provider_operation") {
+      return { data: claim, error: null };
+    }
 
     return { data: { outcome: "linked" }, error: null };
   }) as ProviderOperationRpc;
@@ -181,13 +183,15 @@ describe("AL-2681 WP8a part 2 rest, PR 1: the worker's cancel_payment over the f
       { ...base, id: "pi_somethingElse" },
       { ...base, livemode: true },
       { ...base, status: "succeeded" },
-    ])
+    ]) {
       expect(
         classifyStripeCancelAnswer(
           { kind: "resolved", value, status: 200 },
           { payment_intent: PI },
         ),
       ).toEqual({ result: "unknown", errorCode: "stripe_unexpected_object" });
+    }
+
     expect(
       classifyStripeCancelAnswer(
         { kind: "resolved", value: base, status: 200 },

@@ -331,7 +331,7 @@ describe("reader contract", () => {
   });
 
   it("ships the three page types as configuration over shared primitives", () => {
-    expect(PUBLIC_PAGE_TYPES["page"]?.collection).toBe("pages");
+    expect(PUBLIC_PAGE_TYPES.page?.collection).toBe("pages");
     expect(PUBLIC_PAGE_TYPES["missionary-giving-page"]).toEqual({
       key: "missionary-giving-page",
       collection: "missionary-giving-pages",

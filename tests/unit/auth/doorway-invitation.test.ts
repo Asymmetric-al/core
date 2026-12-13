@@ -154,8 +154,10 @@ beforeEach(() => {
     h.clear,
     ...Object.values(h.auth),
     ...Object.values(h.verified),
-  ])
+  ]) {
     fn.mockReset();
+  }
+
   h.order.length = 0;
   h.verified.setSession.mockResolvedValue({ error: null });
   h.verified.getUser.mockResolvedValue({ data: { user: USER }, error: null });
@@ -464,7 +466,7 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
     });
     const response = await producer().act(context(), form({ step: "accept" }));
     expect(response.status).toBe(409);
-    expect(await response.text()).toContain(
+    await expect(response.text()).resolves.toContain(
       "You already hold this active membership in this organization",
     );
     expect(response.headers.get("location")).toBeNull();

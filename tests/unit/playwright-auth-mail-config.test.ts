@@ -6,10 +6,8 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  loadWorkflowDocument,
-  type WorkflowStep,
-} from "./helpers/workflow-yaml";
+import { loadWorkflowDocument } from "./helpers/workflow-yaml";
+import type { WorkflowStep } from "./helpers/workflow-yaml";
 import { adminServerLogFile } from "../e2e/helpers/auth-mail";
 
 /**
@@ -41,7 +39,9 @@ function server(app: string, loaded: typeof config = config): Server {
   const servers = serversOf(loaded);
   const found = servers.find((s) => s.command.includes(`apps/${app} `));
 
-  if (!found) throw new Error(`no web server for ${app}`);
+  if (!found) {
+    throw new Error(`no web server for ${app}`);
+  }
 
   return found;
 }
@@ -58,13 +58,16 @@ function uploadedPaths(): string[] {
 
     for (const job of Object.values(document.jobs ?? {})) {
       for (const step of job.steps ?? []) {
-        if (!String(step.uses ?? "").startsWith("actions/upload-artifact"))
+        if (!String(step.uses ?? "").startsWith("actions/upload-artifact")) {
           continue;
+        }
 
         for (const line of String(step.with?.path ?? "").split(/\r?\n/)) {
           const entry = line.trim();
 
-          if (entry && !entry.startsWith("!")) uploads.push(entry);
+          if (entry && !entry.startsWith("!")) {
+            uploads.push(entry);
+          }
         }
       }
     }
@@ -112,7 +115,7 @@ it("summarizes a timed-out mail case with its project and a local-stack rerun", 
       },
     );
     await reporter.onEnd({ status: "failed" });
-    const text = readFileSync(summary, "utf8");
+    const text = readFileSync(summary, "utf-8");
     expect(text).toContain("session cookie round trip");
     expect(text).toContain(
       "bun run test:e2e:auth-mail --project 'auth-mail-admin' --retries=0 'tests/e2e/auth-session-cookie.spec.ts:25'",
@@ -200,7 +203,7 @@ describe("AL-2675 WP2c part 2a, T7: the operator area journey", () => {
           "process.stdout.write(process.env.OPERATIONS_NAMES ?? '<unset>')",
         ],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
           env: { ...process.env, ...server(app, fresh).env },
         },
       ).stdout;
@@ -217,7 +220,10 @@ describe("AL-2675 WP2c part 2a, T7: the operator area journey", () => {
     expect(uploads).toContain("test-results/auth-mail/");
 
     for (const entry of uploads) {
-      if (entry.startsWith("${{ runner.temp }}/")) continue;
+      if (entry.startsWith("${{ runner.temp }}/")) {
+        continue;
+      }
+
       const prefix = entry.replace(/[*?[{$].*$/, "");
       expect(prefix, entry).not.toBe("");
       expect(log.startsWith(prefix), entry).toBe(false);
@@ -227,9 +233,9 @@ describe("AL-2675 WP2c part 2a, T7: the operator area journey", () => {
   it("F6: leaves no page snapshot of the operator journey in the uploaded results, because the journey closes its pages after a failure", () => {
     expect(config.outputDir).toBe("test-results/auth-mail");
     expect(uploadedPaths()).toContain("test-results/auth-mail/");
-    const spec = readFileSync("tests/e2e/auth-operator-area.spec.ts", "utf8");
+    const spec = readFileSync("tests/e2e/auth-operator-area.spec.ts", "utf-8");
     expect(spec).toMatch(
-      /test\.afterEach\(\s*async\s*\(\{\s*page\s*\},\s*testInfo\)\s*=>\s*closePagesAfterFailure\(testInfo,\s*page\.context\(\)\)/,
+      /test\.afterEach\(\s*async\s*\(\{\s*page\s*\},\s*testInfo\)\s*=>\s*(?:await\s+)?closePagesAfterFailure\(testInfo,\s*page\.context\(\)\)/,
     );
   });
 

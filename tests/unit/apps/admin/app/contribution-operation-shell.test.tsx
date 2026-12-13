@@ -163,7 +163,7 @@ function makeRefundableDetail(
   overrides: {
     /** Effective (adjusted) amount shown as "Current amount". */
     effectiveAmountCents?: number;
-    corrections?: Array<{ id: string; correctionType: string; status: string }>;
+    corrections?: { id: string; correctionType: string; status: string }[];
   } = {},
 ) {
   const detail = makeDetail();
@@ -176,7 +176,7 @@ function makeRefundableDetail(
       donationId,
       amountCents: overrides.effectiveAmountCents ?? detail.shared.amountCents,
       refundState: "partial_refund",
-      refundedAmountCents: 5_000,
+      refundedAmountCents: 5000,
     },
     corrections: overrides.corrections ?? [],
     actionAvailability: [
@@ -353,9 +353,9 @@ describe("ContributionOperationShell", () => {
     );
 
     // Risky operation shows current effective values before submission.
-    expect(
-      await view.findByText("$250.00", {}, { timeout: 10_000 }),
-    ).toBeTruthy();
+    await expect(
+      view.findByText("$250.00", {}, { timeout: 10_000 }),
+    ).resolves.toBeTruthy();
     expect(view.getByText("Clean Water Initiative")).toBeTruthy();
     expect(
       view.getByText(/high-risk corrections may require approval/i),
@@ -380,7 +380,9 @@ describe("ContributionOperationShell", () => {
     fireEvent.click(submit);
 
     // The result panel stays inside the shell (no navigation away).
-    expect(await view.findByTestId("operation-result-panel")).toBeTruthy();
+    await expect(
+      view.findByTestId("operation-result-panel"),
+    ).resolves.toBeTruthy();
     expect(view.getByText(/operation completed/i)).toBeTruthy();
     expect(view.getByText(/audit event: audit-1/i)).toBeTruthy();
     expect(onRowRefresh).toHaveBeenCalled();
@@ -405,7 +407,7 @@ describe("ContributionOperationShell", () => {
       expectedRevision: "2026-05-01T00:00:00.000Z#0",
       payload: { amount: 20_000 },
     });
-    expect(typeof body.idempotencyKey).toBe("string");
+    expect(body.idempotencyKey).toBeTypeOf("string");
     expect(body.idempotencyKey.length).toBeGreaterThan(10);
   });
 
@@ -456,7 +458,9 @@ describe("ContributionOperationShell", () => {
     expect(submit.type).toBe("submit");
 
     for (const button of form!.querySelectorAll("button")) {
-      if (button !== submit) expect(button.type).toBe("button");
+      if (button !== submit) {
+        expect(button.type).toBe("button");
+      }
     }
 
     const actionCalls = () =>
@@ -474,7 +478,9 @@ describe("ContributionOperationShell", () => {
     fireEvent.click(view.getByRole("checkbox"));
     fireEvent.submit(form!);
 
-    expect(await view.findByTestId("operation-result-panel")).toBeTruthy();
+    await expect(
+      view.findByTestId("operation-result-panel"),
+    ).resolves.toBeTruthy();
     expect(actionCalls()).toBe(1);
   });
 
@@ -511,9 +517,7 @@ describe("ContributionOperationShell", () => {
 
     const onRowRefresh = vi.fn().mockReturnValue(rowRefresh);
 
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const consoleError = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     const view = render(
       <QueryProvider>
@@ -538,9 +542,9 @@ describe("ContributionOperationShell", () => {
     fireEvent.click(view.getByRole("checkbox"));
     fireEvent.click(view.getByRole("button", { name: "Correct gift amount" }));
 
-    expect(
-      await view.findByText("Correction request submitted for approval."),
-    ).toBeTruthy();
+    await expect(
+      view.findByText("Correction request submitted for approval."),
+    ).resolves.toBeTruthy();
     expect(invalidateQueries).toHaveBeenCalled();
     expect(onRowRefresh).toHaveBeenCalledOnce();
     expect(view.queryByText(/displayed gift data may be stale/i)).toBeNull();
@@ -629,9 +633,7 @@ describe("ContributionOperationShell", () => {
       .mockReturnValueOnce(rowRefresh)
       .mockResolvedValue(undefined);
 
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const consoleError = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     const shell = (open: boolean) => (
       <QueryProvider>
@@ -658,12 +660,12 @@ describe("ContributionOperationShell", () => {
     fireEvent.click(view.getByRole("checkbox"));
     fireEvent.click(view.getByRole("button", { name: "Correct gift amount" }));
 
-    expect(await view.findByText("Operation completed.")).toBeTruthy();
+    await expect(view.findByText("Operation completed.")).resolves.toBeTruthy();
     expect(onRowRefresh).toHaveBeenCalledOnce();
 
     view.rerender(shell(false));
     view.rerender(shell(true));
-    expect(await view.findByText("$250.00")).toBeTruthy();
+    await expect(view.findByText("$250.00")).resolves.toBeTruthy();
     expect(view.queryByText("Operation completed.")).toBeNull();
 
     fireEvent.change(view.getByLabelText("Amount (USD)"), {
@@ -821,7 +823,7 @@ describe("ContributionOperationShell", () => {
       </QueryProvider>,
     );
 
-    expect(await view.findByLabelText("Amount (GBP)")).toBeTruthy();
+    await expect(view.findByLabelText("Amount (GBP)")).resolves.toBeTruthy();
     expect(view.queryByLabelText("Amount (USD)")).toBeNull();
   });
 
@@ -987,13 +989,13 @@ describe("ContributionOperationShell", () => {
       </QueryProvider>,
     );
 
-    expect(
-      await view.findByText(
+    await expect(
+      view.findByText(
         /no payment provider charge to refund against/i,
         {},
         { timeout: 10_000 },
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(
       view.getByText(/offline gifts are corrected through adjustments/i),
     ).toBeTruthy();
@@ -1042,13 +1044,13 @@ describe("ContributionOperationShell", () => {
       </QueryProvider>,
     );
 
-    expect(
-      await view.findByText(
+    await expect(
+      view.findByText(
         /not available for the current gift/i,
         {},
         { timeout: 10_000 },
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(
       view.queryByRole("button", { name: "Correct gift amount" }),
     ).toBeNull();
@@ -1088,9 +1090,9 @@ describe("ContributionOperationShell", () => {
       </QueryProvider>,
     );
 
-    expect(
-      await view.findByText(/current gift detail could not be loaded/i),
-    ).toBeTruthy();
+    await expect(
+      view.findByText(/current gift detail could not be loaded/i),
+    ).resolves.toBeTruthy();
     fireEvent.click(
       view.getByRole("button", { name: "View full contribution detail" }),
     );
@@ -1175,7 +1177,7 @@ describe("ContributionOperationShell", () => {
     fireEvent.click(view.getByRole("checkbox"));
     fireEvent.click(view.getByRole("button", { name: "Correct gift amount" }));
 
-    expect(await view.findByRole("alert")).toBeTruthy();
+    await expect(view.findByRole("alert")).resolves.toBeTruthy();
     expect(view.getByText(/failed upstream/i)).toBeTruthy();
 
     // Entered values survive the failure for safe recovery.
@@ -1265,7 +1267,7 @@ describe("ContributionOperationShell", () => {
       </QueryProvider>,
     );
 
-    expect(await view.findByText("$250.00")).toBeTruthy();
+    await expect(view.findByText("$250.00")).resolves.toBeTruthy();
     fireEvent.change(view.getByLabelText("Amount (USD)"), {
       target: { value: "150" },
     });
@@ -1280,13 +1282,13 @@ describe("ContributionOperationShell", () => {
         refreshedDetail,
       );
     });
-    expect(await view.findByText("$300.00")).toBeTruthy();
+    await expect(view.findByText("$300.00")).resolves.toBeTruthy();
     expect(
       (view.getByLabelText("Amount (USD)") as HTMLInputElement).value,
     ).toBe("150");
-    expect(
-      await view.findByText(/gift changed while you were editing/i),
-    ).toBeTruthy();
+    await expect(
+      view.findByText(/gift changed while you were editing/i),
+    ).resolves.toBeTruthy();
     expect(
       view.getByRole("button", { name: "Reload latest gift" }),
     ).toBeTruthy();
@@ -1396,7 +1398,9 @@ describe("ContributionOperationShell", () => {
     fireEvent.click(view.getByRole("checkbox"));
     fireEvent.click(view.getByRole("button", { name: "Correct gift amount" }));
 
-    expect(await view.findByText(/changed since you loaded/i)).toBeTruthy();
+    await expect(
+      view.findByText(/changed since you loaded/i),
+    ).resolves.toBeTruthy();
     expect(
       (view.getByLabelText("Amount (USD)") as HTMLInputElement).value,
     ).toBe("150");
@@ -1489,7 +1493,7 @@ describe("ContributionOperationShell", () => {
       </QueryProvider>,
     );
 
-    expect(await view.findByText("Hub amount: 25000")).toBeTruthy();
+    await expect(view.findByText("Hub amount: 25000")).resolves.toBeTruthy();
     await view.findByText("$250.00");
     fireEvent.change(view.getByLabelText("Amount (USD)"), {
       target: { value: "200" },
@@ -1500,8 +1504,8 @@ describe("ContributionOperationShell", () => {
     fireEvent.click(view.getByRole("checkbox"));
     fireEvent.click(view.getByRole("button", { name: "Correct gift amount" }));
 
-    expect(await view.findByText("Operation completed.")).toBeTruthy();
-    expect(await view.findByText("Hub amount: 20000")).toBeTruthy();
+    await expect(view.findByText("Operation completed.")).resolves.toBeTruthy();
+    await expect(view.findByText("Hub amount: 20000")).resolves.toBeTruthy();
     expect(hubFetchCount).toBeGreaterThanOrEqual(2);
   });
 
@@ -1535,13 +1539,13 @@ describe("ContributionOperationShell", () => {
       </QueryProvider>,
     );
 
-    expect(
-      await view.findByText(
+    await expect(
+      view.findByText(
         /this correction changes amount\. no corrected receipt is issued for legacy corrections; corrected receipts are issued only with posted corrections\./i,
         {},
         { timeout: 10_000 },
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(view.queryAllByRole("radio")).toHaveLength(0);
     expect(view.queryByLabelText("Defer reason")).toBeNull();
   });
@@ -1574,13 +1578,13 @@ describe("ContributionOperationShell", () => {
         </QueryProvider>,
       );
 
-      expect(
-        await view.findByText(
+      await expect(
+        view.findByText(
           /this correction changes amount\. no corrected receipt is issued for legacy corrections; corrected receipts are issued only with posted corrections\./i,
           {},
           { timeout: 10_000 },
         ),
-      ).toBeTruthy();
+      ).resolves.toBeTruthy();
       expect(view.queryAllByRole("radio")).toHaveLength(0);
     },
   );
@@ -1766,7 +1770,7 @@ describe("ContributionOperationShell", () => {
       {},
     );
 
-    expect(await view.findByText("Refunded so far")).toBeTruthy();
+    await expect(view.findByText("Refunded so far")).resolves.toBeTruthy();
     expect(view.getByText("Original charged amount")).toBeTruthy();
     expect(view.getByText("$50.00")).toBeTruthy();
     expect(view.getByText("Remaining refundable")).toBeTruthy();
@@ -1829,7 +1833,7 @@ describe("ContributionOperationShell", () => {
     // The action request never settles, so the shell stays submitting.
     const fetchMock = vi.fn().mockImplementation(async (url: string) => {
       if (url.includes("/actions")) {
-        return new Promise(() => {});
+        return await new Promise(() => {});
       }
 
       return {
@@ -1939,15 +1943,15 @@ describe("ContributionOperationShell", () => {
     // under the pinned row after a rotation, a narrower window or a phone
     // keyboard shrinks the dialog; the browser's own focus scroll can also
     // stop it under the row.
-    const observers: Array<{
+    const observers: {
       callback: ResizeObserverCallback;
       targets: Element[];
-    }> = [];
+    }[] = [];
 
     vi.stubGlobal(
       "ResizeObserver",
       class {
-        private entry: {
+        private readonly entry: {
           callback: ResizeObserverCallback;
           targets: Element[];
         };
@@ -2173,15 +2177,15 @@ describe("ContributionOperationShell", () => {
   });
 
   it("does not snap a staffer who scrolled away back to the focused field on resize", async () => {
-    const observers: Array<{
+    const observers: {
       callback: ResizeObserverCallback;
       targets: Element[];
-    }> = [];
+    }[] = [];
 
     vi.stubGlobal(
       "ResizeObserver",
       class {
-        private entry: {
+        private readonly entry: {
           callback: ResizeObserverCallback;
           targets: Element[];
         };
@@ -2385,7 +2389,9 @@ describe("ContributionOperationShell", () => {
       makeRefundableDetail(donationId, { effectiveAmountCents: 30_000 }),
     );
 
-    expect(await view.findByText("Original charged amount")).toBeTruthy();
+    await expect(
+      view.findByText("Original charged amount"),
+    ).resolves.toBeTruthy();
     expect(view.getByText("$250.00")).toBeTruthy();
     expect(view.getByText("$300.00")).toBeTruthy();
     expect(view.getByText("$200.00")).toBeTruthy();
@@ -2412,7 +2418,9 @@ describe("ContributionOperationShell", () => {
       makeRefundableDetail(donationId, { effectiveAmountCents: 10_000 }),
     );
 
-    expect(await view.findByText("Original charged amount")).toBeTruthy();
+    await expect(
+      view.findByText("Original charged amount"),
+    ).resolves.toBeTruthy();
     expect(view.getByText("$250.00")).toBeTruthy();
     expect(view.getByText("$100.00")).toBeTruthy();
     expect(view.getByText("$200.00")).toBeTruthy();
@@ -2529,9 +2537,9 @@ describe("ContributionOperationShell", () => {
 
     await submitRefund(view);
 
-    expect(
-      await view.findByText(/Stripe answered “processing_hold”/),
-    ).toBeTruthy();
+    await expect(
+      view.findByText(/Stripe answered “processing_hold”/),
+    ).resolves.toBeTruthy();
     expect(view.queryByText(/operation completed/i)).toBeNull();
     expect(
       view.queryByText("The provider refund did not complete."),
@@ -2841,7 +2849,7 @@ describe("ContributionOperationShell", () => {
         });
 
         const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-          if (url === "/api/admin/contribution-operations/" + donationId) {
+          if (url === `/api/admin/contribution-operations/${donationId}`) {
             await detailReady;
           }
 
@@ -3027,9 +3035,9 @@ describe("ContributionOperationShell", () => {
       });
 
       fireEvent.change(search, { target: { value: "Zebra" } });
-      expect(
-        await view.findByRole("option", { name: "Zebra Relief" }),
-      ).toBeTruthy();
+      await expect(
+        view.findByRole("option", { name: "Zebra Relief" }),
+      ).resolves.toBeTruthy();
 
       const offsets = fetchMock.mock.calls
         .map(([url]) => String(url))
@@ -3063,9 +3071,9 @@ describe("ContributionOperationShell", () => {
       });
 
       const view = renderFundShell(donationId);
-      expect(
-        await view.findByText("Couldn’t load funds.", {}, { timeout: 10_000 }),
-      ).toBeTruthy();
+      await expect(
+        view.findByText("Couldn’t load funds.", {}, { timeout: 10_000 }),
+      ).resolves.toBeTruthy();
       expect(view.queryByText(/private database details/)).toBeNull();
       const picker = view.getByRole("combobox", { name: "Destination fund" });
       expect(picker.hasAttribute("data-disabled")).toBe(true);
@@ -3108,13 +3116,9 @@ describe("ContributionOperationShell", () => {
         });
 
         const view = renderFundShell(donationId);
-        expect(
-          await view.findByText(
-            "Couldn’t load funds.",
-            {},
-            { timeout: 10_000 },
-          ),
-        ).toBeTruthy();
+        await expect(
+          view.findByText("Couldn’t load funds.", {}, { timeout: 10_000 }),
+        ).resolves.toBeTruthy();
 
         const picker = view.getByRole("combobox", {
           name: "Destination fund",

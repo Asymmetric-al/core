@@ -94,7 +94,10 @@ describe("crmGivingByYear", () => {
 
     expect(result.kind).toBe("chart");
 
-    if (result.kind !== "chart") return;
+    if (result.kind !== "chart") {
+      return;
+    }
+
     expect(result.years.map((year) => year.year)).toEqual([2025, 2026]);
   });
 
@@ -103,7 +106,7 @@ describe("crmGivingByYear", () => {
     // One bar for this year says no more than Lifetime giving does.
     expect(
       crmGivingByYear(
-        detail([{ amountCents: 1_000, giftDate: "2026-01-01" }]),
+        detail([{ amountCents: 1000, giftDate: "2026-01-01" }]),
         2026,
       ),
     ).toEqual({ kind: "none" });
@@ -111,7 +114,7 @@ describe("crmGivingByYear", () => {
       crmGivingByYear(
         detail([
           {
-            amountCents: 1_000,
+            amountCents: 1000,
             giftDate: "2025-01-01",
             paymentStatus: "pending",
           },
@@ -153,7 +156,10 @@ describe("crmGivingByYear", () => {
 
     expect(result.kind).toBe("chart");
 
-    if (result.kind !== "chart") return;
+    if (result.kind !== "chart") {
+      return;
+    }
+
     expect(result.years).toHaveLength(10);
     expect(result.years[0]?.year).toBe(2017);
     expect(result.olderYearsLeftOut).toBe(true);
@@ -163,9 +169,9 @@ describe("crmGivingByYear", () => {
     const result = crmGivingByYear(
       detail([
         {
-          amountCents: 6_500,
+          amountCents: 6500,
           giftDate: "2025-05-01",
-          refundedAmountCents: 1_500,
+          refundedAmountCents: 1500,
           amountNetOfRefunds: true,
         },
       ]),
@@ -178,7 +184,7 @@ describe("crmGivingByYear", () => {
       truncated: false,
       olderYearsLeftOut: false,
       years: [
-        { year: 2025, amountCents: 6_500, giftCount: 1, isCurrentYear: false },
+        { year: 2025, amountCents: 6500, giftCount: 1, isCurrentYear: false },
         { year: 2026, amountCents: 0, giftCount: 0, isCurrentYear: true },
       ],
     });

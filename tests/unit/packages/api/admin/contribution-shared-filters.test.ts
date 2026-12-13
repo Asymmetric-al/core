@@ -5,8 +5,8 @@ import {
   hasSharedContributionIssue,
   matchesSharedContributionFilter,
   SHARED_CONTRIBUTION_FILTERS,
-  type SharedContributionFilter,
 } from "../../../../../packages/api/src/admin/contribution-shared/filters";
+import type { SharedContributionFilter } from "../../../../../packages/api/src/admin/contribution-shared/filters";
 import { buildContributionGridRow } from "../../../../../packages/api/src/admin/contributions/model";
 import { buildCrmGiftHistoryRow } from "../../../../../packages/api/src/admin/crm/detail/gift-history";
 
@@ -263,8 +263,8 @@ describe("admin/contribution-shared/filters", () => {
       const crmMatch = filterSharedContributions([crmRow], filterSet);
       const hubMatch = filterSharedContributions([hubRow], filterSet);
 
-      expect(crmMatch.length).toBe(hubMatch.length);
-      expect(crmMatch.length).toBe(1);
+      expect(crmMatch).toHaveLength(hubMatch.length);
+      expect(crmMatch).toHaveLength(1);
     }
   });
 

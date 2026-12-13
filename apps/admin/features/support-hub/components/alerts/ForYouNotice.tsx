@@ -40,7 +40,9 @@ export function ForYouNotice({
 
   // Saved choices first: defaults while they load would flash a notice the
   // agent turned off.
-  if (preferences.isLoading) return null;
+  if (preferences.isLoading) {
+    return null;
+  }
 
   const alerts = computeInAppAlerts({
     conversations: conversations.data,
@@ -65,7 +67,9 @@ export function ForYouNotice({
     parts.push(`${alerts.slaAtRisk} of yours overdue or due within the hour`);
   }
 
-  if (parts.length === 0) return null;
+  if (parts.length === 0) {
+    return null;
+  }
 
   return (
     <div

@@ -68,7 +68,9 @@ function resolveUserLabel(user: unknown): string | null {
 function StudioOrganizationName() {
   const organization = useWebStudioOrganization();
 
-  if (!organization) return null;
+  if (!organization) {
+    return null;
+  }
 
   return (
     <p className="flex min-w-0 max-w-28 items-center gap-1.5 text-sm text-muted-foreground sm:max-w-56">

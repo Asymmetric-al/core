@@ -34,8 +34,7 @@ const GIFT_SELECT =
 const CORRECTION_SELECT = "id,donation_id,status,effective_values,created_at";
 const CORRECTED_GIFT_ID = "10000000-0000-4000-8000-000000000037";
 
-const running: Array<Awaited<ReturnType<typeof startDashboardHttpFixture>>> =
-  [];
+const running: Awaited<ReturnType<typeof startDashboardHttpFixture>>[] = [];
 
 const fixtureDirectory = new URL(
   "../../../docs/qa/admin-workspaces-hillclimb/review/round13/runtime/loaded-giving-fixture/",
@@ -47,7 +46,7 @@ async function fixtureRequest(
   path: string,
   options: RequestInit = {},
 ) {
-  return fetch(fixture.baseUrl + path, {
+  return await fetch(fixture.baseUrl + path, {
     ...options,
     signal: AbortSignal.timeout(3000),
     headers: {
@@ -59,33 +58,27 @@ async function fixtureRequest(
 }
 
 function giftPath(offset = 0, limit = 1000): string {
-  return (
-    "/rest/v1/donations?" +
-    new URLSearchParams({
-      select: GIFT_SELECT,
-      tenant_id: `eq.${FIXTURE_TENANT_ID}`,
-      intake_format: "neq.line_based",
-      or: "(gift_date.gte.2025-11-01,and(gift_date.is.null,created_at.gte.2025-11-01T00:00:00.000Z))",
-      order: "id.asc",
-      offset: String(offset),
-      limit: String(limit),
-    })
-  );
+  return `/rest/v1/donations?${new URLSearchParams({
+    select: GIFT_SELECT,
+    tenant_id: `eq.${FIXTURE_TENANT_ID}`,
+    intake_format: "neq.line_based",
+    or: "(gift_date.gte.2025-11-01,and(gift_date.is.null,created_at.gte.2025-11-01T00:00:00.000Z))",
+    order: "id.asc",
+    offset: String(offset),
+    limit: String(limit),
+  })}`;
 }
 
 function correctionPath(offset = 0, donationId = CORRECTED_GIFT_ID): string {
-  return (
-    "/rest/v1/contribution_adjustments?" +
-    new URLSearchParams({
-      select: CORRECTION_SELECT,
-      tenant_id: `eq.${FIXTURE_TENANT_ID}`,
-      status: "eq.applied",
-      donation_id: `in.(${donationId})`,
-      order: "created_at.asc,id.asc",
-      offset: String(offset),
-      limit: "1000",
-    })
-  );
+  return `/rest/v1/contribution_adjustments?${new URLSearchParams({
+    select: CORRECTION_SELECT,
+    tenant_id: `eq.${FIXTURE_TENANT_ID}`,
+    status: "eq.applied",
+    donation_id: `in.(${donationId})`,
+    order: "created_at.asc,id.asc",
+    offset: String(offset),
+    limit: "1000",
+  })}`;
 }
 
 afterEach(async () => {
@@ -152,7 +145,7 @@ describe("round13 local dashboard HTTP fixture", () => {
 
   it("loads through an explicit loopback SDK client in an env-isolated Bun process", async () => {
     const fixture = await startDashboardHttpFixture({
-      asOf: new Date().toISOString().slice(0, 7) + "-01T00:00:00.000Z",
+      asOf: `${new Date().toISOString().slice(0, 7)}-01T00:00:00.000Z`,
     });
 
     running.push(fixture);
@@ -168,7 +161,7 @@ describe("round13 local dashboard HTTP fixture", () => {
       ],
       {
         cwd: fileURLToPath(new URL("../../../", import.meta.url)),
-        timeout: 15000,
+        timeout: 15_000,
         maxBuffer: 1024 * 1024,
         env: {
           PATH: process.env.PATH,
@@ -190,7 +183,7 @@ describe("round13 local dashboard HTTP fixture", () => {
       runId: fixture.proof.runId,
       dataSha256: fixture.proof.dataSha256,
       sessionClient: "explicit-loopback",
-      stats: { crmRecordCount: 48, revenueThisMonthCents: 25000 },
+      stats: { crmRecordCount: 48, revenueThisMonthCents: 25_000 },
     });
     expect(probe.stats.givingTrend.months).toHaveLength(13);
     expect(fixture.requests).toHaveLength(8);
@@ -205,11 +198,11 @@ describe("round13 local dashboard HTTP fixture", () => {
           `logs/http-proof-${fixture.proof.runId}.json`,
           fixtureDirectory,
         ),
-        JSON.stringify(
+        `${JSON.stringify(
           { fixture: fixture.proof, probe, requests: fixture.requests },
           null,
           2,
-        ) + "\n",
+        )}\n`,
         { flag: "wx" },
       );
     }
@@ -226,7 +219,7 @@ describe("round13 local dashboard HTTP fixture", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(await response.text()).toBe("");
+    await expect(response.text()).resolves.toBe("");
     expect(response.headers.get("content-range")).toBe("0-47/48");
     expect(response.headers.get("range-unit")).toBe("items");
     expect(response.headers.get("preference-applied")).toBe("count=exact");
@@ -249,10 +242,10 @@ describe("round13 local dashboard HTTP fixture", () => {
     running.push(fixture);
     const gifts = await fixtureRequest(fixture, giftPath(36, 2));
     expect(gifts.headers.get("content-range")).toBe("36-37/*");
-    expect(await gifts.json()).toEqual([
+    await expect(gifts.json()).resolves.toEqual([
       {
         id: CORRECTED_GIFT_ID,
-        amount: 10000,
+        amount: 10_000,
         refund_amount: 1000,
         currency: "USD",
         status: "completed",
@@ -270,7 +263,7 @@ describe("round13 local dashboard HTTP fixture", () => {
       },
     ]);
     const corrections = await fixtureRequest(fixture, correctionPath());
-    expect(await corrections.json()).toEqual([
+    await expect(corrections.json()).resolves.toEqual([
       {
         id: "20000000-0000-4000-8000-000000000001",
         donation_id: CORRECTED_GIFT_ID,
@@ -282,13 +275,13 @@ describe("round13 local dashboard HTTP fixture", () => {
     const terminal = await fixtureRequest(fixture, correctionPath(1));
     expect(terminal.status).toBe(200);
     expect(terminal.headers.get("content-range")).toBe("*/*");
-    expect(await terminal.json()).toEqual([]);
-    expect(
-      await (await fixtureRequest(fixture, giftPath(1000))).json(),
-    ).toEqual([]);
-    expect(
-      await (await fixtureRequest(fixture, giftPath(39, 1))).json(),
-    ).toMatchObject([{ amount: 5000, refund_amount: 5000 }]);
+    await expect(terminal.json()).resolves.toEqual([]);
+    await expect(
+      (await fixtureRequest(fixture, giftPath(1000))).json(),
+    ).resolves.toEqual([]);
+    await expect(
+      (await fixtureRequest(fixture, giftPath(39, 1))).json(),
+    ).resolves.toMatchObject([{ amount: 5000, refund_amount: 5000 }]);
   });
 
   it("returns unsettled candidates so applied corrections can determine membership", async () => {
@@ -307,7 +300,7 @@ describe("round13 local dashboard HTTP fixture", () => {
     );
 
     expect(corrections.status).toBe(200);
-    expect(await corrections.json()).toEqual([]);
+    await expect(corrections.json()).resolves.toEqual([]);
   });
 
   it.each<[string, () => string, number]>([
@@ -327,12 +320,12 @@ describe("round13 local dashboard HTTP fixture", () => {
     ],
     [
       "duplicate tenant",
-      () => giftPath() + `&tenant_id=eq.${FIXTURE_TENANT_ID}`,
+      () => `${giftPath()}&tenant_id=eq.${FIXTURE_TENANT_ID}`,
       400,
     ],
     [
       "raw-status prefilter",
-      () => giftPath() + "&status=in.(completed,succeeded,success)",
+      () => `${giftPath()}&status=in.(completed,succeeded,success)`,
       400,
     ],
     [
@@ -347,7 +340,7 @@ describe("round13 local dashboard HTTP fixture", () => {
     ],
     ["negative page", () => giftPath(-1), 400],
     ["noninteger page", () => giftPath(0, 1.5), 400],
-    ["unscoped query", () => giftPath() + "&or=(tenant_id.neq.fixture)", 400],
+    ["unscoped query", () => `${giftPath()}&or=(tenant_id.neq.fixture)`, 400],
     [
       "wildcard projection",
       () => giftPath().replace(encodeURIComponent(GIFT_SELECT), "*"),
@@ -371,7 +364,9 @@ describe("round13 local dashboard HTTP fixture", () => {
     running.push(fixture);
     const response = await fixtureRequest(fixture, path());
     expect(response.status).toBe(expectedStatus);
-    expect(await response.json()).toMatchObject({ code: "CORE_QA_FIXTURE" });
+    await expect(response.json()).resolves.toMatchObject({
+      code: "CORE_QA_FIXTURE",
+    });
   });
 
   it.each(["POST", "PUT", "PATCH", "DELETE", "OPTIONS"])(
@@ -382,9 +377,9 @@ describe("round13 local dashboard HTTP fixture", () => {
       const response = await fixtureRequest(fixture, giftPath(), { method });
       expect(response.status).toBe(405);
       expect(response.headers.get("allow")).toBe("GET, HEAD");
-      expect(
-        await (await fixtureRequest(fixture, giftPath(36, 1))).json(),
-      ).toMatchObject([{ amount: 10000, refund_amount: 1000 }]);
+      await expect(
+        (await fixtureRequest(fixture, giftPath(36, 1))).json(),
+      ).resolves.toMatchObject([{ amount: 10_000, refund_amount: 1000 }]);
     },
   );
 
@@ -461,7 +456,7 @@ describe("round13 local dashboard HTTP fixture", () => {
     { port: -1 },
     { asOf: "not-a-date" },
     { asOf: "2026-11-12T12:00:00+00:00" },
-    { lifetimeMs: 900001 },
+    { lifetimeMs: 900_001 },
     { maxRequests: 1025 },
     { scenario: "mixed-with-hidden-writes" },
   ])("rejects unsafe startup options %j before binding", async (options) => {
@@ -501,7 +496,7 @@ describe("round13 local dashboard HTTP fixture", () => {
       month: "2027-01",
       soFar: true,
       giftCount: 4,
-      netCents: 25000,
+      netCents: 25_000,
     });
   });
 
@@ -514,7 +509,9 @@ describe("round13 local dashboard HTTP fixture", () => {
     });
 
     expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({ code: "CORE_QA_FIXTURE" });
+    await expect(response.json()).resolves.toMatchObject({
+      code: "CORE_QA_FIXTURE",
+    });
   });
 
   it("fails the whole read when the explicitly selected correction outage returns HTTP 503", async () => {
@@ -620,16 +617,15 @@ describe("round13 local dashboard HTTP fixture", () => {
     ]) {
       const response = await fixtureRequest(
         fixture,
-        "/rest/v1/contribution_adjustments?" +
-          new URLSearchParams({
-            select,
-            tenant_id: `eq.${FIXTURE_TENANT_ID}`,
-            status: "eq.applied",
-            donation_id: `in.(${CORRECTED_GIFT_ID})`,
-            order: "created_at.asc,id.asc",
-            offset: "0",
-            limit: "1000",
-          }),
+        `/rest/v1/contribution_adjustments?${new URLSearchParams({
+          select,
+          tenant_id: `eq.${FIXTURE_TENANT_ID}`,
+          status: "eq.applied",
+          donation_id: `in.(${CORRECTED_GIFT_ID})`,
+          order: "created_at.asc,id.asc",
+          offset: "0",
+          limit: "1000",
+        })}`,
       );
 
       expect(response.status, select).toBe(400);

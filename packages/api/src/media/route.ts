@@ -3,8 +3,8 @@ import {
   getAuthContext,
   requestScopeOf,
   requireCapability,
-  type AuthenticatedContext,
 } from "@asym/auth/context";
+import type { AuthenticatedContext } from "@asym/auth/context";
 import {
   isOrganizationNameRequest,
   requestHost,
@@ -33,15 +33,14 @@ import { createAnonymousClient } from "@asym/database/supabase/server";
 import { captureError } from "@asym/lib/monitoring/sentry";
 import { createServerClient, parseCookieHeader } from "@supabase/ssr";
 import { unstable_rethrow } from "next/navigation";
-import { NextResponse, type NextRequest } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 
 import { commandClient } from "../posts/command-client";
 import { ApiHttpError } from "../shared/api-http-error";
 import { respondToSessionOutage, toErrorResponse } from "../shared/http-errors";
-import {
-  createRequestSessionClient,
-  type RequestSessionClient,
-} from "../shared/request-session-client";
+import { createRequestSessionClient } from "../shared/request-session-client";
+import type { RequestSessionClient } from "../shared/request-session-client";
 import { isMediaVariantName } from "../storage/media-constants";
 import {
   readMediaVariant,
@@ -122,7 +121,10 @@ function reportMediaFailure(error: unknown, stage: string): void {
 }
 
 function isAuthServiceFailure(error: unknown): boolean {
-  if (!providerDidNotAnswer(error)) return false;
+  if (!providerDidNotAnswer(error)) {
+    return false;
+  }
+
   const { status } = error as { status?: number };
 
   return (
@@ -263,7 +265,9 @@ async function serveSignedIn(
       : {}),
   }).catch(respondToSessionOutage);
 
-  if (authContext instanceof Response) return authContext;
+  if (authContext instanceof Response) {
+    return authContext;
+  }
 
   const scope = authContext.isAuthenticated
     ? requestScopeOf(authContext)
@@ -290,7 +294,7 @@ async function serveSignedIn(
     return emptyResponse(404);
   }
 
-  return serveVariant(
+  return await serveVariant(
     request,
     authContext as AuthenticatedContext,
     scopedClient,
@@ -302,9 +306,11 @@ async function serveSignedIn(
 async function admitPublicMedia(host: string, assetId: string) {
   const client = createAnonymousClient();
 
-  if (!client) return null;
+  if (!client) {
+    return null;
+  }
 
-  return withinPublicReadDeadline((signal) =>
+  return await withinPublicReadDeadline((signal) =>
     client
       .rpc("admit_public_media", { p_host: host, p_asset_id: assetId })
       .abortSignal(signal),
@@ -400,7 +406,7 @@ export async function GET(
   routeContext: MediaRouteContext,
 ): Promise<NextResponse> {
   if (isOrganizationNameRequest(request)) {
-    return servePublic(request, routeContext);
+    return await servePublic(request, routeContext);
   }
 
   void request.headers.get("cookie");
@@ -464,7 +470,7 @@ export async function GET(
   const access = parseMediaAccessRow(accessRows);
 
   if (!access) {
-    return serveSignedIn(request, sessionClient, assetId, rawVariant);
+    return await serveSignedIn(request, sessionClient, assetId, rawVariant);
   }
 
   const authContext = await getAuthContext(request, {
@@ -476,7 +482,9 @@ export async function GET(
       : {}),
   }).catch(respondToSessionOutage);
 
-  if (authContext instanceof Response) return authContext;
+  if (authContext instanceof Response) {
+    return authContext;
+  }
 
   try {
     requireCapability(authContext, "web_studio.edit");
@@ -491,5 +499,11 @@ export async function GET(
     return emptyResponse(404);
   }
 
-  return serveVariant(request, authContext, sessionClient, assetId, rawVariant);
+  return await serveVariant(
+    request,
+    authContext,
+    sessionClient,
+    assetId,
+    rawVariant,
+  );
 }

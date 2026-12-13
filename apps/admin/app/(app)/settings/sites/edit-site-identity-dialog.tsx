@@ -27,8 +27,8 @@ import {
   isInvalidNameError,
   setSiteIdentity,
   stripNameEdges,
-  type SiteSummary,
 } from "./site-settings-api";
+import type { SiteSummary } from "./site-settings-api";
 
 const NAME_DESCRIPTION = "Up to 160 characters.";
 
@@ -87,7 +87,10 @@ export function EditSiteIdentityDialog({
     footerCredit === target.footer_credit;
 
   const handleOpenChange = (next: boolean) => {
-    if (next || inFlightRef.current) return;
+    if (next || inFlightRef.current) {
+      return;
+    }
+
     focusInputAfterInvalidRef.current = false;
     setError(null);
     onClose();
@@ -96,7 +99,10 @@ export function EditSiteIdentityDialog({
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (inFlightRef.current || !target) return;
+    if (inFlightRef.current || !target) {
+      return;
+    }
+
     inFlightRef.current = true;
     const stripped = stripNameEdges(name);
     const nameChanged = stripped !== target.name;
@@ -121,10 +127,10 @@ export function EditSiteIdentityDialog({
 
       saved = true;
       toast.success(`${updated.name} identity saved.`);
-    } catch (caught) {
-      setError(caught);
+    } catch (error_) {
+      setError(error_);
 
-      if (isInvalidNameError(caught)) {
+      if (isInvalidNameError(error_)) {
         focusInputAfterInvalidRef.current = true;
       }
     } finally {
@@ -132,7 +138,9 @@ export function EditSiteIdentityDialog({
       inFlightRef.current = false;
       setPending(false);
 
-      if (saved) onClose();
+      if (saved) {
+        onClose();
+      }
     }
   };
 

@@ -4,7 +4,8 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 const root = process.cwd();
 const rootRequire = createRequire(path.join(root, "package.json"));
@@ -14,7 +15,9 @@ const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
   "postcss",
 );
 
-let temporaryDirectory: string, javascript: string, css: string;
+let temporaryDirectory: string;
+let javascript: string;
+let css: string;
 
 test.beforeAll(async () => {
   temporaryDirectory = await mkdtemp(
@@ -36,11 +39,11 @@ test.beforeAll(async () => {
     ],
     { cwd: root, stdio: "pipe", timeout: 30_000 },
   );
-  javascript = await readFile(bundle, "utf8");
+  javascript = await readFile(bundle, "utf-8");
   const stylesheet = path.join(root, "packages/ui/styles/globals.css");
   css = (
     await postcss([tailwindPostcss({ base: root, optimize: false })]).process(
-      await readFile(stylesheet, "utf8"),
+      await readFile(stylesheet, "utf-8"),
       { from: stylesheet },
     )
   ).css;
@@ -103,8 +106,8 @@ test("popover preserves anchored placement when collision preference is omitted"
   await renderFixture(page);
   const { trigger, popup } = await openCalendar(page);
 
-  const anchor = await trigger.boundingBox(),
-    bounds = await popup.boundingBox();
+  const anchor = await trigger.boundingBox();
+  const bounds = await popup.boundingBox();
 
   expect(bounds!.y).toBeGreaterThanOrEqual(anchor!.y + anchor!.height);
   await popup.getByRole("button", { name: /next month/i }).click();
@@ -116,7 +119,7 @@ test("popover preserves anchored placement when collision preference is omitted"
   await expect(trigger).toBeFocused();
 });
 
-for (const theme of ["light", "dark"])
+for (const theme of ["light", "dark"]) {
   for (const viewport of [
     { width: 320, height: 568 },
     { width: 844, height: 390 },
@@ -146,3 +149,4 @@ for (const theme of ["light", "dark"])
       await expect(trigger).toBeFocused();
     });
   }
+}

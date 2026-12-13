@@ -149,7 +149,7 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
     vi.stubGlobal("fetch", () => {
       throw new Error("Unexpected external fetch in route unit test");
     });
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockReturnValue(undefined);
     rpc.mockReset();
     h.auth.mockReset();
     h.session.mockReset();
@@ -174,7 +174,7 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
       });
 
       expect(res.status).toBe(200);
-      expect(rpc).toHaveBeenCalledTimes(1);
+      expect(rpc).toHaveBeenCalledOnce();
       expect(rpc).toHaveBeenCalledWith("resolve_gift_hold", {
         p_tenant_id: TENANT,
         p_hold_id: HOLD,
@@ -220,7 +220,7 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
       h.auth.mockResolvedValue(makeAuth("finance"));
       const res = await resolveHold(body);
       expect(res.status).toBe(400);
-      expect(typeof (await bodyOf(res)).error).toBe("string");
+      expect((await bodyOf(res)).error).toBeTypeOf("string");
       expect(rpc).not.toHaveBeenCalled();
     });
 
@@ -295,7 +295,9 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
       });
 
       expect(res.status).toBe(401);
-      expect(await bodyOf(res)).toMatchObject({ code: "SESSION_EXPIRED" });
+      await expect(bodyOf(res)).resolves.toMatchObject({
+        code: "SESSION_EXPIRED",
+      });
     });
 
     it("answers a non-leaking 500 and reports a sanitized failure for an unexpected database error", async () => {
@@ -313,9 +315,9 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
       expect(res.status).toBe(500);
       const body = await bodyOf(res);
       expect(body.error).toBe("Failed to resolve gift hold.");
-      expect(typeof body.requestId).toBe("string");
+      expect(body.requestId).toBeTypeOf("string");
       expect(JSON.stringify(body)).not.toContain(RAW_DATABASE_TEXT);
-      expect(h.captureError).toHaveBeenCalledTimes(1);
+      expect(h.captureError).toHaveBeenCalledOnce();
       expect(JSON.stringify(h.captureError.mock.calls)).not.toContain(
         RAW_DATABASE_TEXT,
       );
@@ -479,7 +481,7 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
       const body = await bodyOf(res);
       expect(body.error).toBe("Failed to update the large-gift threshold.");
       expect(JSON.stringify(body)).not.toContain(RAW_DATABASE_TEXT);
-      expect(h.captureError).toHaveBeenCalledTimes(1);
+      expect(h.captureError).toHaveBeenCalledOnce();
     });
   });
 });

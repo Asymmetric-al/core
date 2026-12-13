@@ -21,12 +21,21 @@ function fakeClient(response: { data: unknown; error: unknown }) {
     },
   } as Record<string, unknown>;
 
-  for (const name of ["select", "update", "eq", "not", "gt", "order", "limit"])
+  for (const name of [
+    "select",
+    "update",
+    "eq",
+    "not",
+    "gt",
+    "order",
+    "limit",
+  ]) {
     query[name] = (...args: unknown[]) => {
       calls.push([name, ...args]);
 
       return query;
     };
+  }
 
   const client = {
     from: (table: string) => {

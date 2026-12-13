@@ -86,7 +86,10 @@ export function ProfileFormColumn({
   const columnRef = useRef<HTMLFormElement>(null);
   const focusedRejection = useRef(rejectedSaveCount);
   useEffect(() => {
-    if (rejectedSaveCount === focusedRejection.current) return;
+    if (rejectedSaveCount === focusedRejection.current) {
+      return;
+    }
+
     focusedRejection.current = rejectedSaveCount;
     columnRef.current
       ?.querySelector<HTMLElement>('[aria-invalid="true"]')

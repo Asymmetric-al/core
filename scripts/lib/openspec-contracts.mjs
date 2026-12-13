@@ -32,20 +32,21 @@ const defaultRepoRoot = fileURLToPath(new URL("../../", import.meta.url));
 const segmenter = new Intl.Segmenter("en", { granularity: "sentence" });
 
 function contractPath(capability) {
-  if (!/^[a-z0-9]+(?:[-/][a-z0-9]+)*$/.test(capability))
+  if (!/^[a-z0-9]+(?:[-/][a-z0-9]+)*$/.test(capability)) {
     throw new Error(`Invalid capability: ${capability}`);
+  }
 
   return `openspec/contracts/${capability}.md`;
 }
 
 // Wrapping prose does not change a contract; fenced examples retain exact bytes.
 export function normalizeContractBody(body) {
-  const lines = body.replace(/\r\n?/g, "\n").trim().split("\n");
+  const lines = body.replaceAll(/\r\n?/g, "\n").trim().split("\n");
   const mask = buildCodeFenceMask(lines);
 
   return lines
     .map((line, index) =>
-      mask[index] ? `\n${line}\n` : line.trim().replace(/\s+/g, " "),
+      mask[index] ? `\n${line}\n` : line.trim().replaceAll(/\s+/g, " "),
     )
     .filter(Boolean)
     .join(" ")
@@ -55,7 +56,11 @@ export function normalizeContractBody(body) {
 export function contractDigest(capability, name, body) {
   return createHash("sha256")
     .update(
-      JSON.stringify([capability, name, body.replace(/\r\n?/g, "\n").trim()]),
+      JSON.stringify([
+        capability,
+        name,
+        body.replaceAll(/\r\n?/g, "\n").trim(),
+      ]),
     )
     .digest("hex")
     .slice(0, 20);
@@ -70,12 +75,16 @@ async function safeContractFile(repoRoot, capability) {
     current = path.join(current, part);
 
     try {
-      if ((await lstat(current)).isSymbolicLink())
+      if ((await lstat(current)).isSymbolicLink()) {
         throw new Error(
           `Contract target must remain inside the repository; symlink rejected: ${current}`,
         );
+      }
     } catch (error) {
-      if (error.code === "ENOENT") break;
+      if (error.code === "ENOENT") {
+        break;
+      }
+
       throw error;
     }
   }
@@ -99,7 +108,9 @@ export function splitRequirement(block) {
     (line, index) => index > 0 && !mask[index] && /^#{1,6}\s/.test(line),
   );
 
-  if (end < 0) end = lines.length;
+  if (end < 0) {
+    end = lines.length;
+  }
 
   return {
     body: lines.slice(1, end).join("\n").trim(),
@@ -116,9 +127,9 @@ function activeText(content) {
       mask[index] || /^(?: {4}|\t)/.test(line) ? "" : line,
     )
     .join("\n")
-    .replace(
+    .replaceAll(
       /<!--[\s\S]*?(?:-->|$)|<(pre|code)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi,
-      (match) => match.replace(/[^\n]/g, ""),
+      (match) => match.replaceAll(/[^\n]/g, ""),
     );
 }
 
@@ -129,10 +140,13 @@ export async function readContracts(repoRoot, capability) {
   try {
     content = await readFile(
       await safeContractFile(repoRoot, capability),
-      "utf8",
+      "utf-8",
     );
   } catch (error) {
-    if (error.code === "ENOENT") return new Map();
+    if (error.code === "ENOENT") {
+      return new Map();
+    }
+
     throw error;
   }
 
@@ -148,10 +162,11 @@ export async function readContracts(repoRoot, capability) {
       typeof metadata.name !== "string" ||
       metadata.id !== contractDigest(capability, metadata.name, match[2]) ||
       entries.has(metadata.id)
-    )
+    ) {
       throw new Error(
         `Contract digest changed or duplicated: ${relative}#${metadata.id}`,
       );
+    }
 
     if (
       !activeText(content.slice(0, match.index))
@@ -159,15 +174,18 @@ export async function readContracts(repoRoot, capability) {
         .endsWith(
           `\n\n<a id="contract-${metadata.id}"></a>\n\n## ${metadata.name}`,
         )
-    )
+    ) {
       throw new Error(
         `Missing or inactive contract anchor: ${relative}#${metadata.id}`,
       );
+    }
+
     entries.set(metadata.id, { ...metadata, body: match[2] });
   }
 
-  if ((content.match(/<!-- BEGIN CONTRACT/g) ?? []).length !== entries.size)
+  if ((content.match(/<!-- BEGIN CONTRACT/g) ?? []).length !== entries.size) {
     throw new Error(`Malformed contract sections: ${relative}`);
+  }
 
   return entries;
 }
@@ -216,7 +234,7 @@ function verifyReferences(
 
     const bindings = visible
       .split(/\n\s*\n/)
-      .map((paragraph) => paragraph.trim().replace(/\s+/g, " "))
+      .map((paragraph) => paragraph.trim().replaceAll(/\s+/g, " "))
       .map((paragraph) =>
         paragraph.match(
           /^Every clause in `(openspec\/contracts\/[^`]+)` MUST apply without exception\.$/,
@@ -226,27 +244,32 @@ function verifyReferences(
 
     const expected = backedNames.has(block.name) && !allowLegacyInline;
 
-    if (!expected && !refs.length && !body.includes("openspec/contracts/"))
+    if (!expected && !refs.length && !body.includes("openspec/contracts/")) {
       continue;
+    }
 
-    if (bindings.length !== 1 || refs.length !== 1)
+    if (bindings.length !== 1 || refs.length !== 1) {
       throw new Error(
         `Contract reference must be one unconditional active paragraph: ${capability}/${block.name}`,
       );
+    }
 
     for (const [, target] of bindings) {
       const match = target.match(
         /^(openspec\/contracts\/[a-z0-9/-]+\.md)#contract-([a-f0-9]{20})$/,
       );
 
-      if (!match || match[1] !== contractPath(capability))
+      if (!match || match[1] !== contractPath(capability)) {
         throw new Error(`Contract capability mismatch: ${target}`);
+      }
+
       const entry = entries.get(match[2]);
 
-      if (!entry || entry.name !== block.name)
+      if (!entry || entry.name !== block.name) {
         throw new Error(
           `Missing or misidentified contract: ${target} (${block.name})`,
         );
+      }
     }
   }
 }
@@ -262,7 +285,7 @@ async function prepareContractView({
   const summaries = JSON.parse(
     await readFile(
       new URL("../../openspec/contracts/summaries.json", import.meta.url),
-      "utf8",
+      "utf-8",
     ),
   );
 
@@ -280,30 +303,36 @@ async function prepareContractView({
     if (
       description.length <= 500 &&
       (!backed || body.includes("openspec/contracts/"))
-    )
+    ) {
       continue;
+    }
+
     const id = contractDigest(capability, block.name, body);
     const pointer = reference(capability, id);
 
     const first = [
-      ...segmenter.segment(description.replace(/\s+/g, " ")),
+      ...segmenter.segment(description.replaceAll(/\s+/g, " ")),
     ][0]?.segment.trim();
 
     const summary = summaries[block.name] ?? first;
 
-    if (!summary || `${summary}\n${pointer}`.length > 500)
+    if (!summary || `${summary}\n${pointer}`.length > 500) {
       throw new Error(
         `Concise observable summary required: ${capability}/${block.name}`,
       );
+    }
 
     if (!entries.has(id)) {
-      if (!write)
+      if (!write) {
         throw new Error(
           `Missing generated contract: ${contractPath(capability)}#contract-${id}`,
         );
+      }
 
-      if (/<!-- (?:BEGIN|END) CONTRACT/.test(body))
+      if (/<!-- (?:BEGIN|END) CONTRACT/.test(body)) {
         throw new Error("Nested contract markers are unsupported");
+      }
+
       entries.set(id, { id, name: block.name, body });
       changed = true;
     }
@@ -339,8 +368,10 @@ export async function renderContractViews(
   const capabilities = new Set();
 
   for (const { capability, content } of views) {
-    if (capabilities.has(capability))
+    if (capabilities.has(capability)) {
       throw new Error(`Duplicate capability: ${capability}`);
+    }
+
     capabilities.add(capability);
     prepared.push(
       await prepareContractView({ repoRoot, capability, content, write }),
@@ -348,7 +379,10 @@ export async function renderContractViews(
   }
 
   for (const { companion } of prepared) {
-    if (!companion) continue;
+    if (!companion) {
+      continue;
+    }
+
     const { file, formatted } = companion;
     await mkdir(path.dirname(file), { recursive: true });
     const temporary = `${file}.${randomUUID()}.tmp`;

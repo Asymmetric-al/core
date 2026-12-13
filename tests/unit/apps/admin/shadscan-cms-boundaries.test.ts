@@ -16,7 +16,7 @@ const notFoundPath =
 function sourceAt(filePath: string) {
   return ts.createSourceFile(
     filePath,
-    readFileSync(path.resolve(root, filePath), "utf8"),
+    readFileSync(path.resolve(root, filePath), "utf-8"),
     ts.ScriptTarget.Latest,
     true,
     filePath.endsWith(".tsx")
@@ -34,7 +34,10 @@ function nodesMatching<T extends ts.Node>(
   const matches: T[] = [];
 
   function visit(node: ts.Node) {
-    if (predicate(node)) matches.push(node);
+    if (predicate(node)) {
+      matches.push(node);
+    }
+
     ts.forEachChild(node, visit);
   }
 
@@ -57,18 +60,21 @@ function callTo(source: ts.SourceFile, name: string) {
 }
 
 function fields(source: ts.SourceFile, expression: ts.Node | undefined) {
-  if (!expression || !ts.isObjectLiteralExpression(expression))
+  if (!expression || !ts.isObjectLiteralExpression(expression)) {
     throw new Error("Expected the actual call's options object");
+  }
 
   return Object.fromEntries(
     expression.properties.flatMap((property) => {
-      if (ts.isPropertyAssignment(property))
+      if (ts.isPropertyAssignment(property)) {
         return [
           [property.name.getText(source), property.initializer.getText(source)],
         ];
+      }
 
-      if (ts.isShorthandPropertyAssignment(property))
+      if (ts.isShorthandPropertyAssignment(property)) {
         return [[property.name.text, property.name.text]];
+      }
 
       return [];
     }),
@@ -80,7 +86,9 @@ function guardFor(source: ts.SourceFile, condition: string) {
     (statement) => statement.expression.getText(source) === condition,
   );
 
-  if (!guard) throw new Error(`Missing actual ${condition} guard`);
+  if (!guard) {
+    throw new Error(`Missing actual ${condition} guard`);
+  }
 
   return guard;
 }
@@ -246,12 +254,12 @@ describe("Shadscan CMS boundary evidence", () => {
     const installed = JSON.parse(
       readFileSync(
         path.resolve(path.dirname(viewsPath), "../../package.json"),
-        "utf8",
+        "utf-8",
       ),
     ) as { version: string };
 
     const manifest = JSON.parse(
-      readFileSync(path.join(root, "apps/admin/package.json"), "utf8"),
+      readFileSync(path.join(root, "apps/admin/package.json"), "utf-8"),
     ) as { dependencies: Record<string, string> };
 
     expect(manifest.dependencies["@payloadcms/next"]).toBe(installed.version);

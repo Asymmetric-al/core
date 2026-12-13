@@ -3,8 +3,8 @@ import {
   EVENT_SCENARIOS,
   evaluateFlag,
   evaluateIfCondition,
-  type WorkflowStep,
 } from "./workflow-yaml";
+import type { WorkflowStep } from "./workflow-yaml";
 
 export type StepOutcome = "success" | "failure" | "skipped";
 
@@ -57,7 +57,9 @@ export function runJobSteps(
           ? "success"
           : outcome;
 
-      if (conclusion === "failure") failed = true;
+      if (conclusion === "failure") {
+        failed = true;
+      }
     }
 
     outcomes.set(step, outcome);

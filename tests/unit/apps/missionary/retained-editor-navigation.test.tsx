@@ -163,7 +163,7 @@ it("clears composer content and exposes unavailable read access after a feed den
     target: { value: "Private writing" },
   });
   fetchMock.mockResolvedValueOnce(response({ error: "Access removed" }, 403));
-  await act(async () => feed.reloadPosts());
+  await act(async () => await feed.reloadPosts());
   expect(feed.canRead).toBe(false);
   expect(feed.postContent).toBe("");
   expect(feed.hasUnsavedWriting).toBe(false);
@@ -221,7 +221,7 @@ it("does not autosave on rights regain after eviction, but rearms after an expli
   view.rerender(<AccessView away />);
   view.rerender(<AccessView />);
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(31000);
+    await vi.advanceTimersByTimeAsync(31_000);
   });
   expect(feed.postContent).toBe("Retained edit");
   expect(
@@ -231,7 +231,7 @@ it("does not autosave on rights regain after eviction, but rearms after an expli
     target: { value: "Explicit edit" },
   });
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(31000);
+    await vi.advanceTimersByTimeAsync(31_000);
   });
   expect(
     fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH"),
@@ -251,10 +251,12 @@ it("restores missionary profile edits after five routes and a failed save", asyn
     target: { value: "Paris" },
   });
   fetchMock.mockResolvedValueOnce(response({ error: "Conflict" }, 409));
-  await act(async () => profile.handleSave());
+  await act(async () => await profile.handleSave());
 
-  for (let route = 1; route <= 5; route += 1)
+  for (let route = 1; route <= 5; route += 1) {
     view.rerender(<p>Route {route}</p>);
+  }
+
   view.rerender(
     <QueryProvider>
       <ProfileEditor />
@@ -295,8 +297,10 @@ it("retains composer context and newer writing across eviction during a save", a
     pending = feed.handlePost("draft");
   });
 
-  for (let route = 1; route <= 5; route += 1)
+  for (let route = 1; route <= 5; route += 1) {
     view.rerender(<p>Route {route}</p>);
+  }
+
   view.rerender(<Composer />);
   expect(screen.getByLabelText("Post content")).toHaveProperty(
     "value",
@@ -348,10 +352,11 @@ it("saves the retained revision when an old profile drain continues after remoun
     if (init?.method === "PATCH") {
       patches.push(JSON.parse(String(init.body)));
 
-      if (patches.length === 1)
-        return new Promise<Response>((resolve) => {
+      if (patches.length === 1) {
+        return await new Promise<Response>((resolve) => {
           resolveFirst = resolve;
         });
+      }
 
       return response({
         profile: {
@@ -402,7 +407,7 @@ it("does not dispatch a queued publish after the composer is discarded", async (
     if (init?.method === "PATCH") {
       patches.push(JSON.parse(String(init.body)));
 
-      return new Promise<Response>((resolve) => {
+      return await new Promise<Response>((resolve) => {
         resolveAutosave = resolve;
       });
     }
@@ -418,7 +423,7 @@ it("does not dispatch a queued publish after the composer is discarded", async (
   vi.useFakeTimers();
   act(() => feed.setPostContent("Ready to publish"));
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(31000);
+    await vi.advanceTimersByTimeAsync(31_000);
   });
   expect(patches).toHaveLength(1);
   let publishing!: Promise<void>;

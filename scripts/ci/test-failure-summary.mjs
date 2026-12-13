@@ -1,7 +1,7 @@
 import { appendFileSync } from "node:fs";
 
 export function shellArgument(value) {
-  return "'" + value.replaceAll("'", "'\\''") + "'";
+  return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
 export function escapeSummaryText(value) {
@@ -14,7 +14,10 @@ export function escapeSummaryText(value) {
 export function appendTestFailures(entries) {
   const file = process.env.GITHUB_STEP_SUMMARY;
 
-  if (!file || entries.length === 0) return;
+  if (!file || entries.length === 0) {
+    return;
+  }
+
   const escape = escapeSummaryText;
 
   const lines = [
@@ -27,7 +30,7 @@ export function appendTestFailures(entries) {
   let size = 0;
 
   for (const { names, command } of entries) {
-    const section = "<pre>" + escape([...names, command].join("\n")) + "</pre>";
+    const section = `<pre>${escape([...names, command].join("\n"))}</pre>`;
     size += Buffer.byteLength(section);
 
     if (size > 64 * 1024) {
@@ -38,5 +41,5 @@ export function appendTestFailures(entries) {
     lines.push(section);
   }
 
-  appendFileSync(file, lines.join("\n") + "\n");
+  appendFileSync(file, `${lines.join("\n")}\n`);
 }

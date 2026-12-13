@@ -73,7 +73,9 @@ const [step] = allSteps(job);
 const roots: string[] = [];
 
 afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true });
+  for (const root of roots.splice(0)) {
+    rmSync(root, { recursive: true });
+  }
 });
 
 function run(input: Partial<State>): State & { output: string } {
@@ -90,7 +92,7 @@ function run(input: Partial<State>): State & { output: string } {
     "bash",
     ["--noprofile", "--norc", "-eo", "pipefail", "-c", step!.run as string],
     {
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         PATH: `${root}:${process.env.PATH}`,
         STUB_STATE: stateFile,
@@ -107,7 +109,7 @@ function run(input: Partial<State>): State & { output: string } {
   );
 
   expect(proc.status).toBe(0);
-  const final = JSON.parse(readFileSync(stateFile, "utf8")) as State;
+  const final = JSON.parse(readFileSync(stateFile, "utf-8")) as State;
 
   return { ...final, output: proc.stdout + proc.stderr };
 }

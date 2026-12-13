@@ -95,7 +95,9 @@ async function renderPage() {
     </DraftTestProvider>,
   );
 
-  return screen.findByRole<HTMLInputElement>("textbox", { name: "Phone" });
+  return await screen.findByRole<HTMLInputElement>("textbox", {
+    name: "Phone",
+  });
 }
 
 function patchCount() {
@@ -114,7 +116,9 @@ function pressEnterIn(field: HTMLInputElement) {
       element instanceof HTMLButtonElement && element.type === "submit",
   );
 
-  if (defaultButton && !defaultButton.disabled) defaultButton.click();
+  if (defaultButton && !defaultButton.disabled) {
+    defaultButton.click();
+  }
 }
 
 it("saves once when Enter is pressed in a field", async () => {
@@ -205,7 +209,9 @@ it("does not start a second save while one is in flight", async () => {
 
   pressEnterIn(phone);
 
-  for (const save of pending) fireEvent.click(save);
+  for (const save of pending) {
+    fireEvent.click(save);
+  }
 
   await act(async () => {
     finishPatch();
@@ -220,7 +226,7 @@ function holdPatch() {
   let finish!: (response: Response) => void;
   fetchMock.mockImplementation(async (_input, init) => {
     if (init?.method === "PATCH") {
-      return new Promise<Response>((resolve) => {
+      return await new Promise<Response>((resolve) => {
         finish = resolve;
       });
     }

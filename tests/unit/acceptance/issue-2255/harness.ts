@@ -133,10 +133,10 @@ export const INDEXES: Record<string, string[]> = {
 };
 
 export const read = (p: string) =>
-  existsSync(p) ? readFileSync(p, "utf8") : "";
+  existsSync(p) ? readFileSync(p, "utf-8") : "";
 
 /** SQL with `--` line comments removed. */
-export const code = (sql: string) => sql.replace(/--[^\n]*/g, "");
+export const code = (sql: string) => sql.replaceAll(/--[^\n]*/g, "");
 
 /** Reads a pinned file after asserting it exists, so no scan passes on a missing file. */
 export function sqlFile(p: string): string {
@@ -151,7 +151,7 @@ export function body(p: string): string {
   const trimmed = lines.map((l) => l.trim());
   const b = trimmed.indexOf("BEGIN;");
   const c = trimmed.lastIndexOf("COMMIT;");
-  expect(b >= 0 && c > b, `${p}: BEGIN; ... COMMIT; lines`).toBe(true);
+  expect(b !== -1 && c > b, `${p}: BEGIN; ... COMMIT; lines`).toBe(true);
 
   return lines.slice(b + 1, c).join("\n");
 }

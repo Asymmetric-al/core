@@ -22,38 +22,39 @@ function installMatchMedia(initialMatches: boolean) {
   let matches = initialMatches;
   const listeners = new Set<(event: MediaQueryListEvent) => void>();
 
-  const matchMedia = vi.fn((query: string) => {
-    return {
-      get matches() {
-        return matches;
-      },
-      media: query,
-      onchange: null,
-      addEventListener: (
-        type: string,
-        listener: (event: MediaQueryListEvent) => void,
-      ) => {
-        if (type === "change") {
+  const matchMedia = vi.fn(
+    (query: string) =>
+      ({
+        get matches() {
+          return matches;
+        },
+        media: query,
+        onchange: null,
+        addEventListener: (
+          type: string,
+          listener: (event: MediaQueryListEvent) => void,
+        ) => {
+          if (type === "change") {
+            listeners.add(listener);
+          }
+        },
+        removeEventListener: (
+          type: string,
+          listener: (event: MediaQueryListEvent) => void,
+        ) => {
+          if (type === "change") {
+            listeners.delete(listener);
+          }
+        },
+        addListener: (listener: (event: MediaQueryListEvent) => void) => {
           listeners.add(listener);
-        }
-      },
-      removeEventListener: (
-        type: string,
-        listener: (event: MediaQueryListEvent) => void,
-      ) => {
-        if (type === "change") {
+        },
+        removeListener: (listener: (event: MediaQueryListEvent) => void) => {
           listeners.delete(listener);
-        }
-      },
-      addListener: (listener: (event: MediaQueryListEvent) => void) => {
-        listeners.add(listener);
-      },
-      removeListener: (listener: (event: MediaQueryListEvent) => void) => {
-        listeners.delete(listener);
-      },
-      dispatchEvent: () => true,
-    } satisfies Partial<MediaQueryList> as MediaQueryList;
-  });
+        },
+        dispatchEvent: () => true,
+      }) satisfies Partial<MediaQueryList> as MediaQueryList,
+  );
 
   Object.defineProperty(window, "matchMedia", {
     configurable: true,

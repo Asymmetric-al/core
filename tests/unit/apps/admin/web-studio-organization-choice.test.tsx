@@ -29,7 +29,7 @@ const B = "00000000-0000-4000-8000-0000000000b1";
 
 const state = vi.hoisted(() => ({
   signedIn: {} as unknown,
-  set: [] as Array<Record<string, unknown>>,
+  set: [] as Record<string, unknown>[],
   choices: {} as unknown,
 }));
 
@@ -91,7 +91,9 @@ function row(id: string, tenantId: string, membershipRole = "staff") {
 function form(fields: Record<string, string>) {
   const data = new FormData();
 
-  for (const [key, value] of Object.entries(fields)) data.set(key, value);
+  for (const [key, value] of Object.entries(fields)) {
+    data.set(key, value);
+  }
 
   return data;
 }
@@ -100,7 +102,10 @@ async function choose(fields: Record<string, string>) {
   try {
     await chooseWebStudioOrganization(form(fields));
   } catch (error) {
-    if (error instanceof RedirectError) return error.target;
+    if (error instanceof RedirectError) {
+      return error.target;
+    }
+
     throw error;
   }
 
@@ -154,7 +159,10 @@ async function openChooserPage(params: Record<string, string>) {
   try {
     return await choices.type(choices.props);
   } catch (error) {
-    if (error instanceof RedirectError) return error.target;
+    if (error instanceof RedirectError) {
+      return error.target;
+    }
+
     throw error;
   }
 }
@@ -197,7 +205,7 @@ describe("choosing an organization inside Web Studio", () => {
     ]) {
       // Back to the chooser, which says the choice did not go through
       // (council C11).
-      expect(await choose({ ...fields, next: "/web-studio" })).toBe(
+      await expect(choose({ ...fields, next: "/web-studio" })).resolves.toBe(
         "/web-studio/organization?next=%2Fweb-studio&refused=1",
       );
     }
@@ -221,7 +229,7 @@ describe("choosing an organization inside Web Studio", () => {
       "/web-studio/organization",
       "",
     ]) {
-      expect(await choose({ tenant: TA, assignment: A, next })).toBe(
+      await expect(choose({ tenant: TA, assignment: A, next })).resolves.toBe(
         "/web-studio",
       );
     }
@@ -229,13 +237,13 @@ describe("choosing an organization inside Web Studio", () => {
 
   it("sends a signed-out person to sign in and back to this choice and page", async () => {
     state.signedIn = { kind: "signed_out" };
-    expect(
-      await choose({
+    await expect(
+      choose({
         tenant: TA,
         assignment: A,
         next: "/web-studio/collections/pages",
       }),
-    ).toBe(
+    ).resolves.toBe(
       `/login?next=${encodeURIComponent(
         "/web-studio/organization?next=%2Fweb-studio%2Fcollections%2Fpages",
       )}`,
@@ -246,15 +254,15 @@ describe("choosing an organization inside Web Studio", () => {
 describe("the chooser page (council C11)", () => {
   it("keeps the return address when it sends a signed-out person to sign in", async () => {
     state.choices = { kind: "signed_out" };
-    expect(
-      await openChooserPage({ next: "/web-studio/collections/pages?limit=10" }),
-    ).toBe(
+    await expect(
+      openChooserPage({ next: "/web-studio/collections/pages?limit=10" }),
+    ).resolves.toBe(
       `/login?next=${encodeURIComponent(
         "/web-studio/organization?next=%2Fweb-studio%2Fcollections%2Fpages%3Flimit%3D10",
       )}`,
     );
     // A return address outside Web Studio is dropped, as everywhere else.
-    expect(await openChooserPage({ next: "//evil.example" })).toBe(
+    await expect(openChooserPage({ next: "//evil.example" })).resolves.toBe(
       `/login?next=${encodeURIComponent("/web-studio/organization?next=%2Fweb-studio")}`,
     );
   });
@@ -389,8 +397,8 @@ describe("the chooser's Web Studio form", () => {
     expect(document.activeElement).toBe(bravo);
     expect(bravo.getAttribute("aria-busy")).toBe("true");
     expect(bravo.querySelector("svg")).not.toBeNull();
-    expect(action).toHaveBeenCalledTimes(1);
+    expect(action).toHaveBeenCalledOnce();
     fireEvent.click(bravo);
-    expect(action).toHaveBeenCalledTimes(1);
+    expect(action).toHaveBeenCalledOnce();
   });
 });

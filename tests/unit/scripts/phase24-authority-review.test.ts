@@ -39,8 +39,8 @@ beforeAll(() => {
     });
   }
 
-  baseline = readFileSync(path.join(root, matrix), "utf8");
-  logBaseline = readFileSync(path.join(root, decisionLog), "utf8");
+  baseline = readFileSync(path.join(root, matrix), "utf-8");
+  logBaseline = readFileSync(path.join(root, decisionLog), "utf-8");
 });
 
 afterEach(() => {
@@ -155,7 +155,10 @@ it.each(cases)(
       .map((line, index) => {
         const cells = line.split("|");
 
-        if (cells[1]?.trim() !== owner) return line;
+        if (cells[1]?.trim() !== owner) {
+          return line;
+        }
+
         row = index + 1;
         cells[column + 1] = ` ${value} `;
 
@@ -175,7 +178,7 @@ it.each(cases)(
         "--json",
       ],
       {
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 20_000,
         env: { PATH: process.env.PATH, LANG: "C", TZ: "UTC" },
         shell: false,
@@ -186,12 +189,12 @@ it.each(cases)(
     expect(result.status, result.stdout).not.toBe(0);
 
     const report = JSON.parse(result.stdout) as {
-      diagnostics: Array<{
+      diagnostics: {
         file: string;
         line: number;
         owner: string;
         token: string;
-      }>;
+      }[];
     };
 
     expect(
@@ -232,7 +235,7 @@ it.each(["inside", "outside"])(
         root,
         "--json",
       ],
-      { encoding: "utf8", timeout: 20_000, shell: false },
+      { encoding: "utf-8", timeout: 20_000, shell: false },
     );
 
     expect(result.error).toBeUndefined();

@@ -25,16 +25,15 @@ function answering(status: number, body: string, type = "application/json") {
     );
 }
 
-const writers: Array<
-  [string, (send: () => Promise<Response>) => Promise<unknown>]
-> = [
-  ["writeRoute", (send) => writeRoute(send, receipt, { refused: REFUSED })],
+const writers: [string, (send: () => Promise<Response>) => Promise<unknown>][] =
   [
-    "writeRouteWithRefusal",
-    (send) =>
-      writeRouteWithRefusal(send, receipt, refusal, { refused: REFUSED }),
-  ],
-];
+    ["writeRoute", (send) => writeRoute(send, receipt, { refused: REFUSED })],
+    [
+      "writeRouteWithRefusal",
+      (send) =>
+        writeRouteWithRefusal(send, receipt, refusal, { refused: REFUSED }),
+    ],
+  ];
 
 describe.each(writers)("%s", (_, write) => {
   it("reads a 408 as an unknown outcome, even when it says why, since the write may still be running", async () => {
@@ -59,7 +58,7 @@ describe.each(writers)("%s", (_, write) => {
   it("reads a 4xx that says why as a refusal, in its words", async () => {
     const refused = await write(
       answering(409, JSON.stringify({ error: "Someone changed it first." })),
-    ).catch((caught: unknown) => caught);
+    ).catch((error: unknown) => error);
 
     expect(refused).toBeInstanceOf(RefusedWrite);
     expect((refused as RefusedWrite).message).toBe("Someone changed it first.");
@@ -69,16 +68,17 @@ describe.each(writers)("%s", (_, write) => {
   it("reads a refusal carried only in a top-level message in the screen's own words, never the message", async () => {
     const refused = await write(
       answering(400, JSON.stringify({ message: "relation does not exist" })),
-    ).catch((caught: unknown) => caught);
+    ).catch((error: unknown) => error);
 
     expect(refused).toBeInstanceOf(RefusedWrite);
     expect((refused as RefusedWrite).message).toBe(REFUSED);
   });
 });
 
-const onlyTheRouteRefuses: Array<
-  [string, (send: () => Promise<Response>) => Promise<unknown>]
-> = [
+const onlyTheRouteRefuses: [
+  string,
+  (send: () => Promise<Response>) => Promise<unknown>,
+][] = [
   [
     "writeRoute",
     (send) =>
@@ -129,7 +129,7 @@ describe.each(onlyTheRouteRefuses)(
           409,
           JSON.stringify({ error: "Someone changed it first." }),
         ),
-      ).catch((caught: unknown) => caught);
+      ).catch((error: unknown) => error);
 
       expect(refused).toBeInstanceOf(RefusedWrite);
       expect((refused as RefusedWrite).message).toBe(
@@ -219,7 +219,7 @@ describe("the route's mark on its own refusals", () => {
       );
 
     for (const [, write] of [...onlyTheRouteRefuses, ...writers]) {
-      const refused = await write(send).catch((caught: unknown) => caught);
+      const refused = await write(send).catch((error: unknown) => error);
       expect(refused).toBeInstanceOf(RefusedWrite);
       expect((refused as RefusedWrite).message).toBe("Already sent.");
     }

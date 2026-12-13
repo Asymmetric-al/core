@@ -106,7 +106,7 @@ function request(path = "/api/donor/portal") {
 describe("donor portal auth and ownership", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    requireRoleMock.mockImplementation(() => undefined);
+    requireRoleMock.mockReturnValue(undefined);
     createRequestSessionClientMock.mockResolvedValue({
       from: vi.fn(),
       rpc: vi.fn(),
@@ -148,7 +148,7 @@ describe("donor portal auth and ownership", () => {
       profileId: "11111111-1111-1111-1111-111111111111",
       email: null,
     });
-    requireRoleMock.mockImplementation(() => undefined);
+    requireRoleMock.mockReturnValue(undefined);
 
     try {
       const response = await getDonorPortal(request());
@@ -194,11 +194,18 @@ describe("donor portal auth and ownership", () => {
 
     const supabase = {
       from: vi.fn((table: string) => {
-        if (table === "profiles") return profileQueries.shift();
+        if (table === "profiles") {
+          return profileQueries.shift();
+        }
 
-        if (table === "account_links") return linkLookup;
+        if (table === "account_links") {
+          return linkLookup;
+        }
 
-        if (table === "donors") return donorQueries.shift();
+        if (table === "donors") {
+          return donorQueries.shift();
+        }
+
         throw new Error(`Unexpected table ${table}`);
       }),
       rpc: vi.fn(async (fn: string) => {

@@ -42,7 +42,7 @@ const sample = (source: string) =>
   writeFileSync(join(repo, "sample.js"), source);
 
 const git = (args: string[], input?: string) =>
-  execFileSync("git", args, { cwd: repo, encoding: "utf8", input });
+  execFileSync("git", args, { cwd: repo, encoding: "utf-8", input });
 
 beforeEach(() => {
   repo = mkdtempSync(join(tmpdir(), "quality-launcher-"));
@@ -60,16 +60,19 @@ beforeEach(() => {
   );
 
   if (process.platform === "win32") {
-    for (const file of ["oxlint.exe", "oxlint.bunx"])
+    for (const file of ["oxlint.exe", "oxlint.bunx"]) {
       copyFileSync(
         join(root, "node_modules/.bin", file),
         join(modules, ".bin", file),
       );
-  } else
+    }
+  } else {
     symlinkSync(
       join(modules, "oxlint/bin/oxlint"),
       join(modules, ".bin/oxlint"),
     );
+  }
+
   config(
     'export default { ignorePatterns: ["node_modules/**"], rules: { "no-debugger": "error" } };',
   );
@@ -333,10 +336,10 @@ it("applies a safe fix only when --fix is requested", { timeout }, () => {
   const original = "export function test(value) { return { value: value }; }\n";
   sample(original);
   expect(run("sample.js").status).toBe(1);
-  expect(readFileSync(join(repo, "sample.js"), "utf8")).toBe(original);
+  expect(readFileSync(join(repo, "sample.js"), "utf-8")).toBe(original);
   const result = run("--fix", "sample.js");
   expect(result.status, result.output).toBe(0);
-  expect(readFileSync(join(repo, "sample.js"), "utf8")).toBe(
+  expect(readFileSync(join(repo, "sample.js"), "utf-8")).toBe(
     original.replace("value: value", "value"),
   );
 });
@@ -372,13 +375,16 @@ it.for(["default", "json"])(
           error instanceof Error &&
           "code" in error &&
           ["EACCES", "EPERM"].includes(String(error.code))
-        ))
+        )) {
           throw error;
+        }
+
         writable = false;
       }
 
-      if (writable)
+      if (writable) {
         skip("This user can still open a read-only file for writing");
+      }
 
       const result = run(
         "--fix",
@@ -414,7 +420,10 @@ it.each([
   { timeout },
   ({ args, ci }) => {
     // Under GitHub Actions Oxlint defaults to its `github` reporter; the launcher must still classify the crash.
-    if (ci) vi.stubEnv("GITHUB_ACTIONS", "true");
+    if (ci) {
+      vi.stubEnv("GITHUB_ACTIONS", "true");
+    }
+
     copyFileSync(
       join(root, "tests/fixtures/quality/throwing-plugin.mjs"),
       join(repo, "throw.mjs"),
@@ -449,7 +458,7 @@ it("classifies a JSON report larger than 64 MiB", { timeout }, () => {
   try {
     const result = spawnSync(process.execPath, [script, "--format", "json"], {
       cwd: repo,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: { ...process.env, CORE_LINT_PARALLEL: "1" },
       shell: false,
       stdio: ["ignore", output, "pipe"],
@@ -462,7 +471,7 @@ it("classifies a JSON report larger than 64 MiB", { timeout }, () => {
   }
 
   expect(statSync(report).size).toBeGreaterThan(64 * 1024 * 1024);
-  const parsed: unknown = JSON.parse(readFileSync(report, "utf8"));
+  const parsed: unknown = JSON.parse(readFileSync(report, "utf-8"));
   expect(parsed).toHaveProperty("diagnostics.length", 240_000);
 });
 
@@ -584,8 +593,10 @@ it(
           error instanceof Error &&
           "code" in error &&
           String(error.code) === "EPERM"
-        )
+        ) {
           context.skip("This user cannot create file symlinks");
+        }
+
         throw error;
       }
 
@@ -618,13 +629,16 @@ it.for(["default", "json"])(
           error instanceof Error &&
           "code" in error &&
           ["EACCES", "EPERM"].includes(String(error.code))
-        ))
+        )) {
           throw error;
+        }
+
         readable = false;
       }
 
-      if (readable)
+      if (readable) {
         context.skip("This user can still read a file without permissions");
+      }
 
       const result = run(
         ...(format === "json" ? ["--format", "json"] : []),
@@ -669,8 +683,10 @@ it(
           error instanceof Error &&
           "code" in error &&
           String(error.code) === "EPERM"
-        )
+        ) {
           context.skip("This user cannot create file symlinks");
+        }
+
         throw error;
       }
 
@@ -690,10 +706,9 @@ it("refuses to fix through a supplied link path", { timeout }, () => {
   try {
     writeFileSync(
       join(repo, ".gitignore"),
-      "node_modules/" +
-        String.fromCharCode(10) +
-        "hidden/" +
-        String.fromCharCode(10),
+      `node_modules/${String.fromCharCode(10)}hidden/${String.fromCharCode(
+        10,
+      )}`,
     );
     mkdirSync(join(repo, "hidden"));
     symlinkSync(outside, join(repo, "hidden/external"), "junction");
@@ -731,7 +746,7 @@ it(
       writeFileSync(file, original);
       const result = run("--fix", "selected");
       expect(result.status, result.output).toBe(0);
-      expect(readFileSync(file, "utf8")).toBe(
+      expect(readFileSync(file, "utf-8")).toBe(
         original.replace("value: value", "value"),
       );
     } finally {
@@ -773,8 +788,9 @@ test("requires exact spelling at every segment even when directory lookups ignor
     "apps/Admin/Screen.tsx",
     "Apps/ADMIN/Screen.tsx",
     "Apps/Admin/screen.tsx",
-  ])
+  ]) {
     expect(() => checkPathCase(name, lookup)).toThrow(/case/u);
+  }
 });
 
 test(

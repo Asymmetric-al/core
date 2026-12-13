@@ -1,16 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  createGithubBotEveAuditIdentity,
-  type EveAuditEventRecord,
-} from "@asym/api/eve/audit";
+import { createGithubBotEveAuditIdentity } from "@asym/api/eve/audit";
+import type { EveAuditEventRecord } from "@asym/api/eve/audit";
 import {
   detectEveGithubProtectedAreas,
   parseEveGithubReviewOutput,
   prepareEveGithubReview,
   publishEveGithubReview,
-  type EveGithubPreparedReview,
 } from "@asym/api/eve/github-review";
+import type { EveGithubPreparedReview } from "@asym/api/eve/github-review";
 
 import type { EveGovernanceSnapshot } from "@asym/api/eve/governance/types";
 

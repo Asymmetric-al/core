@@ -32,7 +32,7 @@ async function wave3PolicyName(db: pg.Client) {
 }
 
 function extractDownSql(filePath: string) {
-  const raw = readFileSync(filePath, "utf8");
+  const raw = readFileSync(filePath, "utf-8");
   const lines = raw.split(/\r?\n/);
 
   const start = lines.findIndex((line) =>
@@ -44,7 +44,7 @@ function extractDownSql(filePath: string) {
       index > start && /^--\s*(?:--\s*)?Down\s+ends\b/i.test(line.trimStart()),
   );
 
-  if (start < 0 || end < 0) {
+  if (start === -1 || end === -1) {
     throw new Error(`Could not locate Down block in ${filePath}`);
   }
 
@@ -60,7 +60,7 @@ function extractDownSql(filePath: string) {
 }
 
 function extractUpBodySql(filePath: string) {
-  const raw = readFileSync(filePath, "utf8");
+  const raw = readFileSync(filePath, "utf-8");
   const lines = raw.split(/\r?\n/);
   const beginIndex = lines.findIndex((line) => /^\s*BEGIN\s*;\s*$/i.test(line));
   let commitIndex = -1;
@@ -72,7 +72,7 @@ function extractUpBodySql(filePath: string) {
     }
   }
 
-  if (beginIndex < 0 || commitIndex < 0) {
+  if (beginIndex === -1 || commitIndex < 0) {
     throw new Error(`Could not locate BEGIN/COMMIT body in ${filePath}`);
   }
 
@@ -84,7 +84,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
 );
 
 function withoutDollarBodies(sql: string) {
-  return sql.replace(/\$([A-Za-z_]\w*)?\$[\s\S]*?\$\1\$/g, " ");
+  return sql.replaceAll(/\$([A-Za-z_]\w*)?\$[\s\S]*?\$\1\$/g, " ");
 }
 
 function dropBracketProblems(downSql: string) {
@@ -95,16 +95,20 @@ function dropBracketProblems(downSql: string) {
 
   for (const stmt of code.split(";")) {
     if (/\bSET\s+LOCAL\s+ROLE\s+tenant_guard\b/i.test(stmt)) {
-      if (inRole)
+      if (inRole) {
         problems.push("SET LOCAL ROLE tenant_guard again before RESET ROLE");
+      }
+
       inRole = true;
       sawSet = true;
       continue;
     }
 
     if (/\bRESET\s+ROLE\b/i.test(stmt)) {
-      if (!inRole)
+      if (!inRole) {
         problems.push("RESET ROLE with no SET LOCAL ROLE tenant_guard open");
+      }
+
       inRole = false;
       continue;
     }
@@ -112,17 +116,23 @@ function dropBracketProblems(downSql: string) {
     const match =
       /\bDROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?(tenant_guard\.\w+)/i.exec(stmt);
 
-    if (match && !inRole) problems.push(`unbracketed DROP ${match[1]!}`);
+    if (match && !inRole) {
+      problems.push(`unbracketed DROP ${match[1]!}`);
+    }
   }
 
-  if (!sawSet) problems.push("no SET LOCAL ROLE tenant_guard");
+  if (!sawSet) {
+    problems.push("no SET LOCAL ROLE tenant_guard");
+  }
 
-  if (inRole) problems.push("SET LOCAL ROLE tenant_guard is never reset");
+  if (inRole) {
+    problems.push("SET LOCAL ROLE tenant_guard is never reset");
+  }
 
   return problems;
 }
 
-const CREATE_BRACKET_ORDER: Array<[string, RegExp]> = [
+const CREATE_BRACKET_ORDER: [string, RegExp][] = [
   [
     "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard",
     /\bGRANT\s+CREATE\s+ON\s+SCHEMA\s+tenant_guard\s+TO\s+tenant_guard\s*;/gi,
@@ -154,7 +164,9 @@ function createBracketProblems(downSql: string) {
     positions.push(found[0] ?? -1);
   }
 
-  if (problems.length > 0) return problems;
+  if (problems.length > 0) {
+    return problems;
+  }
 
   for (let i = 1; i < positions.length; i += 1) {
     if (positions[i]! < positions[i - 1]!) {
@@ -264,7 +276,7 @@ describe.skipIf(!ADMIN_URL)(
       const upSql = extractUpBodySql(PR2_MIGRATION);
 
       await db.query(extractDownSql(WAVE3_MIGRATION));
-      expect(await wave3PolicyName(db)).toEqual([
+      await expect(wave3PolicyName(db)).resolves.toEqual([
         "member_invitation_dispatch_insert",
       ]);
       await db.query(downSql);
@@ -309,7 +321,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       await db.query(extractUpBodySql(WAVE3_MIGRATION));
-      expect(await wave3PolicyName(db)).toEqual([
+      await expect(wave3PolicyName(db)).resolves.toEqual([
         "tenant_guard_dispatch_insert_allowlist",
       ]);
     });
@@ -437,19 +449,23 @@ describe.skipIf(!ADMIN_URL)(
 
       await db.query(extractDownSql(PR1_MIGRATION));
       const afterDownKey = randomUUID();
-      expect(await command(afterDownKey)).toBeNull();
-      expect(await notes("idempotency_key", afterDownKey)).toEqual(written);
+      await expect(command(afterDownKey)).resolves.toBeNull();
+      await expect(notes("idempotency_key", afterDownKey)).resolves.toEqual(
+        written,
+      );
       const afterDownTitle = `Direct ${randomUUID()}`;
-      expect(await direct(afterDownTitle)).toBeNull();
-      expect(await notes("title", afterDownTitle)).toEqual(written);
+      await expect(direct(afterDownTitle)).resolves.toBeNull();
+      await expect(notes("title", afterDownTitle)).resolves.toEqual(written);
 
       await db.query(extractUpBodySql(PR1_MIGRATION));
       const afterUpKey = randomUUID();
-      expect(await command(afterUpKey)).toBeNull();
-      expect(await notes("idempotency_key", afterUpKey)).toEqual(written);
+      await expect(command(afterUpKey)).resolves.toBeNull();
+      await expect(notes("idempotency_key", afterUpKey)).resolves.toEqual(
+        written,
+      );
       const afterUpTitle = `Direct ${randomUUID()}`;
-      expect(await direct(afterUpTitle)).toBe("42501");
-      expect(await notes("title", afterUpTitle)).toEqual([]);
+      await expect(direct(afterUpTitle)).resolves.toBe("42501");
+      await expect(notes("title", afterUpTitle)).resolves.toEqual([]);
     });
 
     it("executes stacked Wave 3 Down -> #3129 Down -> #3128 Down -> #3128 Up -> #3129 Up -> Wave 3 Up round-trip cleanly inside one rolled-back transaction", async () => {
@@ -459,7 +475,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query(extractUpBodySql(PR1_MIGRATION));
       await db.query(extractUpBodySql(PR2_MIGRATION));
       await db.query(extractUpBodySql(WAVE3_MIGRATION));
-      expect(await wave3PolicyName(db)).toEqual([
+      await expect(wave3PolicyName(db)).resolves.toEqual([
         "tenant_guard_dispatch_insert_allowlist",
       ]);
 

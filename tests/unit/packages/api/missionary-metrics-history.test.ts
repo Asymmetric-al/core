@@ -44,12 +44,12 @@ function containsAll(haystack: unknown, needle: unknown): boolean {
 
 /** A donations query that filters, orders and pages like PostgREST. */
 function donationsTable(rows: Row[], failAtFrom?: number) {
-  const calls: Array<{ from: number; to: number }> = [];
+  const calls: { from: number; to: number }[] = [];
   const selected: string[] = [];
 
   const reader = {
     from() {
-      const filters: Array<(row: Row) => boolean> = [];
+      const filters: ((row: Row) => boolean)[] = [];
       const orders: string[] = [];
       let window: { from: number; to: number } | null = null;
 
@@ -111,13 +111,17 @@ function donationsTable(rows: Row[], failAtFrom?: number) {
                 String(right[column]),
               );
 
-              if (compared !== 0) return compared;
+              if (compared !== 0) {
+                return compared;
+              }
             }
 
             return 0;
           });
 
-          if (window) result = result.slice(window.from, window.to + 1);
+          if (window) {
+            result = result.slice(window.from, window.to + 1);
+          }
 
           return Promise.resolve({
             data: result.slice(0, SERVER_MAX_ROWS),
@@ -171,6 +175,7 @@ describe("missionary metrics gift history", () => {
     expect(data).toBeNull();
     expect(error).toEqual({ message: "page failed" });
   });
+
   it("reads each gift's refund, so settled giving can be counted net", async () => {
     const { reader, selected } = donationsTable(gifts(1));
 

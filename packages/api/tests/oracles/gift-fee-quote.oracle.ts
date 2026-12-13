@@ -1,18 +1,12 @@
-import {
-  differs,
-  oracleProperty,
-  pass,
-  violation,
-  type Observation,
-  type Verdict,
-} from "@tanstack/oracles";
+import { differs, oracleProperty, pass, violation } from "@tanstack/oracles";
+import type { Observation, Verdict } from "@tanstack/oracles";
 import fc from "fast-check";
 
 import {
   GiftProcessingFeePolicyError,
   quoteGiftProcessingFee,
-  type GiftPaymentMethod,
 } from "../../src/donate/fee-policy";
+import type { GiftPaymentMethod } from "../../src/donate/fee-policy";
 
 type Rate = { permille: bigint; fixedCents: bigint; capCents: bigint | null };
 
@@ -22,7 +16,7 @@ const PUBLISHED_RATES: Record<GiftPaymentMethod, Rate> = {
   ach: { permille: 8n, fixedCents: 0n, capCents: 500n },
 };
 
-const METHODS: ReadonlyArray<GiftPaymentMethod> = ["card", "wallet", "ach"];
+const METHODS: readonly GiftPaymentMethod[] = ["card", "wallet", "ach"];
 
 const LARGEST = BigInt(Number.MAX_SAFE_INTEGER);
 
@@ -74,7 +68,7 @@ function thousandthsOfEstimate(rate: Rate, charged: bigint): bigint {
     : uncapped;
 }
 
-function allowedEstimates(rate: Rate, charged: number): Array<number> {
+function allowedEstimates(rate: Rate, charged: number): number[] {
   const exact = thousandthsOfEstimate(rate, BigInt(charged));
   const below = exact / 1000n;
 
@@ -98,13 +92,13 @@ function coverMayOverflow(rate: Rate, gift: number): boolean {
 
 type Owed = { rate: Rate; gift: number; refusalAllowed: boolean };
 
-const seenAt = (trace: ReadonlyArray<Observation>, checkpoint: string) =>
+const seenAt = (trace: readonly Observation[], checkpoint: string) =>
   trace.find((observation) => observation.checkpoint === checkpoint)?.value as
     | Outcome
     | undefined;
 
 const replaceAt = (
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   checkpoint: string,
   value: unknown,
 ) =>
@@ -118,7 +112,7 @@ const quoteOf = (outcome: Outcome | undefined): QuoteSeen | undefined =>
   outcome !== undefined && "quote" in outcome ? outcome.quote : undefined;
 
 const withQuote = (
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   change: (quote: QuoteSeen) => QuoteSeen,
 ) => {
   const quote = quoteOf(seenAt(trace, "quoted"));
@@ -133,16 +127,20 @@ function judgeRefusal(
   owed: Owed,
   law: string,
 ): Verdict | undefined {
-  if (outcome === undefined)
+  if (outcome === undefined) {
     return violation("quoted", "no quote was observed", law);
+  }
 
-  if ("quote" in outcome) return undefined;
+  if ("quote" in outcome) {
+    return undefined;
+  }
 
-  if ("crash" in outcome)
+  if ("crash" in outcome) {
     return violation("quoted", "the quote failed with another error", law, {
       actual: outcome,
       expected: { refused: true },
     });
+  }
 
   return owed.refusalAllowed
     ? pass
@@ -159,7 +157,7 @@ type GiftRequest = { gift: number; method: GiftPaymentMethod };
 type QuoteRequest = GiftRequest & { coverFees: boolean };
 
 const giftCents = fc.oneof(
-  { arbitrary: fc.integer({ min: 1, max: 1_000 }), weight: 3 },
+  { arbitrary: fc.integer({ min: 1, max: 1000 }), weight: 3 },
   { arbitrary: fc.integer({ min: 1, max: 99_999_999 }), weight: 4 },
   { arbitrary: fc.integer({ min: 61_000, max: 63_000 }), weight: 2 },
   {
@@ -218,7 +216,7 @@ const achCapBinds = (request: QuoteRequest) =>
   request.method === "ach" &&
   (request.coverFees ? request.gift > 62_000 : request.gift > 62_500);
 
-function quoteRequestStates(request: QuoteRequest): Array<string> {
+function quoteRequestStates(request: QuoteRequest): string[] {
   return [
     ...(request.gift === 10_000 &&
     request.method === "card" &&
@@ -244,17 +242,21 @@ const quoteRequest = (
 
 function checkEstimate(
   request: QuoteRequest,
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   owed: Owed,
 ): Verdict {
   const outcome = seenAt(trace, "quoted");
   const refusal = judgeRefusal(outcome, owed, "published rate");
 
-  if (refusal !== undefined) return refusal;
+  if (refusal !== undefined) {
+    return refusal;
+  }
+
   const quote = quoteOf(outcome);
 
-  if (quote === undefined)
+  if (quote === undefined) {
     return violation("quoted", "no quote", "published rate");
+  }
 
   const method = differs(
     "quoted",
@@ -264,15 +266,19 @@ function checkEstimate(
     "the quote names another payment method",
   );
 
-  if (method !== undefined) return method;
+  if (method !== undefined) {
+    return method;
+  }
 
-  if (!Number.isSafeInteger(quote.charged))
+  if (!Number.isSafeInteger(quote.charged)) {
     return violation(
       "quoted",
       "the rate needs a checked charge in cents",
       "published rate",
       { actual: quote.charged, expected: "a safe integer" },
     );
+  }
+
   const allowed = allowedEstimates(owed.rate, quote.charged);
 
   return allowed.includes(quote.estimate)
@@ -304,7 +310,7 @@ oracleProperty({
   histories: {
     arbitrary: quoteRequests,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     fixed: [
       ...METHODS.map((method) => ({
         name: `$100 by ${method}`,
@@ -433,7 +439,7 @@ const giftRequests: fc.Arbitrary<GiftRequest> = fc.record({
 const ANY_METHOD_ONE_CENT = "a one-cent gift without cover";
 const LARGE_GIFT_WITHOUT_COVER = "a gift near the safe limit without cover";
 
-const giftWithoutCoverStates = (request: GiftRequest): Array<string> => [
+const giftWithoutCoverStates = (request: GiftRequest): string[] => [
   ...(request.gift === 1 ? [ANY_METHOD_ONE_CENT] : []),
   ...(request.method === "ach" && request.gift > 62_500 ? [ACH_CAP_BINDS] : []),
   ...(owedFor(request).refusalAllowed ? [LARGE_GIFT_WITHOUT_COVER] : []),
@@ -446,13 +452,16 @@ const quoteWithoutCover = (
 
 function checkChargeIsGift(
   _request: GiftRequest,
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   owed: Owed,
 ): Verdict {
   const outcome = seenAt(trace, "quoted");
   const refusal = judgeRefusal(outcome, owed, "no cover");
 
-  if (refusal !== undefined) return refusal;
+  if (refusal !== undefined) {
+    return refusal;
+  }
+
   const quote = quoteOf(outcome);
 
   return (
@@ -485,7 +494,7 @@ oracleProperty({
   histories: {
     arbitrary: giftRequests,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     fixed: safeChargeEdges.map(({ name, gift, method }) => ({
       name,
       history: { gift, method },
@@ -536,7 +545,7 @@ const ACH_COVER_AT_THE_CAP = "an ACH gift whose covered charge the cap binds";
 const ACH_COVER_EDGE = "an ACH gift covered exactly at the cap";
 const COVER_PAST_THE_SAFE_LIMIT = "a covered charge past the safe limit";
 
-const coveredStates = (request: GiftRequest): Array<string> => [
+const coveredStates = (request: GiftRequest): string[] => [
   ...safeChargeEdges
     .filter(
       (edge) => edge.method === request.method && edge.gift === request.gift,
@@ -562,16 +571,21 @@ const quoteWithCover = (
 
 function checkCoverNetsGift(
   request: GiftRequest,
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   owed: Owed,
 ): Verdict {
   const outcome = seenAt(trace, "quoted");
   const refusal = judgeRefusal(outcome, owed, "gross-up");
 
-  if (refusal !== undefined) return refusal;
+  if (refusal !== undefined) {
+    return refusal;
+  }
+
   const quote = quoteOf(outcome);
 
-  if (quote === undefined) return violation("quoted", "no quote", "gross-up");
+  if (quote === undefined) {
+    return violation("quoted", "no quote", "gross-up");
+  }
 
   const shape = differs(
     "quoted",
@@ -585,24 +599,29 @@ function checkCoverNetsGift(
     "the cover is not the charge less the gift",
   );
 
-  if (shape !== undefined) return shape;
+  if (shape !== undefined) {
+    return shape;
+  }
 
-  if (!Number.isSafeInteger(quote.charged))
+  if (!Number.isSafeInteger(quote.charged)) {
     return violation("quoted", "the charge is not a safe integer", "gross-up", {
       actual: quote.charged,
       expected: "a safe integer",
     });
+  }
+
   const allowed = allowedEstimates(owed.rate, quote.charged);
 
-  if (!allowed.includes(quote.charged - owed.gift))
+  if (!allowed.includes(quote.charged - owed.gift)) {
     return violation(
       "quoted",
       "the charge less the gift is not an estimate the rate allows on that charge",
       "gross-up",
       { actual: quote.charged - owed.gift, expected: allowed },
     );
+  }
 
-  if (request.method === "card" && owed.gift === 10_000)
+  if (request.method === "card" && owed.gift === 10_000) {
     return (
       differs(
         "quoted",
@@ -612,6 +631,7 @@ function checkCoverNetsGift(
         "the covered charge differs from the ADR's $100 card example",
       ) ?? pass
     );
+  }
 
   return pass;
 }
@@ -635,7 +655,7 @@ oracleProperty({
   histories: {
     arbitrary: giftRequests,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [
       ...safeChargeEdges.map((edge) => edge.name),
       ADR_FIGURE_COVERED,
@@ -664,7 +684,7 @@ oracleProperty({
         name: ACH_COVER_AT_THE_CAP,
         enters: [ACH_COVER_AT_THE_CAP],
         build: (generated): GiftRequest => ({
-          gift: 62_001 + (generated.gift % 1_000),
+          gift: 62_001 + (generated.gift % 1000),
           method: "ach",
         }),
       },
@@ -765,7 +785,7 @@ const cardOrWalletRequests: fc.Arbitrary<CardOrWallet> = fc.record({
 const WALLET_WITH_COVER = "a wallet gift with cover";
 const WALLET_WITHOUT_COVER = "a wallet gift without cover";
 
-const cardOrWalletStates = (request: CardOrWallet): Array<string> => [
+const cardOrWalletStates = (request: CardOrWallet): string[] => [
   request.coverFees ? WALLET_WITH_COVER : WALLET_WITHOUT_COVER,
 ];
 
@@ -789,19 +809,18 @@ const quoteCardAndWallet = (
     wallet: outcomeOf(request.gift, request.coverFees, "wallet"),
   });
 
-const observedPair = (trace: ReadonlyArray<Observation>) =>
+const observedPair = (trace: readonly Observation[]) =>
   trace.find((observation) => observation.checkpoint === "quoted")?.value as
     | { card: Outcome; wallet: Outcome }
     | undefined;
 
-function withWallet(
-  trace: ReadonlyArray<Observation>,
-  change: Partial<QuoteSeen>,
-) {
+function withWallet(trace: readonly Observation[], change: Partial<QuoteSeen>) {
   const pair = observedPair(trace);
   const wallet = quoteOf(pair?.wallet);
 
-  if (pair === undefined || wallet === undefined) return undefined;
+  if (pair === undefined || wallet === undefined) {
+    return undefined;
+  }
 
   return replaceAt(trace, "quoted", {
     ...pair,
@@ -811,36 +830,42 @@ function withWallet(
 
 function checkWalletAsCard(
   _request: CardOrWallet,
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
 ): Verdict {
   const seen = observedPair(trace);
 
-  if (seen === undefined)
+  if (seen === undefined) {
     return violation("quoted", "no quotes were observed", "wallet as card");
+  }
 
-  if ("crash" in seen.wallet || "crash" in seen.card)
+  if ("crash" in seen.wallet || "crash" in seen.card) {
     return violation("quoted", "a quote crashed", "wallet as card", {
       actual: seen,
       expected: "quotes or policy refusals",
     });
+  }
+
   const cardQuote = quoteOf(seen.card);
 
-  if (cardQuote !== undefined && cardQuote.method !== "card")
+  if (cardQuote !== undefined && cardQuote.method !== "card") {
     return violation(
       "quoted",
       "the card quote names another method",
       "wallet as card",
       { actual: cardQuote.method, expected: "card" },
     );
+  }
+
   const walletQuote = quoteOf(seen.wallet);
 
-  if (walletQuote !== undefined && walletQuote.method !== "wallet")
+  if (walletQuote !== undefined && walletQuote.method !== "wallet") {
     return violation(
       "quoted",
       "the wallet quote names another method",
       "wallet as card",
       { actual: walletQuote.method, expected: "wallet" },
     );
+  }
 
   return (
     differs(
@@ -869,7 +894,7 @@ oracleProperty({
   histories: {
     arbitrary: cardOrWalletRequests,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     fixed: [
       {
         name: "a $100 card and wallet gift with cover",
@@ -941,19 +966,28 @@ const UNSAFE_POSITIVE = "a positive unsafe integer";
 const UNSAFE_NEGATIVE = "a negative unsafe integer";
 const OTHER_FRACTION = "another fractional cent";
 
-function uncountedGiftStates(gift: number): Array<string> {
-  if (Number.isNaN(gift)) return ["not a number"];
+function uncountedGiftStates(gift: number): string[] {
+  if (Number.isNaN(gift)) {
+    return ["not a number"];
+  }
 
-  if (gift === Infinity) return ["positive infinity"];
+  if (gift === Infinity) {
+    return ["positive infinity"];
+  }
 
-  if (gift === -Infinity) return ["negative infinity"];
+  if (gift === -Infinity) {
+    return ["negative infinity"];
+  }
 
-  if (Number.isInteger(gift))
+  if (Number.isInteger(gift)) {
     return [gift > 0 ? UNSAFE_POSITIVE : UNSAFE_NEGATIVE];
+  }
+
   const nearest = Math.round(gift);
 
-  if (nearest > 0 && Math.abs(gift - nearest) < 1e-4)
+  if (nearest > 0 && Math.abs(gift - nearest) < 1e-4) {
     return [gift > nearest ? NEAR_ABOVE : NEAR_BELOW];
+  }
 
   return [OTHER_FRACTION];
 }
@@ -985,14 +1019,16 @@ function quoteUncountedGift(
   gift: number,
   observe: (checkpoint: string, value: unknown) => void,
 ): void {
-  for (const method of METHODS)
-    for (const coverFees of [false, true])
+  for (const method of METHODS) {
+    for (const coverFees of [false, true]) {
       observe(`${method}/${coverFees}`, outcomeOf(gift, coverFees, method));
+    }
+  }
 }
 
 function checkUncountedRefused(
   _gift: number,
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   owed: Outcome,
 ): Verdict {
   for (const method of METHODS) {
@@ -1006,7 +1042,9 @@ function checkUncountedRefused(
         owed,
       );
 
-      if (wrong !== undefined) return wrong;
+      if (wrong !== undefined) {
+        return wrong;
+      }
     }
   }
 
@@ -1029,7 +1067,7 @@ oracleProperty({
   histories: {
     arbitrary: uncountedGifts,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     fixed: fixedUncountedGifts,
     states: uncountedCases.map(({ name }) => name),
     constructed: uncountedCases.map(({ name, build }) => ({

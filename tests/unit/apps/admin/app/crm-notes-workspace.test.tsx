@@ -112,6 +112,7 @@ describe("CRM notes workspace", () => {
       get: () => 6000,
     });
   });
+
   afterAll(() => {
     if (clientHeight) {
       Object.defineProperty(
@@ -200,7 +201,7 @@ describe("CRM notes workspace", () => {
       ]);
       // Refresh stays on phones as a named icon button beside the search.
       fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
-      expect(state.onRefresh).toHaveBeenCalledTimes(1);
+      expect(state.onRefresh).toHaveBeenCalledOnce();
     });
 
     it("gives a card's linked record its own line instead of clipping it", () => {
@@ -234,7 +235,7 @@ describe("CRM notes workspace", () => {
       notesHook.mockReturnValue(state);
       render(<NotesPage />);
       fireEvent.click(screen.getByRole("button", { name: "Load more" }));
-      expect(state.loadMore).toHaveBeenCalledTimes(1);
+      expect(state.loadMore).toHaveBeenCalledOnce();
     });
   });
 
@@ -543,6 +544,6 @@ describe("CRM notes workspace", () => {
     notesHook.mockReturnValue(state);
     render(<NotesPage />);
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(state.onRefresh).toHaveBeenCalledTimes(1);
+    expect(state.onRefresh).toHaveBeenCalledOnce();
   });
 });

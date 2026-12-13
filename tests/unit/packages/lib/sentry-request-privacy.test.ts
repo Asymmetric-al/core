@@ -33,7 +33,7 @@ describe("Sentry request collection with Core's compatibility policy", () => {
   });
 
   afterEach(async () => {
-    await Sentry.close(1_000);
+    await Sentry.close(1000);
     vi.restoreAllMocks();
   });
 
@@ -55,7 +55,7 @@ describe("Sentry request collection with Core's compatibility policy", () => {
         },
       },
     });
-    await Sentry.flush(1_000);
+    await Sentry.flush(1000);
 
     const event = envelopes.flatMap((envelope) => {
       const [, items] = envelope as [
@@ -125,7 +125,7 @@ describe("Sentry request collection with Core's compatibility policy", () => {
           routeType: "render",
         },
       );
-      await Sentry.flush(1_000);
+      await Sentry.flush(1000);
 
       const serialized = JSON.stringify(envelopes);
       expect(serialized).toContain(
@@ -173,7 +173,7 @@ describe("Sentry request collection with Core's compatibility policy", () => {
         routeType: "route",
       },
     );
-    await Sentry.flush(1_000);
+    await Sentry.flush(1000);
 
     const serialized = JSON.stringify(envelopes);
     expect(serialized).not.toContain(stampSecret);

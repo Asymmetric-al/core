@@ -29,8 +29,9 @@ vi.mock(
 const roots: string[] = [];
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 it.each(["pending", "stored", "unavailable", "clear"])(
@@ -39,7 +40,7 @@ it.each(["pending", "stored", "unavailable", "clear"])(
     vi.resetModules();
     const root = mkdtempSync(path.join(os.tmpdir(), "archon-record-views-"));
     roots.push(root);
-    const views = path.join(root, "views").replace(/\\/g, "/");
+    const views = path.join(root, "views").replaceAll("\\", "/");
     const runId = "run-view-123";
     mkdirSync(`${views}/${runId}`, { recursive: true });
     writeFileSync(`${views}/${runId}/candidate.txt`, "mounted candidate");
@@ -61,7 +62,9 @@ it.each(["pending", "stored", "unavailable", "clear"])(
       ledger: { all: () => ({}), write: vi.fn() },
       archon: {
         get: async () => {
-          if (mode === "unavailable") throw new Error("transport unavailable");
+          if (mode === "unavailable") {
+            throw new Error("transport unavailable");
+          }
 
           return {
             value: mode === "stored" ? { cleanup: { receipt: {} } } : {},

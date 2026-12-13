@@ -42,7 +42,10 @@ export function getPinnedItems(value: unknown): PinnedDocumentRef[] {
   const seen = new Set<string>();
 
   return (value as { items: unknown[] }).items.flatMap((item) => {
-    if (!item || typeof item !== "object") return [];
+    if (!item || typeof item !== "object") {
+      return [];
+    }
+
     const { id, collectionSlug } = item as Partial<PinnedDocumentRef>;
 
     if (
@@ -54,7 +57,10 @@ export function getPinnedItems(value: unknown): PinnedDocumentRef[] {
 
     const key = pinnedDocumentKey({ id, collectionSlug });
 
-    if (seen.has(key)) return [];
+    if (seen.has(key)) {
+      return [];
+    }
+
     seen.add(key);
 
     return [{ id, collectionSlug }];
@@ -66,7 +72,10 @@ export async function readPinnedDocuments(
 ): Promise<PinnedDocumentRef[]> {
   const response = await fetch(url, { credentials: "include" });
 
-  if (!response.ok) throw new Error("Unable to read pins");
+  if (!response.ok) {
+    throw new Error("Unable to read pins");
+  }
+
   const preference = (await response.json()) as { value?: unknown };
 
   return getPinnedItems(preference.value);
@@ -80,7 +89,9 @@ async function savePinnedDocuments(url: string, items: PinnedDocumentRef[]) {
     method: "POST",
   });
 
-  if (!response.ok) throw new Error("Unable to save pins");
+  if (!response.ok) {
+    throw new Error("Unable to save pins");
+  }
 }
 
 /** Pin or unpin one document, serialized across same-origin admin tabs. */

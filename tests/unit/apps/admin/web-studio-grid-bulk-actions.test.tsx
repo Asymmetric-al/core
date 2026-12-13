@@ -10,7 +10,7 @@ type DeleteManyResult = Record<
   {
     deletedCount: number;
     errors: unknown[] | null;
-    ids: Array<number | string>;
+    ids: (number | string)[];
     totalCount?: number;
   }
 >;
@@ -126,8 +126,8 @@ describe("GridBulkActions bulk delete outcome handling (WP6 part 2a)", () => {
       screen.getByRole("button", { name: "Trigger afterDelete" }),
     );
 
-    expect(fixture.toggleAll).toHaveBeenCalledTimes(1);
-    expect(onDeleted).toHaveBeenCalledTimes(1);
+    expect(fixture.toggleAll).toHaveBeenCalledOnce();
+    expect(onDeleted).toHaveBeenCalledOnce();
   });
 
   it("clears selection and refreshes the list when bulk delete partly succeeds alongside errors", () => {
@@ -146,7 +146,7 @@ describe("GridBulkActions bulk delete outcome handling (WP6 part 2a)", () => {
       screen.getByRole("button", { name: "Trigger afterDelete" }),
     );
 
-    expect(fixture.toggleAll).toHaveBeenCalledTimes(1);
-    expect(onDeleted).toHaveBeenCalledTimes(1);
+    expect(fixture.toggleAll).toHaveBeenCalledOnce();
+    expect(onDeleted).toHaveBeenCalledOnce();
   });
 });

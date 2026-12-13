@@ -18,8 +18,9 @@ async function lanes() {
   if (
     snapshot.factory.state !== "available" ||
     snapshot.engine.state !== "available"
-  )
+  ) {
     throw new Error("expected available");
+  }
 
   return deriveLanes(
     snapshot.factory.data.issues,

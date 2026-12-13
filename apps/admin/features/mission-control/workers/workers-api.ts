@@ -1,9 +1,7 @@
 "use client";
 
-import {
-  membershipInvitationListSchema,
-  type MembershipInvitationSummary,
-} from "@asym/api/admin/members/invitation-answer";
+import { membershipInvitationListSchema } from "@asym/api/admin/members/invitation-answer";
+import type { MembershipInvitationSummary } from "@asym/api/admin/members/invitation-answer";
 import {
   FAILURE_TEXT,
   NOT_PERMITTED_TEXT,
@@ -14,9 +12,11 @@ import {
   workerEnvelopeSchema,
   workerListEnvelopeSchema,
   workerRefusalSchema,
-  type RevealedIdentity,
-  type SecurityLevel,
-  type Worker,
+} from "@asym/api/admin/workers/envelopes";
+import type {
+  RevealedIdentity,
+  SecurityLevel,
+  Worker,
 } from "@asym/api/admin/workers/envelopes";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -95,15 +95,18 @@ async function getJson<T>(path: string, schema: z.ZodType<T>): Promise<T> {
     headers: { accept: "application/json" },
   });
 
-  if (!response.ok)
+  if (!response.ok) {
     throw workerRefusal(
       response.status,
       await response.json().catch(() => null),
     );
+  }
+
   const parsed = schema.safeParse(await response.json().catch(() => null));
 
-  if (!parsed.success)
+  if (!parsed.success) {
     throw new WorkerRequestError(response.status, null, FAILURE_TEXT);
+  }
 
   return parsed.data;
 }
@@ -131,8 +134,10 @@ async function postJson<T>(
       { refused: FAILURE_TEXT, unknown },
     );
   } catch (error) {
-    if (error instanceof RefusedWrite)
+    if (error instanceof RefusedWrite) {
       throw workerRefusal(error.status, error.payload);
+    }
+
     throw error;
   }
 }
@@ -193,8 +198,9 @@ export function useWorkerCommand(assignmentId: string) {
         workerEnvelopeSchema,
       );
 
-      if (worker.assignmentId !== assignmentId)
+      if (worker.assignmentId !== assignmentId) {
         throw new UnknownOutcomeError(OUTCOME_UNKNOWN_TEXT);
+      }
 
       return worker;
     },
@@ -276,7 +282,7 @@ export async function revealWorkerIdentity(
   assignmentId: string,
   reason: string,
 ): Promise<RevealedIdentity> {
-  return postJson(
+  return await postJson(
     `/api/admin/workers/${encodeURIComponent(assignmentId)}/reveal`,
     { reason },
     revealEnvelopeSchema,

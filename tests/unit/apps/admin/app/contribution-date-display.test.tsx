@@ -104,7 +104,9 @@ function DateColumn({ row }: { row: Contribution }) {
     .rows[0]?.getAllCells()
     .find((entry) => entry.column.id === "date");
 
-  if (!cell) throw new Error("Actual contribution date column was not found");
+  if (!cell) {
+    throw new Error("Actual contribution date column was not found");
+  }
 
   return <>{flexRender(cell.column.columnDef.cell, cell.getContext())}</>;
 }

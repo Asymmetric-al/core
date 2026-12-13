@@ -6,11 +6,8 @@ import {
   healthSchema,
   scrub,
   scrubDeep,
-  type NodeTiming,
-  type Run,
-  type RunDetailView,
-  type RunRow,
 } from "../lib/contracts";
+import type { NodeTiming, Run, RunDetailView, RunRow } from "../lib/contracts";
 import { runIntervals } from "../lib/timing";
 
 import type { Configuration } from "./security";
@@ -33,7 +30,10 @@ export async function readLimited(
   body: ReadableStream<Uint8Array> | null,
   maximum: number,
 ) {
-  if (!body) return "";
+  if (!body) {
+    return "";
+  }
+
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let size = 0;
@@ -43,7 +43,10 @@ export async function readLimited(
     while (true) {
       const chunk = await reader.read();
 
-      if (chunk.done) break;
+      if (chunk.done) {
+        break;
+      }
+
       size += chunk.value.byteLength;
 
       if (size > maximum) {
@@ -89,7 +92,9 @@ export function nodeTimings(
   );
 
   for (const event of ordered) {
-    if (!event.step_name || !NODE_EVENTS.has(event.event_type)) continue;
+    if (!event.step_name || !NODE_EVENTS.has(event.event_type)) {
+      continue;
+    }
 
     const timing = (timings[event.step_name] ??= {
       node: event.step_name,
@@ -126,8 +131,9 @@ export function nodeTimings(
     timing.effort = textField(data.effort, 40) ?? timing.effort;
     timing.provider = textField(data.provider, 40) ?? timing.provider;
 
-    if (typeof data.duration_ms === "number" && data.duration_ms >= 0)
+    if (typeof data.duration_ms === "number" && data.duration_ms >= 0) {
       timing.durationMs = data.duration_ms;
+    }
   }
 
   return timings;
@@ -147,8 +153,8 @@ function publicRun(run: RunRow): Run {
 
 export class Archon {
   constructor(
-    private config: Configuration,
-    private transport: Transport = fetch,
+    private readonly config: Configuration,
+    private readonly transport: Transport = fetch,
   ) {}
 
   private async request(path: string, maximum = 2_000_000) {
@@ -166,13 +172,14 @@ export class Archon {
       throw new BackendError("Archon disconnected or timed out", 503);
     }
 
-    if (!response.ok)
+    if (!response.ok) {
       throw new BackendError(
         `Archon refused the request (HTTP ${response.status})`,
         response.status === 404 ? 404 : 502,
       );
+    }
 
-    return readLimited(response.body, maximum);
+    return await readLimited(response.body, maximum);
   }
 
   private async json<Output>(
@@ -183,7 +190,10 @@ export class Archon {
     try {
       return schema.parse(JSON.parse(await this.request(path, maximum)));
     } catch (error) {
-      if (error instanceof BackendError) throw error;
+      if (error instanceof BackendError) {
+        throw error;
+      }
+
       throw new BackendError(
         "Archon response schema unavailable or incompatible",
       );
@@ -193,18 +203,20 @@ export class Archon {
   async health() {
     const health = await this.json("/api/health", healthSchema);
 
-    if (health.storeId !== this.config.storeId || health.version !== "0.14.0")
+    if (health.storeId !== this.config.storeId || health.version !== "0.14.0") {
       throw new BackendError(
         "Unexpected Archon instance or version. The owner must reconcile configuration.",
         503,
       );
+    }
 
     return health;
   }
 
   private id(value: string) {
-    if (!/^[A-Za-z0-9_-]{1,160}$/.test(value))
+    if (!/^[A-Za-z0-9_-]{1,160}$/.test(value)) {
       throw new BackendError("Invalid native identifier", 400);
+    }
   }
 
   /** One run with node states, node timing and lifecycle rows. */
@@ -214,7 +226,9 @@ export class Archon {
   ): Promise<RunDetailView> {
     this.id(runId);
 
-    if (!checked) await this.health();
+    if (!checked) {
+      await this.health();
+    }
 
     const detail = await this.json(
       `/api/workflows/runs/${runId}`,
@@ -222,14 +236,16 @@ export class Archon {
       16_000_000,
     );
 
-    if (detail.run.id !== runId)
+    if (detail.run.id !== runId) {
       throw new BackendError("Archon returned another run", 502);
+    }
 
-    if (detail.run.codebase_id !== this.config.codebaseId)
+    if (detail.run.codebase_id !== this.config.codebaseId) {
       throw new BackendError(
         "Run is outside the authorized project scope",
         403,
       );
+    }
 
     return {
       run: publicRun(detail.run),
@@ -254,7 +270,9 @@ export class Archon {
   }
 
   async runs(offset = 0, { checked = false } = {}) {
-    if (!checked) await this.health();
+    if (!checked) {
+      await this.health();
+    }
 
     const query = new URLSearchParams({
       codebaseId: this.config.codebaseId,
@@ -269,8 +287,9 @@ export class Archon {
 
     if (
       dashboard.runs.some((run) => run.codebase_id !== this.config.codebaseId)
-    )
+    ) {
       throw new BackendError("Native run list violated project scope", 403);
+    }
 
     return {
       runs: dashboard.runs.map(publicRun),

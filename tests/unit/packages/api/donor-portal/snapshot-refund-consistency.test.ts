@@ -11,8 +11,8 @@ import { strictTableClient } from "../../../../../packages/api/tests/fixtures/st
 type Row = Record<string, unknown>;
 
 class FakeQuery implements PromiseLike<{ data: Row[]; error: null }> {
-  private filters: Array<(row: Row) => boolean> = [];
-  private orders: Array<{ column: string; ascending: boolean }> = [];
+  private readonly filters: ((row: Row) => boolean)[] = [];
+  private readonly orders: { column: string; ascending: boolean }[] = [];
   private limitCount: number | null = null;
   private window: { from: number; to: number } | null = null;
   private columns = "";
@@ -77,9 +77,14 @@ class FakeQuery implements PromiseLike<{ data: Row[]; error: null }> {
       });
     }
 
-    if (this.window) rows = rows.slice(this.window.from, this.window.to + 1);
+    if (this.window) {
+      rows = rows.slice(this.window.from, this.window.to + 1);
+    }
 
-    if (this.limitCount !== null) rows = rows.slice(0, this.limitCount);
+    if (this.limitCount !== null) {
+      rows = rows.slice(0, this.limitCount);
+    }
+
     const data = rows.map((row) => ({ ...row }));
     this.answered?.(this.columns);
 
@@ -200,7 +205,9 @@ function giftPageRows(
   function slot(key: string) {
     const existing = rows.get(key);
 
-    if (existing) return existing;
+    if (existing) {
+      return existing;
+    }
 
     const next = {
       gift_key: key,
@@ -247,7 +254,7 @@ function giftPageRows(
 function refundLandsAfterFirstPostedRead() {
   const recent = donation("don-recent", "2026-12-06", {
     intake_format: "line_based",
-    amount: 10000,
+    amount: 10_000,
   });
 
   const offPage = donation("don-off-page", "2026-11-20", {
@@ -260,7 +267,7 @@ function refundLandsAfterFirstPostedRead() {
 
   const recentLine = {
     ...postedLine("pg-recent", "don-recent", "2026-12-06"),
-    effective_amount_cents: 10000,
+    effective_amount_cents: 10_000,
   };
 
   const offPageLine = {
@@ -280,7 +287,7 @@ function refundLandsAfterFirstPostedRead() {
         missionary_id: null,
         worker_public_name: null,
         is_fee_cover: false,
-        amount: 10000,
+        amount: 10_000,
       },
     ],
   };
@@ -333,7 +340,9 @@ function refundLandsAfterFirstPostedRead() {
           stagedByDonation,
         );
 
-        if (!committed) commitRefunds();
+        if (!committed) {
+          commitRefunds();
+        }
 
         return new FakeQuery(() => answer);
       }
@@ -411,13 +420,13 @@ function racingLedger(input: {
 
   const gift = donation("don-raced", date, {
     intake_format: input.legacy ? "legacy_header" : "line_based",
-    amount: 10000,
+    amount: 10_000,
     ...(input.offPage ? { outside_page_filter: true } : {}),
   });
 
   const line = {
     ...postedLine("pg-raced", "don-raced", date),
-    effective_amount_cents: 10000,
+    effective_amount_cents: 10_000,
   };
 
   const entries: Row[] = [
@@ -433,7 +442,7 @@ function racingLedger(input: {
     gift,
     line,
     refund(cents, at) {
-      if (!input.legacy)
+      if (!input.legacy) {
         entries.push({
           id: `pge-${entries.length + 1}`,
           tenant_id: TENANT,
@@ -443,9 +452,11 @@ function racingLedger(input: {
               ? "refund_reversal"
               : "refund_reinstatement",
         });
+      }
+
       gift.refund_amount = cents;
       gift.refunded_at = at;
-      line.effective_amount_cents = 10000 - cents;
+      line.effective_amount_cents = 10_000 - cents;
     },
     addOtherTenantRefundEntry(kind = "refund_reversal") {
       entries.push({
@@ -457,7 +468,9 @@ function racingLedger(input: {
     },
   };
 
-  if (input.initiallyRefunded) ledger.refund(2000, "2026-12-07T10:00:00.000Z");
+  if (input.initiallyRefunded) {
+    ledger.refund(2000, "2026-12-07T10:00:00.000Z");
+  }
 
   const calls = {
     posted: 0,
@@ -497,7 +510,7 @@ function racingLedger(input: {
         missionary_id: null,
         worker_public_name: null,
         is_fee_cover: false,
-        amount: 10000,
+        amount: 10_000,
       },
     ],
   };
@@ -628,7 +641,7 @@ describe("donor portal snapshot: posted amounts and refunds from one consistent 
     const byId = new Map(snapshot.donations.map((gift) => [gift.id, gift]));
     expect(byId.has("don-off-page")).toBe(false);
     expect(byId.get("don-recent")).toMatchObject({
-      amountCents: 10000,
+      amountCents: 10_000,
       refundedAmountCents: 2000,
     });
     expect(byId.get("pg-off-page")).toMatchObject({
@@ -640,20 +653,26 @@ describe("donor portal snapshot: posted amounts and refunds from one consistent 
   it("never accepts two equal reads when the ledger moved between them (refund, reinstatement, second refund)", async () => {
     const { client } = racingLedger({
       afterPosted: (call, ledger) => {
-        if (call === 1) ledger.refund(2000, "2026-12-07T10:00:01.000Z");
+        if (call === 1) {
+          ledger.refund(2000, "2026-12-07T10:00:01.000Z");
+        }
 
-        if (call === 2) ledger.refund(2000, "2026-12-07T10:00:03.000Z");
+        if (call === 2) {
+          ledger.refund(2000, "2026-12-07T10:00:03.000Z");
+        }
       },
       afterRefundRead: (call, ledger) => {
-        if (call === 1) ledger.refund(0, null);
+        if (call === 1) {
+          ledger.refund(0, null);
+        }
       },
     });
 
     const snapshot = await snapshotOf(client);
     const gift = snapshot.donations.find((row) => row.id === "don-raced");
-    expect(gift?.amountCents).not.toBe(12000);
+    expect(gift?.amountCents).not.toBe(12_000);
     expect(gift).toMatchObject({
-      amountCents: 10000,
+      amountCents: 10_000,
       refundedAmountCents: 2000,
     });
   });
@@ -662,10 +681,14 @@ describe("donor portal snapshot: posted amounts and refunds from one consistent 
     const { client } = racingLedger({
       initiallyRefunded: true,
       afterPosted(call, ledger) {
-        if (call <= 2) ledger.refund(0, null);
+        if (call <= 2) {
+          ledger.refund(0, null);
+        }
       },
       afterRefundRead(call, ledger) {
-        if (call === 1) ledger.refund(2000, "2026-12-07T10:00:02.000Z");
+        if (call === 1) {
+          ledger.refund(2000, "2026-12-07T10:00:02.000Z");
+        }
       },
     });
 
@@ -673,17 +696,19 @@ describe("donor portal snapshot: posted amounts and refunds from one consistent 
     expect(
       snapshot.donations.find((row) => row.id === "don-raced"),
     ).toMatchObject({
-      amountCents: 10000,
+      amountCents: 10_000,
       refundedAmountCents: 0,
     });
-    expect(snapshot.summary.lifetimeGivenCents).toBe(10000);
+    expect(snapshot.summary.lifetimeGivenCents).toBe(10_000);
   });
 
   it("returns the same legacy refund in the recent gift and lifetime when it commits just after the page read", async () => {
     const { client } = racingLedger({
       legacy: true,
       afterRecentRead(call, ledger) {
-        if (call === 1) ledger.refund(2000, "2026-12-07T10:00:01.000Z");
+        if (call === 1) {
+          ledger.refund(2000, "2026-12-07T10:00:01.000Z");
+        }
       },
     });
 
@@ -691,7 +716,7 @@ describe("donor portal snapshot: posted amounts and refunds from one consistent 
     expect(snapshot.summary.lifetimeGivenCents).toBe(8000);
     expect(snapshot.donations).toHaveLength(1);
     expect(snapshot.donations[0]).toMatchObject({
-      amountCents: 10000,
+      amountCents: 10_000,
       refundedAmountCents: 2000,
     });
   });
@@ -699,14 +724,16 @@ describe("donor portal snapshot: posted amounts and refunds from one consistent 
   it("reads the lifetime total inside the same consistent read", async () => {
     const { client, calls } = racingLedger({
       afterLifetime: (call, ledger) => {
-        if (call === 1) ledger.refund(2000, "2026-12-07T10:00:01.000Z");
+        if (call === 1) {
+          ledger.refund(2000, "2026-12-07T10:00:01.000Z");
+        }
       },
     });
 
     const snapshot = await snapshotOf(client);
     const gift = snapshot.donations.find((row) => row.id === "don-raced");
     expect(gift).toMatchObject({
-      amountCents: 10000,
+      amountCents: 10_000,
       refundedAmountCents: 2000,
     });
     expect(snapshot.summary.lifetimeGivenCents).toBe(8000);
@@ -728,7 +755,9 @@ describe("donor portal snapshot: posted amounts and refunds from one consistent 
       giftDate: "2026-01-02",
       offPage: true,
       afterPosted: (call, ledger) => {
-        if (call === 1) ledger.refund(1000, "2026-12-07T10:00:01.000Z");
+        if (call === 1) {
+          ledger.refund(1000, "2026-12-07T10:00:01.000Z");
+        }
       },
     });
 
@@ -741,7 +770,7 @@ describe("donor portal snapshot: posted amounts and refunds from one consistent 
       snapshot.donations.find((row) => row.id === "pg-raced"),
     ).toMatchObject({
       date: expect.stringContaining("2026-01-02"),
-      amountCents: 10000,
+      amountCents: 10_000,
       refundedAmountCents: 1000,
     });
   });
@@ -759,7 +788,7 @@ describe("donor portal snapshot: posted amounts and refunds from one consistent 
     expect(
       snapshot.donations.find((row) => row.id === "don-raced"),
     ).toMatchObject({
-      amountCents: 10000,
+      amountCents: 10_000,
       refundedAmountCents: 0,
     });
     expect(calls.refundRead).toBe(2);

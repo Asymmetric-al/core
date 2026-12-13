@@ -83,7 +83,7 @@ function tags() {
   return readdirSync(DIR)
     .filter((f) => f.endsWith(".ts"))
     .flatMap((f) =>
-      readFileSync(join(DIR, f), "utf8")
+      readFileSync(join(DIR, f), "utf-8")
         .split("\n")
         .flatMap((line, i) => {
           const m = TAG.exec(line);
@@ -102,7 +102,10 @@ function compile(rewrite: Rewrite = {}) {
     { ...ts.sys, onUnRecoverableConfigFileDiagnostic() {} },
   );
 
-  if (!config) throw new Error("fixture tsconfig did not parse");
+  if (!config) {
+    throw new Error("fixture tsconfig did not parse");
+  }
+
   const edits = new Map<string, string>();
 
   for (const [file, edit] of Object.entries(rewrite)) {
@@ -118,7 +121,9 @@ function compile(rewrite: Rewrite = {}) {
   host.getSourceFile = (f, lang, ...rest) => {
     const text = edits.get(resolve(f));
 
-    if (text === undefined) return getSourceFile(f, lang, ...rest);
+    if (text === undefined) {
+      return getSourceFile(f, lang, ...rest);
+    }
 
     return ts.createSourceFile(f, text, lang);
   };
@@ -126,7 +131,10 @@ function compile(rewrite: Rewrite = {}) {
   const program = ts.createProgram(config.fileNames, config.options, host);
 
   const diags = ts.getPreEmitDiagnostics(program).map((d) => {
-    if (!d.file) return `global TS${d.code}`;
+    if (!d.file) {
+      return `global TS${d.code}`;
+    }
+
     const { line } = d.file.getLineAndCharacterOfPosition(d.start ?? 0);
 
     return `${relative(DIR, d.file.fileName)}:${line + 1} TS${d.code}`;
@@ -159,7 +167,7 @@ describe("#2303 criterion 2: fixture tsconfig and workspace isolation", () => {
 
   it("criterion 2: no workspace tsconfig includes the fixture directory", () => {
     const listed = spawnSync("git", ["ls-files", "*tsconfig.json"], {
-      encoding: "utf8",
+      encoding: "utf-8",
     });
 
     expect(listed.status, listed.stderr).toBe(0);
@@ -213,7 +221,10 @@ describe("#2303 criterion 8: the fixture fails on both drifts", () => {
     const sf = program.getSourceFile(resolve(DIR, FIXTURE));
     expect(sf, `${FIXTURE} must be in the fixture program`).toBeDefined();
 
-    if (!sf) return;
+    if (!sf) {
+      return;
+    }
+
     expect(sf.text).not.toMatch(/RoleSnapshot|permissions/);
 
     const imported = sf.statements
@@ -238,7 +249,10 @@ describe("#2303 criterion 8: the fixture fails on both drifts", () => {
     const calls: ts.CallExpression[] = [];
 
     const visit = (n: ts.Node): void => {
-      if (ts.isCallExpression(n)) calls.push(n);
+      if (ts.isCallExpression(n)) {
+        calls.push(n);
+      }
+
       ts.forEachChild(n, visit);
     };
 

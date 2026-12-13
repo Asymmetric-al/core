@@ -22,7 +22,7 @@ export async function ReportsGivingTrend() {
         `/login?next=${encodeURIComponent("/reports")}`,
       );
 
-      return redirectInTenant(refused ?? "/no-access");
+      return await redirectInTenant(refused ?? "/no-access");
     }
 
     throw error;

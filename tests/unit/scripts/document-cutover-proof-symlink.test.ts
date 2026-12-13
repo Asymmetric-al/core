@@ -37,18 +37,18 @@ import {
 
 import type { DocumentCutoverDetector } from "../../../packages/api/src/document-cutover";
 
-const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../../..",
-);
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 
 const PROOFS_ROOT = path.join(REPO_ROOT, DOCUMENT_CUTOVER_PROOFS_DIR);
 const LOCAL_ENV = { SUPABASE_URL: "http://127.0.0.1:54321" };
 
 const owner = (
   JSON.parse(
-    readFileSync(path.join(REPO_ROOT, DOCUMENT_CUTOVER_ALLOWLIST_PATH), "utf8"),
-  ) as { owners: Array<{ id: string; role: string }> }
+    readFileSync(
+      path.join(REPO_ROOT, DOCUMENT_CUTOVER_ALLOWLIST_PATH),
+      "utf-8",
+    ),
+  ) as { owners: { id: string; role: string }[] }
 ).owners[0] as { id: string; role: string };
 
 let output: string[] = [];
@@ -174,7 +174,7 @@ describe("#2067 review r4341709686 — proof writes are realpath-contained", () 
           symlinkOut(out.absolute);
         }
 
-        return detector.inspectSurface(surfaceId);
+        return await detector.inspectSurface(surfaceId);
       },
     }));
 

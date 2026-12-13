@@ -17,22 +17,27 @@ async function messageOf(response: Response, fallback: string) {
 }
 
 export async function uploadUpdateImage(file: File): Promise<string> {
-  if (!UPDATE_IMAGE_TYPES.includes(file.type))
+  if (!UPDATE_IMAGE_TYPES.includes(file.type)) {
     throw new Error("Choose a JPEG, PNG or WebP image.");
+  }
 
-  if (file.size <= 0)
+  if (file.size <= 0) {
     throw new Error("This image is empty. Choose another file.");
+  }
 
-  if (file.size > UPDATE_IMAGE_MAX_BYTES)
+  if (file.size > UPDATE_IMAGE_MAX_BYTES) {
     throw new Error("This image is larger than 15 MB.");
+  }
 
   const start = await ownApiFetch(
     "/api/updates/media/start",
     jsonPost({ byteSize: file.size, mimeType: file.type }),
   );
 
-  if (!start.ok)
+  if (!start.ok) {
     throw new Error(await messageOf(start, "The upload could not start."));
+  }
+
   const answer = await start.json().catch(() => null);
 
   const path =
@@ -44,8 +49,9 @@ export async function uploadUpdateImage(file: File): Promise<string> {
     typeof answer.signedUrl !== "string" ||
     !URL.canParse(answer.signedUrl) ||
     !["http:", "https:"].includes(new URL(answer.signedUrl).protocol)
-  )
+  ) {
     throw new Error("The upload could not start. Try again.");
+  }
 
   const stored = await fetch(answer.signedUrl, {
     method: "PUT",
@@ -53,17 +59,20 @@ export async function uploadUpdateImage(file: File): Promise<string> {
     body: file,
   });
 
-  if (!stored.ok) throw new Error("The image could not be stored. Try again.");
+  if (!stored.ok) {
+    throw new Error("The image could not be stored. Try again.");
+  }
 
   const finalized = await ownApiFetch(
     "/api/updates/media/finalize",
     jsonPost({ assetId: answer.assetId }),
   );
 
-  if (!finalized.ok)
+  if (!finalized.ok) {
     throw new Error(
       await messageOf(finalized, "The image could not be checked."),
     );
+  }
 
   return path;
 }

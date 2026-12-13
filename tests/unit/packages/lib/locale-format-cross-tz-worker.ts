@@ -7,7 +7,8 @@
  *   TZ=America/Los_Angeles bun <this> --mode=hydrate --html='<div>...</div>'
  */
 import { JSDOM } from "jsdom";
-import { act, createElement, type ReactElement } from "react";
+import { act, createElement } from "react";
+import type { ReactElement } from "react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 

@@ -4,7 +4,7 @@ import {
   quoteGiftProcessingFee,
   USD_GIFT_BOUNDS_CENTS,
 } from "../../../../packages/api/src/donate/fee-policy";
-import { type Side, type Staff } from "../issue-2681/wp8a-rest2a-harness";
+import type { Side, Staff } from "../issue-2681/wp8a-rest2a-harness";
 
 import type {
   Footprint,
@@ -13,7 +13,7 @@ import type {
   ReviewState,
 } from "./money-rules-rows";
 
-export const SEED = 20261204;
+export const SEED = 20_261_204;
 export const GIFT_RUNS = 400;
 export const REVIEW_RUNS = 120;
 export const CONSTRUCTED_GIFTS = 54;
@@ -143,19 +143,23 @@ export function planGift(c: GiftCase): Owed {
   const broken: Rule[] = [];
   const gift = total(c.lines.map((l) => l.amount));
 
-  if (c.lines.some((l) => l.amount < 1))
+  if (c.lines.some((l) => l.amount < 1)) {
     broken.push("a line is not a positive amount");
+  }
 
-  if (new Set(c.lines.map((l) => l.target.entity)).size > 1)
+  if (new Set(c.lines.map((l) => l.target.entity)).size > 1) {
     broken.push("the lines name two legal entities");
+  }
 
-  if (c.fee < 0 || c.fee > largestFee(gift))
+  if (c.fee < 0 || c.fee > largestFee(gift)) {
     broken.push(
       "the fee cover is negative or above five percent of the donor's lines plus 100 cents",
     );
+  }
 
-  if (outside(gift + c.fee))
+  if (outside(gift + c.fee)) {
     broken.push("the amount charged is outside the fee policy's bounds");
+  }
 
   return { accept: broken.length === 0, broken };
 }
@@ -167,16 +171,22 @@ export function planAllocations(
 ): Owed {
   const broken: Rule[] = [];
 
-  if (elements.some((e) => e.amount < 1))
+  if (elements.some((e) => e.amount < 1)) {
     broken.push("a line is not a positive amount");
+  }
 
-  if (elements.some((e) => e.entity !== gift.entity))
+  if (elements.some((e) => e.entity !== gift.entity)) {
     broken.push("the lines name two legal entities");
+  }
 
-  if (elements.every((e) => e.fee)) broken.push("no donor line");
+  if (elements.every((e) => e.fee)) {
+    broken.push("no donor line");
+  }
 
-  if (total(elements.map((e) => e.amount)) !== gift.amount)
+  if (total(elements.map((e) => e.amount)) !== gift.amount) {
     broken.push("the lines do not sum to the amount charged");
+  }
+
   const fees = elements.filter((e) => e.fee);
 
   const keptFee =
@@ -186,7 +196,9 @@ export function planAllocations(
         fees[0]!.fund_id === world.feeFund[gift.entity] &&
         fees[0]!.amount === gift.fee;
 
-  if (!keptFee) broken.push("the fee-cover line is not the intake's");
+  if (!keptFee) {
+    broken.push("the fee-cover line is not the intake's");
+  }
 
   return { accept: broken.length === 0, broken };
 }
@@ -202,15 +214,21 @@ function split(cents: number, weights: number[]): number[] {
 }
 
 function largestGiftCharging(charged: number, feeAt: (gift: number) => number) {
-  if (1 + feeAt(1) > charged) return 1;
+  if (1 + feeAt(1) > charged) {
+    return 1;
+  }
+
   let low = 1;
   let high = charged;
 
   while (low < high) {
     const mid = Math.ceil((low + high) / 2);
 
-    if (mid + feeAt(mid) <= charged) low = mid;
-    else high = mid - 1;
+    if (mid + feeAt(mid) <= charged) {
+      low = mid;
+    } else {
+      high = mid - 1;
+    }
   }
 
   return low;
@@ -218,7 +236,7 @@ function largestGiftCharging(charged: number, feeAt: (gift: number) => number) {
 
 const flip = (e: Entity): Entity => (e === "first" ? "second" : "first");
 
-const weighted = <T>(...options: Array<[fc.Arbitrary<T>, number]>) =>
+const weighted = <T>(...options: [fc.Arbitrary<T>, number][]) =>
   fc.oneof(...options.map(([arbitrary, weight]) => ({ arbitrary, weight })));
 
 export const EDGES = [LEAST - 1, LEAST, LEAST + 1, MOST - 1, MOST, MOST + 1];
@@ -228,8 +246,8 @@ export const rawGift = fc.record({
   anchor: fc.constantFrom<"gift" | "charged">("gift", "charged"),
   cents: weighted<number>(
     [fc.constantFrom(...EDGES), 3],
-    [fc.integer({ min: 1, max: 2_000 }), 2],
-    [fc.integer({ min: 1, max: MOST + 1_000 }), 3],
+    [fc.integer({ min: 1, max: 2000 }), 2],
+    [fc.integer({ min: 1, max: MOST + 1000 }), 3],
   ),
   feeKind: fc.constantFrom<FeeKind>(
     "none",
@@ -238,8 +256,8 @@ export const rawGift = fc.record({
     "above",
     "arbitrary",
   ),
-  arbitraryFee: fc.integer({ min: 0, max: 6_000 }),
-  weights: fc.array(fc.integer({ min: 1, max: 1_000 }), {
+  arbitraryFee: fc.integer({ min: 0, max: 6000 }),
+  weights: fc.array(fc.integer({ min: 1, max: 1000 }), {
     minLength: 1,
     maxLength: 5,
   }),
@@ -312,7 +330,7 @@ export function constructedGifts(world: World): GiftCase[] {
     { target, amount },
   ];
 
-  const cases: Array<Omit<GiftCase, "caller">> = [
+  const cases: Omit<GiftCase, "caller">[] = [
     {
       label: "fee at the bound of 10,000",
       lines: one(10_000),
@@ -383,7 +401,7 @@ export function constructedGifts(world: World): GiftCase[] {
       feeKind: "none" as const,
     })),
     ...EDGES.map((charge) => {
-      const fee = charge <= LEAST + 1 ? 10 : 1_000;
+      const fee = charge <= LEAST + 1 ? 10 : 1000;
 
       return {
         label: `amount charged ${charge} with fee cover`,
@@ -398,8 +416,8 @@ export function constructedGifts(world: World): GiftCase[] {
     {
       label: "lines of two legal entities, everything else within the rules",
       lines: [
-        { target: fund!, amount: 6_000 },
-        { target: secondWorker!, amount: 4_000 },
+        { target: fund!, amount: 6000 },
+        { target: secondWorker!, amount: 4000 },
       ],
       fee: 330,
       feeKind: "quoted",
@@ -407,8 +425,8 @@ export function constructedGifts(world: World): GiftCase[] {
     {
       label: "lines of two legal entities, the second entity's fund first",
       lines: [
-        { target: secondFund!, amount: 2_500 },
-        { target: workerFund!, amount: 2_500 },
+        { target: secondFund!, amount: 2500 },
+        { target: workerFund!, amount: 2500 },
       ],
       fee: 0,
       feeKind: "none",
@@ -416,17 +434,17 @@ export function constructedGifts(world: World): GiftCase[] {
     {
       label: "every line on the second legal entity",
       lines: [
-        { target: secondFund!, amount: 2_500 },
-        { target: secondWorkerFund!, amount: 2_500 },
-        { target: secondWorker!, amount: 1_050 },
+        { target: secondFund!, amount: 2500 },
+        { target: secondWorkerFund!, amount: 2500 },
+        { target: secondWorker!, amount: 1050 },
       ],
-      fee: quotedFee(6_050),
+      fee: quotedFee(6050),
       feeKind: "quoted",
     },
     {
       label: "a line of zero cents",
       lines: [
-        { target: fund!, amount: 5_000 },
+        { target: fund!, amount: 5000 },
         { target: listed!, amount: 0 },
       ],
       fee: 0,
@@ -450,7 +468,7 @@ export function constructedGifts(world: World): GiftCase[] {
 }
 
 const reviewCents = weighted<number>(
-  [fc.integer({ min: LEAST, max: 5_000 }), 2],
+  [fc.integer({ min: LEAST, max: 5000 }), 2],
   [fc.integer({ min: LEAST, max: 20_000_000 }), 2],
 );
 
@@ -458,7 +476,7 @@ export const rawReview = fc.record({
   cents: reviewCents,
   covered: fc.boolean(),
   entity: fc.constantFrom<Entity>("first", "second"),
-  weights: fc.array(fc.integer({ min: 1, max: 1_000 }), {
+  weights: fc.array(fc.integer({ min: 1, max: 1000 }), {
     minLength: 1,
     maxLength: 4,
   }),
@@ -478,14 +496,14 @@ export const rawReview = fc.record({
       7,
     ],
   ),
-  newWeights: fc.array(fc.integer({ min: 1, max: 1_000 }), {
+  newWeights: fc.array(fc.integer({ min: 1, max: 1000 }), {
     minLength: 1,
     maxLength: 5,
   }),
   newPicks: fc.array(fc.nat({ max: 99 }), { minLength: 5, maxLength: 5 }),
   delta: weighted<number>(
     [fc.constant(1), 3],
-    [fc.integer({ min: 2, max: 5_000 }), 2],
+    [fc.integer({ min: 2, max: 5000 }), 2],
   ),
   feeAt: fc.nat({ max: 5 }),
   stray: fc.nat({ max: 4 }),
@@ -495,10 +513,10 @@ type RawReview = typeof rawReview extends fc.Arbitrary<infer T> ? T : never;
 
 export const REVIEW_EDGES = [
   { edit: "fee_changed", delta: 50, covered: true, donor: 1, fees: [81] },
-  { edit: "fee_changed", delta: 5_000, covered: true, donor: 1, fees: [81] },
+  { edit: "fee_changed", delta: 5000, covered: true, donor: 1, fees: [81] },
   { edit: "fee_changed", delta: 31, covered: true, donor: 81, fees: [1] },
-  { edit: "fee_added", delta: 5_000, covered: false, donor: 1, fees: [49] },
-  { edit: "sum_low", delta: 5_000, covered: true, donor: 1, fees: [32] },
+  { edit: "fee_added", delta: 5000, covered: false, donor: 1, fees: [49] },
+  { edit: "sum_low", delta: 5000, covered: true, donor: 1, fees: [32] },
 ] as const;
 
 export function edgeReview(edge: (typeof REVIEW_EDGES)[number]): RawReview {
@@ -509,7 +527,7 @@ export function edgeReview(edge: (typeof REVIEW_EDGES)[number]): RawReview {
     weights: [1],
     picks: [0, 0, 0, 0, 0],
     edit: edge.edit,
-    newWeights: edge.delta === 5_000 ? [1, 2, 3, 4, 5] : [1],
+    newWeights: edge.delta === 5000 ? [1, 2, 3, 4, 5] : [1],
     newPicks: [1, 0, 2, 3, 1],
     delta: edge.delta,
     feeAt: 1,
@@ -545,15 +563,21 @@ export function editOf(
   if (
     gift.fee === 0 &&
     ["fee_changed", "fee_moved", "fee_doubled"].includes(edit)
-  )
+  ) {
     edit = "fee_added";
+  }
 
-  if (gift.fee > 0 && edit === "fee_added") edit = "fee_doubled";
+  if (gift.fee > 0 && edit === "fee_added") {
+    edit = "fee_doubled";
+  }
 
-  if (edit === "fee_doubled" && donor - gift.fee < 1) edit = "sum_high";
-
-  if ((edit === "sum_low" || edit === "fee_added") && donor < 2)
+  if (edit === "fee_doubled" && donor - gift.fee < 1) {
     edit = "sum_high";
+  }
+
+  if ((edit === "sum_low" || edit === "fee_added") && donor < 2) {
+    edit = "sum_high";
+  }
 
   const delta =
     edit === "fee_changed" && raw.delta % 2 === 1 && gift.fee > raw.delta
@@ -617,9 +641,9 @@ export function editOf(
 export const asArgument = (elements: Element[]) =>
   JSON.stringify(
     elements.map((e) =>
-      e.fund_id !== undefined
-        ? { fund_id: e.fund_id, amount: e.amount }
-        : { missionary_id: e.missionary_id, amount: e.amount },
+      e.fund_id === undefined
+        ? { missionary_id: e.missionary_id, amount: e.amount }
+        : { fund_id: e.fund_id, amount: e.amount },
     ),
   );
 

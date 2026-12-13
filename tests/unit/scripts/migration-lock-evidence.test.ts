@@ -293,12 +293,14 @@ SELECT public.touch();`),
       ).toEqual(update);
     },
   );
+
   it("replaces only the same input signature and handles a different arity", () => {
     expect(
       kinds(`${write} ${safe("n int4")} SELECT public.backfill(1);`),
     ).toEqual([]);
     expect(kinds(`${safe("")} ${write} SELECT public.backfill();`)).toEqual([]);
   });
+
   it.each(["n integer DEFAULT 1", "VARIADIC n integer[]"])(
     "considers optional arguments for %s",
     (arg) => {
@@ -326,6 +328,7 @@ describe("transaction and file boundaries for concurrent work", () => {
       ).toMatchObject([{ kind: "REINDEX_NOT_CONCURRENT" }]);
     },
   );
+
   it.each([
     "REINDEX TABLE CONCURRENTLY public.donors",
     "REINDEX (CONCURRENTLY true) TABLE public.donors",
@@ -340,6 +343,7 @@ describe("transaction and file boundaries for concurrent work", () => {
 
   const first = "CREATE INDEX CONCURRENTLY city ON public.donors(email);";
   const second = "CREATE INDEX CONCURRENTLY code ON public.funds(code);";
+
   it.each([
     [first, second],
     [second, first],
@@ -376,6 +380,7 @@ describe("migration order", () => {
       { kind: "SET_NOT_NULL_SCANS" },
     ]);
   });
+
   it("merges unsorted targets with intervening history and reports only targets", () => {
     const { dir, paths } = migrationsRepo({
       "20270101000000_early.sql": enforce,

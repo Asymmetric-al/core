@@ -70,7 +70,7 @@ const LIVE_INSTRUCTION_GLOBS = [
 ] as const;
 
 function readRepoFile(relativePath: string): string {
-  return readFileSync(join(REPO_ROOT, relativePath), "utf8");
+  return readFileSync(join(REPO_ROOT, relativePath), "utf-8");
 }
 
 function walkMarkdownFiles(relativeDir: string): string[] {
@@ -370,7 +370,7 @@ describe("OpenSpec skill provenance", () => {
   it("requires whole-change evidence before a standalone Sync can publish any selected path", () => {
     const skill = readRepoFile(
       "docs/ai/skills/openspec-sync-specs/SKILL.md",
-    ).replace(/\s+/g, " ");
+    ).replaceAll(/\s+/g, " ");
 
     expect(skill).toContain(
       "whole-change acceptance even when the user selects only some capability paths",
@@ -410,13 +410,13 @@ describe("OpenSpec skill provenance", () => {
     const audit = JSON.parse(
       readRepoFile("docs/ai/skill-source-audit.json"),
     ) as {
-      skills: Array<{
+      skills: {
         name: string;
         examinedRef: string;
         lockHash: string;
         adaptations: string[];
-        reviewEvidence: Array<{ examinedRef: string }>;
-      }>;
+        reviewEvidence: { examinedRef: string }[];
+      }[];
     };
 
     const lock = JSON.parse(readRepoFile("skills-lock.json")) as {

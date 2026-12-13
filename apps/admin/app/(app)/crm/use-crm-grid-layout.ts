@@ -59,7 +59,9 @@ export function diffCrmColumnVisibility(
   for (const id of new Set([...Object.keys(next), ...Object.keys(defaults)])) {
     const value = isVisible(next, id);
 
-    if (value !== isVisible(defaults, id)) changed[id] = value;
+    if (value !== isVisible(defaults, id)) {
+      changed[id] = value;
+    }
   }
 
   return changed;
@@ -70,11 +72,16 @@ function withKeptColumns(
   tier: ColumnVisibility,
   keepVisible: readonly string[],
 ): ColumnVisibility {
-  if (keepVisible.length === 0) return tier;
+  if (keepVisible.length === 0) {
+    return tier;
+  }
+
   const next = { ...tier };
 
   for (const id of keepVisible) {
-    if (next[id] === false) next[id] = true;
+    if (next[id] === false) {
+      next[id] = true;
+    }
   }
 
   return next;
@@ -197,7 +204,9 @@ export function useCrmGridLayout<TData extends object>({
   useLayoutEffect(() => {
     const panel = panelRef.current;
 
-    if (!panel) return;
+    if (!panel) {
+      return;
+    }
 
     const measure = () => {
       const next =
@@ -210,7 +219,10 @@ export function useCrmGridLayout<TData extends object>({
     // column set on a narrower panel.
     measure();
 
-    if (typeof ResizeObserver === "undefined") return;
+    if (typeof ResizeObserver === "undefined") {
+      return;
+    }
+
     const observer = new ResizeObserver(measure);
     observer.observe(panel);
 

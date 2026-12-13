@@ -53,8 +53,11 @@ export function supportWriteFailure(error: unknown, fallback: string): string {
 export function toastSupportWriteFailure(error: unknown, fallback: string) {
   const message = supportWriteFailure(error, fallback);
 
-  if (isUnknownOutcome(error)) toast.warning(message);
-  else toast.error(message);
+  if (isUnknownOutcome(error)) {
+    toast.warning(message);
+  } else {
+    toast.error(message);
+  }
 }
 
 export const supportApiQueryDefaults = {
@@ -98,7 +101,9 @@ export async function supportApiGet<Schema extends z.ZodType>(
 
   const parsed = schema.safeParse(payload);
 
-  if (!parsed.success) throw new SupportApiError(UNREAD, response.status);
+  if (!parsed.success) {
+    throw new SupportApiError(UNREAD, response.status);
+  }
 
   return parsed.data;
 }

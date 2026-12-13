@@ -7,16 +7,15 @@ import { directoryPath } from "./directory";
 import { runLoad } from "./load";
 import { planBudgets } from "./report";
 import { isLoopbackDatabaseUrl } from "../../packages/env/src/database-url.mjs";
-import {
-  releaseOrigin,
-  withdrawPath,
-  type ReleaseWorld,
-} from "../e2e/helpers/public-release";
+import { releaseOrigin, withdrawPath } from "../e2e/helpers/public-release";
+import type { ReleaseWorld } from "../e2e/helpers/public-release";
 
 async function proveWithdrawal() {
-  if (!isLoopbackDatabaseUrl(process.env.PUBLIC_RELEASE_E2E_DB_URL))
+  if (!isLoopbackDatabaseUrl(process.env.PUBLIC_RELEASE_E2E_DB_URL)) {
     throw new Error("Use the local public release runner.");
-  const world: ReleaseWorld = JSON.parse(readFileSync(0, "utf8"));
+  }
+
+  const world: ReleaseWorld = JSON.parse(readFileSync(0, "utf-8"));
   assert.match(world.host, /^gg[0-9a-f]+-site-a\.localhost$/);
 
   const db = new pg.Client({

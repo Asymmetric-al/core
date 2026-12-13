@@ -69,8 +69,8 @@ it("offers adoption on the owning operation and independent case only", async ()
     Response.json({ items: [operation, linked, independent], next: null }),
   );
 
-  const ui = show(),
-    rows = await ui.findAllByRole("listitem");
+  const ui = show();
+  const rows = await ui.findAllByRole("listitem");
 
   expect(
     within(rows[0]!).getByRole("button", { name: "Adopt collection" }),
@@ -95,13 +95,14 @@ it("shows only eligible directory options for this parked collection", async () 
   vi.mocked(ownApiFetch).mockImplementation(async (url) => {
     const path = new URL(String(url), "http://localhost");
 
-    if (path.pathname === "/api/admin/funds")
+    if (path.pathname === "/api/admin/funds") {
       return Response.json({
         funds: [
           { id: "ok", name: "Field education" },
           { id: "closed", name: "Closed fund" },
         ],
       });
+    }
 
     if (path.searchParams.has("target")) {
       expect(Object.fromEntries(path.searchParams)).toMatchObject({
@@ -130,12 +131,14 @@ it.each(["generation drift", "already decided", "evidence refusal"])(
   async (scenario) => {
     const stale = scenario !== "evidence refusal";
 
-    let generation = 1,
-      reads = 0;
+    let generation = 1;
+    let reads = 0;
 
     vi.mocked(ownApiFetch).mockImplementation(async (_url, opts) => {
       if (opts?.method === "POST") {
-        if (stale) generation = 2;
+        if (stale) {
+          generation = 2;
+        }
 
         return Response.json(
           stale
@@ -238,7 +241,7 @@ it.each([
       }),
     );
     const ui = show();
-    expect(await ui.findByText(text)).toBeTruthy();
+    await expect(ui.findByText(text)).resolves.toBeTruthy();
     expect(
       Boolean(ui.queryByRole("button", { name: "Abandon operation" })),
     ).toBe(canAbandon);

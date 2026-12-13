@@ -92,6 +92,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function prepareEvent(
@@ -121,7 +122,7 @@ describe.skipIf(!ADMIN_URL)(
           asym_operation: operationId,
           asym_intake: intake.donationId,
         };
-        expect(await claim(db, operationId)).toMatchObject({
+        await expect(claim(db, operationId)).resolves.toMatchObject({
           outcome: "claimed",
           attempt: 1,
         });
@@ -136,7 +137,7 @@ describe.skipIf(!ADMIN_URL)(
           const parked = await claim(db, operationId);
           expect(parked.outcome).toBe("parked");
           repairCaseId = parked.case_id;
-          expect(typeof repairCaseId).toBe("string");
+          expect(repairCaseId).toBeTypeOf("string");
         }
 
         const { rows } = await db.query<{ amount: string; status: string }>(
@@ -146,8 +147,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(rows[0]?.status).toBe(path.match);
 
-        if (path.match === "retry_wait")
+        if (path.match === "retry_wait") {
           expectedAmount = Number(rows[0]?.amount);
+        }
       }
 
       const event = await storeEvent(db, side, {
@@ -181,11 +183,10 @@ describe.skipIf(!ADMIN_URL)(
             reason: "amount_mismatch",
           };
 
-          expect(
-            await work(db, event.id),
-            `${refusal.name} must be refused as amount_mismatch`,
-          ).toMatchObject(contradiction);
-          expect(await eventRow(db, event.id)).toMatchObject({
+          await expect(work(db, event.id)).resolves.toMatchObject(
+            contradiction,
+          );
+          await expect(eventRow(db, event.id)).resolves.toMatchObject({
             processing_status: "processed",
             processing_outcome: contradiction,
           });

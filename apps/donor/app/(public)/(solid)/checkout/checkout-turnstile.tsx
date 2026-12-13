@@ -30,7 +30,10 @@ export const TURNSTILE_LOAD_ATTEMPTS = 3;
 let loading: Promise<TurnstileApi | null> | null = null;
 
 function loadOnce(): Promise<TurnstileApi | null> {
-  if (window.turnstile) return Promise.resolve(window.turnstile);
+  if (window.turnstile) {
+    return Promise.resolve(window.turnstile);
+  }
+
   loading ??= new Promise((resolve) => {
     const script = document.createElement("script");
     script.src = SCRIPT_SRC;
@@ -43,8 +46,11 @@ function loadOnce(): Promise<TurnstileApi | null> {
     };
 
     script.onload = () => {
-      if (window.turnstile) resolve(window.turnstile);
-      else failed();
+      if (window.turnstile) {
+        resolve(window.turnstile);
+      } else {
+        failed();
+      }
     };
 
     script.onerror = failed;
@@ -60,7 +66,10 @@ async function loadTurnstile(
   for (let attempt = 1; attempt <= TURNSTILE_LOAD_ATTEMPTS; attempt += 1) {
     const api = await loadOnce();
 
-    if (api || !active()) return api;
+    if (api || !active()) {
+      return api;
+    }
+
     await new Promise((resolve) => setTimeout(resolve, TURNSTILE_RETRY_MS));
   }
 
@@ -86,7 +95,9 @@ export function CheckoutTurnstile({
     let active = true;
     let retry: ReturnType<typeof setTimeout> | undefined;
     void loadTurnstile(() => active).then((turnstile) => {
-      if (!active) return;
+      if (!active) {
+        return;
+      }
 
       if (!turnstile) {
         setUnloaded(true);
@@ -94,7 +105,10 @@ export function CheckoutTurnstile({
         return;
       }
 
-      if (!container.current) return;
+      if (!container.current) {
+        return;
+      }
+
       api.current = turnstile;
       widget.current = turnstile.render(container.current, {
         sitekey: siteKey,
@@ -106,7 +120,9 @@ export function CheckoutTurnstile({
           onToken(null);
           clearTimeout(retry);
           retry = setTimeout(() => {
-            if (active) turnstile.reset(widget.current);
+            if (active) {
+              turnstile.reset(widget.current);
+            }
           }, TURNSTILE_RETRY_MS);
 
           return true;
@@ -118,12 +134,17 @@ export function CheckoutTurnstile({
       active = false;
       clearTimeout(retry);
 
-      if (widget.current) api.current?.remove(widget.current);
+      if (widget.current) {
+        api.current?.remove(widget.current);
+      }
     };
   }, [siteKey, onToken, loadRound]);
 
   useEffect(() => {
-    if (resetSignal === 0 || !api.current) return;
+    if (resetSignal === 0 || !api.current) {
+      return;
+    }
+
     onToken(null);
     api.current.reset(widget.current);
   }, [resetSignal, onToken]);

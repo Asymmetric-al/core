@@ -31,7 +31,7 @@ export function checkPayloadDatabaseConfigForBuild(env = process.env) {
 
 const isDirectRun =
   typeof process.argv[1] === "string" &&
-  fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+  import.meta.filename === path.resolve(process.argv[1]);
 
 if (isDirectRun) {
   const result = checkPayloadDatabaseConfigForBuild(process.env);

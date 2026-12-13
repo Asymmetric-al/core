@@ -3,10 +3,7 @@ import { readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+const ROOT = path.resolve(import.meta.dirname, "../..");
 
 export const ROUTE_APPS = Object.freeze(["admin", "donor", "missionary"]);
 export const DYNAMIC_SEGMENT = "00000000-0000-0000-0000-000000000000";
@@ -25,20 +22,34 @@ const APP_ROUTE = /^apps\/(admin|donor|missionary)\/app\/(.*)$/;
 export function routeOfFile(file) {
   const match = APP_ROUTE.exec(file);
 
-  if (!match) return null;
+  if (!match) {
+    return null;
+  }
+
   const segments = match[2].split("/");
 
-  if (!ROUTE_FILE.test(segments.pop())) return null;
+  if (!ROUTE_FILE.test(segments.pop())) {
+    return null;
+  }
+
   const parts = [];
 
   for (const segment of segments) {
-    if (segment.startsWith("_")) return null;
+    if (segment.startsWith("_")) {
+      return null;
+    }
 
-    if (/^\(.*\)$/.test(segment) || segment.startsWith("@")) continue;
+    if (/^\(.*\)$/.test(segment) || segment.startsWith("@")) {
+      continue;
+    }
 
-    if (/^\[\[?\.\.\./.test(segment)) parts.push(CATCH_ALL_SEGMENT);
-    else if (/^\[.+\]$/.test(segment)) parts.push(DYNAMIC_SEGMENT);
-    else parts.push(segment);
+    if (/^\[\[?\.\.\./.test(segment)) {
+      parts.push(CATCH_ALL_SEGMENT);
+    } else if (/^\[.+\]$/.test(segment)) {
+      parts.push(DYNAMIC_SEGMENT);
+    } else {
+      parts.push(segment);
+    }
   }
 
   return { app: match[1], path: `/${parts.join("/")}`, file };
@@ -50,10 +61,16 @@ export function routesFromFiles(files, app) {
   for (const file of files) {
     const route = routeOfFile(file);
 
-    if (!route || (app && route.app !== app)) continue;
+    if (!route || (app && route.app !== app)) {
+      continue;
+    }
+
     const key = `${route.app} ${route.path}`;
 
-    if (Object.hasOwn(UNASKABLE, key)) continue;
+    if (Object.hasOwn(UNASKABLE, key)) {
+      continue;
+    }
+
     const earlier = seen.get(key);
 
     if (earlier) {
@@ -92,8 +109,9 @@ function filesUnder(root, relative) {
   return entries.flatMap((entry) => {
     const child = path.posix.join(relative, entry.name);
 
-    if (entry.isDirectory())
+    if (entry.isDirectory()) {
       return entry.name === "node_modules" ? [] : filesUnder(root, child);
+    }
 
     return entry.isFile() ? [child] : [];
   });
@@ -106,7 +124,7 @@ export function releaseRoutes(app, { root = ROOT } = {}) {
 export function checkoutCommit({ root = ROOT } = {}) {
   const result = spawnSync("git", ["rev-parse", "HEAD"], {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf-8",
   });
 
   const commit = result.status === 0 ? result.stdout.trim() : "";
@@ -115,15 +133,24 @@ export function checkoutCommit({ root = ROOT } = {}) {
 }
 
 export function routeVerdict({ status, contentType, body, vercelError }) {
-  if (!Number.isInteger(status) || status < 100 || status > 599)
+  if (!Number.isInteger(status) || status < 100 || status > 599) {
     return "no answer";
+  }
 
-  if (status < 500) return null;
+  if (status < 500) {
+    return null;
+  }
+
   const text = typeof body === "string" ? body.trim() : "";
 
-  if (!text) return `HTTP ${status} with an empty body`;
+  if (!text) {
+    return `HTTP ${status} with an empty body`;
+  }
 
-  if (status !== 503) return `HTTP ${status}`;
+  if (status !== 503) {
+    return `HTTP ${status}`;
+  }
+
   let parsed;
 
   try {
@@ -219,9 +246,13 @@ export async function probeRoutes({
     for (let attempt = 1; attempt <= 2; attempt += 1) {
       const left = deadline - now();
 
-      if (left <= 0) break;
+      if (left <= 0) {
+        break;
+      }
 
-      if (attempt === 1) asked += 1;
+      if (attempt === 1) {
+        asked += 1;
+      }
 
       try {
         answer = await askOnce(request, target, {
@@ -237,7 +268,9 @@ export async function probeRoutes({
         answer = { status: null };
       }
 
-      if (!askAgain(answer)) break;
+      if (!askAgain(answer)) {
+        break;
+      }
     }
 
     if (answer === null) {
@@ -248,15 +281,17 @@ export async function probeRoutes({
 
     const reason = routeVerdict(answer);
 
-    if (reason)
+    if (reason) {
       failures.push({ path: route.path, status: answer.status, reason });
+    }
   };
 
   const workers = Array.from(
     { length: Math.max(1, Math.min(concurrency, queue.length)) },
     async () => {
-      for (let route = queue.shift(); route; route = queue.shift())
+      for (let route = queue.shift(); route; route = queue.shift()) {
         await ask(route);
+      }
     },
   );
 

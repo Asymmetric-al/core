@@ -124,7 +124,9 @@ function req(
     new File([new Uint8Array(PNG)], "x.svg", { type: "image/png" }),
   );
 
-  for (const [k, v] of Object.entries(fields)) form.set(k, v);
+  for (const [k, v] of Object.entries(fields)) {
+    form.set(k, v);
+  }
 
   return new Request("http://localhost/api/upload/editor-image", {
     method: "POST",
@@ -202,7 +204,7 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
   ] as const)("%s -> %i with no storage call", async (_label, make, status) => {
     const res = await adminPOST(make());
     expect(res.status).toBe(status);
-    expect(await res.json()).toEqual({ error: expect.any(String) });
+    await expect(res.json()).resolves.toEqual({ error: expect.any(String) });
     expect(h.from).not.toHaveBeenCalled();
   });
 
@@ -225,7 +227,9 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
       );
 
       expect(res.status).toBe(201);
-      expect(await res.json()).toMatchObject({ url: `/api/media/${asset}` });
+      await expect(res.json()).resolves.toMatchObject({
+        url: `/api/media/${asset}`,
+      });
       expect(h.client).toHaveBeenCalledWith(
         expect.any(Request),
         requestScopeOf(ctx("staff")),
@@ -257,7 +261,7 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
     });
     const res = await adminPOST(req());
     expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ error: expect.any(String) });
+    await expect(res.json()).resolves.toEqual({ error: expect.any(String) });
     expect(h.issue).not.toHaveBeenCalled();
     expect(h.from).not.toHaveBeenCalled();
   });
@@ -363,7 +367,7 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
       );
 
       expect(res.status).toBe(403);
-      expect(await res.json()).toEqual({ error: "Forbidden" });
+      await expect(res.json()).resolves.toEqual({ error: "Forbidden" });
       expect(rpc).not.toHaveBeenCalled();
       expect(h.issue).not.toHaveBeenCalled();
       expect(h.from).not.toHaveBeenCalled();
@@ -399,8 +403,8 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
     );
     const admitted = await adminPOST(req({ purpose: "care-thread" }));
     expect(admitted.status).toBe(201);
-    expect(rpc).toHaveBeenCalledTimes(1);
-    expect(h.issue).toHaveBeenCalledTimes(1);
-    expect(h.upload).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledOnce();
+    expect(h.issue).toHaveBeenCalledOnce();
+    expect(h.upload).toHaveBeenCalledOnce();
   });
 });

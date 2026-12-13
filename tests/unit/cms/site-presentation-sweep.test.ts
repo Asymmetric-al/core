@@ -8,7 +8,7 @@ const DEVELOPMENT = "pnmlrbgjiqzzsthsoikm";
 
 const CA = readFileSync(
   "tests/unit/scripts/release/fixtures/ca/ca.crt",
-  "utf8",
+  "utf-8",
 );
 
 const TENANT_A = "00000000-0000-0000-0000-000000000001";
@@ -25,8 +25,8 @@ const sweep = () => import("../../../scripts/cms/sweep-site-presentations.mjs");
 
 function recordingQuery(answers: {
   tables?: { presentations: boolean; sites: boolean };
-  presentations?: Array<{ id: string; tenant: string }>;
-  sites?: Array<{ id: string; tenantId: string }>;
+  presentations?: { id: string; tenant: string }[];
+  sites?: { id: string; tenantId: string }[];
 }) {
   const reads: string[] = [];
 
@@ -129,8 +129,9 @@ describe("AL-2679 WP6 rest: what the release reads of Sites and their presentati
     expect(uuidKey(`{${SITE_1}}`)).toBe(SITE_1);
     expect(uuidKey(SITE_1.replaceAll("-", ""))).toBe(SITE_1);
 
-    for (const bad of ["", "not-a-uuid", ` ${SITE_1}`, `{${SITE_1}`, null])
+    for (const bad of ["", "not-a-uuid", ` ${SITE_1}`, `{${SITE_1}`, null]) {
       expect(uuidKey(bad)).toBeNull();
+    }
 
     const judged = judgeSitePresentations({
       presentations: [{ id: SITE_1, tenant: TENANT_A.toUpperCase() }],
@@ -263,8 +264,9 @@ describe("AL-2679 WP6 rest: the sweep's own Payload process", () => {
       JSON.stringify([{ id: SITE_1 }]),
       JSON.stringify([{ id: SITE_1, tenantId: TENANT_A, tenant: TENANT_B }]),
       JSON.stringify([{ id: "x", tenantId: TENANT_A }]),
-    ])
+    ]) {
       expect(() => readSweepInput(bad)).toThrow();
+    }
   });
 
   it("presents each Site through the step, from the list it was given, and stops at the first failure keeping what it wrote", async () => {
@@ -280,7 +282,10 @@ describe("AL-2679 WP6 rest: the sweep's own Payload process", () => {
       }),
       create: vi.fn(
         async ({ data }: { data: { id: string; tenant: string } }) => {
-          if (data.id === failOn) throw new Error("connection reset");
+          if (data.id === failOn) {
+            throw new Error("connection reset");
+          }
+
           table.set(data.id, { id: data.id, tenant: data.tenant });
 
           return table.get(data.id)!;
@@ -302,9 +307,9 @@ describe("AL-2679 WP6 rest: the sweep's own Payload process", () => {
     ).rejects.toThrow(/connection reset/);
     expect([...table.keys()]).toEqual([SITE_1]);
     failOn = null;
-    expect(await presentSites(payload as never, sites, { log: () => {} })).toBe(
-      3,
-    );
+    await expect(
+      presentSites(payload as never, sites, { log: () => {} }),
+    ).resolves.toBe(3);
     expect([...table.values()]).toEqual([
       { id: SITE_1, tenant: TENANT_A },
       { id: SITE_2, tenant: TENANT_A },
@@ -325,14 +330,20 @@ describe("AL-2671 (#2874 item 3): small release environment module", () => {
     while (queue.length > 0) {
       const current = queue.pop()!;
 
-      if (visited.has(current)) continue;
+      if (visited.has(current)) {
+        continue;
+      }
+
       visited.add(current);
-      const source = readFileSync(current, "utf8");
+      const source = readFileSync(current, "utf-8");
 
       for (const match of source.matchAll(relativeImportPattern)) {
         const spec = match[1]!;
 
-        if (!spec.startsWith(".")) continue;
+        if (!spec.startsWith(".")) {
+          continue;
+        }
+
         const resolved = path.resolve(path.dirname(current), spec);
 
         if (resolved.endsWith(".mjs") || resolved.endsWith(".ts")) {
@@ -354,7 +365,7 @@ describe("AL-2671 (#2874 item 3): small release environment module", () => {
       "scripts/cms/lib/postgres.mjs",
       "scripts/cms/lib/migration-target.mjs",
     ]) {
-      const text = readFileSync(file, "utf8");
+      const text = readFileSync(file, "utf-8");
       expect(text, file).not.toContain("release-database.mjs");
       expect(text, file).toContain("release-environment.mjs");
     }

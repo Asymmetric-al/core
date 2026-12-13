@@ -18,9 +18,8 @@ import {
   seedTwoTenants,
   storeEvent,
   syncLease,
-  type Fixture,
-  type Outcome,
 } from "./wp8a-p2r2a-harness";
+import type { Fixture, Outcome } from "./wp8a-p2r2a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -33,8 +32,12 @@ describe.skipIf(!ADMIN_URL)(
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const sessions: pg.Client[] = [];
     beforeAll(() => db.connect());
+
     afterAll(async () => {
-      for (const s of sessions) await s.end().catch(() => {});
+      for (const s of sessions) {
+        await s.end().catch(() => {});
+      }
+
       await db.end();
     });
 
@@ -56,7 +59,9 @@ describe.skipIf(!ADMIN_URL)(
       blocker: number,
     ) {
       for (let i = 0; i < 200; i += 1) {
-        if (early.settled !== undefined) return false;
+        if (early.settled !== undefined) {
+          return false;
+        }
 
         const r = await watcher.query(
           `SELECT a.wait_event_type = 'Lock' AND $2 = ANY(pg_blocking_pids($1)) AS held
@@ -64,7 +69,10 @@ describe.skipIf(!ADMIN_URL)(
           [pid, blocker],
         );
 
-        if (r.rows[0]?.held === true) return true;
+        if (r.rows[0]?.held === true) {
+          return true;
+        }
+
         await new Promise((done) => setTimeout(done, 25));
       }
 
@@ -126,20 +134,22 @@ describe.skipIf(!ADMIN_URL)(
         await recordReference(db, intake.donationId, pi);
         const e1 = await storeEvent(db, fx.A, { pi, amount: intake.amount });
         const e2 = await storeEvent(db, fx.A, { pi, amount: intake.amount });
-        expect(await claimEvent(db, e1.id)).toMatchObject({
+        await expect(claimEvent(db, e1.id)).resolves.toMatchObject({
           outcome: "claimed",
         });
-        expect(await claimEvent(db, e2.id)).toMatchObject({
+        await expect(claimEvent(db, e2.id)).resolves.toMatchObject({
           claimed: false,
           outcome: "account_busy",
         });
-        expect(await apply(db, e1.id, 1)).toMatchObject({ outcome: "applied" });
-        expect(await syncLease(db, fx.A)).toBeNull();
-        expect(await claimEvent(db, e2.id)).toMatchObject({
+        await expect(apply(db, e1.id, 1)).resolves.toMatchObject({
+          outcome: "applied",
+        });
+        await expect(syncLease(db, fx.A)).resolves.toBeNull();
+        await expect(claimEvent(db, e2.id)).resolves.toMatchObject({
           outcome: "claimed",
           attempt: 1,
         });
-        expect(await apply(db, e2.id, 1)).toMatchObject({
+        await expect(apply(db, e2.id, 1)).resolves.toMatchObject({
           outcome: "no_change",
           effect: "succeeded",
         });
@@ -169,7 +179,10 @@ describe.skipIf(!ADMIN_URL)(
         const e2 = await storeEvent(db, fx.A, { pi, amount: intake.amount });
         await role(db, null);
 
-        for (const revoke of GUARD_TEST_REVOKES) await db.query(revoke);
+        for (const revoke of GUARD_TEST_REVOKES) {
+          await db.query(revoke);
+        }
+
         await db.query("COMMIT");
 
         const [s1, s2, watcher] = [
@@ -189,7 +202,7 @@ describe.skipIf(!ADMIN_URL)(
           await s.query("SET LOCAL ROLE tenant_guard");
           await s.query("SELECT tenant_guard.enter($1)", [fx.A.tenant]);
 
-          return s.query(
+          return await s.query(
             "SELECT tenant_guard.money_apply_payment_event($1) AS r",
             [eventId],
           );
@@ -206,12 +219,17 @@ describe.skipIf(!ADMIN_URL)(
         void pending.then((settled) => {
           early.settled = settled;
         });
-        expect(await heldOnLock(watcher, pid2, early, pid1)).toBe(true);
+        await expect(heldOnLock(watcher, pid2, early, pid1)).resolves.toBe(
+          true,
+        );
         expect(early.settled).toBeUndefined();
         await s1.query("COMMIT");
         const settled = await pending;
 
-        if ("error" in settled) throw settled.error;
+        if ("error" in settled) {
+          throw settled.error;
+        }
+
         await s2.query("COMMIT");
         expect(first).toMatchObject({
           outcome: "applied",
@@ -269,7 +287,10 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        for (const revoke of GUARD_TEST_REVOKES) await db.query(revoke);
+        for (const revoke of GUARD_TEST_REVOKES) {
+          await db.query(revoke);
+        }
+
         await db.query("COMMIT");
 
         const [holder, caller, watcher] = [
@@ -290,9 +311,9 @@ describe.skipIf(!ADMIN_URL)(
           [operationId],
         );
         const call = directCore(caller, fx.A.tenant, e.id);
-        expect(await heldOnLock(watcher, pid, call.early, holderPid)).toBe(
-          true,
-        );
+        await expect(
+          heldOnLock(watcher, pid, call.early, holderPid),
+        ).resolves.toBe(true);
 
         await holder.query("SET LOCAL ROLE tenant_guard");
         await holder.query("SELECT tenant_guard.enter($1)", [fx.A.tenant]);
@@ -331,7 +352,10 @@ describe.skipIf(!ADMIN_URL)(
         await holder.query("COMMIT");
         const settled = await call.pending;
 
-        if ("error" in settled) throw settled.error;
+        if ("error" in settled) {
+          throw settled.error;
+        }
+
         await caller.query("COMMIT");
 
         expect(recorded).toMatchObject({
@@ -343,9 +367,9 @@ describe.skipIf(!ADMIN_URL)(
           provider_object_id: pi,
         });
         expect(settled.value).toEqual(recorded);
-        expect(
-          await nothingApplied(fx.A.tenant, intake.donationId, e.id),
-        ).toEqual({
+        await expect(
+          nothingApplied(fx.A.tenant, intake.donationId, e.id),
+        ).resolves.toEqual({
           observations: 0,
           gifts: 0,
           allocations: 0,
@@ -374,7 +398,10 @@ describe.skipIf(!ADMIN_URL)(
         const e = await storeEvent(db, fx.A, { pi, amount: intake.amount });
         await role(db, null);
 
-        for (const revoke of GUARD_TEST_REVOKES) await db.query(revoke);
+        for (const revoke of GUARD_TEST_REVOKES) {
+          await db.query(revoke);
+        }
+
         await db.query("COMMIT");
 
         const [holder, caller, watcher] = [
@@ -395,9 +422,9 @@ describe.skipIf(!ADMIN_URL)(
           [intake.donationId],
         );
         const call = directCore(caller, fx.A.tenant, e.id);
-        expect(await heldOnLock(watcher, pid, call.early, holderPid)).toBe(
-          true,
-        );
+        await expect(
+          heldOnLock(watcher, pid, call.early, holderPid),
+        ).resolves.toBe(true);
 
         const task = (
           await holder.query(
@@ -421,7 +448,10 @@ describe.skipIf(!ADMIN_URL)(
         await holder.query("COMMIT");
         const settled = await call.pending;
 
-        if ("error" in settled) throw settled.error;
+        if ("error" in settled) {
+          throw settled.error;
+        }
+
         await caller.query("COMMIT");
 
         expect(settled.value).toEqual({
@@ -432,9 +462,9 @@ describe.skipIf(!ADMIN_URL)(
           payment_object_id: pi,
           donation_id: intake.donationId,
         });
-        expect(
-          await nothingApplied(fx.A.tenant, intake.donationId, e.id),
-        ).toEqual({
+        await expect(
+          nothingApplied(fx.A.tenant, intake.donationId, e.id),
+        ).resolves.toEqual({
           observations: 0,
           gifts: 0,
           allocations: 0,
@@ -460,7 +490,10 @@ describe.skipIf(!ADMIN_URL)(
         const intake = await lineIntake(db, fx.A);
         await role(db, null);
 
-        for (const revoke of GUARD_TEST_REVOKES) await db.query(revoke);
+        for (const revoke of GUARD_TEST_REVOKES) {
+          await db.query(revoke);
+        }
+
         await db.query("COMMIT");
 
         const [holder, caller, watcher] = [
@@ -501,7 +534,9 @@ describe.skipIf(!ADMIN_URL)(
         void pending.then((settled) => {
           early.settled = settled;
         });
-        expect(await heldOnLock(watcher, pid, early, holderPid)).toBe(true);
+        await expect(heldOnLock(watcher, pid, early, holderPid)).resolves.toBe(
+          true,
+        );
         await holder.query("COMMIT");
         const settled = await pending;
         await caller.query("ROLLBACK");

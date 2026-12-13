@@ -231,7 +231,7 @@ describe.each(credentials)(
         h.read.mockImplementation(read);
         const response = await GET(route(headers));
         expect(response.status).toBe(503);
-        expect(await response.json()).toMatchObject({
+        await expect(response.json()).resolves.toMatchObject({
           code: "SESSION_UNAVAILABLE",
           error: "Session verification is unavailable.",
         });
@@ -297,7 +297,10 @@ describe("the operator second-factor routes' session gate", () => {
     const answer = await ask();
     expect(answer).toBeInstanceOf(Response);
 
-    if (!(answer instanceof Response)) throw new Error("Operator was admitted");
+    if (!(answer instanceof Response)) {
+      throw new Error("Operator was admitted");
+    }
+
     expect(answer.status).toBe(503);
     expect(answer.headers.get("cache-control")?.split(/\s*,\s*/)).toContain(
       "no-store",

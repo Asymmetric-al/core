@@ -54,7 +54,7 @@ function renderRegistration() {
 function answerRegistration(answer: () => Promise<Response>) {
   vi.mocked(fetch).mockImplementation(async (input) =>
     String(input).endsWith("/api/auth/registration")
-      ? answer()
+      ? await answer()
       : Response.json({ roles: {} }),
   );
 }
@@ -139,7 +139,7 @@ describe("auth form pending submissions", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
         String(input).endsWith("/api/auth/sign-in")
-          ? signIn(JSON.parse(String(init?.body)))
+          ? await signIn(JSON.parse(String(init?.body)))
           : String(input).endsWith("/api/auth/session")
             ? Response.json({ user: null })
             : Response.json({ roles: {} }),
@@ -169,7 +169,7 @@ describe("auth form pending submissions", () => {
       form.requestSubmit();
     });
 
-    expect(signIn).toHaveBeenCalledTimes(1);
+    expect(signIn).toHaveBeenCalledOnce();
     expect(signIn).toHaveBeenCalledWith({
       email: "fixture@example.test",
       password: "fixture-password",
@@ -179,14 +179,14 @@ describe("auth form pending submissions", () => {
     act(() => {
       form.requestSubmit();
     });
-    expect(signIn).toHaveBeenCalledTimes(1);
+    expect(signIn).toHaveBeenCalledOnce();
 
     await act(async () => {
       pending.resolve(
         Response.json({ ok: false, error: "Try again" }, { status: 401 }),
       );
     });
-    expect(await screen.findByText("Try again")).toBeTruthy();
+    await expect(screen.findByText("Try again")).resolves.toBeTruthy();
     expect(button.hasAttribute("disabled")).toBe(false);
     expect(button.getAttribute("aria-disabled")).not.toBe("true");
     await act(async () => {
@@ -197,7 +197,7 @@ describe("auth form pending submissions", () => {
       expect(router.replace).toHaveBeenCalledWith("/donor-dashboard"),
     );
     expect(router.replace).toHaveBeenCalledWith("/donor-dashboard");
-    expect(router.refresh).toHaveBeenCalledTimes(1);
+    expect(router.refresh).toHaveBeenCalledOnce();
   });
 
   it("keeps registration loading until Core's route answers", async () => {

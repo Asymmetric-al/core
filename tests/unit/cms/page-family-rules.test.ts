@@ -157,7 +157,7 @@ vi.mock("@supabase/ssr", () => ({
 
 type Rule = (
   args: Record<string, unknown>,
-) => Promise<Array<{ path: string; message: string }>>;
+) => Promise<{ path: string; message: string }[]>;
 
 let pageFamilyRule: Rule;
 
@@ -197,7 +197,7 @@ function judge(
   });
 }
 
-const paths = async (refusals: Promise<Array<{ path: string }>>) =>
+const paths = async (refusals: Promise<{ path: string }[]>) =>
   (await refusals).map((item) => item.path);
 
 describe("test 6: each page family's rule, checked on the caller's own session", () => {
@@ -230,22 +230,24 @@ describe("test 6: each page family's rule, checked on the caller's own session",
       ["missionaryId"],
     ],
   ])("refuses %s", async (_label, merged, expected) => {
-    expect(await paths(judge(merged))).toEqual(expected);
+    await expect(paths(judge(merged))).resolves.toEqual(expected);
   });
 
   it("keeps a standard page with neither reference", async () => {
-    expect(await judge({ family: "standard" })).toEqual([]);
+    await expect(judge({ family: "standard" })).resolves.toEqual([]);
   });
 
   it("keeps the organization's own missionary and fund, read with both scope headers", async () => {
-    expect(
-      await judge({ family: "missionary", missionaryId: MISSIONARY }),
-    ).toEqual([]);
+    await expect(
+      judge({ family: "missionary", missionaryId: MISSIONARY }),
+    ).resolves.toEqual([]);
     expect(state.headers).toEqual({
       "x-asym-tenant": TENANT,
       "x-asym-assignment": actor.assignmentId,
     });
-    expect(await judge({ family: "project", fundId: FUND })).toEqual([]);
+    await expect(judge({ family: "project", fundId: FUND })).resolves.toEqual(
+      [],
+    );
   });
 
   it.each([
@@ -275,24 +277,24 @@ describe("test 6: each page family's rule, checked on the caller's own session",
       "fundId",
     ],
   ])("refuses %s", async (_label, merged, path) => {
-    expect(await paths(judge(merged))).toEqual([path]);
+    await expect(paths(judge(merged))).resolves.toEqual([path]);
   });
 
   it("refuses every check with no session: no cookie, no Supabase session, or no actor (the E2E bypass and the service port)", async () => {
     const missionary = { family: "missionary", missionaryId: MISSIONARY };
-    expect(await paths(judge(missionary, { cookie: "" }))).toEqual([
+    await expect(paths(judge(missionary, { cookie: "" }))).resolves.toEqual([
       "missionaryId",
     ]);
     state.session = false;
 
     try {
-      expect(await paths(judge(missionary))).toEqual(["missionaryId"]);
+      await expect(paths(judge(missionary))).resolves.toEqual(["missionaryId"]);
     } finally {
       state.session = true;
     }
 
-    expect(
-      await paths(judge({ family: "project", fundId: FUND }, { user: null })),
-    ).toEqual(["fundId"]);
+    await expect(
+      paths(judge({ family: "project", fundId: FUND }, { user: null })),
+    ).resolves.toEqual(["fundId"]);
   });
 });

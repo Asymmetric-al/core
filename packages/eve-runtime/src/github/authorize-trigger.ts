@@ -1,7 +1,7 @@
 /** Authorization for a signature-verified GitHub event, before Eve starts a turn. */
 const CORE = "/repos/Asymmetric-al/core";
 const WRITE_ROLES = new Set(["write", "maintain", "admin"]);
-const GITHUB_ACTIONS_APP_ID = 15368;
+const GITHUB_ACTIONS_APP_ID = 15_368;
 
 // Numeric GitHub bot accounts for the installed Cursor, Codex Connector, and
 // Eve Apps.
@@ -48,9 +48,13 @@ export async function authorizeEveGithubActor(input: {
 }): Promise<boolean> {
   const { actor, request } = input;
 
-  if (!Number.isSafeInteger(actor.id) || actor.id <= 0) return false;
+  if (!Number.isSafeInteger(actor.id) || actor.id <= 0) {
+    return false;
+  }
 
-  if (!/^[A-Za-z0-9-]+(?:\[bot\])?$/u.test(actor.login)) return false;
+  if (!/^[A-Za-z0-9-]+(?:\[bot\])?$/u.test(actor.login)) {
+    return false;
+  }
 
   if (actor.type === "Bot") {
     const proof = record(input.appProof);
@@ -64,7 +68,9 @@ export async function authorizeEveGithubActor(input: {
     );
   }
 
-  if (actor.type !== "User") return false;
+  if (actor.type !== "User") {
+    return false;
+  }
 
   try {
     const membership = await request({
@@ -97,7 +103,9 @@ export async function authorizeEveGithubActor(input: {
     );
   } catch (error) {
     // An unavailable Members:read or Metadata:read API fails this command only.
-    if (record(error)?.status !== 404) input.onLookupError?.(error);
+    if (record(error)?.status !== 404) {
+      input.onLookupError?.(error);
+    }
 
     return false;
   }

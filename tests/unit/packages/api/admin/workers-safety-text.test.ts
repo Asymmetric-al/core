@@ -23,18 +23,22 @@ function latestDefinition(dir = MIGRATIONS): string {
     .sort();
 
   const owner = files
-    .filter((f) => DEFINES.test(readFileSync(join(dir, f), "utf8")))
+    .filter((f) => DEFINES.test(readFileSync(join(dir, f), "utf-8")))
     .at(-1);
 
-  if (!owner) throw new Error("no migration defines normalize_safety_text");
-  const text = readFileSync(join(dir, owner), "utf8");
+  if (!owner) {
+    throw new Error("no migration defines normalize_safety_text");
+  }
+
+  const text = readFileSync(join(dir, owner), "utf-8");
   const start = text.search(DEFINES);
   const end = text.indexOf("$fn$;", start);
 
-  if (end < 0)
+  if (end === -1) {
     throw new Error(
       `${owner} defines normalize_safety_text with no closing $fn$;`,
     );
+  }
 
   return text.slice(start, end);
 }
@@ -47,7 +51,10 @@ function klass(definition: string, marker: string, repeated: boolean) {
     "s",
   ).exec(definition);
 
-  if (!match) throw new Error(`no ${marker} class in the definition`);
+  if (!match) {
+    throw new Error(`no ${marker} class in the definition`);
+  }
+
   const out = new Set<number>();
   const token = /\\u([0-9A-F]{4})|\\U([0-9A-F]{8})/gy;
   const body = match[1]!;
@@ -55,7 +62,9 @@ function klass(definition: string, marker: string, repeated: boolean) {
   const next = () => {
     const m = token.exec(body);
 
-    if (!m) throw new Error(`unreadable class at ${token.lastIndex}`);
+    if (!m) {
+      throw new Error(`unreadable class at ${token.lastIndex}`);
+    }
 
     return parseInt(m[1] ?? m[2]!, 16);
   };
@@ -67,8 +76,12 @@ function klass(definition: string, marker: string, repeated: boolean) {
       token.lastIndex += 1;
       const last = next();
 
-      for (let c = first; c <= last; c++) out.add(c);
-    } else out.add(first);
+      for (let c = first; c <= last; c++) {
+        out.add(c);
+      }
+    } else {
+      out.add(first);
+    }
   }
 
   return out;
@@ -81,18 +94,22 @@ describe("AL-2678 r2b1 review fix: an alias the database's safety normalization 
 
   it("reads both classes from the migration that last defines private.normalize_safety_text", () => {
     expect(removed.size).toBeGreaterThan(4000);
-    expect(spaces.has(0x00a0)).toBe(true);
+    expect(spaces.has(0x00_a0)).toBe(true);
   });
 
   it("agrees with the database on every code point alone: nothing is left exactly when it is removed or whitespace", () => {
     const wrong: string[] = [];
 
-    for (let c = 0x0001; c <= 0x10ffff; c++) {
-      if (c >= 0xd800 && c <= 0xdfff) continue;
+    for (let c = 0x00_01; c <= 0x10_ff_ff; c++) {
+      if (c >= 0xd8_00 && c <= 0xdf_ff) {
+        continue;
+      }
+
       const blank = removed.has(c) || spaces.has(c);
 
-      if (normalizesToNothing(String.fromCodePoint(c)) !== blank)
+      if (normalizesToNothing(String.fromCodePoint(c)) !== blank) {
         wrong.push(c.toString(16));
+      }
     }
 
     expect(wrong).toEqual([]);
@@ -100,10 +117,10 @@ describe("AL-2678 r2b1 review fix: an alias the database's safety normalization 
 
   it("is blank for runs of removed characters and whitespace, and not for any visible letter among them", () => {
     expect(normalizesToNothing("")).toBe(true);
-    expect(normalizesToNothing(" \t\u200b\u00a0\ufeff\u2060\u{e0041} ")).toBe(
+    expect(normalizesToNothing(" \t\u200B\u00A0\uFEFF\u2060\u{E0041} ")).toBe(
       true,
     );
-    expect(normalizesToNothing("\u200bA\u200b")).toBe(false);
+    expect(normalizesToNothing("\u200BA\u200B")).toBe(false);
     expect(normalizesToNothing("e\u0301")).toBe(false);
   });
 });
@@ -115,14 +132,17 @@ describe("AL-2678 r2b1 last round: the finder of the migration that last defines
     const dir = mkdtempSync(join(tmpdir(), "wp5p2r2b1-"));
     dirs.push(dir);
 
-    for (const [name, text] of Object.entries(files))
+    for (const [name, text] of Object.entries(files)) {
       writeFileSync(join(dir, name), text);
+    }
 
     return dir;
   };
 
   afterAll(() => {
-    for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+    for (const dir of dirs) {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("reads a later definition written in lower case, not the earlier one in capitals", () => {

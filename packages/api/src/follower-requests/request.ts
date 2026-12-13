@@ -1,11 +1,9 @@
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 import { z } from "zod";
 
-import {
-  donorOfRequest,
-  requesterOf,
-  type FollowerRequestRow,
-} from "./requester";
+import { donorOfRequest, requesterOf } from "./requester";
+import type { FollowerRequestRow } from "./requester";
 import { ANONYMOUS_DONOR_LABEL } from "../missionary-portal/redaction";
 import {
   ApiHttpError,
@@ -53,12 +51,18 @@ function createDecisionHandler(operation: "update" | "delete") {
         )
         .maybeSingle();
 
-      if (error)
+      if (error) {
         throw toApiHttpError(error, "Failed to update follower request.");
+      }
 
-      if (!data) throw new ApiHttpError(404, "Request not found");
+      if (!data) {
+        throw new ApiHttpError(404, "Request not found");
+      }
 
-      if (operation === "delete") return NextResponse.json({ success: true });
+      if (operation === "delete") {
+        return NextResponse.json({ success: true });
+      }
+
       const joined = data as unknown as FollowerRequestRow;
 
       const row = {

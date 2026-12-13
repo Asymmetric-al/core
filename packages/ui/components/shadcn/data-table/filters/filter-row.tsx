@@ -16,14 +16,16 @@ import {
   FilterDateInput,
 } from "./filter-value-inputs";
 import {
-  type FilterCondition,
-  type FilterFieldDefinition,
-  type FilterOperator,
-  type FilterValue,
   OPERATOR_LABELS,
   OPERATORS_BY_TYPE,
   VALUE_LESS_OPERATORS,
   getDefaultValue,
+} from "./types";
+import type {
+  FilterCondition,
+  FilterFieldDefinition,
+  FilterOperator,
+  FilterValue,
 } from "./types";
 import { Button } from "../../button";
 import {
@@ -61,7 +63,9 @@ export function FilterRow({
   );
 
   const availableOperators = useMemo(() => {
-    if (!field) return [];
+    if (!field) {
+      return [];
+    }
 
     return field.operators ?? OPERATORS_BY_TYPE[field.type] ?? [];
   }, [field]);
@@ -110,7 +114,10 @@ export function FilterRow({
         items={[...fields.map((f) => ({ value: f.id, label: f.label }))]}
         value={condition.field}
         onValueChange={(newFieldId) => {
-          if (newFieldId === null) return;
+          if (newFieldId === null) {
+            return;
+          }
+
           handleFieldChange(newFieldId);
         }}
       >
@@ -135,7 +142,10 @@ export function FilterRow({
         ]}
         value={condition.operator}
         onValueChange={(newOperator) => {
-          if (newOperator === null) return;
+          if (newOperator === null) {
+            return;
+          }
+
           handleOperatorChange(newOperator);
         }}
       >
@@ -194,7 +204,7 @@ function FilterValueInput({
   const isMultiSelect = ["in", "not_in"].includes(operator);
 
   switch (field.type) {
-    case "text":
+    case "text": {
       return (
         <FilterTextInput
           field={field}
@@ -203,7 +213,9 @@ function FilterValueInput({
           onChange={onChange}
         />
       );
-    case "number":
+    }
+
+    case "number": {
       return (
         <FilterNumberInput
           field={field}
@@ -212,7 +224,9 @@ function FilterValueInput({
           onChange={onChange}
         />
       );
-    case "currency":
+    }
+
+    case "currency": {
       return (
         <FilterCurrencyInput
           field={field}
@@ -221,8 +235,10 @@ function FilterValueInput({
           onChange={onChange}
         />
       );
+    }
+
     case "date":
-    case "datetime":
+    case "datetime": {
       return (
         <FilterDateInput
           field={field}
@@ -231,7 +247,9 @@ function FilterValueInput({
           onChange={onChange}
         />
       );
-    case "select":
+    }
+
+    case "select": {
       if (isMultiSelect) {
         return (
           <FilterMultiSelectInput
@@ -251,7 +269,9 @@ function FilterValueInput({
           onChange={onChange}
         />
       );
-    case "multi-select":
+    }
+
+    case "multi-select": {
       return (
         <FilterMultiSelectInput
           field={field}
@@ -260,9 +280,13 @@ function FilterValueInput({
           onChange={onChange}
         />
       );
-    case "boolean":
+    }
+
+    case "boolean": {
       return null;
-    default:
+    }
+
+    default: {
       return (
         <FilterTextInput
           field={field}
@@ -271,5 +295,6 @@ function FilterValueInput({
           onChange={onChange}
         />
       );
+    }
   }
 }

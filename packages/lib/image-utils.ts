@@ -33,7 +33,7 @@ export interface ImageValidationResult {
 }
 
 export function validateImageFile(file: File): ImageValidationResult {
-  const extension = "." + file.name.split(".").pop()?.toLowerCase();
+  const extension = `.${file.name.split(".").pop()?.toLowerCase()}`;
 
   const isValidExtension = (ALLOWED_EXTENSIONS as readonly string[]).includes(
     extension,
@@ -241,7 +241,7 @@ export async function getCroppedImg(
 
   const finalFormat = preserveTransparency ? "image/png" : outputFormat;
 
-  return new Promise((resolve) => {
+  return await new Promise((resolve) => {
     canvas.toBlob(
       (blob) => resolve(blob),
       finalFormat,
@@ -252,21 +252,32 @@ export async function getCroppedImg(
 
 export function getErrorMessage(error: ImageValidationError): string {
   switch (error) {
-    case "invalid_type":
+    case "invalid_type": {
       return `Please select a valid image (${ALLOWED_EXTENSIONS.join(", ")})`;
-    case "file_too_large":
+    }
+
+    case "file_too_large": {
       return `Image is extremely large (>${MAX_SAFEGUARD_SIZE_MB}MB). Please use a smaller image.`;
-    case "corrupt_image":
+    }
+
+    case "corrupt_image": {
       return "This image appears to be corrupt or invalid";
-    default:
+    }
+
+    default: {
       return "An error occurred while processing the image";
+    }
   }
 }
 
 export function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
 
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
 
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }

@@ -56,10 +56,7 @@ import type {
   DocumentCutoverProofStore,
 } from "../../../../packages/api/src/document-cutover";
 
-export const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../../../..",
-);
+export const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 
 export const COMMAND_SCRIPT_PATH = path.join(
   REPO_ROOT,
@@ -178,7 +175,9 @@ function captureConsole() {
     stderr,
     consoleCalls,
     restore: () => {
-      for (const spy of spies) spy.mockRestore();
+      for (const spy of spies) {
+        spy.mockRestore();
+      }
     },
   };
 }
@@ -188,7 +187,9 @@ function captureConsole() {
  * (the expected red state before implementation) when no seam is exported.
  */
 export async function loadCommand(): Promise<LoadedCommand> {
-  if (cachedCommand) return cachedCommand;
+  if (cachedCommand) {
+    return cachedCommand;
+  }
 
   const savedExitCode = process.exitCode;
   const savedArgv = process.argv;
@@ -224,11 +225,12 @@ export async function loadCommand(): Promise<LoadedCommand> {
 
   if (!entry) {
     throw new Error(
-      "#2066 minimal test seam missing: scripts/document-cutover/assess-document-cutover.ts " +
-        "must export `runDocumentCutoverCommand(deps)` or `main(deps)` taking " +
-        "{ argv, env, detectors?, store? } and resolving to the exit code " +
-        "(spec #2066 rev 2 §2). Exports found: " +
-        (Object.keys(module).join(", ") || "(none)"),
+      `#2066 minimal test seam missing: scripts/document-cutover/assess-document-cutover.ts ` +
+        `must export \`runDocumentCutoverCommand(deps)\` or \`main(deps)\` taking ` +
+        `{ argv, env, detectors?, store? } and resolving to the exit code ` +
+        `(spec #2066 rev 2 §2). Exports found: ${
+          Object.keys(module).join(", ") || "(none)"
+        }`,
     );
   }
 
@@ -269,8 +271,11 @@ export async function runCommand(deps: CommandDeps): Promise<CommandResult> {
   }
 
   for (const [key, value] of Object.entries(deps.env)) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
   }
 
   process.argv = [process.execPath, COMMAND_SCRIPT_PATH, ...deps.argv];
@@ -287,7 +292,9 @@ export async function runCommand(deps: CommandDeps): Promise<CommandResult> {
     capture.restore();
 
     for (const key of Object.keys(process.env)) {
-      if (!(key in savedEnv)) delete process.env[key];
+      if (!(key in savedEnv)) {
+        delete process.env[key];
+      }
     }
 
     Object.assign(process.env, savedEnv);
@@ -316,7 +323,7 @@ function checkoutCommit(): string {
   try {
     return execFileSync("git", ["rev-parse", "HEAD"], {
       cwd: REPO_ROOT,
-      encoding: "utf8",
+      encoding: "utf-8",
     }).trim();
   } catch {
     return "unknown";
@@ -374,7 +381,7 @@ export async function buildCleanProof(
     }),
   );
 
-  return recordDocumentCutoverApproval({
+  return await recordDocumentCutoverApproval({
     assessment,
     owner: ACCEPTANCE_OWNER,
     approval: {
@@ -405,7 +412,10 @@ export function tamperOneByte(serialized: string): string {
   const marker = `"ownerRole": "`;
   const index = serialized.indexOf(marker);
 
-  if (index < 0) throw new Error("ownerRole not found in serialized proof");
+  if (index === -1) {
+    throw new Error("ownerRole not found in serialized proof");
+  }
+
   const at = index + marker.length;
   const original = serialized[at];
   const replacement = original === "a" ? "b" : "a";
@@ -447,14 +457,17 @@ export function writeTempProofFile(contents: string): string {
   }
 
   const file = path.join(dir, name);
-  writeFileSync(file, contents, { encoding: "utf8", flag: "wx" });
+  writeFileSync(file, contents, { encoding: "utf-8", flag: "wx" });
   writtenProofFiles.add(file);
 
   return file;
 }
 
 export function cleanupWrittenProofFiles(): void {
-  for (const file of writtenProofFiles) rmSync(file, { force: true });
+  for (const file of writtenProofFiles) {
+    rmSync(file, { force: true });
+  }
+
   writtenProofFiles.clear();
 }
 
@@ -463,7 +476,9 @@ export function destructiveCommandTokens(output: string): string[] {
   const found: string[] = [];
   const pattern = /(^|[\s`$;&|(])(delete|drop|truncate|rm)(?=[\s`;&|)]|$)/gim;
 
-  for (const match of output.matchAll(pattern)) found.push(match[2] ?? "");
+  for (const match of output.matchAll(pattern)) {
+    found.push(match[2] ?? "");
+  }
 
   return found;
 }
@@ -487,7 +502,10 @@ export function parseGroupedBlockers(output: string): {
       current = heading[1];
       headings.push(current);
 
-      if (!groups.has(current)) groups.set(current, []);
+      if (!groups.has(current)) {
+        groups.set(current, []);
+      }
+
       continue;
     }
 
@@ -496,7 +514,9 @@ export function parseGroupedBlockers(output: string): {
       continue;
     }
 
-    if (line.trim() !== "") current = undefined;
+    if (line.trim() !== "") {
+      current = undefined;
+    }
   }
 
   return { headings, groups };

@@ -205,7 +205,7 @@ export const donorHistoryTransactionsCollection = createCollection(
         return cloneValue(DONOR_HISTORY_TRANSACTIONS_SEED);
       }
 
-      return fetchDonorHistoryTransactions();
+      return await fetchDonorHistoryTransactions();
     },
   }),
 );

@@ -19,9 +19,8 @@ import {
   role,
   staff,
   uniqueEmail,
-  type Row,
-  type Staff,
 } from "./wp8a-rest2a-harness";
+import type { Row, Staff } from "./wp8a-rest2a-harness";
 import {
   CORE_DONOR_NAME,
   actorOf,
@@ -29,8 +28,10 @@ import {
   giver,
   settledDonor,
   world,
-  type Giver,
-  type Side,
+} from "../issue-2671/n5-2-signed-in-checkout-harness";
+import type {
+  Giver,
+  Side,
 } from "../issue-2671/n5-2-signed-in-checkout-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -201,10 +202,11 @@ describe.skipIf(!ADMIN_URL)(
         [limit],
       );
 
-      if (!listed.ok)
+      if (!listed.ok) {
         throw new Error(
           `money_due_work refused: ${listed.code} ${listed.message}`,
         );
+      }
 
       return listed.rows.map((r) => r.id as string);
     }
@@ -239,17 +241,17 @@ describe.skipIf(!ADMIN_URL)(
         const w = await world(db);
 
         const freshUnlinked = await giver(db, [w.A, w.B]);
-        expect(await signedInConfig({ fund: w.A.fund }, freshUnlinked)).toEqual(
-          {
-            connected_account_id: w.A.account,
-            way_back_host: null,
-            recipient_name: "R1a fund",
-            needs_legal_name: true,
-          },
-        );
-        expect(
-          await signedInConfig({ missionary: w.workerA }, freshUnlinked),
-        ).toEqual({
+        await expect(
+          signedInConfig({ fund: w.A.fund }, freshUnlinked),
+        ).resolves.toEqual({
+          connected_account_id: w.A.account,
+          way_back_host: null,
+          recipient_name: "R1a fund",
+          needs_legal_name: true,
+        });
+        await expect(
+          signedInConfig({ missionary: w.workerA }, freshUnlinked),
+        ).resolves.toEqual({
           connected_account_id: w.A.account,
           way_back_host: null,
           recipient_name: "Field partner",
@@ -286,22 +288,22 @@ describe.skipIf(!ADMIN_URL)(
           "Grace Hopper",
           linkedInAOnly.email,
         );
-        expect(await signedInConfig({ fund: w.A.fund }, linkedInAOnly)).toEqual(
-          {
-            connected_account_id: w.A.account,
-            way_back_host: null,
-            recipient_name: "R1a fund",
-            needs_legal_name: false,
-          },
-        );
-        expect(await signedInConfig({ fund: w.B.fund }, linkedInAOnly)).toEqual(
-          {
-            connected_account_id: w.B.account,
-            way_back_host: null,
-            recipient_name: "R1a fund",
-            needs_legal_name: true,
-          },
-        );
+        await expect(
+          signedInConfig({ fund: w.A.fund }, linkedInAOnly),
+        ).resolves.toEqual({
+          connected_account_id: w.A.account,
+          way_back_host: null,
+          recipient_name: "R1a fund",
+          needs_legal_name: false,
+        });
+        await expect(
+          signedInConfig({ fund: w.B.fund }, linkedInAOnly),
+        ).resolves.toEqual({
+          connected_account_id: w.B.account,
+          way_back_host: null,
+          recipient_name: "R1a fund",
+          needs_legal_name: true,
+        });
 
         await role(db, null);
         await db.query(
@@ -321,10 +323,9 @@ describe.skipIf(!ADMIN_URL)(
             linkedUnnamed.email,
           );
 
-          expect(
-            await signedInConfig({ fund: w.A.fund }, linkedUnnamed),
-            JSON.stringify(blankName),
-          ).toMatchObject({ needs_legal_name: false });
+          await expect(
+            signedInConfig({ fund: w.A.fund }, linkedUnnamed),
+          ).resolves.toMatchObject({ needs_legal_name: false });
 
           const begun = await signedInBegin(w.A, linkedUnnamed, {
             contact: { email: linkedUnnamed.email },
@@ -336,10 +337,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(settled.outcome).toBe("applied");
           expect(settled.donor).toBe(donorId);
           const staged = (await giftOf(db, begun.donation_id as string))!;
-          expect(
-            await autoPost(staged.id as string),
-            JSON.stringify(blankName),
-          ).toMatchObject({
+          await expect(autoPost(staged.id as string)).resolves.toMatchObject({
             outcome: "held",
             recorded: ["donor_legal_name_missing"],
             staged_gift_id: staged.id,
@@ -371,7 +369,9 @@ describe.skipIf(!ADMIN_URL)(
 
         const g = await giver(db, [w.A], [], { email });
 
-        expect(await signedInConfig({ fund: w.A.fund }, g)).toMatchObject({
+        await expect(
+          signedInConfig({ fund: w.A.fund }, g),
+        ).resolves.toMatchObject({
           needs_legal_name: true,
         });
 
@@ -386,7 +386,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const staged = (await giftOf(db, begun.donation_id as string))!;
         expect(staged.donor_match_status).toBe("matched");
-        expect(await holdsOf(db, staged.id as string)).toEqual([]);
+        await expect(holdsOf(db, staged.id as string)).resolves.toEqual([]);
 
         const posted = await autoPost(staged.id as string);
         expect(posted).toMatchObject({
@@ -432,7 +432,9 @@ describe.skipIf(!ADMIN_URL)(
         await enableAutoPost(adminA);
 
         const g = await giver(db, [w.A]);
-        expect(await signedInConfig({ fund: w.A.fund }, g)).toMatchObject({
+        await expect(
+          signedInConfig({ fund: w.A.fund }, g),
+        ).resolves.toMatchObject({
           needs_legal_name: true,
         });
 
@@ -460,7 +462,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(donorRow.name).toBe("Grace Hopper");
 
         const staged = (await giftOf(db, begun.donation_id as string))!;
-        expect(await holdsOf(db, staged.id as string)).toEqual([]);
+        await expect(holdsOf(db, staged.id as string)).resolves.toEqual([]);
 
         const posted = await autoPost(staged.id as string);
         expect(posted).toMatchObject({
@@ -514,7 +516,7 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           const staged = (await giftOf(db, begun.donation_id as string))!;
-          expect(await holdsOf(db, staged.id as string)).toEqual([]);
+          await expect(holdsOf(db, staged.id as string)).resolves.toEqual([]);
 
           const firstRun = await autoPost(staged.id as string);
           expect(firstRun, blankCase.label).toMatchObject({
@@ -530,13 +532,13 @@ describe.skipIf(!ADMIN_URL)(
             details: { donor_id: settled.donor },
             resolved_at: null,
           });
-          expect(await postedAndFacts(staged.id as string)).toEqual({
+          await expect(postedAndFacts(staged.id as string)).resolves.toEqual({
             posted: [],
             facts: [],
           });
-          expect(await dueAutoPost()).not.toContain(staged.id);
+          await expect(dueAutoPost()).resolves.not.toContain(staged.id);
 
-          expect(await autoPost(staged.id as string)).toMatchObject({
+          await expect(autoPost(staged.id as string)).resolves.toMatchObject({
             outcome: "held",
             recorded: [],
           });
@@ -608,7 +610,7 @@ describe.skipIf(!ADMIN_URL)(
           receipt_fact_id: null,
           receipt_number: null,
         });
-        expect(await holdsOf(db, anonStaged.id as string)).toEqual([]);
+        await expect(holdsOf(db, anonStaged.id as string)).resolves.toEqual([]);
       }));
 
     it("rollback completes cleanly even when an immutable donor_legal_name_missing hold row exists", () =>
@@ -633,7 +635,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await settledDonor(db, w.A, begun);
         const staged = (await giftOf(db, begun.donation_id as string))!;
-        expect(await autoPost(staged.id as string)).toMatchObject({
+        await expect(autoPost(staged.id as string)).resolves.toMatchObject({
           outcome: "held",
           recorded: ["donor_legal_name_missing"],
         });
@@ -659,7 +661,7 @@ describe.skipIf(!ADMIN_URL)(
           "supabase/migrations/rollback_20270161010000_al2681_unlinked_checkout_legal_name.sql",
         );
 
-        const rollbackSql = readFileSync(rollbackPath, "utf8")
+        const rollbackSql = readFileSync(rollbackPath, "utf-8")
           .replace(/^\s*BEGIN;\s*$/m, "")
           .replace(/^\s*COMMIT;\s*$/m, "");
 

@@ -48,7 +48,7 @@ describe.skipIf(!ADMIN_URL)(
           "-f",
           target,
         ],
-        { encoding: "utf8", env, timeout: 120_000 },
+        { encoding: "utf-8", env, timeout: 120_000 },
       );
     };
 
@@ -109,7 +109,9 @@ describe.skipIf(!ADMIN_URL)(
         await db?.end();
       } finally {
         try {
-          if (created) await admin.query(`drop database ${name} with (force)`);
+          if (created) {
+            await admin.query(`drop database ${name} with (force)`);
+          }
         } finally {
           await admin.end();
         }
@@ -121,20 +123,20 @@ describe.skipIf(!ADMIN_URL)(
       const base = captureFingerprint({ databaseUrl: url });
       const basePolicies = await policies();
       expect(basePolicies.key_rows, "no key rows before the file").toBe(0);
-      expect(await committed(), "before the file").toBe(false);
+      await expect(committed()).resolves.toBe(false);
 
       const first = psql(file);
       expect(first.status, first.stderr).toBe(0);
-      expect(await committed(), "after the file").toBe(true);
+      await expect(committed()).resolves.toBe(true);
       const applied = captureFingerprint({ databaseUrl: url });
-      expect(await policies()).toMatchObject({
+      await expect(policies()).resolves.toMatchObject({
         key_rows: 5,
         total: basePolicies.total + 5,
       });
 
-      const again = await db.query(readFileSync(file, "utf8")).then(
+      const again = await db.query(readFileSync(file, "utf-8")).then(
         () => null,
-        (e: { code?: string; message?: string }) => e,
+        (error: { code?: string; message?: string }) => error,
       );
 
       await db.query("rollback");
@@ -148,11 +150,9 @@ describe.skipIf(!ADMIN_URL)(
       ).toMatchObject({ equal: true });
 
       await db.query(downSql(file));
-      expect(await committed(), "after the Down").toBe(false);
-      expect(await definitions()).toEqual(sources);
-      expect(await policies(), "field_policies after the Down").toEqual(
-        basePolicies,
-      );
+      await expect(committed()).resolves.toBe(false);
+      await expect(definitions()).resolves.toEqual(sources);
+      await expect(policies()).resolves.toEqual(basePolicies);
       expect(
         diffFingerprints(base, captureFingerprint({ databaseUrl: url })),
       ).toMatchObject({
@@ -171,7 +171,7 @@ describe.skipIf(!ADMIN_URL)(
 console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: process.env.ACC_URL, psqlBin: process.env.PSQL_BIN?.trim() || "psql", appliedThrough: process.env.ACC_THROUGH })));`,
         ],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
           env: { ...process.env, ACC_URL: url, ACC_THROUGH: through },
           timeout: 120_000,
         },
@@ -193,7 +193,7 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
 
       const noSuperAdminBody = readFileSync(
         migration("_wp2c_rest_no_super_admin"),
-        "utf8",
+        "utf-8",
       )
         .split("\n")
         .filter((line) => !/^\s*--/.test(line))
@@ -317,7 +317,7 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
           isAltered(f)) ||
         (f.code === "POLICY_EXCEPTION_CHANGED" &&
           f.table === "field_policies" &&
-          /^policy "field_policies_read"/.test(f.detail ?? "")) ||
+          (f.detail ?? "").startsWith('policy "field_policies_read"')) ||
         ([
           "tenant_guard.redeem_account_claim(p_tenant_id uuid, p_token text)",
           "tenant_guard.start_account_claim(p_tenant_id uuid)",

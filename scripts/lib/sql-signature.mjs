@@ -34,12 +34,12 @@ const SQL_TYPE_ALIASES = new Map([
   ["serial2", "smallint"],
 ]);
 
-const PLAIN_LOWER_IDENTIFIER = /^[a-z_\x80-\uFFFF][a-z0-9_$\x80-\uFFFF]*$/;
+const PLAIN_LOWER_IDENTIFIER = /^[a-z_\u0080-\uFFFF][a-z0-9_$\u0080-\uFFFF]*$/;
 
 function quotedPart(name) {
   return PLAIN_LOWER_IDENTIFIER.test(name)
     ? name
-    : `"${name.replace(/"/g, '""')}"`;
+    : `"${name.replaceAll('"', '""')}"`;
 }
 
 function readQuoted(text, start) {
@@ -110,15 +110,20 @@ export function normalizeQualifiedName(raw) {
 }
 
 export function extractBalancedParens(text, openIndex) {
-  if (text[openIndex] !== "(") return null;
+  if (text[openIndex] !== "(") {
+    return null;
+  }
+
   let depth = 0;
 
   for (let i = openIndex; i < text.length; i += 1) {
     const ch = text[i];
 
-    if (ch === '"') i = readQuoted(text, i).end - 1;
-    else if (ch === "(") depth += 1;
-    else if (ch === ")") {
+    if (ch === '"') {
+      i = readQuoted(text, i).end - 1;
+    } else if (ch === "(") {
+      depth += 1;
+    } else if (ch === ")") {
       depth -= 1;
 
       if (depth === 0) {
@@ -138,10 +143,13 @@ export function splitTopLevelCommas(text) {
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i];
 
-    if (ch === '"') i = readQuoted(text, i).end - 1;
-    else if (ch === "(") depth += 1;
-    else if (ch === ")") depth = Math.max(0, depth - 1);
-    else if (ch === "," && depth === 0) {
+    if (ch === '"') {
+      i = readQuoted(text, i).end - 1;
+    } else if (ch === "(") {
+      depth += 1;
+    } else if (ch === ")") {
+      depth = Math.max(0, depth - 1);
+    } else if (ch === "," && depth === 0) {
       parts.push(text.slice(start, i));
       start = i + 1;
     }
@@ -158,10 +166,13 @@ function stripTopLevelDefault(rawParam) {
   for (let i = 0; i < rawParam.length; i += 1) {
     const ch = rawParam[i];
 
-    if (ch === '"') i = readQuoted(rawParam, i).end - 1;
-    else if (ch === "(") depth += 1;
-    else if (ch === ")") depth = Math.max(0, depth - 1);
-    else if (depth === 0) {
+    if (ch === '"') {
+      i = readQuoted(rawParam, i).end - 1;
+    } else if (ch === "(") {
+      depth += 1;
+    } else if (ch === ")") {
+      depth = Math.max(0, depth - 1);
+    } else if (depth === 0) {
       if (ch === "=") {
         return rawParam.slice(0, i);
       }
@@ -180,7 +191,7 @@ function stripTopLevelDefault(rawParam) {
 }
 
 function floatPrecisionType(text) {
-  return text.replace(
+  return text.replaceAll(
     /(^|[^A-Za-z0-9_$"])float\s*\(\s*(\d+)\s*\)/gi,
     (_match, before, precision) =>
       `${before}${Number(precision) <= 24 ? "real" : "double precision"}`,
@@ -190,12 +201,12 @@ function floatPrecisionType(text) {
 function cleanTypeText(rawType) {
   return foldIdentifiers(
     floatPrecisionType(rawType)
-      .replace(/\([^)]*\)/g, "")
-      .replace(/\s+ARRAY(?:\s*\[\s*\d*\s*\])?/gi, "[]")
-      .replace(/\s*\[\s*\d*\s*\]/g, "[]"),
+      .replaceAll(/\([^)]*\)/g, "")
+      .replaceAll(/\s+ARRAY(?:\s*\[\s*\d*\s*\])?/gi, "[]")
+      .replaceAll(/\s*\[\s*\d*\s*\]/g, "[]"),
   )
-    .replace(/\s*\.\s*/g, ".")
-    .replace(/\s+/g, " ")
+    .replaceAll(/\s*\.\s*/g, ".")
+    .replaceAll(/\s+/g, " ")
     .trim();
 }
 
@@ -230,7 +241,9 @@ export function normalizeParameterType(
 ) {
   let text = stripTopLevelDefault(rawParam).trim();
 
-  if (!text) return null;
+  if (!text) {
+    return null;
+  }
 
   const modeMatch = /^(INOUT|IN|OUT|VARIADIC)\b\s*/i.exec(text);
 
@@ -244,7 +257,9 @@ export function normalizeParameterType(
 
   const { base: cleaned, arraySuffix } = splitArraySuffix(cleanTypeText(text));
 
-  if (!cleaned) return null;
+  if (!cleaned) {
+    return null;
+  }
 
   const tokens = cleaned.split(" ");
   let typeText;
@@ -275,7 +290,10 @@ export function normalizeParameterType(
 }
 
 export function normalizeArgList(argsText, preserveCatalogSchema = false) {
-  if (!argsText.trim()) return "";
+  if (!argsText.trim()) {
+    return "";
+  }
+
   const types = [];
 
   for (const part of splitTopLevelCommas(argsText)) {

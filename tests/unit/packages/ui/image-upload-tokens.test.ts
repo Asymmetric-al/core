@@ -6,7 +6,7 @@ describe("ImageUpload drag outline tokens", () => {
   it("uses the semantic ring token instead of a zinc palette utility", () => {
     const source = readFileSync(
       "packages/ui/components/primitives/image-upload.tsx",
-      "utf8",
+      "utf-8",
     );
 
     expect(source).not.toMatch(/\bring-zinc-\d+\b/);

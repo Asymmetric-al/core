@@ -5,8 +5,10 @@ import {
   EmailTemplateStorageUnavailableError,
   restoreEmailTemplateVersion,
   updateEmailTemplate,
-  type EmailTemplateRow,
-  type EmailTemplateVersionRow,
+} from "../../../../../packages/api/src/email/template-store";
+import type {
+  EmailTemplateRow,
+  EmailTemplateVersionRow,
 } from "../../../../../packages/api/src/email/template-store";
 
 type QueryResponse = {
@@ -18,12 +20,12 @@ type QueryRecord = {
   table: string;
   action?: string;
   payload?: unknown;
-  filters: Array<[string, unknown]>;
+  filters: [string, unknown][];
   selected?: string;
 };
 
 class FakeQuery {
-  readonly filters: Array<[string, unknown]> = [];
+  readonly filters: [string, unknown][] = [];
   action?: string;
   payload?: unknown;
   selected?: string;
@@ -79,7 +81,7 @@ function createFakeSupabase(
   commandResponse: QueryResponse = {},
 ) {
   const records: QueryRecord[] = [];
-  const commands: Array<[string, Record<string, unknown>]> = [];
+  const commands: [string, Record<string, unknown>][] = [];
 
   const client = {
     from(table: string) {

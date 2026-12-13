@@ -31,7 +31,7 @@ it("compiles collection block references without generated Payload augmentation 
     const result = spawnSync(
       "bun",
       ["run", "--cwd", "apps/admin", "tsc", "--noEmit", "--project", config],
-      { cwd: repoRoot, encoding: "utf8", shell: false, timeout: 15_000 },
+      { cwd: repoRoot, encoding: "utf-8", shell: false, timeout: 15_000 },
     );
 
     expect(result.error).toBeUndefined();

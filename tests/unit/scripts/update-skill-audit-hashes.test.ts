@@ -71,7 +71,7 @@ async function fixture() {
   };
 
   const auditPath = path.join(root, "docs/ai/skill-source-audit.json");
-  await writeFile(auditPath, JSON.stringify(audit, null, 2) + "\n");
+  await writeFile(auditPath, `${JSON.stringify(audit, null, 2)}\n`);
 
   return { root, auditPath, audit };
 }
@@ -85,13 +85,14 @@ function update(root: string, ...names: string[]) {
       root,
       ...names.flatMap((name) => ["--skill", name]),
     ],
-    { encoding: "utf8" },
+    { encoding: "utf-8" },
   );
 }
 
 afterEach(async () => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     await rm(root, { recursive: true, force: true });
+  }
 });
 
 describe("targeted installed skill audit hashes", () => {
@@ -99,7 +100,7 @@ describe("targeted installed skill audit hashes", () => {
     const { root, auditPath, audit } = await fixture();
     const result = update(root, "example");
     expect(result.status, result.stdout + result.stderr).toBe(0);
-    const updated = JSON.parse(await readFile(auditPath, "utf8"));
+    const updated = JSON.parse(await readFile(auditPath, "utf-8"));
 
     const entrypointHash = createHash("sha256")
       .update("# Reviewed Core guidance\n")
@@ -114,42 +115,48 @@ describe("targeted installed skill audit hashes", () => {
       ...audit,
       skills: [{ ...selected, entrypointHash, treeHash }, unrelated],
     });
-    const first = await readFile(auditPath, "utf8");
+    const first = await readFile(auditPath, "utf-8");
     expect(update(root, "example").status).toBe(0);
-    expect(await readFile(auditPath, "utf8")).toBe(first);
+    await expect(readFile(auditPath, "utf-8")).resolves.toBe(first);
   });
+
   it.each(["changed", "missing", "extra"])(
     "refuses to stamp a canonical record when the source payload is %s",
     async (difference) => {
       const { root, auditPath } = await fixture();
-      const original = await readFile(auditPath, "utf8");
+      const original = await readFile(auditPath, "utf-8");
       const canonical = path.join(root, "docs/ai/skills/example");
 
-      if (difference === "changed")
+      if (difference === "changed") {
         await writeFile(
           path.join(canonical, "SKILL.md"),
           "# Raw upstream guidance\n",
         );
+      }
 
-      if (difference === "missing")
+      if (difference === "missing") {
         await rm(path.join(canonical, "references/raw.md"));
+      }
 
-      if (difference === "extra")
+      if (difference === "extra") {
         await writeFile(
           path.join(canonical, "references/extra.md"),
           "Unpublished\n",
         );
+      }
+
       const result = update(root, "example");
       expect(result.status, result.stdout + result.stderr).not.toBe(0);
       expect(result.stderr).toContain(
         "Canonical and installed skill payloads differ",
       );
-      expect(await readFile(auditPath, "utf8")).toBe(original);
+      await expect(readFile(auditPath, "utf-8")).resolves.toBe(original);
     },
   );
+
   it("rejects canonical symlinks before changing the audit", async () => {
     const { root, auditPath } = await fixture();
-    const original = await readFile(auditPath, "utf8");
+    const original = await readFile(auditPath, "utf-8");
     await symlink(
       "raw.md",
       path.join(root, "docs/ai/skills/example/references/link.md"),
@@ -157,13 +164,14 @@ describe("targeted installed skill audit hashes", () => {
     const result = update(root, "example");
     expect(result.status, result.stdout + result.stderr).not.toBe(0);
     expect(result.stderr).toContain("symlink");
-    expect(await readFile(auditPath, "utf8")).toBe(original);
+    await expect(readFile(auditPath, "utf-8")).resolves.toBe(original);
   });
+
   it("validates every selection before writing and rejects symlink payloads", async () => {
     const { root, auditPath } = await fixture();
-    const first = await readFile(auditPath, "utf8");
+    const first = await readFile(auditPath, "utf-8");
     expect(update(root, "example", "missing").status).not.toBe(0);
-    expect(await readFile(auditPath, "utf8")).toBe(first);
+    await expect(readFile(auditPath, "utf-8")).resolves.toBe(first);
     await symlink(
       "raw.md",
       path.join(root, ".agents/skills/example/references/link.md"),
@@ -171,6 +179,6 @@ describe("targeted installed skill audit hashes", () => {
     const result = update(root, "example");
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain("symlink");
-    expect(await readFile(auditPath, "utf8")).toBe(first);
+    await expect(readFile(auditPath, "utf-8")).resolves.toBe(first);
   });
 });

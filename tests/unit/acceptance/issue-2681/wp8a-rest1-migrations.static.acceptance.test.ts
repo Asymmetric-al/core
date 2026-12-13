@@ -8,9 +8,11 @@ const MIGRATIONS = join(process.cwd(), "supabase/migrations");
 function file(version: string) {
   const name = readdirSync(MIGRATIONS).find((n) => n.startsWith(`${version}_`));
 
-  if (!name) throw new Error(`no migration ${version}`);
+  if (!name) {
+    throw new Error(`no migration ${version}`);
+  }
 
-  return readFileSync(join(MIGRATIONS, name), "utf8");
+  return readFileSync(join(MIGRATIONS, name), "utf-8");
 }
 
 const body = (text: string) => text.slice(text.indexOf("\nBEGIN;\n") + 8);
@@ -102,7 +104,10 @@ describe("AL-2681 WP8a part 2 rest, PR 2a, the confirmation's finding 4: the Dow
       const text = down(file(version));
       const touch = text.search(/ALTER TABLE|DROP TABLE|DROP COLUMN/);
 
-      if (touch < 0) return;
+      if (touch < 0) {
+        return;
+      }
+
       expect(text.slice(0, touch)).toContain("SET LOCAL lock_timeout = '5s';");
     },
   );
@@ -111,9 +116,11 @@ describe("AL-2681 WP8a part 2 rest, PR 2a, the confirmation's finding 4: the Dow
 function named(suffix: string) {
   const name = readdirSync(MIGRATIONS).find((n) => n.endsWith(`${suffix}.sql`));
 
-  if (!name) throw new Error(`no migration ${suffix}`);
+  if (!name) {
+    throw new Error(`no migration ${suffix}`);
+  }
 
-  return readFileSync(join(MIGRATIONS, name), "utf8");
+  return readFileSync(join(MIGRATIONS, name), "utf-8");
 }
 
 describe("AL-2681 WP8a part 2 rest, PR 2b: its two migrations on a hosted database", () => {
@@ -124,7 +131,7 @@ describe("AL-2681 WP8a part 2 rest, PR 2b: its two migrations on a hosted databa
 
       const header = text
         .slice(0, text.indexOf("\nBEGIN;\n"))
-        .replace(/\n-- /g, " ");
+        .replaceAll("\n-- ", " ");
 
       expect(header).toContain(
         "GUEST_GIVING_ENABLED is never turned on in a deployment whose build is older than this pull request",
@@ -146,7 +153,8 @@ describe("AL-2681 WP8a part 2 rest, PR 2b: its two migrations on a hosted databa
       "public.take_intake_rate_token",
       "public.checkout_giving_config with its ALTER",
       "public.checkout_giving_config(p_host text, p_targets jsonb)",
-    ])
+    ]) {
       expect(text).toContain(restored);
+    }
   });
 });

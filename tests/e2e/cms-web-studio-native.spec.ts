@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import pg from "pg";
 
 import { adminBaseURL } from "./base-urls";
@@ -85,7 +86,9 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
     };
 
     page.on("console", (message) => {
-      if (message.type() === "error") recordRenderError(message.text());
+      if (message.type() === "error") {
+        recordRenderError(message.text());
+      }
     });
     page.on("pageerror", (error) => recordRenderError(error.message));
 
@@ -321,7 +324,9 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
             .locator('[id$="layout-row-0"] button[aria-expanded="false"]')
             .first();
 
-          if (await toggle.isVisible()) await toggle.click();
+          if (await toggle.isVisible()) {
+            await toggle.click();
+          }
         }
 
         await combobox.click();
@@ -404,7 +409,7 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
 
     for (const route of editorialRoutes) {
       await page.goto(`${adminBaseURL}${route.href}`);
-      await page.waitForURL(new RegExp(route.href.replace(/\//g, "\\/")));
+      await page.waitForURL(new RegExp(route.href.replaceAll("/", "\\/")));
       await waitForWebStudioShellOrSkip(page);
       await expect(page.getByTestId("web-studio-native-shell")).toBeVisible();
       await expect(

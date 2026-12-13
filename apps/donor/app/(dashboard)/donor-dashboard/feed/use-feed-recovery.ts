@@ -5,7 +5,8 @@ import {
   focusIsLost,
   useFocusHandoff,
 } from "@asym/ui/hooks";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { RefObject } from "react";
 
 import type { useDonorFeedPostPages } from "@asym/database/hooks";
 
@@ -105,7 +106,7 @@ export function useFeedRecovery(
   // A busy button says what it waits for. Offline, a press waits for the
   // connection with nothing fetching.
   const pressLabel = (busy: boolean, idle: string, running: string) =>
-    !busy ? idle : feedQuery.isPaused ? "Waiting for connection…" : running;
+    busy ? (feedQuery.isPaused ? "Waiting for connection…" : running) : idle;
 
   // Load more, Try again and Show all updates each remove themselves once
   // they work, so focus moves on to the updates they brought back.
@@ -116,7 +117,10 @@ export function useFeedRecovery(
   useEffect(() => {
     const pending = pendingFocus.current;
 
-    if (!pending) return;
+    if (!pending) {
+      return;
+    }
+
     const waiting = pending.kind !== "reset";
 
     // Wait until the press is answered. Its fetch may still be running (a
@@ -124,18 +128,24 @@ export function useFeedRecovery(
     // offline it may wait paused for the connection with nothing fetching.
     // Try again on a feed that failed to load also re-renders the page
     // before its reload answers, so wait on that reload too.
-    if (waiting && (feedQuery.isFetching || feedQuery.isPaused || reloading))
+    if (waiting && (feedQuery.isFetching || feedQuery.isPaused || reloading)) {
       return;
+    }
+
     pendingFocus.current = null;
     const lost = focusIsLost();
 
     if (waiting && feedQuery.error) {
-      if (lost) loadButton.current?.focus();
+      if (lost) {
+        loadButton.current?.focus();
+      }
 
       return;
     }
 
-    if (!lost && document.activeElement !== loadButton.current) return;
+    if (!lost && document.activeElement !== loadButton.current) {
+      return;
+    }
 
     const post =
       filteredPosts[pending.kind === "page" ? pending.from : 0] ??
@@ -169,7 +179,10 @@ export function useFeedRecovery(
 
   /** Try again on a feed that failed to load. */
   const reloadFeed = () => {
-    if (reloading) return;
+    if (reloading) {
+      return;
+    }
+
     pendingFocus.current = { kind: "reload" };
     setReload({
       from: feedQuery.error,

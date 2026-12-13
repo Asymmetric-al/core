@@ -75,6 +75,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     const one = async (sql: string, params: unknown[] = []) =>
@@ -128,10 +129,12 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const sql of [
           "INSERT INTO public.donations (tenant_id, amount, currency, status, fund_id) VALUES ($1, 2500, 'usd', 'completed', $2)",
-        ])
+        ]) {
           retired.push(
             refusal(await attempt(db, sql, [fx.A.tenant, project.id])),
           );
+        }
+
         await role(db, null);
 
         const donation = await one(
@@ -183,8 +186,8 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             () => "ok",
-            (e: { code?: string; constraint?: string }) =>
-              `${e.code} ${e.constraint}`,
+            (error: { code?: string; constraint?: string }) =>
+              `${error.code} ${error.constraint}`,
           );
 
         await db.query("ROLLBACK TO SAVEPOINT dup");
@@ -215,38 +218,38 @@ describe.skipIf(!ADMIN_URL)(
         const rowsOf = async (sql: string, params: unknown[]) =>
           (await db.query(sql, params)).rows;
 
-        expect(
-          await rowsOf(
+        await expect(
+          rowsOf(
             "UPDATE public.staged_gifts SET status = 'refunded', stripe_charge_id = 'ch_r2a', metadata = '{\"latestRefund\":{}}'::jsonb, updated_at = now() WHERE id = $1 RETURNING status, stripe_charge_id, metadata",
             [header.id],
           ),
-        ).toEqual([
+        ).resolves.toEqual([
           {
             status: "refunded",
             stripe_charge_id: "ch_r2a",
             metadata: { latestRefund: {} },
           },
         ]);
-        expect(
-          await rowsOf(
+        await expect(
+          rowsOf(
             "UPDATE public.staged_gifts SET status = 'ready_to_post', reviewed_at = now() WHERE id = $1 RETURNING status, reviewed_at IS NOT NULL AS reviewed",
             [header.id],
           ),
-        ).toEqual([{ status: "ready_to_post", reviewed: true }]);
-        expect(
-          await rowsOf(
+        ).resolves.toEqual([{ status: "ready_to_post", reviewed: true }]);
+        await expect(
+          rowsOf(
             "UPDATE public.staged_gifts SET fund_id = NULL, missionary_id = NULL, review_reason = 'staff patch' WHERE id = $1 RETURNING fund_id, missionary_id, review_reason",
             [header.id],
           ),
-        ).toEqual([
+        ).resolves.toEqual([
           { fund_id: null, missionary_id: null, review_reason: "staff patch" },
         ]);
-        expect(
-          await rowsOf(
+        await expect(
+          rowsOf(
             "UPDATE public.staged_gifts SET receipt_status = 'sent' WHERE id = $1 RETURNING receipt_status",
             [header.id],
           ),
-        ).toEqual([{ receipt_status: "sent" }]);
+        ).resolves.toEqual([{ receipt_status: "sent" }]);
 
         const allocationsOf = () =>
           rowsOf(
@@ -267,7 +270,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).code,
         ).toBe("42883");
-        expect(await allocationsOf()).toEqual([
+        await expect(allocationsOf()).resolves.toEqual([
           { intake_format: "legacy_header", amount: "2500" },
         ]);
         await db.query(
@@ -278,21 +281,20 @@ describe.skipIf(!ADMIN_URL)(
             JSON.stringify([{ fund_id: project.id, amount: 2500 }]),
           ],
         );
-        expect(await allocationsOf()).toEqual([
+        await expect(allocationsOf()).resolves.toEqual([
           { intake_format: "legacy_header", amount: "2500" },
         ]);
-        expect(
-          await rowsOf(
-            "DELETE FROM public.staged_gifts WHERE id = $1 RETURNING id",
-            [header.id],
-          ),
-        ).toEqual([{ id: header.id }]);
-        expect(
-          await rowsOf(
+        await expect(
+          rowsOf("DELETE FROM public.staged_gifts WHERE id = $1 RETURNING id", [
+            header.id,
+          ]),
+        ).resolves.toEqual([{ id: header.id }]);
+        await expect(
+          rowsOf(
             "SELECT count(*)::int AS n FROM public.staged_gifts WHERE id = $1",
             [header.id],
           ),
-        ).toEqual([{ n: 0 }]);
+        ).resolves.toEqual([{ n: 0 }]);
         await role(db, null);
 
         const stored = await storeEvent(db, fx.A, { pi: paymentIntent() });

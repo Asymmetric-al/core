@@ -16,28 +16,26 @@ import {
 
 const endpoint = "http://localhost/api/admin/contribution-operations/parked";
 
-const id = "00000000-0000-4000-8000-000000000001",
-  event = "00000000-0000-4000-8000-000000000002";
+const id = "00000000-0000-4000-8000-000000000001";
+const event = "00000000-0000-4000-8000-000000000002";
 
 it("passes the decision and bounded directory candidates through the staff session", async () => {
   rpc.mockResolvedValueOnce({ data: [id], error: null });
 
   const res = await parkedGET(
     new NextRequest(
-      endpoint +
-        "?" +
-        new URLSearchParams({
-          kind: "operation",
-          id,
-          event,
-          generation: "1",
-          target: "fund",
-          candidates: id,
-        }),
+      `${endpoint}?${new URLSearchParams({
+        kind: "operation",
+        id,
+        event,
+        generation: "1",
+        target: "fund",
+        candidates: id,
+      })}`,
     ),
   );
 
-  expect(await res.json()).toEqual([id]);
+  await expect(res.json()).resolves.toEqual([id]);
   expect(rpc).toHaveBeenLastCalledWith("parked_allocation_destinations", {
     p_kind: "operation",
     p_id: id,
@@ -82,10 +80,12 @@ it.each([
       hint === "PARKED_GENERATION_CHANGED" ? hint : undefined,
     );
 
-    if (hint === "PARKED_BINDING_INACTIVE")
+    if (hint === "PARKED_BINDING_INACTIVE") {
       expect(answer.error).toBe(
         "The original payment account cannot retry this operation in its current state.",
       );
+    }
+
     expect(JSON.stringify(answer)).not.toContain(message);
   },
 );

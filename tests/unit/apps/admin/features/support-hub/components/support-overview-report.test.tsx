@@ -11,7 +11,7 @@ import type { SupportReportSeries } from "../../../../../../../apps/admin/featur
 function series(
   slice: SupportReportSeries["slice"],
   total: number,
-  buckets: Array<[key: string, label: string, value: number]> = [],
+  buckets: [key: string, label: string, value: number][] = [],
   unit: SupportReportSeries["unit"] = "count",
 ): SupportReportSeries {
   return {
@@ -168,6 +168,7 @@ describe("Support overview report", () => {
       undefined,
     );
   });
+
   it("groups current figures apart from the range and names the timing samples", () => {
     render(<OverviewReport />);
     expect(screen.getByRole("heading", { name: "In this range" })).toBeTruthy();
@@ -179,6 +180,7 @@ describe("Support overview report", () => {
       screen.getByText("Average of 1 conversation started in this range"),
     ).toBeTruthy();
   });
+
   it("distinguishes no sample from a genuine zero-minute first reply", () => {
     const original = SERIES["first-response"]!;
     SERIES["first-response"] = {
@@ -200,6 +202,7 @@ describe("Support overview report", () => {
     expect(screen.getByText("No replies in this range")).toBeTruthy();
     SERIES["first-response"] = original;
   });
+
   it("formats durations the same way as the inbox", () => {
     expect(formatSupportDuration(45)).toBe("45 min");
     expect(formatSupportDuration(420)).toBe("7 h");
@@ -261,7 +264,10 @@ describe("Support overview report", () => {
     // instead of stretching the three-row card to a month of days.
     let grid: HTMLElement | null = waiting.parentElement;
 
-    while (grid && !grid.contains(created)) grid = grid.parentElement;
+    while (grid && !grid.contains(created)) {
+      grid = grid.parentElement;
+    }
+
     expect(grid!.className.split(" ")).toContain("items-start");
   });
 

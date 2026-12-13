@@ -101,12 +101,16 @@ export function webStudioEntryQuery(
     addressPrefix: string;
   } | null,
 ): Record<string, string> | null {
-  if (!scope || scope.addressPrefix === "") return null;
+  if (!scope || scope.addressPrefix === "") {
+    return null;
+  }
 
   if (isServeUnderPathsEnabled()) {
     const address = parseSubRoleAddress(scope.addressPrefix);
 
-    if (address) return { [WEB_STUDIO_ENTRY_ROLE_PARAM]: address.subRole };
+    if (address) {
+      return { [WEB_STUDIO_ENTRY_ROLE_PARAM]: address.subRole };
+    }
   }
 
   return {
@@ -121,20 +125,27 @@ export function withWebStudioEntry(
 ): string {
   const entry = webStudioEntryQuery(scope);
 
-  if (!entry || !href.startsWith("/") || href.startsWith("//")) return href;
+  if (!entry || !href.startsWith("/") || href.startsWith("//")) {
+    return href;
+  }
+
   const hashAt = href.indexOf("#");
   const beforeHash = hashAt === -1 ? href : href.slice(0, hashAt);
   const hash = hashAt === -1 ? "" : href.slice(hashAt);
   const queryAt = beforeHash.indexOf("?");
   const pathname = queryAt === -1 ? beforeHash : beforeHash.slice(0, queryAt);
 
-  if (!isWebStudioPagePath(pathname)) return href;
+  if (!isWebStudioPagePath(pathname)) {
+    return href;
+  }
 
   const query = new URLSearchParams(
     queryAt === -1 ? "" : beforeHash.slice(queryAt + 1),
   );
 
-  for (const [name, value] of Object.entries(entry)) query.set(name, value);
+  for (const [name, value] of Object.entries(entry)) {
+    query.set(name, value);
+  }
 
   return `${pathname}?${query.toString()}${hash}`;
 }
@@ -142,10 +153,15 @@ export function withWebStudioEntry(
 export function safeWebStudioNext(next: string | null | undefined): string {
   const safe = safeNextParam(next ?? null);
 
-  if (!safe) return WEB_STUDIO_PATH;
+  if (!safe) {
+    return WEB_STUDIO_PATH;
+  }
+
   const url = new URL(safe, "http://web-studio.invalid");
 
-  if (!isWebStudioPagePath(url.pathname)) return WEB_STUDIO_PATH;
+  if (!isWebStudioPagePath(url.pathname)) {
+    return WEB_STUDIO_PATH;
+  }
 
   return `${url.pathname}${url.search}`;
 }
@@ -158,9 +174,13 @@ export function webStudioChooserAddress(
 ): string {
   const params = new URLSearchParams({ next: safeWebStudioNext(next) });
 
-  if (options.refused) params.set(WEB_STUDIO_REFUSED_PARAM, "1");
+  if (options.refused) {
+    params.set(WEB_STUDIO_REFUSED_PARAM, "1");
+  }
 
-  if (options.from) params.set(WEB_STUDIO_FROM_PARAM, options.from);
+  if (options.from) {
+    params.set(WEB_STUDIO_FROM_PARAM, options.from);
+  }
 
   return `${WEB_STUDIO_CHOOSER_PATH}?${params.toString()}`;
 }
@@ -172,23 +192,29 @@ function utf8(value: string): Uint8Array<ArrayBuffer> {
 function toBase64Url(bytes: Uint8Array): string {
   let binary = "";
 
-  for (const byte of bytes) binary += String.fromCharCode(byte);
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
 
   return btoa(binary)
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
     .replace(/=+$/, "");
 }
 
 function fromBase64Url(value: string): Uint8Array<ArrayBuffer> | null {
-  if (!/^[A-Za-z0-9_-]+$/.test(value)) return null;
+  if (!/^[A-Za-z0-9_-]+$/.test(value)) {
+    return null;
+  }
 
   try {
-    const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
+    const base64 = value.replaceAll("-", "+").replaceAll("_", "/");
     const binary = atob(base64 + "=".repeat((4 - (base64.length % 4)) % 4));
     const bytes = new Uint8Array(binary.length);
 
-    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
 
     return bytes;
   } catch {
@@ -209,7 +235,7 @@ async function cookieKey(secret: string): Promise<CryptoKey> {
     ["deriveKey"],
   );
 
-  return crypto.subtle.deriveKey(
+  return await crypto.subtle.deriveKey(
     {
       name: "HKDF",
       hash: "SHA-256",
@@ -261,7 +287,9 @@ export async function readWebStudioCookie(
 
   const parts = value.split(".");
 
-  if (parts.length !== 4) return { kind: "unusable" };
+  if (parts.length !== 4) {
+    return { kind: "unusable" };
+  }
 
   const [version, tenantId, assignmentId, signature] = parts as [
     string,
@@ -280,7 +308,10 @@ export async function readWebStudioCookie(
 
   const signatureBytes = fromBase64Url(signature);
 
-  if (!signatureBytes) return { kind: "unusable" };
+  if (!signatureBytes) {
+    return { kind: "unusable" };
+  }
+
   const selection = { tenantId, assignmentId };
 
   const valid = await crypto.subtle.verify(
@@ -361,7 +392,9 @@ export function decideWebStudioAccess(input: {
       (nameTenantId === null || a.tenantId === nameTenantId),
   );
 
-  if (staffRows.length === 0) return { kind: "refuse" };
+  if (staffRows.length === 0) {
+    return { kind: "refuse" };
+  }
 
   if (
     nameTenantId !== null &&
@@ -373,7 +406,10 @@ export function decideWebStudioAccess(input: {
 
   const resolveInput = webStudioResolveInput(input.cookie, nameTenantId);
 
-  if (!resolveInput.ok) return { kind: "choose" };
+  if (!resolveInput.ok) {
+    return { kind: "choose" };
+  }
+
   const { ok: _ok, ...narrowing } = resolveInput;
   const result = selectAssignment(input.assignments, narrowing);
 
@@ -396,7 +432,7 @@ export function webStudioResolveInput(
   nameTenantId: string | null = null,
 ): WebStudioResolveInput {
   switch (cookie.kind) {
-    case "absent":
+    case "absent": {
       return nameTenantId === null
         ? { ok: true, roleClass: WEB_STUDIO_ROLE_CLASS }
         : {
@@ -404,7 +440,9 @@ export function webStudioResolveInput(
             roleClass: WEB_STUDIO_ROLE_CLASS,
             expectedTenantId: nameTenantId,
           };
-    case "selected":
+    }
+
+    case "selected": {
       if (nameTenantId !== null && cookie.selection.tenantId !== nameTenantId) {
         return { ok: false };
       }
@@ -415,7 +453,10 @@ export function webStudioResolveInput(
         proposedAssignmentId: cookie.selection.assignmentId,
         expectedTenantId: cookie.selection.tenantId,
       };
-    case "unusable":
+    }
+
+    case "unusable": {
       return { ok: false };
+    }
   }
 }

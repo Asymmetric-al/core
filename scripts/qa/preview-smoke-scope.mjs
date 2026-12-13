@@ -156,7 +156,7 @@ async function readStdin() {
     chunks.push(chunk);
   }
 
-  return Buffer.concat(chunks).toString("utf8");
+  return Buffer.concat(chunks).toString("utf-8");
 }
 
 function parseInput(text, argv) {
@@ -187,7 +187,7 @@ async function runCli() {
   process.stdout.write(`${JSON.stringify(result)}\n`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (process.argv[1] && import.meta.filename === process.argv[1]) {
   runCli().catch((error) => {
     const message = error instanceof Error ? error.message : String(error);
     console.error(message);

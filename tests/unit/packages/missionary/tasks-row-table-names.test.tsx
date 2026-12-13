@@ -62,9 +62,9 @@ it("names each task card's actions menu for its own task", async () => {
   expect(screen.queryByRole("button", { name: "Task actions" })).toBeNull();
 
   fireEvent.click(benActions);
-  expect(
-    await screen.findByRole("menuitem", { name: "Reopen Task" }),
-  ).toBeTruthy();
+  await expect(
+    screen.findByRole("menuitem", { name: "Reopen Task" }),
+  ).resolves.toBeTruthy();
 });
 
 it("gives a task card's completion checkbox one name in both states", () => {

@@ -58,7 +58,7 @@ describe.each([false, true])(
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", on ? "1" : undefined);
       const host = on ? "give-hope-demo.localhost" : "admin.localhost";
 
-      const req = new NextRequest("http://" + host + path, {
+      const req = new NextRequest(`http://${host}${path}`, {
         headers: {
           host,
           cookie: "sb-local-db-auth-token.0=fixture; asym-session=fixture",
@@ -76,10 +76,11 @@ describe.each([false, true])(
       expect(response.cookies.get("asym-session")?.maxAge).toBe(0);
       expect(session.signOut).toHaveBeenCalledWith({ scope: "local" });
 
-      if (status === 307)
+      if (status === 307) {
         expect(new URL(response.headers.get("location")!).pathname).toMatch(
           /\/login$/,
         );
+      }
     });
   },
 );
@@ -97,7 +98,7 @@ it.each([" ", "  "])(
       new NextRequest("http://admin.localhost/api/admin/reports", {
         headers: {
           host: "admin.localhost",
-          authorization: "Bearer" + space + "fixture." + body + ".signature",
+          authorization: `Bearer${space}fixture.${body}.signature`,
         },
       }),
     );
@@ -127,10 +128,10 @@ describe.each([false, true])(
         ).toString("base64url");
 
         const response = await gate(
-          new NextRequest("http://" + host + path, {
+          new NextRequest(`http://${host}${path}`, {
             headers: {
               host,
-              authorization: "Bearer fixture." + claims + ".signature",
+              authorization: `Bearer fixture.${claims}.signature`,
               cookie: "sb-local-db-auth-token.0=fixture; asym-session=fixture",
             },
           }),
@@ -157,7 +158,7 @@ it("the admitted front keeps an expiry redirect on Core when the upstream is the
   const upstream = "https://admin.asymmetric.al";
   const origin = "https://ministry.example.org";
 
-  const req = new NextRequest(upstream + "/account", {
+  const req = new NextRequest(`${upstream}/account`, {
     headers: {
       host: new URL(origin).host,
       cookie:
@@ -167,7 +168,7 @@ it("the admitted front keeps an expiry redirect on Core when the upstream is the
 
   const result = await gate(req, { nameTenantId: tenant, nameGeneration: 1 });
   expect(rebaseLocation(result, upstream, origin).headers.get("location")).toBe(
-    upstream + "/login",
+    `${upstream}/login`,
   );
 });
 
@@ -226,7 +227,7 @@ describe.each([
         failSessionCheck();
 
         const response = await gate(
-          new NextRequest("http://admin.localhost" + path, {
+          new NextRequest(`http://admin.localhost${path}`, {
             headers: {
               host: "admin.localhost",
               cookie: "sb-local-db-auth-token.0=fixture; asym-session=fixture",
@@ -239,7 +240,9 @@ describe.each([
           p_touch: expect.any(Boolean),
         });
         expect(response.status).toBe(503);
-        expect(await response.json()).toEqual({ code: "SESSION_UNAVAILABLE" });
+        await expect(response.json()).resolves.toEqual({
+          code: "SESSION_UNAVAILABLE",
+        });
         expect(response.headers.get("cache-control")).toContain("no-store");
         expect(response.headers.has("x-middleware-next")).toBe(false);
         expect(response.headers.has("x-middleware-rewrite")).toBe(false);

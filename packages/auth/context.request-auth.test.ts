@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const TA = "00000000-0000-4000-8000-00000000000a";
 const TB = "00000000-0000-4000-8000-00000000000b";
-let next = 0x100;
+let next = 0x1_00;
 
 function row(
   tenant: string,
@@ -40,7 +40,9 @@ function requestClient() {
   return {
     auth: { getUser: mocks.getUser },
     from: (table: string) => {
-      if (table !== "profiles") throw new Error(`unexpected table ${table}`);
+      if (table !== "profiles") {
+        throw new Error(`unexpected table ${table}`);
+      }
 
       return {
         select: (columns: string) => {
@@ -321,8 +323,9 @@ describe("getAuthContext: the one assignment of the surface's role class", () =>
       "contributions.manage_settings",
       "people.manage_members",
       "sites.manage",
-    ] as const)
+    ] as const) {
       expect(hasContextCapability(admin, capability), capability).toBe(true);
+    }
 
     rows(row(TA, "staff", "hr"));
     const staff = await getAuthContext();

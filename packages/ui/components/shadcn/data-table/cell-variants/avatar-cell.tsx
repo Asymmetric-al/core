@@ -22,7 +22,10 @@ const textSizeClasses = {
 };
 
 function getInitials(name: string | undefined): string {
-  if (!name) return "?";
+  if (!name) {
+    return "?";
+  }
+
   const parts = name.trim().split(/\s+/);
 
   if (parts.length === 1) {
@@ -44,9 +47,10 @@ export function AvatarCell<TData extends RowData>({
   showName = false,
   subtitle,
 }: AvatarCellProps<TData>) {
-  const initials = useMemo(() => {
-    return fallback || getInitials(name);
-  }, [fallback, name]);
+  const initials = useMemo(
+    () => fallback || getInitials(name),
+    [fallback, name],
+  );
 
   return (
     <div className={cn("flex items-center gap-2", className)}>

@@ -12,7 +12,7 @@ import type * as AuthModule from "../../../../../packages/auth/context";
 const fake = vi.hoisted(() => ({
   rows: [] as unknown[],
   row: null as unknown,
-  selects: [] as Array<{ name: string; columns: string | undefined }>,
+  selects: [] as { name: string; columns: string | undefined }[],
 }));
 
 const tenant = "00000000-0000-4000-8000-0000000000b1";
@@ -80,7 +80,7 @@ const OLD_NAMED_SIGNALS = {
   donor_is_restricted_party: false,
 };
 
-const WITHOUT_A_NAME: Array<[string, Record<string, unknown>]> = [
+const WITHOUT_A_NAME: [string, Record<string, unknown>][] = [
   ["absent, with the old columns saying named", { ...OLD_NAMED_SIGNALS }],
   ["absent", {}],
   ["null", { donor_named_to_worker: null }],
@@ -143,7 +143,7 @@ const listRequests = async () => {
 
 const decide = async () => {
   const response = await follower.PATCH(
-    new NextRequest("https://app.test/api/follower-requests/" + requestId, {
+    new NextRequest(`https://app.test/api/follower-requests/${requestId}`, {
       method: "PATCH",
       headers: {
         authorization: "Bearer test-token",
@@ -195,7 +195,7 @@ describe("AL-2671 lane A4b: a follower request names its donor only when the rea
 
   it("GET names the donor when the flag is true", async () => {
     fake.rows = [requestRow({ donor_named_to_worker: true })];
-    expect(await listRequests()).toEqual([
+    await expect(listRequests()).resolves.toEqual([
       {
         id: requestId,
         donor_id: donorId,
@@ -214,7 +214,7 @@ describe("AL-2671 lane A4b: a follower request names its donor only when the rea
     "GET names nobody when the flag is %s",
     async (_label, naming) => {
       fake.rows = [requestRow(naming)];
-      expect(await listRequests()).toEqual([
+      await expect(listRequests()).resolves.toEqual([
         {
           id: requestId,
           donor_id: null,
@@ -242,7 +242,7 @@ describe("AL-2671 lane A4b: a follower request names its donor only when the rea
 
   it("PATCH names the donor when the flag is true", async () => {
     fake.row = requestRow({ donor_named_to_worker: true });
-    expect(await decide()).toEqual({
+    await expect(decide()).resolves.toEqual({
       id: requestId,
       donor_id: donorId,
       status: "pending",
@@ -263,7 +263,7 @@ describe("AL-2671 lane A4b: a follower request names its donor only when the rea
     "PATCH names nobody when the flag is %s",
     async (_label, naming) => {
       fake.row = requestRow(naming);
-      expect(await decide()).toEqual({
+      await expect(decide()).resolves.toEqual({
         id: requestId,
         donor_id: null,
         status: "pending",

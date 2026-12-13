@@ -3,9 +3,11 @@ import {
   postedChangesViewSchema,
   postedDecisionResult,
   postedExecutionResult,
-  type PostedChangeAction,
-  type PostedChangesView,
-  type PostedChangeView,
+} from "@asym/api/admin/contribution-operations/types";
+import type {
+  PostedChangeAction,
+  PostedChangesView,
+  PostedChangeView,
 } from "@asym/api/admin/contribution-operations/types";
 import { useDocumentScope } from "@asym/database/document-scope";
 import { ownApiFetch } from "@asym/database/own-api";
@@ -63,19 +65,23 @@ async function send(body: object, method: "POST" | "PATCH") {
 
   const data = await response.json().catch(() => null);
 
-  if (!response.ok && response.status >= 500)
+  if (!response.ok && response.status >= 500) {
     throw new IndeterminatePostedChange(
-      (typeof data?.error === "string"
-        ? data.error
-        : "Could not save the request.") +
-        " Could not confirm the result. Retry the same decision.",
+      `${
+        typeof data?.error === "string"
+          ? data.error
+          : "Could not save the request."
+      } Could not confirm the result. Retry the same decision.`,
     );
+  }
 
   if (response.status === 409) {
-    if (method === "PATCH")
+    if (method === "PATCH") {
       throw new PostedDecisionConflict(
         "The request changed. Review its current decision.",
       );
+    }
+
     throw new PostedRequestConflict(
       typeof data?.error === "string" && data.error.trim()
         ? data.error
@@ -83,22 +89,24 @@ async function send(body: object, method: "POST" | "PATCH") {
     );
   }
 
-  if (!response.ok)
+  if (!response.ok) {
     throw new Error(
       typeof data?.error === "string"
         ? data.error
         : "Could not save the request.",
     );
+  }
 
   const parsed =
     method === "PATCH"
       ? postedDecisionResult.safeParse(data)
       : postedExecutionResult.safeParse(data);
 
-  if (!parsed.success)
+  if (!parsed.success) {
     throw new IndeterminatePostedChange(
       "Could not confirm whether the request was saved. Retry this same decision.",
     );
+  }
 
   return parsed.data;
 }
@@ -136,12 +144,12 @@ function ReasonFields({
       </Field>
       <Field orientation="horizontal">
         <Checkbox
-          id={id + "-confirm"}
+          id={`${id}-confirm`}
           disabled={disabled}
           checked={confirmed}
           onCheckedChange={setConfirmed}
         />
-        <FieldLabel htmlFor={id + "-confirm"}>
+        <FieldLabel htmlFor={`${id}-confirm`}>
           {decision ? "Confirm this decision" : "Confirm this request"}
         </FieldLabel>
       </Field>
@@ -151,7 +159,7 @@ function ReasonFields({
 
 function validReason(reason: string) {
   const length = Array.from(
-    reason.replace(/^[\s\u0085]+|[\s\u0085]+$/gu, ""),
+    reason.replaceAll(/^[\s\u0085]+|[\s\u0085]+$/gu, ""),
   ).length;
 
   return length >= 3 && length <= 500;
@@ -160,22 +168,31 @@ function validReason(reason: string) {
 function proposalLabel(request: PostedChangeView, gift: PostedChangesView) {
   switch (request.action) {
     case "amount_correction":
-    case "refund":
+    case "refund": {
       return new Intl.NumberFormat(undefined, {
         style: "currency",
         currency: gift.currency,
       }).format(request.proposal.amountCents / 100);
-    case "fund_correction":
+    }
+
+    case "fund_correction": {
       return (
         gift.funds.find((f) => f.id === request.proposal.fundId)?.name ??
         "Selected fund"
       );
-    case "designation_correction":
+    }
+
+    case "designation_correction": {
       return request.proposal.designation;
-    case "anonymity_correction":
+    }
+
+    case "anonymity_correction": {
       return request.proposal.anonymous ? "Anonymous" : "Named";
-    case "imported_void":
+    }
+
+    case "imported_void": {
       return null;
+    }
   }
 }
 
@@ -197,7 +214,9 @@ function ChangeRow({
       send({ requestId: request.id, decision, reason, confirmed }, "PATCH"),
     onSuccess: onSaved,
     onError: (error) => {
-      if (error instanceof PostedDecisionConflict) onSaved();
+      if (error instanceof PostedDecisionConflict) {
+        onSaved();
+      }
     },
     onSettled: () => {
       sending.current = false;
@@ -205,7 +224,10 @@ function ChangeRow({
   });
 
   const submitDecision = (decision: "approve" | "reject") => {
-    if (sending.current) return;
+    if (sending.current) {
+      return;
+    }
+
     sending.current = true;
     decide.mutate(decision);
   };
@@ -352,17 +374,23 @@ function RequestForm({
   const confirmed =
     confirmation.checked && confirmation.revision === gift.revision;
 
-  if (confirmation.checked && !confirmed)
+  if (confirmation.checked && !confirmed) {
     setConfirmation({ checked: false, revision: undefined });
+  }
 
   const submit = () => {
-    if (sending.current || make.isPending) return;
+    if (sending.current || make.isPending) {
+      return;
+    }
+
     let body: Record<string, unknown>;
 
     if (retryBody) {
       body = retryBody;
     } else {
-      if (!valid || !confirmed || !validReason(reason)) return;
+      if (!valid || !confirmed || !validReason(reason)) {
+        return;
+      }
 
       if (key.current?.action !== action) {
         key.current = { action, value: crypto.randomUUID() };
@@ -375,9 +403,9 @@ function RequestForm({
         key: key.current.value,
         reason,
         confirmed,
-        ...(confirmation.revision !== undefined
-          ? { revision: confirmation.revision }
-          : {}),
+        ...(confirmation.revision === undefined
+          ? {}
+          : { revision: confirmation.revision }),
         ...(direct ? { execute: true } : {}),
       };
     }
@@ -385,7 +413,10 @@ function RequestForm({
     sending.current = true;
     make.mutate(body, {
       onSuccess: (_answer, submitted) => {
-        if (key.current?.value !== submitted.key) return;
+        if (key.current?.value !== submitted.key) {
+          return;
+        }
+
         key.current = null;
         setReason("");
         setValue("");
@@ -403,15 +434,19 @@ function RequestForm({
       sending.current ||
       make.isPending ||
       make.error instanceof IndeterminatePostedChange
-    )
+    ) {
       return;
+    }
+
     update();
     key.current = null;
     setConfirmation({ checked: false, revision: undefined });
     make.reset();
   };
 
-  if (choices.length === 0) return null;
+  if (choices.length === 0) {
+    return null;
+  }
 
   if (
     !retryBody &&
@@ -455,11 +490,12 @@ function RequestForm({
             value={action}
             items={Object.fromEntries(choices)}
             onValueChange={(next) => {
-              if (next)
+              if (next) {
                 edit(() => {
                   setAction(next);
                   setValue("");
                 });
+              }
             }}
           >
             <SelectTrigger id={id}>
@@ -476,7 +512,7 @@ function RequestForm({
         </Field>
         {action !== "imported_void" && (
           <Field>
-            <FieldLabel htmlFor={id + "-value"}>
+            <FieldLabel htmlFor={`${id}-value`}>
               {numeric
                 ? "Amount in cents"
                 : action === "designation_correction"
@@ -500,7 +536,7 @@ function RequestForm({
                 )}
                 onValueChange={(v) => edit(() => setValue(v ?? ""))}
               >
-                <SelectTrigger id={id + "-value"}>
+                <SelectTrigger id={`${id}-value`}>
                   <SelectValue placeholder="Choose an option" />
                 </SelectTrigger>
                 <SelectContent>
@@ -519,7 +555,7 @@ function RequestForm({
               </Select>
             ) : (
               <Input
-                id={id + "-value"}
+                id={`${id}-value`}
                 disabled={make.isPending}
                 inputMode={numeric ? "numeric" : "text"}
                 value={value}
@@ -530,13 +566,13 @@ function RequestForm({
         )}
         {lineAction && gift.lines.length > 1 && (
           <Field>
-            <FieldLabel htmlFor={id + "-line"}>Allocation</FieldLabel>
+            <FieldLabel htmlFor={`${id}-line`}>Allocation</FieldLabel>
             <Select
               disabled={make.isPending}
               value={lineId || null}
               onValueChange={(v) => edit(() => setLineId(v ?? ""))}
             >
-              <SelectTrigger id={id + "-line"}>
+              <SelectTrigger id={`${id}-line`}>
                 <SelectValue placeholder="Choose an allocation" />
               </SelectTrigger>
               <SelectContent>
@@ -555,12 +591,13 @@ function RequestForm({
           setReason={(v) => edit(() => setReason(v))}
           confirmed={confirmed}
           setConfirmed={(checked) => {
-            if (!retryBody)
+            if (!retryBody) {
               setConfirmation(
                 checked
                   ? { checked: true, revision: gift.revision }
                   : { checked: false, revision: undefined },
               );
+            }
           }}
         />
         <Button
@@ -622,13 +659,17 @@ export function PostedGiftApprovalPanel({
     retry: false,
     queryFn: async ({ signal }): Promise<PostedChangesView | null> => {
       const response = await ownApiFetch(
-        endpoint + "?donationId=" + encodeURIComponent(donationId),
+        `${endpoint}?donationId=${encodeURIComponent(donationId)}`,
         { signal },
       );
 
-      if (response.status === 403 || response.status === 404) return null;
+      if (response.status === 403 || response.status === 404) {
+        return null;
+      }
 
-      if (!response.ok) throw new Error("Could not load gift requests.");
+      if (!response.ok) {
+        throw new Error("Could not load gift requests.");
+      }
 
       return postedChangesViewSchema.parse(await response.json());
     },
@@ -636,7 +677,9 @@ export function PostedGiftApprovalPanel({
 
   const gift = query.data;
 
-  if (gift === null) return null;
+  if (gift === null) {
+    return null;
+  }
 
   return (
     <section aria-labelledby={heading} className="flex flex-col gap-3">

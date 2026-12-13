@@ -13,7 +13,7 @@ const RESTRICTED_FUND = "21000000-0000-0000-0000-000000000002";
 
 const supabase = vi.hoisted(() => ({
   session: true,
-  rpc: [] as Array<{ fn: string; args: unknown }>,
+  rpc: [] as { fn: string; args: unknown }[],
   headers: {} as Record<string, string>,
 }));
 
@@ -129,7 +129,7 @@ vi.mock("@supabase/ssr", () => ({
 }));
 
 let handler: (req: unknown) => Promise<Response>;
-let PAGE_STARTERS: Array<{ key: string; family: string }>;
+let PAGE_STARTERS: { key: string; family: string }[];
 
 beforeAll(async () => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
@@ -222,7 +222,7 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
 
     const gallery = readFileSync(
       "apps/admin/src/cms-ui/web-studio/flows/studio-templates.tsx",
-      "utf8",
+      "utf-8",
     );
 
     expect(gallery).toContain("cms/starters");
@@ -244,7 +244,7 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
       id: "00000000-0000-4000-8000-00000000c0de",
       collectionSlug: "pages",
     });
-    expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledOnce();
     expect(create.mock.calls[0]?.[0]).toMatchObject({
       collection: "pages",
       draft: true,

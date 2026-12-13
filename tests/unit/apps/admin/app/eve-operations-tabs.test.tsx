@@ -38,7 +38,7 @@ describe("Eve operations workspace tabs", () => {
       name: "Eve operations panels",
     });
 
-    expect(index.querySelectorAll("a[href^='#eve-']").length).toBe(16);
+    expect(index.querySelectorAll("a[href^='#eve-']")).toHaveLength(16);
     expect(screen.getByText("Active runs panel")).toBeTruthy();
     expect(screen.queryByText("Budgets panel")).toBeNull();
     expect(screen.queryByText("Model policy panel")).toBeNull();
@@ -107,7 +107,7 @@ describe("Eve operations workspace tabs", () => {
     vi.mocked(Element.prototype.scrollIntoView).mockClear();
     fireEvent.click(screen.getByRole("link", { name: /^Budgets/ }));
     await settleFrames();
-    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledOnce();
   });
 
   it("opens the tab named by the link a page was opened from", async () => {
@@ -154,7 +154,7 @@ describe("Eve operations workspace tabs", () => {
     render(<EveOperationsWorkspace panels={PANELS} />);
     const before = window.history.length;
     fireEvent.click(screen.getByRole("link", { name: /^Model policy/ }));
-    expect(window.history.length).toBe(before + 1);
+    expect(window.history).toHaveLength(before + 1);
     expect(window.location.search).toBe("?tab=policy");
   });
 
@@ -166,7 +166,9 @@ describe("Eve operations workspace tabs", () => {
     // What the browser does on Back: the URL changes, then popstate.
     window.history.replaceState(null, "", "/settings/eve?tab=connections");
     fireEvent.popState(window);
-    expect(await screen.findByText("Notifications panel")).toBeTruthy();
+    await expect(
+      screen.findByText("Notifications panel"),
+    ).resolves.toBeTruthy();
   });
 
   it("keeps the chosen tab in the URL and opens it from there", async () => {

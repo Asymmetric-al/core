@@ -111,7 +111,9 @@ export interface FeedComment {
  * when it belongs to the list, and leaves it otherwise.
  */
 export function placeSavedPost(list: Post[], saved: Post, belongs: boolean) {
-  if (!belongs) return list.filter((post) => post.id !== saved.id);
+  if (!belongs) {
+    return list.filter((post) => post.id !== saved.id);
+  }
 
   return list.some((post) => post.id === saved.id)
     ? list.map((post) => (post.id === saved.id ? saved : post))
@@ -230,7 +232,9 @@ export function recordDraftMove(
   move: DraftMove,
   readsUnderWay: number,
 ): DraftMove[] {
-  if (readsUnderWay <= 0) return [];
+  if (readsUnderWay <= 0) {
+    return [];
+  }
 
   return [...moves.filter((entry) => entry.postId !== move.postId), move];
 }

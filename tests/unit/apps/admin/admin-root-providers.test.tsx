@@ -16,15 +16,16 @@ describe("admin root and global recovery", () => {
     expect(html).toMatch(/<h1[^>]*>Page not found<\/h1>/);
     expect(html).toContain('href="/"');
   });
+
   it("has one root theme owner and a light-only theme color without duplicate meta", () => {
     const layout = readFileSync(
       new URL("apps/admin/app/layout.tsx", root),
-      "utf8",
+      "utf-8",
     );
 
     const shell = readFileSync(
       new URL("apps/admin/app/mc-shell.tsx", root),
-      "utf8",
+      "utf-8",
     );
 
     expect(layout).toContain('themeColor: "#ffffff"');

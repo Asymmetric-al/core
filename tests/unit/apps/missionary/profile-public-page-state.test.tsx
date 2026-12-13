@@ -77,8 +77,9 @@ it.each(["mobile", "desktop"] as const)(
 
     // …and every control outside it (the size toggle) stays usable.
     for (const button of document.querySelectorAll("button")) {
-      if (!preview?.contains(button))
+      if (!preview?.contains(button)) {
         expect(button.closest("[inert]")).toBeNull();
+      }
     }
   },
 );

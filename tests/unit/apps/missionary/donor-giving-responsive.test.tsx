@@ -74,7 +74,7 @@ beforeEach(() => {
       type: "Individual",
       status: "Active",
       // Partner money arrives from the API as integer cents.
-      total_given: 20050,
+      total_given: 20_050,
       last_gift_date: null,
       last_gift_amount: null,
       frequency: "One-time",
@@ -93,7 +93,7 @@ beforeEach(() => {
           title: "Bank gift fixture",
           date: "2026-03-11T12:00:00Z",
           gift_type: "Bank Transfer",
-          amount: 12550,
+          amount: 12_550,
           currency: "USD",
           status: "Failed",
         },
@@ -160,7 +160,7 @@ it.each([1440, 390])(
     fireEvent.click(screen.getByRole("tab", { name: "Giving" }));
 
     const giving = within(screen.getByRole("tabpanel", { name: "Giving" }));
-    expect(await giving.findByText("Bank gift fixture")).toBeTruthy();
+    await expect(giving.findByText("Bank gift fixture")).resolves.toBeTruthy();
     expect(giving.getByText("Mar 11, 2026")).toBeTruthy();
     expect(giving.getByText("Bank Transfer")).toBeTruthy();
     expect(giving.getByText("$125.50")).toBeTruthy();
@@ -192,9 +192,9 @@ it.each([1440, 390])(
         .getAttribute("href"),
     ).toBe("mailto:giving-fixture@example.test");
     fireEvent.click(screen.getByRole("button", { name: "Partner actions" }));
-    expect(
-      await screen.findByRole("menuitem", { name: "Edit partner" }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("menuitem", { name: "Edit partner" }),
+    ).resolves.toBeTruthy();
     expect(screen.queryByRole("menuitem", { name: "Manage tags" })).toBeNull();
   },
 );
@@ -276,7 +276,7 @@ it("reveals keyboard-focused detail tabs within their horizontal rail without mo
   expect(giving.getBoundingClientRect().right).toBeLessThanOrEqual(373);
   expect(rail.scrollLeft).toBeGreaterThan(0);
   const gifts = within(screen.getByRole("tabpanel", { name: "Giving" }));
-  expect(await gifts.findByText("Bank gift fixture")).toBeTruthy();
+  await expect(gifts.findByText("Bank gift fixture")).resolves.toBeTruthy();
   expect(gifts.getByText("$125.50")).toBeTruthy();
   expect(gifts.getByText("Failed")).toBeTruthy();
 

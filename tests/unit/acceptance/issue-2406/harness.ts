@@ -27,7 +27,7 @@ export const REALSTACK = `${DIR}/profiles-storage.realstack.acceptance.test.ts`;
 
 /** packages/auth/constants.ts DEMO_TENANT_ID (asserted equal in the static suite). */
 export const DEMO = "00000000-0000-0000-0000-000000000001";
-export const LIMIT = 5242880;
+export const LIMIT = 5_242_880;
 export const TYPES = ["image/gif", "image/jpeg", "image/png", "image/webp"];
 
 /** Stand-in for recorded hosted limits (criterion 10): non-NULL, unlike §1.4. */
@@ -48,11 +48,13 @@ export const OLD_POLICIES = [
 export const DELETE_POLICY = "Owner delete profiles";
 
 export const read = (p: string) =>
-  existsSync(p) ? readFileSync(p, "utf8") : "";
+  existsSync(p) ? readFileSync(p, "utf-8") : "";
 
 /** SQL text without comments, so commented-out statements never count. */
-export const code = (s: string) => s.replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ");
-export const squash = (s: string) => s.replace(/\s+/g, " ").trim();
+export const code = (s: string) =>
+  s.replaceAll(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ");
+
+export const squash = (s: string) => s.replaceAll(/\s+/g, " ").trim();
 
 export const migrated = () =>
   expect(
@@ -121,7 +123,7 @@ export class Stack {
         "-f",
         file,
       ],
-      { encoding: "utf8", env, timeout: 60_000 },
+      { encoding: "utf-8", env, timeout: 60_000 },
     );
 
     // Never echo stderr: connection failures may contain credentials.
@@ -151,14 +153,18 @@ export class Stack {
       ];
 
       for (const file of files) {
-        if (file === FORWARD) await this.beforeForward();
+        if (file === FORWARD) {
+          await this.beforeForward();
+        }
 
         // Criterion 9 compares every non-profiles policy with the pre-#2406
         // snapshot, and criterion 10 rolls back only this migration. A later
         // migration (for example #2407's document-uploads rewrite) must not
         // run inside that window.
-        if (file.startsWith(`${MIG}/`) && file.slice(MIG.length + 1) > NAME)
+        if (file.startsWith(`${MIG}/`) && file.slice(MIG.length + 1) > NAME) {
           continue;
+        }
+
         const r = this.psql(file);
         expect(
           r.status,
@@ -166,7 +172,10 @@ export class Stack {
         ).toBe(0);
       }
 
-      if (!this.connected) await this.beforeForward();
+      if (!this.connected) {
+        await this.beforeForward();
+      }
+
       await this.db.query(
         "insert into public.tenants(id,name,slug) values ('00000000-0000-0000-0000-000000000001','Fixture signup','fixture-signup') on conflict (id) do nothing",
       );
@@ -188,10 +197,11 @@ export class Stack {
       .query(`GRANT USAGE ON SCHEMA storage TO anon, authenticated, service_role;
       GRANT SELECT, INSERT, UPDATE, DELETE ON storage.objects TO anon, authenticated;`);
 
-    if (this.hosted)
+    if (this.hosted) {
       await this.db
         .query(`GRANT ALL ON storage.objects, storage.buckets TO anon, authenticated, service_role;
         ALTER DEFAULT PRIVILEGES IN SCHEMA private GRANT ALL ON TABLES TO anon, authenticated;`);
+    }
 
     const [cols] = await this.rows(
       `select count(*)::int as n from information_schema.columns where table_schema='storage'
@@ -212,15 +222,19 @@ export class Stack {
     };
   }
   async close() {
-    if (this.closed) return;
+    if (this.closed) {
+      return;
+    }
+
     this.closed = true;
     await (this.connected ? this.db.end() : Promise.resolve()).finally(
       async () => {
         try {
-          if (this.created)
+          if (this.created) {
             await this.admin.query(
               `DROP DATABASE ${this.database} WITH (FORCE)`,
             );
+          }
         } finally {
           await this.admin.end();
         }
@@ -251,7 +265,7 @@ export class Stack {
       .r as string | null;
   }
   async privileges(table: string) {
-    return this.rows(
+    return await this.rows(
       `select r as role, p as privilege from unnest(array['anon','authenticated','service_role']) r,
        unnest(array['SELECT','INSERT','UPDATE','DELETE']) p where has_table_privilege(r::name, $1::text, p)`,
       [table],
@@ -263,8 +277,8 @@ export class Stack {
   }
   /** Per-test fixture: tenants, users, profiles and seeded profiles objects. */
   async fixture() {
-    const id = this.ids,
-      p = this.profiles;
+    const id = this.ids;
+    const p = this.profiles;
 
     const users = ACTORS.filter((k) => !k.startsWith("T")).flatMap((k) => [
       id[k],
@@ -281,8 +295,9 @@ export class Stack {
       "insert into auth.users(id) select unnest($1::uuid[])",
       "delete from public.profiles where id = any($1::uuid[]) or user_id = any($1::uuid[])",
       "delete from authz.memberships where user_id = any($1::uuid[])",
-    ])
+    ]) {
       await this.db.query(sql, [users]);
+    }
 
     const roles: [string, string | null, string][] = [
       ["U", id.T!, "donor"],
@@ -293,11 +308,13 @@ export class Stack {
       ["Z", null, "donor"],
     ];
 
-    for (const [actor, tenant, role] of roles)
+    for (const [actor, tenant, role] of roles) {
       await this.db.query(
         "insert into public.profiles(id,user_id,tenant_id,role) values($1,$2,$3,$4)",
         [p[actor], id[actor], tenant, role],
       );
+    }
+
     await this.db.query(
       `insert into storage.objects(bucket_id,name,owner) values
        ('profiles',$1,$5),('profiles',$2,$5),('profiles',$3,$6),('profiles',$4,$6),('profiles','legacy/orphan.webp',null),

@@ -6,8 +6,8 @@ import {
   WEB_STUDIO_CLAIM_TENANT_HEADER,
   WEB_STUDIO_REFUSAL_MESSAGES,
   webStudioRefusalDigest,
-  type WebStudioRefusal,
 } from "./auth/web-studio-refusal";
+import type { WebStudioRefusal } from "./auth/web-studio-refusal";
 import { readWebStudioSelection } from "./web-studio-access";
 
 import type { WebStudioSelectionState } from "./web-studio-access";
@@ -61,9 +61,14 @@ export function webStudioServerFunctionRefusal(
   claims: Headers,
   selection: Exclude<WebStudioSelectionState, { kind: "unavailable" }>,
 ): WebStudioRefusal | null {
-  if (selection.kind === "signed_out") return "no_session";
+  if (selection.kind === "signed_out") {
+    return "no_session";
+  }
 
-  if (selection.kind === "none") return "no_selection";
+  if (selection.kind === "none") {
+    return "no_selection";
+  }
+
   const tenantId = claims.get(WEB_STUDIO_CLAIM_TENANT_HEADER)?.trim();
   const assignmentId = claims.get(WEB_STUDIO_CLAIM_ASSIGNMENT_HEADER)?.trim();
 
@@ -94,7 +99,9 @@ export async function runForWebStudioDocument<T>(
 
   const refusal = webStudioServerFunctionRefusal(await headers(), selection);
 
-  if (refusal) throw new WebStudioServerFunctionRefusal(refusal);
+  if (refusal) {
+    throw new WebStudioServerFunctionRefusal(refusal);
+  }
 
-  return run();
+  return await run();
 }

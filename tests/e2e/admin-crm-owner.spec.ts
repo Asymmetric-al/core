@@ -1,4 +1,5 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Locator } from "@playwright/test";
 
 import { adminBaseURL } from "./base-urls";
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
@@ -22,7 +23,7 @@ const row = {
   location: "Austin, TX",
   lifecycleStatus: "active",
   lastGiftAt: earlier,
-  lifetimeGiving: 14700,
+  lifetimeGiving: 14_700,
   fundsGivenToSummary: null,
   lastTouchAt: earlier,
   nextTaskSummary: null,
@@ -74,7 +75,7 @@ const cleared = {
       {
         missionaryId: row.ownerAssignmentId,
         missionaryName: "Gift Recipient",
-        amountCents: 14700,
+        amountCents: 14_700,
       },
     ],
   },
@@ -162,7 +163,7 @@ for (const width of [375, 1024, 1920]) {
     );
     await page.goto(crm.href, { waitUntil: "domcontentloaded" });
     const owner = page.getByTitle(unavailable, { exact: true });
-    await expect(owner).toBeVisible({ timeout: 90000 });
+    await expect(owner).toBeVisible({ timeout: 90_000 });
     const header = page.getByRole("columnheader", { name: "Owner" });
 
     if (width === 1920) {
@@ -172,7 +173,7 @@ for (const width of [375, 1024, 1920]) {
       ).toBeVisible();
     } else {
       await expect(header).toHaveCount(0);
-      await expect(owner).toHaveText("Owner: " + unavailable);
+      await expect(owner).toHaveText(`Owner: ${unavailable}`);
     }
 
     await expectLabelFits(owner);
@@ -207,13 +208,19 @@ for (const first of ["grid", "detail"]) {
       });
 
       await page.route("**/api/admin/crm/records?*", async (route) => {
-        if (first === "detail") await pending;
+        if (first === "detail") {
+          await pending;
+        }
+
         await route.fulfill({
           json: list({ ...row, assignedMissionaryName: name }),
         });
       });
       await page.route(`**/api/admin/crm/records/${row.id}`, async (route) => {
-        if (first === "grid") await pending;
+        if (first === "grid") {
+          await pending;
+        }
+
         await route.fulfill({ json: cleared });
       });
       const dialog = page.getByRole("dialog");
@@ -221,13 +228,18 @@ for (const first of ["grid", "detail"]) {
       try {
         const url = new URL(crm);
 
-        if (first === "detail") url.searchParams.set("donor", row.id);
+        if (first === "detail") {
+          url.searchParams.set("donor", row.id);
+        }
+
         await page.goto(url.href, { waitUntil: "domcontentloaded" });
 
-        if (first === "grid")
+        if (first === "grid") {
           await page
             .getByRole("button", { name: row.displayName, exact: true })
             .click();
+        }
+
         await dialog.getByRole("tab", { name: "Properties" }).click();
         await expectOwner(
           dialog,
@@ -239,7 +251,9 @@ for (const first of ["grid", "detail"]) {
             property(dialog, "Supported missionaries"),
           ).toContainText("Loading giving details");
 
-          if (!name) await expectLabelFits(property(dialog, "Owner"));
+          if (!name) {
+            await expectLabelFits(property(dialog, "Owner"));
+          }
         } else {
           await expect(dialog).toHaveAccessibleName(cleared.donor.name);
         }

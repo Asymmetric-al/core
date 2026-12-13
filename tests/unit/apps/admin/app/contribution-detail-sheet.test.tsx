@@ -26,8 +26,8 @@ import {
   flushContributionTestDomEffects,
   installContributionTestDom,
   restoreContributionTestDom,
-  type ContributionTestDom,
 } from "./contribution-test-dom";
+import type { ContributionTestDom } from "./contribution-test-dom";
 
 type ContributionDetailSheetComponent =
   typeof import("../../../../../apps/admin/app/(app)/contributions/contribution-detail-sheet").ContributionDetailSheet;
@@ -95,7 +95,7 @@ describe("ContributionDetailSheet a11y", () => {
     expect(closeButton).toBeTruthy();
 
     fireEvent.click(closeButton);
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledOnce();
   });
 });
 
@@ -164,7 +164,7 @@ describe("ContributionDetailSheet loading and error states", () => {
 
     fireEvent.click(view.getByRole("button", { name: /retry/i }));
 
-    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(onRetry).toHaveBeenCalledOnce();
   });
 });
 
@@ -187,7 +187,7 @@ describe("ContributionDetailSheet stale detail after a failed refresh", () => {
     expect(notice.textContent).toMatch(/couldn.t refresh this contribution/i);
     expect(notice.textContent).toMatch(/last loaded details/i);
     fireEvent.click(within(notice).getByRole("button", { name: /retry/i }));
-    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(onRetry).toHaveBeenCalledOnce();
   });
 
   it("shows no stale notice when the detail loaded cleanly", () => {
@@ -660,7 +660,7 @@ describe("ContributionDetailSheet pending action focus", () => {
     expect(refund).toHaveProperty("disabled", true);
     fireEvent.click(receipt);
     fireEvent.click(refund);
-    expect(onSendReceipt).toHaveBeenCalledTimes(1);
+    expect(onSendReceipt).toHaveBeenCalledOnce();
     expect(onRefund).not.toHaveBeenCalled();
 
     view.rerender(<ContributionDetailSheet {...props} />);
@@ -807,6 +807,7 @@ describe("ContributionDetailSheet pending action focus", () => {
       "sent-1",
     );
   });
+
   it("shows why a re-completed gift with an outstanding corrected receipt is waiting for its current file", () => {
     const contribution = {
       ...boneyardContributionsFixture[0]!,
@@ -889,7 +890,7 @@ describe("ContributionDetailSheet pending action focus", () => {
         />,
       );
 
-      expect(await view.findByText("Being reissued")).toBeTruthy();
+      await expect(view.findByText("Being reissued")).resolves.toBeTruthy();
       expect(view.queryByRole("button", { name: "Download PDF" })).toBeNull();
     } finally {
       globalThis.fetch = prior;
@@ -907,10 +908,15 @@ describe("ContributionDetailSheet pending action focus", () => {
     const prior = globalThis.fetch;
 
     const request = vi.fn(async (_url: unknown, init?: RequestInit) => {
-      if (!init?.body) return Response.json({});
+      if (!init?.body) {
+        return Response.json({});
+      }
+
       calls.push(JSON.parse(String(init.body)));
 
-      if (calls.length === 1) throw new Error("network unavailable");
+      if (calls.length === 1) {
+        throw new Error("network unavailable");
+      }
 
       return Response.json(
         {
@@ -990,6 +996,7 @@ describe("ContributionDetailSheet pending action focus", () => {
       globalThis.fetch = prior;
     }
   });
+
   it("shows a posted corrected delivery's hold without the evidence action", () => {
     const view = render(
       <ContributionDetailSheet
@@ -1119,6 +1126,7 @@ describe("ContributionDetailSheet pending action focus", () => {
       true,
     );
   });
+
   it("does not retain a stale staged-gift action on the current contribution", () => {
     const contribution = {
       ...boneyardContributionsFixture[0]!,
@@ -1209,7 +1217,7 @@ describe("ContributionDetailSheet recurring agreement context", () => {
     id: "pledge-1",
     status: "active",
     frequency: "monthly",
-    amountCents: 5_000,
+    amountCents: 5000,
     currencyCode: "USD",
     fundName: "Monthly Support",
     missionaryName: "John Martinez",
@@ -1624,7 +1632,7 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
 
     const rows = crmSection.getAllByRole("listitem");
     expect(rows[0]?.textContent).toMatch(/Parent gift record/);
-    expect(crmSection.getAllByText("Posted").length).toBe(2);
+    expect(crmSection.getAllByText("Posted")).toHaveLength(2);
     expect(crmSection.getByText("Failed")).toBeTruthy();
     expect(view.getByText("Designation alloc-2")).toBeTruthy();
     expect(view.getByText(/rejected the designation record/i)).toBeTruthy();
@@ -1643,11 +1651,11 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
     expect(crmSection.getByText("twenty-parent-1")).toBeTruthy();
     expect(crmSection.getByText("twenty-child-1")).toBeTruthy();
-    expect(
-      await crmSection.findByRole("button", {
+    await expect(
+      crmSection.findByRole("button", {
         name: "Copy parent gift record ID",
       }),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(
       crmSection.getByRole("button", {
         name: "Copy Designation alloc-1 record ID",
@@ -1657,8 +1665,8 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
 
   it("copies a historical record ID and says when the copy fails", async () => {
     const { toast } = await import("sonner");
-    const success = vi.spyOn(toast, "success").mockImplementation(() => "");
-    const failure = vi.spyOn(toast, "error").mockImplementation(() => "");
+    const success = vi.spyOn(toast, "success").mockReturnValue("");
+    const failure = vi.spyOn(toast, "error").mockReturnValue("");
     const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
 
     const writeText = vi
@@ -1710,8 +1718,11 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
       success.mockRestore();
       failure.mockRestore();
 
-      if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
-      else Reflect.deleteProperty(navigator, "clipboard");
+      if (clipboard) {
+        Object.defineProperty(navigator, "clipboard", clipboard);
+      } else {
+        Reflect.deleteProperty(navigator, "clipboard");
+      }
     }
   });
 
@@ -1788,7 +1799,7 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
       />,
     );
 
-    expect(view.getAllByText("Martinez Family Support").length).toBe(2);
+    expect(view.getAllByText("Martinez Family Support")).toHaveLength(2);
     expect(view.queryByText("Designation alloc-2")).toBeNull();
   });
 
@@ -1959,9 +1970,9 @@ describe("ContributionDetailSheet receipt file field (note 9)", () => {
 
       const [term] = receiptFileTerms(shown);
       const field = term!.nextElementSibling as HTMLElement;
-      expect(
-        await within(field).findByRole("button", { name: "Download PDF" }),
-      ).toBeTruthy();
+      await expect(
+        within(field).findByRole("button", { name: "Download PDF" }),
+      ).resolves.toBeTruthy();
       expect(fetchMock).toHaveBeenCalledWith(
         `/api/admin/contributions/${encodeURIComponent(contribution.id)}/receipt-file`,
         expect.anything(),

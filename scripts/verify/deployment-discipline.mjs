@@ -23,7 +23,7 @@ export const EXPECTED_IGNORE_COMMANDS = Object.freeze({
 
 function run(command, args, options = {}) {
   return execFileSync(command, args, {
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: ["ignore", "pipe", "pipe"],
     ...options,
   });
@@ -46,13 +46,15 @@ function requireCheck(checks, ok, label, detail) {
 }
 
 function readLocalVercelConfig(project) {
-  return parseJson(readFileSync(project.vercelConfigPath, "utf8"));
+  return parseJson(readFileSync(project.vercelConfigPath, "utf-8"));
 }
 
 function listEnabledBranches(config) {
   const setting = config?.git?.deploymentEnabled;
 
-  if (!setting || typeof setting !== "object") return [];
+  if (!setting || typeof setting !== "object") {
+    return [];
+  }
 
   return Object.entries(setting)
     .filter(([, enabled]) => enabled === true)
@@ -266,13 +268,13 @@ export function formatDeploymentDisciplineReport(checks) {
   }
 
   const failed = checks.filter((item) => !item.ok);
-  lines.push("");
   lines.push(
+    "",
     failed.length === 0
       ? "Overall: READY"
       : `Overall: BLOCKED (${failed.length} failed checks)`,
+    "",
   );
-  lines.push("");
 
   return lines.join("\n");
 }
@@ -419,8 +421,6 @@ async function main() {
           "smoke",
         ],
       }),
-    );
-    checks.push(
       ...validateGitHubBranchProtection({
         branch: DEVELOPMENT_BRANCH,
         protection: readGitHubProtection(args.repo, DEVELOPMENT_BRANCH),
@@ -457,8 +457,7 @@ async function main() {
   }
 }
 
-const isDirectRun =
-  process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+const isDirectRun = process.argv[1] && import.meta.filename === process.argv[1];
 
 if (isDirectRun) {
   await main();

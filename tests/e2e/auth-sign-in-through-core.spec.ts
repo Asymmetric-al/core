@@ -1,4 +1,5 @@
-import { expect, test, type Page, type Request } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page, Request } from "@playwright/test";
 
 import {
   AUTH_MAIL_TENANT_ID,
@@ -9,8 +10,8 @@ import {
   uniqueTestEmail,
   waitForHydratedForm,
   warmUpRoutes,
-  type AuthMailMembership,
 } from "./helpers/auth-mail";
+import type { AuthMailMembership } from "./helpers/auth-mail";
 import { buildTenantPrefix } from "../../packages/auth/tenant-address";
 
 const TENANT_HOME = buildTenantPrefix(AUTH_MAIL_TENANT_ID, null);
@@ -85,7 +86,9 @@ test("the sign-in form sends the password to Core's route alone, and no provider
   test.skip(!surface, "Runs only under playwright.auth-mail.config.ts.");
   test.skip(!env, "Needs a local Supabase stack.");
 
-  if (!surface || !env || !baseURL) return;
+  if (!surface || !env || !baseURL) {
+    return;
+  }
 
   const email = uniqueTestEmail(`n4-sign-in-${surface.membership.role}`);
 
@@ -143,7 +146,9 @@ test("each surface changes the password only by the current one (AL-2671 N4)", a
   test.skip(!surface, "Runs only under playwright.auth-mail.config.ts.");
   test.skip(!env, "Needs a local Supabase stack.");
 
-  if (!surface || !env || !baseURL) return;
+  if (!surface || !env || !baseURL) {
+    return;
+  }
 
   const email = uniqueTestEmail(`n4-change-${surface.membership.role}`);
 

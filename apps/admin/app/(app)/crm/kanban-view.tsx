@@ -60,7 +60,9 @@ function statusLabel(status: string) {
 
 /** "Prospect", "Prospect and Inactive", "Prospect, Inactive and No status". */
 function joinLabels(labels: string[]) {
-  if (labels.length <= 1) return labels.join("");
+  if (labels.length <= 1) {
+    return labels.join("");
+  }
 
   return `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
 }
@@ -134,7 +136,10 @@ function KanbanLanes({
   useLayoutEffect(() => {
     const scroller = scrollerRef.current;
 
-    if (!scroller) return;
+    if (!scroller) {
+      return;
+    }
+
     const laneLabels = labelsKey.split("\n");
 
     const measure = () => {

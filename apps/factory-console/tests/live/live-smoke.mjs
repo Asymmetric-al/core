@@ -13,10 +13,11 @@ const origin = process.env.CONSOLE_LIVE_ORIGIN ?? "http://127.0.0.1:39342";
 const out = process.env.CONSOLE_LIVE_OUT;
 const credentialsFile = process.env.CONSOLE_CREDENTIALS_FILE;
 
-if (!out || !credentialsFile)
+if (!out || !credentialsFile) {
   throw new Error("CONSOLE_LIVE_OUT and CONSOLE_CREDENTIALS_FILE are required");
+}
 
-const [username, password] = readFileSync(credentialsFile, "utf8").split(
+const [username, password] = readFileSync(credentialsFile, "utf-8").split(
   /\r?\n/,
 );
 
@@ -39,25 +40,27 @@ for (const viewport of [
   const page = await context.newPage();
   const problems = [];
   page.on("console", (message) => {
-    if (["error", "warning"].includes(message.type()))
+    if (["error", "warning"].includes(message.type())) {
       problems.push({
         kind: `console.${message.type()}`,
         text: message.text().slice(0, 300),
       });
+    }
   });
   page.on("pageerror", (error) =>
     problems.push({ kind: "pageerror", text: String(error).slice(0, 300) }),
   );
   page.on("response", (response) => {
-    if (response.status() >= 400)
+    if (response.status() >= 400) {
       problems.push({
         kind: "http",
         text: `${response.status()} ${new URL(response.url()).pathname}`,
       });
+    }
   });
   const started = Date.now();
   // The Console keeps a live poll open, so "networkidle" is not a stable signal.
-  await page.goto(origin + "/", { waitUntil: "load", timeout: 180_000 });
+  await page.goto(`${origin}/`, { waitUntil: "load", timeout: 180_000 });
   await page
     .getByRole("tab")
     .first()
@@ -73,7 +76,7 @@ for (const viewport of [
     const file = `${viewport.name}-${String(index).padStart(2, "0")}-${label
       .trim()
       .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")}.png`;
+      .replaceAll(/[^a-z0-9]+/g, "-")}.png`;
 
     await page.screenshot({ path: path.join(out, file), fullPage: true });
 
@@ -92,7 +95,7 @@ for (const viewport of [
         .innerText()
         .catch(() => "")
     )
-      .replace(/\s+/g, " ")
+      .replaceAll(/\s+/g, " ")
       .slice(0, 400);
 
     sections.push({
@@ -122,7 +125,7 @@ const bounded = (promise, ms) =>
 
 const anonymous = await browser.newContext();
 
-const denied = await anonymous.request.get(origin + "/api/console/snapshot", {
+const denied = await anonymous.request.get(`${origin}/api/console/snapshot`, {
   timeout: 10_000,
   failOnStatusCode: false,
 });
@@ -142,13 +145,15 @@ for (const viewport of report.viewports) {
     `${viewport.name}: load ${viewport.loadMs} ms, tabs ${viewport.tabs.join(" | ")}, problems ${viewport.problems.length}`,
   );
 
-  for (const section of viewport.sections)
+  for (const section of viewport.sections) {
     console.log(
       `  ${section.label}: axe serious ${section.axeSerious.length}; ${section.panelText.slice(0, 160)}`,
     );
+  }
 
-  for (const problem of viewport.problems.slice(0, 8))
+  for (const problem of viewport.problems.slice(0, 8)) {
     console.log(`  ! ${problem.kind}: ${problem.text}`);
+  }
 }
 
 console.log(`anonymous snapshot: ${report.anonymousSnapshotStatus}`);

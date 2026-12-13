@@ -21,7 +21,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 );
 
 const token = () => randomBytes(32).toString("base64url");
-const digest = (t: string) => createHash("sha256").update(t, "utf8").digest();
+const digest = (t: string) => createHash("sha256").update(t, "utf-8").digest();
 
 const LANE =
   "tenant_guard: request tenant scope is required and must match command tenant";
@@ -165,9 +165,11 @@ describe.skipIf(!ADMIN_URL)(
         email("dA"),
       ]);
 
-      for (const donor of ["dCL", "dUN", "dA"] as const)
+      for (const donor of ["dCL", "dUN", "dA"] as const) {
         await proveAddress(donor);
+      }
     });
+
     afterAll(async () => {
       await db.query("rollback");
       await db.end();
@@ -277,19 +279,19 @@ describe.skipIf(!ADMIN_URL)(
           return answer.rows;
         };
 
-        expect(await history("UCL")).toEqual([{ seen: false }]);
+        await expect(history("UCL")).resolves.toEqual([{ seen: false }]);
         await db.query(
           "insert into authz.memberships (user_id,tenant_id,role,is_active,revoked_at) values ($1,$2,'donor',false,now())",
           [id.UOT, id.TB],
         );
-        expect(await history("UOT")).toEqual([{ seen: true }]);
-        expect(await history("UCL")).toEqual([{ seen: false }]);
+        await expect(history("UOT")).resolves.toEqual([{ seen: true }]);
+        await expect(history("UCL")).resolves.toEqual([{ seen: false }]);
         await db.query(
           "insert into public.account_links (tenant_id,user_id,party_id,linked_via) select tenant_id,$2,party_id,'account_claim' from public.donors where id=$1",
           [id.dCL, id.UCL],
         );
-        expect(await history("UCL")).toEqual([{ seen: true }]);
-        expect(await history("UUN")).toEqual([{ seen: false }]);
+        await expect(history("UCL")).resolves.toEqual([{ seen: true }]);
+        await expect(history("UUN")).resolves.toEqual([{ seen: false }]);
       }));
 
     it("starting a claim answers the same for a match, no match, an unconfirmed email and an already linked donor; only the match opens a claim, and none links or grants anything", async () => {
@@ -301,18 +303,20 @@ describe.skipIf(!ADMIN_URL)(
         answers.push(result.rows);
       }
 
-      for (const answer of answers)
+      for (const answer of answers) {
         expect(answer).toEqual([{ r: { status: "received" } }]);
-      expect(await audit("account_claim_started", id.UCL)).toEqual([
+      }
+
+      await expect(audit("account_claim_started", id.UCL)).resolves.toEqual([
         "claim_opened",
       ]);
-      expect(await audit("account_claim_started", id.UOT)).toEqual([
+      await expect(audit("account_claim_started", id.UOT)).resolves.toEqual([
         "no_matching_donor",
       ]);
-      expect(await audit("account_claim_started", id.UUN)).toEqual([
+      await expect(audit("account_claim_started", id.UUN)).resolves.toEqual([
         "email_not_confirmed",
       ]);
-      expect(await audit("account_claim_started", id.ULK)).toEqual([
+      await expect(audit("account_claim_started", id.ULK)).resolves.toEqual([
         "donor_already_linked",
       ]);
       const claims = await claimOf(id.UCL);
@@ -323,11 +327,17 @@ describe.skipIf(!ADMIN_URL)(
         token_sha256: null,
       });
 
-      for (const user of [id.UOT, id.UUN, id.ULK])
-        expect(await claimOf(user)).toEqual([]);
+      for (const user of [id.UOT, id.UUN, id.ULK]) {
+        await expect(claimOf(user)).resolves.toEqual([]);
+      }
 
-      for (const user of [id.UCL, id.UOT, id.UUN, id.ULK])
-        expect(await linked(user)).toEqual({ links: "0", memberships: "0" });
+      for (const user of [id.UCL, id.UOT, id.UUN, id.ULK]) {
+        await expect(linked(user)).resolves.toEqual({
+          links: "0",
+          memberships: "0",
+        });
+      }
+
       await inSavepoint(async () => {
         expect((await start(claimant)).rows).toEqual([
           { r: { status: "received" } },
@@ -340,15 +350,20 @@ describe.skipIf(!ADMIN_URL)(
             .sort(),
         ).toEqual(["first expired", "new pending"]);
       });
-      expect(await claimOf(id.UCL)).toHaveLength(1);
+      await expect(claimOf(id.UCL)).resolves.toHaveLength(1);
     });
 
     it("a matching email with no proof is refused: no token, a guessed token or another claim's token links nothing", async () => {
-      for (const t of [token(), "", "x"])
+      for (const t of [token(), "", "x"]) {
         expect((await redeem(claimant, t)).rows).toEqual([
           { r: { status: "refused" } },
         ]);
-      expect(await linked(id.UCL)).toEqual({ links: "0", memberships: "0" });
+      }
+
+      await expect(linked(id.UCL)).resolves.toEqual({
+        links: "0",
+        memberships: "0",
+      });
     });
 
     it("the issued token is stored as its 32-byte SHA-256 only and lives one hour, the longest a claim's link may live (24 hours before WP5 claim B)", async () => {
@@ -383,10 +398,9 @@ describe.skipIf(!ADMIN_URL)(
           (await db.query("select private.account_claim_token_lifetime() l"))
             .rows,
         ).toEqual([{ l: { hours: 1 } }]);
-        expect(
-          await issue(claim.id, token()),
-          "one token per claim",
-        ).toMatchObject({ issued: false });
+        await expect(issue(claim.id, token())).resolves.toMatchObject({
+          issued: false,
+        });
       } finally {
         await db.query("rollback to savepoint s");
       }
@@ -404,7 +418,9 @@ describe.skipIf(!ADMIN_URL)(
         [claim.id],
       );
       expect((await redeem(claimant, t)).rows).toEqual(refused);
-      expect(await audit("account_claim_refused", id.UCL)).toContain("expired");
+      await expect(audit("account_claim_refused", id.UCL)).resolves.toContain(
+        "expired",
+      );
       await db.query("rollback to savepoint s");
       await db.query("savepoint s");
       await db.query(
@@ -412,7 +428,7 @@ describe.skipIf(!ADMIN_URL)(
         [id.dCL],
       );
       expect((await redeem(claimant, t)).rows).toEqual(refused);
-      expect(await audit("account_claim_refused", id.UCL)).toContain(
+      await expect(audit("account_claim_refused", id.UCL)).resolves.toContain(
         "contact_changed",
       );
       await db.query("rollback to savepoint s");
@@ -420,10 +436,10 @@ describe.skipIf(!ADMIN_URL)(
         { r: { status: "linked" } },
       ]);
       expect((await redeem(claimant, t)).rows).toEqual(refused);
-      expect(await audit("account_claim_refused", id.UOT)).toEqual([
+      await expect(audit("account_claim_refused", id.UOT)).resolves.toEqual([
         "wrong_user",
       ]);
-      expect(await audit("account_claim_refused", id.UCL)).toEqual(
+      await expect(audit("account_claim_refused", id.UCL)).resolves.toEqual(
         expect.arrayContaining(["unknown_token", "already_redeemed"]),
       );
 
@@ -435,7 +451,10 @@ describe.skipIf(!ADMIN_URL)(
       expect(link.rows).toEqual([
         { linked_via: "account_claim", same_party: true, profile_id: null },
       ]);
-      expect(await linked(id.UCL)).toEqual({ links: "1", memberships: "1" });
+      await expect(linked(id.UCL)).resolves.toEqual({
+        links: "1",
+        memberships: "1",
+      });
       const after = (await claimOf(id.UCL))[0];
       expect(after.status).toBe("verified");
       expect(after.token_redeemed_at).not.toBeNull();
@@ -456,7 +475,7 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows,
       ).toEqual([{ s: true }]);
-      expect(await directRead(claimant)).toEqual([]);
+      await expect(directRead(claimant)).resolves.toEqual([]);
       const own = await status(claimant);
       expect(own.code, own.message).toBeNull();
       expect(own.rows).toHaveLength(1);
@@ -556,16 +575,18 @@ describe.skipIf(!ADMIN_URL)(
           [id.UGO],
         );
 
-        for (const user of ["UOP", "UGO"] as const)
+        for (const user of ["UOP", "UGO"] as const) {
           expect((await start(inTenant(user))).rows).toEqual([
             { r: { status: "received" } },
           ]);
-        expect(await claimOf(id.UOP)).toEqual([]);
-        expect(await claimOf(id.UGO)).toEqual([]);
-        expect(await audit("account_claim_started", id.UOP)).toEqual([
+        }
+
+        await expect(claimOf(id.UOP)).resolves.toEqual([]);
+        await expect(claimOf(id.UGO)).resolves.toEqual([]);
+        await expect(audit("account_claim_started", id.UOP)).resolves.toEqual([
           "platform_operator",
         ]);
-        expect(await audit("account_claim_started", id.UGO)).toEqual([
+        await expect(audit("account_claim_started", id.UGO)).resolves.toEqual([
           "email_not_confirmed",
         ]);
         const operatorClaim = await plantedClaim("UOP", "dOP");
@@ -576,15 +597,19 @@ describe.skipIf(!ADMIN_URL)(
         expect((await redeem(inTenant("UGO"), goneClaim.t)).rows).toEqual([
           { r: { status: "refused" } },
         ]);
-        expect(await audit("account_claim_refused", id.UOP)).toEqual([
+        await expect(audit("account_claim_refused", id.UOP)).resolves.toEqual([
           "platform_operator",
         ]);
-        expect(await audit("account_claim_refused", id.UGO)).toEqual([
+        await expect(audit("account_claim_refused", id.UGO)).resolves.toEqual([
           "login_not_confirmed",
         ]);
 
-        for (const user of [id.UOP, id.UGO])
-          expect(await linked(user)).toEqual({ links: "0", memberships: "0" });
+        for (const user of [id.UOP, id.UGO]) {
+          await expect(linked(user)).resolves.toEqual({
+            links: "0",
+            memberships: "0",
+          });
+        }
       }));
 
     it("a start, a token step, a redemption and a status read that name organization B for a claim of A change nothing in either; the claim then redeems in A (finding B6)", () =>
@@ -600,8 +625,8 @@ describe.skipIf(!ADMIN_URL)(
         expect((await start(inB, "TB")).rows).toEqual([
           { r: { status: "received" } },
         ]);
-        expect(await claimOf(id.UX, id.TB)).toEqual([]);
-        expect(await claimOf(id.UX)).toHaveLength(1);
+        await expect(claimOf(id.UX, id.TB)).resolves.toEqual([]);
+        await expect(claimOf(id.UX)).resolves.toHaveLength(1);
         const t = token();
 
         const crossIssue = await db.query(
@@ -612,15 +637,20 @@ describe.skipIf(!ADMIN_URL)(
         expect(crossIssue.rows[0].r).toMatchObject({ issued: false });
         await db.query("select set_config('app.current_tenant_id', '', true)");
         expect((await claimOf(id.UX))[0].token_sha256).toBeNull();
-        expect(await issue(claim.id, t)).toMatchObject({ issued: true });
+        await expect(issue(claim.id, t)).resolves.toMatchObject({
+          issued: true,
+        });
         expect((await redeem(inB, t, "TB")).rows).toEqual([
           { r: { status: "refused" } },
         ]);
-        expect(await linked(id.UX, id.TB)).toEqual({
+        await expect(linked(id.UX, id.TB)).resolves.toEqual({
           links: "0",
           memberships: "0",
         });
-        expect(await linked(id.UX)).toEqual({ links: "0", memberships: "0" });
+        await expect(linked(id.UX)).resolves.toEqual({
+          links: "0",
+          memberships: "0",
+        });
         expect((await claimOf(id.UX))[0]).toMatchObject({
           status: "pending",
           token_redeemed_at: null,
@@ -645,7 +675,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await start(inTenant("USU"))).rows).toEqual([
           { r: { status: "received" } },
         ]);
-        expect(await claimOf(id.USU)).toEqual([]);
+        await expect(claimOf(id.USU)).resolves.toEqual([]);
         await db.query("savepoint active_again");
         await db.query(
           "update public.tenants set status = 'active' where id = $1",
@@ -654,14 +684,17 @@ describe.skipIf(!ADMIN_URL)(
         expect((await start(inTenant("USU"))).rows).toEqual([
           { r: { status: "received" } },
         ]);
-        expect(await claimOf(id.USU), "the same start, active").toHaveLength(1);
+        await expect(claimOf(id.USU)).resolves.toHaveLength(1);
         await db.query("rollback to savepoint active_again");
-        expect(await claimOf(id.USU)).toEqual([]);
+        await expect(claimOf(id.USU)).resolves.toEqual([]);
         const planted = await plantedClaim("USU", "dSU");
         expect((await redeem(inTenant("USU"), planted.t)).rows).toEqual([
           { r: { status: "refused" } },
         ]);
-        expect(await linked(id.USU)).toEqual({ links: "0", memberships: "0" });
+        await expect(linked(id.USU)).resolves.toEqual({
+          links: "0",
+          memberships: "0",
+        });
         expect((await claimOf(id.USU))[0].token_redeemed_at).toBeNull();
       }));
 
@@ -701,8 +734,8 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             () => null,
-            (e: { code?: string; message?: string }) =>
-              `${e.code} ${e.message}`,
+            (error: { code?: string; message?: string }) =>
+              `${error.code} ${error.message}`,
           );
 
         await db.query("rollback to savepoint no_address");
@@ -715,7 +748,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, id.dY, email("UY")],
         );
 
-        expect(await issue(gone.rows[0].id, token())).toMatchObject({
+        await expect(issue(gone.rows[0].id, token())).resolves.toMatchObject({
           issued: false,
         });
 
@@ -724,7 +757,9 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, id.dY, email("UY"), id.UDA],
         );
 
-        expect(await issue(linkedRequester.rows[0].id, token())).toMatchObject({
+        await expect(
+          issue(linkedRequester.rows[0].id, token()),
+        ).resolves.toMatchObject({
           issued: false,
         });
 
@@ -796,17 +831,20 @@ describe.skipIf(!ADMIN_URL)(
           expect(started.rows, label).toEqual([{ r: { status: "received" } }]);
           expect((await status(who, tenant)).rows, label).toEqual([]);
 
-          for (const claim of await claimOf(id[user], id[tenant]))
-            if (claim.token_sha256 === null)
+          for (const claim of await claimOf(id[user], id[tenant])) {
+            if (claim.token_sha256 === null) {
               await issue(claim.id as string, token());
+            }
+          }
+
           expect((await status(who, tenant)).rows, label).toEqual([]);
-          expect(await directRead(who), label).toEqual([]);
+          await expect(directRead(who)).resolves.toEqual([]);
           expect((await redeem(who, token(), tenant)).rows, label).toEqual([
             { r: { status: "refused" } },
           ]);
         }
 
-        expect(await audit("account_claim_started", id.UQ6)).toEqual([
+        await expect(audit("account_claim_started", id.UQ6)).resolves.toEqual([
           "claim_opened",
           "claim_opened",
         ]);
@@ -814,14 +852,13 @@ describe.skipIf(!ADMIN_URL)(
           (await claimOf(id.UQ6)).map((c) => c.status).sort(),
           "claim already open: the older claim is closed, the newer one open",
         ).toEqual(["expired", "pending"]);
-        expect(
-          await claimOf(id.UQ5, id.TS),
-          "inactive organization: no claim",
-        ).toEqual([]);
-        expect(await claimOf(id.UQ1), "matched: one claim").toHaveLength(1);
+        await expect(claimOf(id.UQ5, id.TS)).resolves.toEqual([]);
+        await expect(claimOf(id.UQ1)).resolves.toHaveLength(1);
 
-        for (const user of ["UQ2", "ULK", "UQ4", "UUN"] as const)
-          expect(await claimOf(id[user]), `${user}: no claim`).toEqual([]);
+        for (const user of ["UQ2", "ULK", "UQ4", "UUN"] as const) {
+          await expect(claimOf(id[user])).resolves.toEqual([]);
+        }
+
         const [matched] = await claimOf(id.UQ1);
 
         for (const hidden of ["expired", "denied", "approved"]) {
@@ -873,7 +910,12 @@ describe.skipIf(!ADMIN_URL)(
         );
         const { calls, check } = await plant(admin, tenant);
 
-        for (const [user] of calls) if (!users.includes(user)) users.push(user);
+        for (const [user] of calls) {
+          if (!users.includes(user)) {
+            users.push(user);
+          }
+        }
+
         await first.connect();
         await second.connect();
 
@@ -893,7 +935,7 @@ describe.skipIf(!ADMIN_URL)(
             ])
             .then(
               (r) => r.rows[0].r,
-              (e) => ({ error: (e as { code?: string }).code }),
+              (error) => ({ error: (error as { code?: string }).code }),
             );
 
         const firstPid = await backendPid(first);
@@ -1037,8 +1079,10 @@ describe.skipIf(!ADMIN_URL)(
         const mails = [own, `acc2678-race-left-${randomUUID()}@example.test`];
         const donors = [randomUUID(), randomUUID()];
 
-        for (const i of [0, 1])
+        for (const i of [0, 1]) {
           await insertProvenDonor(admin, donors[i]!, tenant, "Race", mails[i]!);
+        }
+
         const t1 = await claimFor(admin, tenant, user, donors[0]!, mails[0]!);
         const t2 = await claimFor(admin, tenant, user, donors[1]!, mails[1]!);
 
@@ -1173,10 +1217,10 @@ describe.skipIf(!ADMIN_URL)(
         await c.query("commit");
 
         return r.rows[0].r as Record<string, unknown>;
-      } catch (e) {
+      } catch (error) {
         await c.query("rollback").catch(() => undefined);
 
-        return { error: (e as { code?: string }).code ?? "?" };
+        return { error: (error as { code?: string }).code ?? "?" };
       } finally {
         await c.end().catch(() => undefined);
       }
@@ -1202,11 +1246,13 @@ describe.skipIf(!ADMIN_URL)(
       "while another transaction holds the %s row, a matched start answers received at once, opens no claim and records claim_already_open",
       (lock) =>
         withMatchedDonor(async ({ admin, tenant, user, party }) => {
-          if (lock === "membership")
+          if (lock === "membership") {
             await admin.query(
               "insert into authz.memberships (tenant_id,user_id,role) values ($1,$2,'donor')",
               [tenant, user],
             );
+          }
+
           const holder = new pg.Client({ connectionString: ADMIN_URL });
           await holder.connect();
           let pending: Promise<unknown> | undefined;
@@ -1244,8 +1290,8 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           expect(answer).toEqual({ status: "received" });
-          expect(await openClaims(admin, tenant)).toBe(0);
-          expect(await outcomes(admin, tenant, user)).toEqual([
+          await expect(openClaims(admin, tenant)).resolves.toBe(0);
+          await expect(outcomes(admin, tenant, user)).resolves.toEqual([
             "claim_already_open",
           ]);
         }),
@@ -1265,16 +1311,16 @@ describe.skipIf(!ADMIN_URL)(
           );
           const starter = await startCaller(user, tenant);
           pending = starter.call();
-          expect(
-            await settlesWithoutWaiting(
+          await expect(
+            settlesWithoutWaiting(
               admin,
               pending,
               starter.pid,
               await backendPid(holder),
             ),
-          ).toEqual({ status: "received" });
-          expect(await openClaims(admin, tenant)).toBe(0);
-          expect(await outcomes(admin, tenant, user)).toEqual([
+          ).resolves.toEqual({ status: "received" });
+          await expect(openClaims(admin, tenant)).resolves.toBe(0);
+          await expect(outcomes(admin, tenant, user)).resolves.toEqual([
             "claim_already_open",
           ]);
         } finally {
@@ -1286,9 +1332,11 @@ describe.skipIf(!ADMIN_URL)(
 
     it("(Note 4) while the token step holds the login's open claim, a new start answers received at once, records claim_already_open and leaves that claim open (at the base the start waited on the claim's row)", () =>
       withMatchedDonor(async ({ admin, tenant, user }) => {
-        expect(await (await startCaller(user, tenant)).call()).toEqual({
-          status: "received",
-        });
+        await expect((await startCaller(user, tenant)).call()).resolves.toEqual(
+          {
+            status: "received",
+          },
+        );
 
         const [open] = (
           await admin.query(
@@ -1334,7 +1382,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ id: open!.id, status: "pending" }]);
-        expect(await outcomes(admin, tenant, user)).toEqual([
+        await expect(outcomes(admin, tenant, user)).resolves.toEqual([
           "claim_already_open",
           "claim_opened",
         ]);
@@ -1372,7 +1420,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(answers).toEqual(
           Array.from({ length: 6 }, () => ({ status: "received" })),
         );
-        expect(await openClaims(admin, tenant)).toBe(1);
+        await expect(openClaims(admin, tenant)).resolves.toBe(1);
         const seen = await outcomes(admin, tenant, user);
         const opened = seen.filter((o) => o === "claim_opened").length;
         expect(opened).toBeGreaterThanOrEqual(1);

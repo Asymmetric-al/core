@@ -1,9 +1,5 @@
-import {
-  expect,
-  type Locator,
-  type Page,
-  type TestInfo,
-} from "@playwright/test";
+import { expect } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
 
 /**
  * A positive authenticated-state marker. Each surface passes one of these in
@@ -20,13 +16,18 @@ const authResponses = new WeakMap<Page, AuthResponse[]>();
 
 /** Observe only bounded request metadata, never headers, cookies or bodies. */
 export function observeAuthenticationRequests(page: Page): void {
-  if (authResponses.has(page)) return;
+  if (authResponses.has(page)) {
+    return;
+  }
+
   const responses: AuthResponse[] = [];
   authResponses.set(page, responses);
   page.on("response", (response) => {
     const request = response.request();
 
-    if (!["document", "fetch", "xhr"].includes(request.resourceType())) return;
+    if (!["document", "fetch", "xhr"].includes(request.resourceType())) {
+      return;
+    }
 
     try {
       const url = new URL(response.url());
@@ -36,7 +37,9 @@ export function observeAuthenticationRequests(page: Page): void {
         url: `${url.origin}${url.pathname}`,
       });
 
-      if (responses.length > 50) responses.shift();
+      if (responses.length > 50) {
+        responses.shift();
+      }
     } catch {
       // Non-URL responses cannot contribute safe navigation evidence.
     }
@@ -136,7 +139,7 @@ async function rejectionVisible(page: Page): Promise<boolean> {
     return await page
       .getByText(/invalid login credentials/i)
       .first()
-      .isVisible({ timeout: 3_000 });
+      .isVisible({ timeout: 3000 });
   } catch {
     return false;
   }
@@ -166,14 +169,14 @@ async function waitForAuthenticatedState(
     // Wait for URL to leave /login first (fast signal that the submit
     // request resolved), then wait for the positive authenticated marker.
     await page.waitForURL((url) => !url.pathname.startsWith("/login"), {
-      timeout: Math.max(1_000, deadline - Date.now()),
+      timeout: Math.max(1000, deadline - Date.now()),
     });
     await options
       .authenticatedMarker(page)
       .first()
       .waitFor({
         state: "visible",
-        timeout: Math.max(1_000, deadline - Date.now()),
+        timeout: Math.max(1000, deadline - Date.now()),
       });
 
     // If we got the marker but the URL has since bounced back, that's still a
@@ -188,12 +191,12 @@ async function waitForAuthenticatedState(
   }
 
   // No marker: the URL must leave /login and stay off it for a short window.
-  const stabilityWindowMs = options.stabilityWindowMs ?? 2_500;
+  const stabilityWindowMs = options.stabilityWindowMs ?? 2500;
 
   while (Date.now() < deadline) {
     const remaining = deadline - Date.now();
     await page.waitForURL((url) => !url.pathname.startsWith("/login"), {
-      timeout: Math.max(1_000, remaining),
+      timeout: Math.max(1000, remaining),
     });
 
     const bouncedBack = await page
@@ -205,7 +208,7 @@ async function waitForAuthenticatedState(
 
     if (!bouncedBack) {
       await page
-        .waitForLoadState("domcontentloaded", { timeout: 5_000 })
+        .waitForLoadState("domcontentloaded", { timeout: 5000 })
         .catch(() => {});
 
       return;
@@ -248,7 +251,9 @@ export async function loginThroughForm(
       // First attempt: fall through to retry. Second attempt: handled below.
     }
 
-    if (attempt === 2) break;
+    if (attempt === 2) {
+      break;
+    }
 
     // Decide whether retry is sensible. If the app surfaced a rejection
     // toast, give it one more clean attempt. If we're back on /login without
@@ -258,7 +263,9 @@ export async function loginThroughForm(
     const rejected = await rejectionVisible(page);
     const stillOnLogin = isOnLoginRoute(page);
 
-    if (!rejected && !stillOnLogin) break;
+    if (!rejected && !stillOnLogin) {
+      break;
+    }
   }
 
   if (isOnLoginRoute(page)) {
@@ -343,11 +350,14 @@ export async function ensureAuthenticated(
           .first()
           .waitFor({ state: "visible", timeout: 15_000 });
         break;
-      } catch (err) {
+      } catch (error) {
         // If the wait failed because the page redirected to /login, loop and
         // run the login form on the next cycle. Otherwise the failure is real.
-        if (isOnLoginRoute(page) && cycle === 1) continue;
-        throw err;
+        if (isOnLoginRoute(page) && cycle === 1) {
+          continue;
+        }
+
+        throw error;
       }
     }
 
@@ -392,7 +402,9 @@ export async function collectFailureEvidence(
   page: Page,
   testInfo: TestInfo,
 ): Promise<void> {
-  if (testInfo.status === testInfo.expectedStatus) return;
+  if (testInfo.status === testInfo.expectedStatus) {
+    return;
+  }
 
   const evidence = await page
     .evaluate(() => ({

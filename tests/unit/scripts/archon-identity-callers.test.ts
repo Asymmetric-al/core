@@ -99,7 +99,7 @@ describe("delivery claim identity barrier", () => {
     expect(state.round.archon.get).toHaveBeenCalledWith("core/issues/12");
     expect(state.write).not.toHaveBeenCalled();
     release();
-    expect(await claimed).toBe(stopped);
+    await expect(claimed).resolves.toBe(stopped);
     expect(state.write).toHaveBeenCalledOnce();
   });
 });

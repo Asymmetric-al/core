@@ -20,7 +20,7 @@ import { mergeConfig } from "vitest/config";
 
 import rootConfig from "../../../../../vitest.config.mts";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
+const here = import.meta.dirname;
 
 const catalogDir = path.resolve(
   here,
@@ -41,10 +41,15 @@ export default mergeConfig(rootConfig, {
       name: "acceptance-2068-mutant",
       enforce: "pre" as const,
       resolveId(source: string, importer?: string) {
-        if (!target || source !== target || !importer) return null;
+        if (!target || source !== target || !importer) {
+          return null;
+        }
+
         const importerFile = importer.split("?")[0] as string;
 
-        if (path.dirname(importerFile) !== catalogDir) return null;
+        if (path.dirname(importerFile) !== catalogDir) {
+          return null;
+        }
 
         return mutants[target] ?? null;
       },

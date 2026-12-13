@@ -30,8 +30,8 @@ import {
   THROWS,
   timedOut,
   VERIFY_FAILED_RE,
-  type QueryResult,
 } from "./harness";
+import type { QueryResult } from "./harness";
 
 const lines = (...items: string[]) => `${items.join("\n")}\n`;
 
@@ -56,8 +56,9 @@ describe("issue #2277 criterion 1: module exports", () => {
       (p) => `${p}ReleaseBlockers`,
     );
 
-    for (const name of fns)
-      expect(typeof mod[name as "queryReleaseBlockers"], name).toBe("function");
+    for (const name of fns) {
+      expect(mod[name as "queryReleaseBlockers"]).toBeTypeOf("function");
+    }
   });
 });
 

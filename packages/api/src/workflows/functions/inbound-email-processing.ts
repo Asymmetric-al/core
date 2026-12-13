@@ -12,8 +12,8 @@ import {
   recordInboundProcessingFailure,
   retrieveInboundBody,
   routeReadyInboundEmail,
-  type InboundProviderClient,
 } from "../adapters/inbound-email";
+import type { InboundProviderClient } from "../adapters/inbound-email";
 import { requireWorkflowAdminClient } from "../admin-client";
 import { parseWorkflowEnvelopeOrThrow } from "../envelope-guard";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "../events";
@@ -33,15 +33,17 @@ function getProviderClient(
 ): InboundProviderClient {
   const apiKey = serverEnv.RESEND_API_KEY;
 
-  if (!receivedViaConnection && !apiKey)
+  if (!receivedViaConnection && !apiKey) {
     throw new NonRetriableError("inbound_email_provider_unconfigured");
+  }
 
   return {
     tenantKey: async (tenantId) => {
       const connection = await readSystemTenantSender(tenantId);
 
-      if (!connection?.is_connected || !connection.resend_api_key_encrypted)
+      if (!connection?.is_connected || !connection.resend_api_key_encrypted) {
         throw new Error("inbound_email_connection_unavailable");
+      }
 
       return decryptResendApiKey(connection.resend_api_key_encrypted);
     },
@@ -81,7 +83,9 @@ export function createInboundEmailProcessing(deps?: {
 
         const inboundEmailRowId = original?.subject?.id;
 
-        if (!inboundEmailRowId) return;
+        if (!inboundEmailRowId) {
+          return;
+        }
 
         const client = getWorkflowAdminClient();
         await recordInboundProcessingFailure(
@@ -110,8 +114,10 @@ export function createInboundEmailProcessing(deps?: {
           try {
             const client = getWorkflowAdminClient();
 
-            if (!(await claimInboundRun(client, target)))
+            if (!(await claimInboundRun(client, target))) {
               return { superseded: true as const };
+            }
+
             const row = await loadInboundEmailForWorkflow(client, target);
 
             return {
@@ -132,16 +138,20 @@ export function createInboundEmailProcessing(deps?: {
         },
       );
 
-      if ("superseded" in placeholder) return { superseded: true };
+      if ("superseded" in placeholder) {
+        return { superseded: true };
+      }
 
       const body = await step.run("retrieve-inbound-body", async () => {
         const client = getWorkflowAdminClient();
 
-        if (!(await claimInboundRun(client, target)))
+        if (!(await claimInboundRun(client, target))) {
           return { superseded: true as const };
+        }
 
-        if (await holdInboundForInactiveTenant(client, target))
+        if (await holdInboundForInactiveTenant(client, target)) {
           return { held: true as const };
+        }
 
         const result = await retrieveInboundBody(
           client,
@@ -152,18 +162,22 @@ export function createInboundEmailProcessing(deps?: {
         return result.status === "held" ? { held: true as const } : result;
       });
 
-      if ("superseded" in body || "held" in body) return body;
+      if ("superseded" in body || "held" in body) {
+        return body;
+      }
 
       const attachments = await step.run(
         "list-inbound-attachments",
         async () => {
           const client = getWorkflowAdminClient();
 
-          if (!(await claimInboundRun(client, target)))
+          if (!(await claimInboundRun(client, target))) {
             return { superseded: true as const };
+          }
 
-          if (await holdInboundForInactiveTenant(client, target))
+          if (await holdInboundForInactiveTenant(client, target)) {
             return { held: true as const };
+          }
 
           const result = await listInboundAttachments(
             client,
@@ -175,17 +189,20 @@ export function createInboundEmailProcessing(deps?: {
         },
       );
 
-      if ("superseded" in attachments || "held" in attachments)
+      if ("superseded" in attachments || "held" in attachments) {
         return attachments;
+      }
 
       const routing = await step.run("route-to-support-hub", async () => {
         const client = getWorkflowAdminClient();
 
-        if (!(await claimInboundRun(client, target)))
+        if (!(await claimInboundRun(client, target))) {
           return { superseded: true as const };
+        }
 
-        if (await holdInboundForInactiveTenant(client, target))
+        if (await holdInboundForInactiveTenant(client, target)) {
           return { held: true as const };
+        }
 
         const result = await routeInbound(
           client,
@@ -198,7 +215,9 @@ export function createInboundEmailProcessing(deps?: {
         return result.status === "held" ? { held: true as const } : result;
       });
 
-      if ("superseded" in routing || "held" in routing) return routing;
+      if ("superseded" in routing || "held" in routing) {
+        return routing;
+      }
 
       return {
         alreadyRouted: Boolean(placeholder.supportMessageId),

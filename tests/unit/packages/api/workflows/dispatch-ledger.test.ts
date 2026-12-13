@@ -14,8 +14,10 @@ import {
   dispatchWithWorkClaim,
   mapWorkflowDispatchRequestRow,
   requestWorkflowDispatch,
-  type WorkflowDispatchRequest,
-  type WorkflowDispatchRequestRow,
+} from "../../../../../packages/api/src/workflows/ledger";
+import type {
+  WorkflowDispatchRequest,
+  WorkflowDispatchRequestRow,
 } from "../../../../../packages/api/src/workflows/ledger";
 import { runDispatchRecoveryScan } from "../../../../../packages/api/src/workflows/recovery";
 import { WorkflowLedgerTable } from "../../../../../packages/api/tests/oracles/workflow-ledger-table";
@@ -135,7 +137,7 @@ function heldSend() {
   const dispatcher = vi.fn(async () => {
     entered();
 
-    return result;
+    return await result;
   });
 
   return { dispatcher, started, answer };
@@ -151,12 +153,16 @@ function storageCallsAfter(table: WorkflowLedgerTable, sent: () => boolean) {
 
   const client = {
     from: (name: string) => {
-      if (sent()) calls.push("from:" + name);
+      if (sent()) {
+        calls.push(`from:${name}`);
+      }
 
       return inner.from(name);
     },
     rpc: (name: string, args: unknown) => {
-      if (sent()) calls.push("rpc:" + name);
+      if (sent()) {
+        calls.push(`rpc:${name}`);
+      }
 
       return inner.rpc(name, args);
     },
@@ -432,7 +438,7 @@ describe("workflow dispatch ledger (#288)", () => {
         }),
       }),
     );
-    expect(mock.rpc).toHaveBeenCalledTimes(1);
+    expect(mock.rpc).toHaveBeenCalledOnce();
     expect(mock.rpc).toHaveBeenCalledWith(OUTCOME_COMMAND, {
       p_request_id: REQUEST_ID,
       p_dispatched: true,
@@ -469,7 +475,7 @@ describe("workflow dispatch ledger (#288)", () => {
     expect(result.request.status).toBe("dispatched");
     expect(result.request.eventIds).toEqual(["evt-winner"]);
     expect(result.error).toBeNull();
-    expect(mock.rpc).toHaveBeenCalledTimes(1);
+    expect(mock.rpc).toHaveBeenCalledOnce();
     expect(mock.from).not.toHaveBeenCalled();
   });
 
@@ -568,7 +574,7 @@ describe("workflow dispatch ledger (#288)", () => {
     inFlight.answer(ACCEPTED);
     const result = await first;
 
-    expect(inFlight.dispatcher).toHaveBeenCalledTimes(1);
+    expect(inFlight.dispatcher).toHaveBeenCalledOnce();
     expect(result.outcome).toBe("dispatched");
     expect(result.request.dispatchAttempts).toBe(11);
     expect(table.rows).toHaveLength(1);
@@ -602,7 +608,7 @@ describe("workflow dispatch ledger (#288)", () => {
     const result = await first;
 
     expect(result.outcome).toBe("failed");
-    expect(inFlight.dispatcher).toHaveBeenCalledTimes(1);
+    expect(inFlight.dispatcher).toHaveBeenCalledOnce();
     expect(table.rows[0]).toMatchObject({
       status: "failed",
       dispatch_attempts: 2,
@@ -669,8 +675,9 @@ describe("workflow dispatch ledger (#288)", () => {
       const { table, client } = ledgerTable();
       let landed = 0;
       table.beforeWrite = () => {
-        if (landed < 6 && table.refusedElsewhere(table.rows[0]!.id, 1, false))
+        if (landed < 6 && table.refusedElsewhere(table.rows[0]!.id, 1, false)) {
           landed += 1;
+        }
       };
 
       const dispatcher = vi.fn(async () => answer);
@@ -680,7 +687,7 @@ describe("workflow dispatch ledger (#288)", () => {
         DISPATCH_INPUT,
       );
 
-      expect(dispatcher).toHaveBeenCalledTimes(1);
+      expect(dispatcher).toHaveBeenCalledOnce();
       expect(landed).toBeGreaterThan(0);
       expect(result.outcome).toBe(status);
       expect(result.request.dispatchAttempts).toBe(landed + 1);
@@ -698,7 +705,9 @@ describe("workflow dispatch ledger (#288)", () => {
     table.refusedElsewhere(id, 4, false);
     let others = 5;
     table.beforeWrite = () => {
-      if (others > 0 && table.refusedElsewhere(id, 1, false)) others -= 1;
+      if (others > 0 && table.refusedElsewhere(id, 1, false)) {
+        others -= 1;
+      }
     };
 
     const result = await requestWorkflowDispatch(
@@ -708,7 +717,9 @@ describe("workflow dispatch ledger (#288)", () => {
 
     table.beforeWrite = null;
 
-    for (; others > 0; others -= 1) table.refusedElsewhere(id, 1, false);
+    for (; others > 0; others -= 1) {
+      table.refusedElsewhere(id, 1, false);
+    }
 
     expect(result.outcome).toBe("failed");
     expect(result.error).toBe(REFUSED.error);
@@ -779,8 +790,8 @@ describe("workflow dispatch ledger (#288)", () => {
 
       await requestWorkflowDispatch({ client, dispatcher }, DISPATCH_INPUT);
 
-      expect(dispatcher).toHaveBeenCalledTimes(1);
-      expect(calls).toEqual(["rpc:" + OUTCOME_COMMAND]);
+      expect(dispatcher).toHaveBeenCalledOnce();
+      expect(calls).toEqual([`rpc:${OUTCOME_COMMAND}`]);
     },
   );
 
@@ -851,7 +862,7 @@ describe("workflow dispatch ledger (#288)", () => {
         DISPATCH_INPUT,
       );
 
-      expect(dispatcher).toHaveBeenCalledTimes(1);
+      expect(dispatcher).toHaveBeenCalledOnce();
       expect(result.outcome).toBe("dispatched");
       expect(result.error).toBeNull();
       expect(result.request.eventIds).toEqual(["evt-other"]);
@@ -877,7 +888,7 @@ describe("workflow dispatch ledger (#288)", () => {
       DISPATCH_INPUT,
     );
 
-    expect(dispatcher).toHaveBeenCalledTimes(1);
+    expect(dispatcher).toHaveBeenCalledOnce();
     expect(result.outcome).toBe("failed");
     expect(result.error).toBe(REFUSED.error);
     expect(result.request.status).toBe("dead_letter");
@@ -902,7 +913,7 @@ describe("workflow dispatch ledger (#288)", () => {
       DISPATCH_INPUT,
     );
 
-    expect(dispatcher).toHaveBeenCalledTimes(1);
+    expect(dispatcher).toHaveBeenCalledOnce();
     expect(result.outcome).toBe("dispatched");
     expect(result.error).toBeNull();
     expect(result.request.eventIds).toEqual(["evt-late"]);
@@ -937,7 +948,7 @@ describe("workflow dispatch ledger (#288)", () => {
         DISPATCH_INPUT,
       );
 
-      expect(dispatcher).toHaveBeenCalledTimes(1);
+      expect(dispatcher).toHaveBeenCalledOnce();
       expect(result.outcome).toBe("failed");
       expect(result.error).toBe(error);
       expect(result.request.status).toBe("processing");
@@ -1011,7 +1022,7 @@ describe("workflow dispatch ledger (#288)", () => {
     );
 
     expect(scan).toMatchObject({ scanned: 1, dispatched: 1 });
-    expect(dispatcher).toHaveBeenCalledTimes(1);
+    expect(dispatcher).toHaveBeenCalledOnce();
     expect(dispatcher).toHaveBeenCalledWith(
       expect.objectContaining({
         envelope: expect.objectContaining({ dispatchRequestId: longest!.id }),
@@ -1061,11 +1072,11 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
   function createClaimLedgerClient(options: {
     storedRow: WorkflowDispatchRequestRow;
     rereadAnswer?: { data: null; error: { message: string } | null };
-    inboundMessages?: Array<{
+    inboundMessages?: {
       id: string;
       tenant_id: string;
       initial_dispatch_request_id: string | null;
-    }>;
+    }[];
   }) {
     let currentRow: WorkflowDispatchRequestRow = { ...options.storedRow };
     const inboundRows = [...(options.inboundMessages ?? [])];
@@ -1184,7 +1195,7 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
       if (table === "workflow_dispatch_requests") {
         return {
           select: () => {
-            const filters: Array<[string, unknown]> = [];
+            const filters: [string, unknown][] = [];
 
             const chain = {
               eq: (col: string, val: unknown) => {
@@ -1193,7 +1204,9 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
                 return chain;
               },
               single: async () => {
-                if (options.rereadAnswer) return options.rereadAnswer;
+                if (options.rereadAnswer) {
+                  return options.rereadAnswer;
+                }
 
                 const matches = filters.every(
                   ([col, val]) =>
@@ -1210,7 +1223,7 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
             return chain;
           },
           update: (patch: Partial<WorkflowDispatchRequestRow>) => {
-            const eqFilters: Array<[string, unknown]> = [];
+            const eqFilters: [string, unknown][] = [];
             let inFilter: [string, unknown[]] | null = null;
 
             const chain = {
@@ -1257,7 +1270,7 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
       if (table === "email_inbound_messages") {
         return {
           select: () => {
-            const filters: Array<[string, unknown]> = [];
+            const filters: [string, unknown][] = [];
 
             const chain = {
               eq: (col: string, val: unknown) => {
@@ -1327,7 +1340,7 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
     expect(result.request.eventIds).toEqual(["evt-invite-1"]);
     expect(fake.getRow().last_error_code).toBeNull();
     expect(fake.queriedTables).not.toContain("email_inbound_messages");
-    expect(dispatcher).toHaveBeenCalledTimes(1);
+    expect(dispatcher).toHaveBeenCalledOnce();
     expect(dispatcher).toHaveBeenCalledWith(
       expect.objectContaining({
         name: MEMBER_INVITATION_EVENT,
@@ -1409,7 +1422,7 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
           "members",
         ),
       ).rejects.toThrow(
-        new Error("workflow_dispatch_request_lookup_failed: " + cause),
+        new Error(`workflow_dispatch_request_lookup_failed: ${cause}`),
       );
       expect(dispatcher).not.toHaveBeenCalled();
       expect(fake.rpc).toHaveBeenCalledWith(
@@ -1572,7 +1585,7 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
       dispatch_attempts: 1,
       event_ids: ["evt-late"],
     });
-    expect(acceptedDispatcher).toHaveBeenCalledTimes(1);
+    expect(acceptedDispatcher).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -1628,7 +1641,7 @@ describe("workflow dispatch ledger migration", () => {
       "../../../../../supabase/migrations/20260611134500_workflow_dispatch_ledger.sql",
       import.meta.url,
     ),
-    "utf8",
+    "utf-8",
   );
 
   it("scopes dispatch request idempotency by tenant", () => {

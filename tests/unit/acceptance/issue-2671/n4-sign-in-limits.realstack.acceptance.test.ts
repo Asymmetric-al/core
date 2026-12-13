@@ -157,61 +157,81 @@ describe.skipIf(!ADMIN_URL)(
 
         for (let i = 0; i < 40; i += 1) {
           const account = `signed-in-${i}@example.test`;
-          expect(await take(account, address), String(i)).toBe(true);
+          await expect(take(account, address)).resolves.toBe(true);
           await release(account, address, true);
         }
 
-        expect(await hits("address", address)).toBe(0);
+        await expect(hits("address", address)).resolves.toBe(0);
       }));
 
     it("thirty refused passwords from one address, across thirty accounts, refuse that address for every account, while another address passes", () =>
       inTx(async () => {
         const address = "198.51.100.77";
 
-        for (let i = 0; i < 30; i += 1)
-          expect(await take(`person-${i}@example.test`, address)).toBe(true);
-        expect(await take("fresh@example.test", address)).toBe(false);
-        expect(await take("fresh@example.test", "203.0.113.8")).toBe(true);
-        expect(await hits("address", address)).toBe(30);
+        for (let i = 0; i < 30; i += 1) {
+          await expect(take(`person-${i}@example.test`, address)).resolves.toBe(
+            true,
+          );
+        }
+
+        await expect(take("fresh@example.test", address)).resolves.toBe(false);
+        await expect(take("fresh@example.test", "203.0.113.8")).resolves.toBe(
+          true,
+        );
+        await expect(hits("address", address)).resolves.toBe(30);
       }));
 
     it("ten refused passwords for one account, from several addresses, refuse it from every address, while another account still passes", () =>
       inTx(async () => {
         const account = "target@example.test";
 
-        for (let i = 0; i < 10; i += 1)
-          expect(await take(account, `198.51.100.${i}`)).toBe(true);
+        for (let i = 0; i < 10; i += 1) {
+          await expect(take(account, `198.51.100.${i}`)).resolves.toBe(true);
+        }
 
-        for (const address of ["198.51.100.1", "203.0.113.9"])
-          expect(await take(account, address), address).toBe(false);
-        expect(await take("other@example.test", "198.51.100.1")).toBe(true);
-        expect(await hits("account", account)).toBe(10);
+        for (const address of ["198.51.100.1", "203.0.113.9"]) {
+          await expect(take(account, address)).resolves.toBe(false);
+        }
+
+        await expect(take("other@example.test", "198.51.100.1")).resolves.toBe(
+          true,
+        );
+        await expect(hits("account", account)).resolves.toBe(10);
       }));
 
     it("a provider failure gives the reservation back without clearing the account", () =>
       inTx(async () => {
         const account = "flaky@example.test";
 
-        for (let i = 0; i < 9; i += 1) await take(account, `198.51.101.${i}`);
-        expect(await take(account, "198.51.101.50")).toBe(true);
+        for (let i = 0; i < 9; i += 1) {
+          await take(account, `198.51.101.${i}`);
+        }
+
+        await expect(take(account, "198.51.101.50")).resolves.toBe(true);
         await release(account, "198.51.101.50", false);
-        expect(await hits("account", account)).toBe(9);
-        expect(await hits("address", "198.51.101.50")).toBe(0);
+        await expect(hits("account", account)).resolves.toBe(9);
+        await expect(hits("address", "198.51.101.50")).resolves.toBe(0);
       }));
 
     it("a success clears the account's count, and so does a recovery", () =>
       inTx(async () => {
         const account = "recovers@example.test";
 
-        for (let i = 0; i < 9; i += 1) await take(account, `198.51.102.${i}`);
-        expect(await take(account, "198.51.102.99")).toBe(true);
-        await release(account, "198.51.102.99", true);
-        expect(await hits("account", account)).toBe(0);
+        for (let i = 0; i < 9; i += 1) {
+          await take(account, `198.51.102.${i}`);
+        }
 
-        for (let i = 0; i < 10; i += 1) await take(account, `198.51.103.${i}`);
-        expect(await take(account, "198.51.103.99")).toBe(false);
+        await expect(take(account, "198.51.102.99")).resolves.toBe(true);
+        await release(account, "198.51.102.99", true);
+        await expect(hits("account", account)).resolves.toBe(0);
+
+        for (let i = 0; i < 10; i += 1) {
+          await take(account, `198.51.103.${i}`);
+        }
+
+        await expect(take(account, "198.51.103.99")).resolves.toBe(false);
         await clear(account);
-        expect(await take(account, "198.51.103.99")).toBe(true);
+        await expect(take(account, "198.51.103.99")).resolves.toBe(true);
       }));
 
     it("a limit ends with its window: an account refused in an ended window passes in the current one", () =>
@@ -221,33 +241,35 @@ describe.skipIf(!ADMIN_URL)(
           "INSERT INTO private.sign_in_windows (kind, key_digest, window_start, hits) VALUES ('account', $1, now() - interval '1 hour', 50)",
           [digest(account)],
         );
-        expect(await take(account, "198.51.100.3")).toBe(true);
+        await expect(take(account, "198.51.100.3")).resolves.toBe(true);
       }));
 
     it("two sessions at once at one reservation from the limit: exactly one passes", () =>
       deletingItsKeys(async (keep) => {
         const account = keep(unique("two-at-once"));
 
-        for (let i = 0; i < 9; i += 1)
-          expect(
-            await concurrentTakes(1, account, () => keep(uniqueAddress())),
-          ).toBe(1);
-        expect(
-          await concurrentTakes(2, account, () => keep(uniqueAddress())),
-        ).toBe(1);
+        for (let i = 0; i < 9; i += 1) {
+          await expect(
+            concurrentTakes(1, account, () => keep(uniqueAddress())),
+          ).resolves.toBe(1);
+        }
+
+        await expect(
+          concurrentTakes(2, account, () => keep(uniqueAddress())),
+        ).resolves.toBe(1);
       }));
 
     it("twenty sessions at once never pass more than the account's limit, nor the address's", () =>
       deletingItsKeys(async (keep) => {
-        expect(
-          await concurrentTakes(20, keep(unique("burst")), () =>
+        await expect(
+          concurrentTakes(20, keep(unique("burst")), () =>
             keep(uniqueAddress()),
           ),
-        ).toBe(10);
+        ).resolves.toBe(10);
         const address = keep(uniqueAddress());
-        expect(
-          await concurrentTakes(20, keep(unique("burst-a")), () => address),
-        ).toBeLessThanOrEqual(10);
+        await expect(
+          concurrentTakes(20, keep(unique("burst-a")), () => address),
+        ).resolves.toBeLessThanOrEqual(10);
         const shared = keep(uniqueAddress());
 
         const accounts = Array.from({ length: 40 }, (_, i) =>
@@ -302,7 +324,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(async () => {
         const account = "straddles@example.test";
         const address = "198.51.105.1";
-        expect(await take(account, address)).toBe(true);
+        await expect(take(account, address)).resolves.toBe(true);
         await db.query(
           "UPDATE private.sign_in_windows SET window_start = window_start - interval '15 minutes' WHERE key_digest = ANY ($1)",
           [[digest(account), digest(address)]],
@@ -314,17 +336,19 @@ describe.skipIf(!ADMIN_URL)(
           [digest(account), digest(address)],
         );
         await release(account, address, true, 15);
-        expect(await hitsInWindow("account", account, 0)).toBe(3);
-        expect(await hitsInWindow("address", address, 0)).toBe(5);
-        expect(await hitsInWindow("account", account, 15)).toBe(0);
-        expect(await hitsInWindow("address", address, 15)).toBe(0);
+        await expect(hitsInWindow("account", account, 0)).resolves.toBe(3);
+        await expect(hitsInWindow("address", address, 0)).resolves.toBe(5);
+        await expect(hitsInWindow("account", account, 15)).resolves.toBe(0);
+        await expect(hitsInWindow("address", address, 15)).resolves.toBe(0);
       }));
 
     async function connected(role?: "service_role") {
       const client = new pg.Client({ connectionString: ADMIN_URL });
       await client.connect();
 
-      if (role) await client.query(`SET ROLE ${role}`);
+      if (role) {
+        await client.query(`SET ROLE ${role}`);
+      }
 
       return client;
     }
@@ -336,7 +360,10 @@ describe.skipIf(!ADMIN_URL)(
           [pid],
         );
 
-        if (rows[0]?.wait_event_type === "Lock") return;
+        if (rows[0]?.wait_event_type === "Lock") {
+          return;
+        }
+
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
 
@@ -362,11 +389,13 @@ describe.skipIf(!ADMIN_URL)(
         for (const [kind, key] of [
           ["address", address],
           ["account", account],
-        ] as const)
+        ] as const) {
           await db.query(
             "INSERT INTO private.sign_in_windows (kind, key_digest, window_start, hits) VALUES ($1, $2, $3, 1)",
             [kind, digest(key), callerWindow],
           );
+        }
+
         await holder.query("BEGIN");
         await holder.query(
           "SELECT 1 FROM private.sign_in_windows WHERE kind = 'account' AND key_digest = $1 FOR UPDATE",
@@ -387,7 +416,7 @@ describe.skipIf(!ADMIN_URL)(
             [digest(address)],
           )
           .then(() => null)
-          .catch((e: { code?: string }) => e.code ?? "error");
+          .catch((error: { code?: string }) => error.code ?? "error");
 
         await prober.query("ROLLBACK");
         await holder.query("ROLLBACK");
@@ -405,19 +434,19 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     it("a release takes the account's row before the address's, as a take does, so the two never hold one row each (N4 closing round, J3)", async () => {
-      expect(
-        await addressRowFreeWhileWaitingOnAccount(
+      await expect(
+        addressRowFreeWhileWaitingOnAccount(
           "SELECT public.release_sign_in_attempt($1, $2, date_bin('15 minutes', now(), TIMESTAMPTZ '2000-01-01 00:00:00+00'), false)",
         ),
-      ).toBeNull();
+      ).resolves.toBeNull();
     });
 
     it("a take waits for the account's row before it takes the address's (twin)", async () => {
-      expect(
-        await addressRowFreeWhileWaitingOnAccount(
+      await expect(
+        addressRowFreeWhileWaitingOnAccount(
           "SELECT public.take_sign_in_attempt($1, $2)",
         ),
-      ).toBeNull();
+      ).resolves.toBeNull();
     });
 
     it("the scheduled trim removes every row of an ended window, whether or not anyone signs in again, and keeps the current window", () =>
@@ -425,11 +454,12 @@ describe.skipIf(!ADMIN_URL)(
         for (const [kind, key] of [
           ["account", "old-a@example.test"],
           ["address", "198.51.104.1"],
-        ] as const)
+        ] as const) {
           await db.query(
             "INSERT INTO private.sign_in_windows (kind, key_digest, window_start, hits) VALUES ($1, $2, now() - interval '20 minutes', 3)",
             [kind, digest(key)],
           );
+        }
 
         const removed = await asService(
           async () =>
@@ -448,7 +478,7 @@ describe.skipIf(!ADMIN_URL)(
         await asService(async () => {
           await db.query("SELECT public.trim_sign_in_windows()");
         });
-        expect(await hits("account", "current@example.test")).toBe(1);
+        await expect(hits("account", "current@example.test")).resolves.toBe(1);
       }));
 
     it("stores digests only: no account address or client address in any row", () =>
@@ -465,8 +495,8 @@ describe.skipIf(!ADMIN_URL)(
         ).rows[0].n;
 
         expect(raw).toBe(0);
-        expect(await hits("account", account)).toBe(1);
-        expect(await hits("address", address)).toBe(1);
+        await expect(hits("account", account)).resolves.toBe(1);
+        await expect(hits("address", address)).resolves.toBe(1);
       }));
 
     it("only service_role may call the functions: the publishable key's roles are refused, and blank keys are refused", () =>
@@ -543,7 +573,7 @@ describe.skipIf(!ADMIN_URL)(
           const refused = await db
             .query(sql, [...args])
             .then(() => null)
-            .catch((e: { code?: string }) => e.code ?? "error");
+            .catch((error: { code?: string }) => error.code ?? "error");
 
           await db.query("ROLLBACK TO SAVEPOINT n4_limits");
           await db.query("RESET ROLE");
@@ -612,19 +642,23 @@ describe.skipIf(!ADMIN_URL)(
         const owner = await reserve(account, "203.0.113.20");
         expect(owner).not.toBeNull();
         await settle(account, "203.0.113.20", owner!, "accepted");
-        expect(await counts("account", account)).toEqual({
+        await expect(counts("account", account)).resolves.toEqual({
           refused: 0,
           in_flight: 9,
         });
 
-        for (const guess of guesses)
+        for (const guess of guesses) {
           await settle(account, guess.address, guess.window, "refused");
-        expect(await counts("account", account)).toEqual({
+        }
+
+        await expect(counts("account", account)).resolves.toEqual({
           refused: 9,
           in_flight: 0,
         });
-        expect(await reserve(account, "198.51.106.100")).not.toBeNull();
-        expect(await reserve(account, "198.51.106.101")).toBeNull();
+        await expect(
+          reserve(account, "198.51.106.100"),
+        ).resolves.not.toBeNull();
+        await expect(reserve(account, "198.51.106.101")).resolves.toBeNull();
       }));
 
     it("nine guesses in flight, the owner saves a password through recovery, the nine are refused: a tenth guess passes and an eleventh does not (review of pull request 2875)", () =>
@@ -632,15 +666,19 @@ describe.skipIf(!ADMIN_URL)(
         const account = "owner-recovers@example.test";
         const guesses = await nineGuessesInFlight(account, "198.51.107");
         await clear(account);
-        expect(await counts("account", account)).toEqual({
+        await expect(counts("account", account)).resolves.toEqual({
           refused: 0,
           in_flight: 9,
         });
 
-        for (const guess of guesses)
+        for (const guess of guesses) {
           await settle(account, guess.address, guess.window, "refused");
-        expect(await reserve(account, "198.51.107.100")).not.toBeNull();
-        expect(await reserve(account, "198.51.107.101")).toBeNull();
+        }
+
+        await expect(
+          reserve(account, "198.51.107.100"),
+        ).resolves.not.toBeNull();
+        await expect(reserve(account, "198.51.107.101")).resolves.toBeNull();
       }));
 
     it("an accepted password and a recovery clear what was refused before them, not what is still in flight (review of pull request 2875)", () =>
@@ -658,19 +696,19 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         const waiting = await reserve(account, "198.51.108.50");
-        expect(await counts("account", account)).toEqual({
+        await expect(counts("account", account)).resolves.toEqual({
           refused: 4,
           in_flight: 1,
         });
         const owner = await reserve(account, "203.0.113.21");
         await settle(account, "203.0.113.21", owner!, "accepted");
-        expect(await counts("account", account)).toEqual({
+        await expect(counts("account", account)).resolves.toEqual({
           refused: 0,
           in_flight: 1,
         });
         await settle(account, "198.51.108.50", waiting!, "refused");
         await clear(account);
-        expect(await counts("account", account)).toEqual({
+        await expect(counts("account", account)).resolves.toEqual({
           refused: 0,
           in_flight: 0,
         });
@@ -682,11 +720,11 @@ describe.skipIf(!ADMIN_URL)(
         const address = "198.51.109.1";
         const window = await reserve(account, address);
         await settle(account, address, window!, "accepted");
-        expect(await counts("account", account)).toEqual({
+        await expect(counts("account", account)).resolves.toEqual({
           refused: 0,
           in_flight: 0,
         });
-        expect(await counts("address", address)).toEqual({
+        await expect(counts("address", address)).resolves.toEqual({
           refused: 0,
           in_flight: 0,
         });
@@ -708,11 +746,11 @@ describe.skipIf(!ADMIN_URL)(
           (await reserve(account, address))!,
           "provider_failed",
         );
-        expect(await counts("address", address)).toEqual({
+        await expect(counts("address", address)).resolves.toEqual({
           refused: 1,
           in_flight: 0,
         });
-        expect(await counts("account", account)).toEqual({
+        await expect(counts("account", account)).resolves.toEqual({
           refused: 1,
           in_flight: 0,
         });
@@ -734,15 +772,15 @@ describe.skipIf(!ADMIN_URL)(
         );
         const ended = new Date(window!.getTime() - 15 * 60 * 1000);
         await settle(account, address, ended, "accepted");
-        expect(await counts("account", account)).toEqual({
+        await expect(counts("account", account)).resolves.toEqual({
           refused: 3,
           in_flight: 2,
         });
-        expect(await counts("address", address)).toEqual({
+        await expect(counts("address", address)).resolves.toEqual({
           refused: 5,
           in_flight: 1,
         });
-        expect(await counts("account", account, 15)).toEqual({
+        await expect(counts("account", account, 15)).resolves.toEqual({
           refused: 0,
           in_flight: 0,
         });
@@ -752,25 +790,30 @@ describe.skipIf(!ADMIN_URL)(
       inTx(async () => {
         const account = "two-builds@example.test";
 
-        for (let i = 0; i < 5; i += 1)
-          expect(await reserve(account, `198.51.110.${i}`)).not.toBeNull();
+        for (let i = 0; i < 5; i += 1) {
+          await expect(
+            reserve(account, `198.51.110.${i}`),
+          ).resolves.not.toBeNull();
+        }
 
-        for (let i = 5; i < 10; i += 1)
-          expect(await take(account, `198.51.110.${i}`)).toBe(true);
-        expect(await take(account, "198.51.110.10")).toBe(false);
-        expect(await reserve(account, "198.51.110.11")).toBeNull();
-        expect(await counts("account", account)).toEqual({
+        for (let i = 5; i < 10; i += 1) {
+          await expect(take(account, `198.51.110.${i}`)).resolves.toBe(true);
+        }
+
+        await expect(take(account, "198.51.110.10")).resolves.toBe(false);
+        await expect(reserve(account, "198.51.110.11")).resolves.toBeNull();
+        await expect(counts("account", account)).resolves.toEqual({
           refused: 5,
           in_flight: 5,
         });
         await release(account, "198.51.110.9", true);
-        expect(await counts("account", account)).toEqual({
+        await expect(counts("account", account)).resolves.toEqual({
           refused: 0,
           in_flight: 5,
         });
-        expect(await take(account, "198.51.110.12")).toBe(true);
+        await expect(take(account, "198.51.110.12")).resolves.toBe(true);
         await clear(account);
-        expect(await counts("account", account)).toEqual({
+        await expect(counts("account", account)).resolves.toEqual({
           refused: 0,
           in_flight: 5,
         });
@@ -896,8 +939,10 @@ describe.skipIf(!ADMIN_URL)(
     it("two bursts at once, then the owner's success and a recovery during a third burst, never put more than the account's limit with the provider (review of pull request 2875)", async () => {
       let run = await burstsAroundTheOwnersSuccess();
 
-      for (let again = 0; !run.oneWindow && again < 2; again += 1)
+      for (let again = 0; !run.oneWindow && again < 2; again += 1) {
         run = await burstsAroundTheOwnersSuccess();
+      }
+
       expect(run.oneWindow, "three runs each crossed a window's end").toBe(
         true,
       );
@@ -909,16 +954,16 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("a settlement takes the account's row before the address's, as a reservation does (review of pull request 2875)", async () => {
-      expect(
-        await addressRowFreeWhileWaitingOnAccount(
+      await expect(
+        addressRowFreeWhileWaitingOnAccount(
           `SELECT public.settle_sign_in_attempt($1, $2, ${WINDOW_NOW}, 'refused')`,
         ),
-      ).toBeNull();
-      expect(
-        await addressRowFreeWhileWaitingOnAccount(
+      ).resolves.toBeNull();
+      await expect(
+        addressRowFreeWhileWaitingOnAccount(
           "SELECT public.reserve_sign_in_attempt($1, $2)",
         ),
-      ).toBeNull();
+      ).resolves.toBeNull();
     });
 
     it("only service_role may reserve and settle; no API role may run the reservation's shared body; blank keys, no window and an unknown outcome are refused (review of pull request 2875)", () =>
@@ -982,7 +1027,7 @@ describe.skipIf(!ADMIN_URL)(
           const refused = await db
             .query(sql, [...args])
             .then(() => null)
-            .catch((e: { code?: string }) => e.code ?? "error");
+            .catch((error: { code?: string }) => error.code ?? "error");
 
           await db.query("ROLLBACK TO SAVEPOINT n4_settle");
           await db.query("RESET ROLE");

@@ -9,7 +9,7 @@ import {
 } from "./test-failure-summary.mjs";
 
 function plural(count, word) {
-  return count + " " + word + (count === 1 ? "" : "s");
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
 export default class PlaywrightFailureSummary {
@@ -18,17 +18,21 @@ export default class PlaywrightFailureSummary {
     this.suite = suite;
     const file = process.env.GITHUB_STEP_SUMMARY;
 
-    if (!file) return;
+    if (!file) {
+      return;
+    }
+
     appendFileSync(
       file,
-      [
-        "### " + escapeSummaryText(this.heading()),
+      `${[
+        `### ${escapeSummaryText(this.heading())}`,
         "",
-        "Started " +
-          plural(suite.allTests().length, "test") +
-          ". Incomplete unless an outcome line follows.",
+        `Started ${plural(
+          suite.allTests().length,
+          "test",
+        )}. Incomplete unless an outcome line follows.`,
         "",
-      ].join("\n") + "\n",
+      ].join("\n")}\n`,
     );
   }
 
@@ -46,43 +50,48 @@ export default class PlaywrightFailureSummary {
       ),
     ];
 
-    return (
-      "Browser tests: " +
-      config +
-      (projects.length ? " (" + projects.join(", ") + ")" : "")
-    );
+    return `Browser tests: ${
+      config
+    }${projects.length ? ` (${projects.join(", ")})` : ""}`;
   }
 
   onEnd(result) {
-    if (!this.suite) return;
+    if (!this.suite) {
+      return;
+    }
+
     this.reportOutcome(result.status);
 
-    if (result.status === "passed") return;
+    if (result.status === "passed") {
+      return;
+    }
+
     const config = path.relative(process.cwd(), this.config.configFile);
 
     const rerun =
       config === "playwright.auth-mail.config.ts"
         ? "bun run test:e2e:auth-mail"
-        : "bunx playwright test --config " + shellArgument(config);
+        : `bunx playwright test --config ${shellArgument(config)}`;
 
     const entries = [];
 
     for (const test of this.suite.allTests()) {
-      if (test.outcome() !== "unexpected") continue;
+      if (test.outcome() !== "unexpected") {
+        continue;
+      }
+
       const file = path.relative(process.cwd(), test.location.file);
       const project = test.parent.project()?.name;
 
       const selectProject = project
-        ? " --project " + shellArgument(project)
+        ? ` --project ${shellArgument(project)}`
         : "";
 
       entries.push({
         names: [test.title],
-        command:
-          rerun +
-          selectProject +
-          " --retries=0 " +
-          shellArgument(file + ":" + test.location.line),
+        command: `${rerun + selectProject} --retries=0 ${shellArgument(
+          `${file}:${test.location.line}`,
+        )}`,
       });
     }
 
@@ -95,19 +104,18 @@ export default class PlaywrightFailureSummary {
 
     if (!file) {
       process.stdout.write(
-        [this.heading(), headline, ...details].join("\n") + "\n",
+        `${[this.heading(), headline, ...details].join("\n")}\n`,
       );
 
       return;
     }
 
-    const lines = ["**" + escapeSummaryText(headline) + "**", ""];
+    const lines = [`**${escapeSummaryText(headline)}**`, ""];
 
-    if (details.length)
-      lines.push(
-        "<pre>" + escapeSummaryText(details.join("\n")) + "</pre>",
-        "",
-      );
-    appendFileSync(file, lines.join("\n") + "\n");
+    if (details.length) {
+      lines.push(`<pre>${escapeSummaryText(details.join("\n"))}</pre>`, "");
+    }
+
+    appendFileSync(file, `${lines.join("\n")}\n`);
   }
 }

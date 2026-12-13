@@ -89,6 +89,6 @@ describe("packages/missionary/components/task-form-model", () => {
     });
     expect(payload).not.toHaveProperty("notes");
     expect(payload).not.toHaveProperty("reminder_date");
-    expect(typeof payload.updated_at).toBe("string");
+    expect(payload.updated_at).toBeTypeOf("string");
   });
 });

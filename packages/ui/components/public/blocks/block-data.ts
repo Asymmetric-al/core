@@ -10,10 +10,8 @@
  * the address the publish step's parse judged.
  */
 
-import {
-  readReleaseImage,
-  type ReleaseImage,
-} from "@asym/lib/cms/release-image";
+import { readReleaseImage } from "@asym/lib/cms/release-image";
+import type { ReleaseImage } from "@asym/lib/cms/release-image";
 import { readPublicLinkAddress } from "@asym/lib/payments/checkout-designations";
 
 export type RawBlock = Readonly<Record<string, unknown>>;
@@ -54,16 +52,16 @@ export interface CallToActionBlockData {
 
 export interface FaqBlockData {
   heading: string | null;
-  items: Array<{ question: string | null; answer: string | null }>;
+  items: { question: string | null; answer: string | null }[];
 }
 
 export interface ImpactStatsBlockData {
   heading: string | null;
-  items: Array<{
+  items: {
     value: string | null;
     label: string | null;
     description: string | null;
-  }>;
+  }[];
 }
 
 export interface TestimonialBlockData {

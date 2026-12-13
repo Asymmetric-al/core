@@ -34,7 +34,7 @@ const { emitNull, saves, agentRows } = vi.hoisted(() => ({
     sla: vi.fn(),
     location: vi.fn(),
   },
-  agentRows: { current: [] as Array<{ id: string; name: string }> },
+  agentRows: { current: [] as { id: string; name: string }[] },
 }));
 
 // Keep real controls and inject only the documented nullable callback. A

@@ -17,8 +17,11 @@ export function loadDocument(
   href: string,
   options: { replace?: boolean } = {},
 ): void {
-  if (options.replace) window.location.replace(href);
-  else window.location.assign(href);
+  if (options.replace) {
+    window.location.replace(href);
+  } else {
+    window.location.assign(href);
+  }
 }
 
 export {

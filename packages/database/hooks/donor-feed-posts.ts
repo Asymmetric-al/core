@@ -71,7 +71,9 @@ async function fetchDonorFeedPostsResponse(
     try {
       const body = (await response.json()) as { error?: unknown };
 
-      if (body?.error) message = String(body.error);
+      if (body?.error) {
+        message = String(body.error);
+      }
     } catch {
       // keep the status-based message
     }
@@ -145,7 +147,10 @@ function uniqueUpdates(pages: DonorFeedPost[][]): DonorFeedPost[] {
   const seen = new Set<DonorFeedPost["id"]>();
 
   return pages.flat().filter((post) => {
-    if (seen.has(post.id)) return false;
+    if (seen.has(post.id)) {
+      return false;
+    }
+
     seen.add(post.id);
 
     return true;
@@ -241,13 +246,21 @@ export function formatPostRelativeTime(
   const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
   const diffDays = Math.floor(diffHours / 24);
 
-  if (diffHours < 1) return "Just now";
+  if (diffHours < 1) {
+    return "Just now";
+  }
 
-  if (diffHours < 24) return `${diffHours}h ago`;
+  if (diffHours < 24) {
+    return `${diffHours}h ago`;
+  }
 
-  if (diffDays === 1) return "Yesterday";
+  if (diffDays === 1) {
+    return "Yesterday";
+  }
 
-  if (diffDays < 7) return `${diffDays}d ago`;
+  if (diffDays < 7) {
+    return `${diffDays}d ago`;
+  }
 
   return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
@@ -287,9 +300,14 @@ export function postCategory(post: DonorFeedPost): string | undefined {
 type RichTextNode = { type?: string; text?: string; content?: RichTextNode[] };
 
 function nodeText(node: RichTextNode): string {
-  if (node.type === "text") return node.text ?? "";
+  if (node.type === "text") {
+    return node.text ?? "";
+  }
 
-  if (node.type === "hardBreak") return " ";
+  if (node.type === "hardBreak") {
+    return " ";
+  }
+
   const text = (node.content ?? []).map(nodeText).join("");
 
   return node.type && RICH_TEXT_BLOCKS.has(node.type) ? `${text} ` : text;
@@ -322,7 +340,7 @@ export function postPlainText(content: string): string {
       const doc = JSON.parse(content) as RichTextNode;
 
       if (doc?.type === "doc") {
-        return nodeText(doc).replace(/\s+/g, " ").trim();
+        return nodeText(doc).replaceAll(/\s+/g, " ").trim();
       }
     } catch {
       // Not JSON: read it as HTML below.
@@ -330,8 +348,8 @@ export function postPlainText(content: string): string {
   }
 
   return content
-    .replace(/<[^>]*>/g, " ")
-    .replace(/\s+/g, " ")
+    .replaceAll(/<[^>]*>/g, " ")
+    .replaceAll(/\s+/g, " ")
     .trim();
 }
 
@@ -342,12 +360,19 @@ export function postPlainText(content: string): string {
 export function postTitle(post: DonorFeedPost, maxLength = 80): string {
   const ownTitle = post.title?.trim();
 
-  if (ownTitle) return ownTitle;
+  if (ownTitle) {
+    return ownTitle;
+  }
+
   const text = postPlainText(post.content);
 
-  if (text.length === 0) return "Ministry Update";
+  if (text.length === 0) {
+    return "Ministry Update";
+  }
 
-  if (text.length <= maxLength) return text;
+  if (text.length <= maxLength) {
+    return text;
+  }
 
   return `${text.slice(0, maxLength)}…`;
 }

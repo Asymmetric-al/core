@@ -123,19 +123,23 @@ function runRealPublisher(args: string[], withSummary: boolean) {
   const root = mkdtempSync(path.join(os.tmpdir(), "core-shadscan-reporter-"));
 
   try {
-    for (const file of ["shadscan-publish.mjs", "shadscan-summary.mjs"])
+    for (const file of ["shadscan-publish.mjs", "shadscan-summary.mjs"]) {
       writeFileSync(
         path.join(root, file),
         readFileSync(path.resolve("scripts", file)),
       );
+    }
+
     const reportRoot = path.join(root, "report");
     mkdirSync(reportRoot);
 
-    if (withSummary)
+    if (withSummary) {
       writeFileSync(
         path.join(reportRoot, "shadscan.summary.json"),
         JSON.stringify(summary()),
       );
+    }
+
     const trigger = context();
     trigger.event.pull_request.head.repo.full_name = "contributor/core";
     const eventPath = path.join(root, "event.json");
@@ -150,7 +154,7 @@ function runRealPublisher(args: string[], withSummary: boolean) {
       ],
       {
         cwd: root,
-        encoding: "utf8",
+        encoding: "utf-8",
         env: {
           GITHUB_EVENT_PATH: eventPath,
           GITHUB_EVENT_NAME: "pull_request",
@@ -164,7 +168,7 @@ function runRealPublisher(args: string[], withSummary: boolean) {
       },
     );
 
-    return { output, stepSummary: readFileSync(stepSummary, "utf8") };
+    return { output, stepSummary: readFileSync(stepSummary, "utf-8") };
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -265,16 +269,14 @@ describe("Shadscan advisory reporting", () => {
     const trigger = context();
     trigger.event.pull_request.head.repo.full_name = "contributor/core";
     const request = commentRequest();
-    expect(await publishSummary(summary(), trigger, request)).toMatchObject({
+    await expect(
+      publishSummary(summary(), trigger, request),
+    ).resolves.toMatchObject({
       published: false,
     });
-    expect(
-      await publishUnavailable(
-        trigger,
-        request,
-        "dependency installation failed",
-      ),
-    ).toMatchObject({ published: false });
+    await expect(
+      publishUnavailable(trigger, request, "dependency installation failed"),
+    ).resolves.toMatchObject({ published: false });
     expect(request).not.toHaveBeenCalled();
   });
 
@@ -296,7 +298,9 @@ describe("Shadscan advisory reporting", () => {
       ref: "refs/heads/feature/example",
     };
 
-    expect(await publishSummary(summary(), feature, request)).toMatchObject({
+    await expect(
+      publishSummary(summary(), feature, request),
+    ).resolves.toMatchObject({
       published: false,
     });
     expect(request).not.toHaveBeenCalled();

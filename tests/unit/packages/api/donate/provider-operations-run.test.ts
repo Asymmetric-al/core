@@ -4,14 +4,14 @@ import {
   LEASE_SECONDS,
   retryDelaySeconds,
 } from "../../../../../packages/api/src/donate/provider-operations/contract";
-import {
-  runProviderOperation,
-  type PaymentProviderAdapter,
-  type PaymentProviderAnswer,
-  type ProviderOperationRpc,
-  type ProviderOperationRpcArgs,
-  type ProviderOperationRpcName,
-  type RpcResponse,
+import { runProviderOperation } from "../../../../../packages/api/src/donate/provider-operations/run";
+import type {
+  PaymentProviderAdapter,
+  PaymentProviderAnswer,
+  ProviderOperationRpc,
+  ProviderOperationRpcArgs,
+  ProviderOperationRpcName,
+  RpcResponse,
 } from "../../../../../packages/api/src/donate/provider-operations/run";
 import { createStripePaymentAdapter } from "../../../../../packages/api/src/donate/provider-operations/stripe-adapter";
 import {
@@ -20,8 +20,8 @@ import {
   rateLimited,
   refuse,
   succeed,
-  type FakeBehaviour,
 } from "../../../../fixtures/stripe-provider-fake";
+import type { FakeBehaviour } from "../../../../fixtures/stripe-provider-fake";
 
 const TEST_KEY = "sk_test_provider_fake";
 const OPERATION = "6f1c2c1e-6a43-4c8e-9a51-0d8f2d6c1a10";
@@ -33,7 +33,7 @@ const KEY = `gift:${INTAKE}:create_payment`;
 const request = (): Record<string, unknown> & {
   metadata: Record<string, unknown>;
 } => ({
-  amount: 10300,
+  amount: 10_300,
   currency: "usd",
   metadata: {
     asym_operation: OPERATION,
@@ -79,8 +79,9 @@ function memoryRpc(
   ) => {
     calls.push({ fn, args });
 
-    if (fn === "claim_provider_operation")
-      return typeof claim === "function" ? claim() : claim;
+    if (fn === "claim_provider_operation") {
+      return typeof claim === "function" ? await claim() : claim;
+    }
 
     return report;
   };
@@ -107,7 +108,9 @@ function fakeAdapter(...behaviours: FakeBehaviour[]) {
 
 function stubAdapter(answer: PaymentProviderAnswer | Error) {
   const createPayment = vi.fn(async () => {
-    if (answer instanceof Error) throw answer;
+    if (answer instanceof Error) {
+      throw answer;
+    }
 
     return answer;
   });
@@ -353,7 +356,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
       [
         "a fractional amount",
         withRequest((r) => {
-          r.amount = 10300.5;
+          r.amount = 10_300.5;
         }),
       ],
       [
@@ -503,9 +506,11 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
       fn: ProviderOperationRpcName,
       args: ProviderOperationRpcArgs[ProviderOperationRpcName],
     ) => {
-      if (fn === "claim_provider_operation") now += 85_000;
+      if (fn === "claim_provider_operation") {
+        now += 85_000;
+      }
 
-      return inner(fn as "claim_provider_operation", args as never);
+      return await inner(fn as "claim_provider_operation", args as never);
     };
 
     const { fake, adapter } = fakeAdapter(succeed());
@@ -549,7 +554,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
       });
       expect(calls).toHaveLength(2);
       expect(fake.calls()).toBe(1);
-      expect(log).toHaveBeenCalledTimes(1);
+      expect(log).toHaveBeenCalledOnce();
       expect(log.mock.calls[0]?.[0]).toMatchObject({
         operationId: OPERATION,
         attempt: 3,
@@ -572,7 +577,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
         throw new Error("socket closed");
       }
 
-      return inner(fn as "claim_provider_operation", args as never);
+      return await inner(fn as "claim_provider_operation", args as never);
     };
 
     const { adapter } = stubAdapter({
@@ -593,7 +598,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
       sent: true,
       report: { data: null, error: { message: "socket closed" } },
     });
-    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledOnce();
     expect(log.mock.calls[0]?.[0]).not.toHaveProperty("providerObjectId");
   });
 
@@ -633,7 +638,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
     });
 
     await runProviderOperation({ rpc, adapter, operationId: OPERATION });
-    expect(createPayment).toHaveBeenCalledTimes(1);
+    expect(createPayment).toHaveBeenCalledOnce();
     expect(createPayment).toHaveBeenCalledWith({
       account: ACCOUNT,
       idempotencyKey: KEY,
@@ -661,7 +666,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
       const { rpc, calls } = claimedRpc({}, report);
       const { fake, adapter, createPayment } = fakeAdapter(succeed());
       await runProviderOperation({ rpc, adapter, operationId: OPERATION });
-      expect(createPayment).toHaveBeenCalledTimes(1);
+      expect(createPayment).toHaveBeenCalledOnce();
       expect(fake.calls()).toBe(1);
       expect(calls.map((c) => c.fn)).toEqual([
         "claim_provider_operation",
@@ -678,7 +683,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
       get: () => {
         reads += 1;
 
-        return reads === 1 ? 10300 : 999;
+        return reads === 1 ? 10_300 : 999;
       },
     });
     const { rpc } = claimedRpc({ request: shifting });
@@ -698,7 +703,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
     };
 
     await runProviderOperation({ rpc, adapter, operationId: OPERATION });
-    expect(seen).toEqual([10300, true]);
+    expect(seen).toEqual([10_300, true]);
   });
 
   it("B3 (bot round): a log callback that throws changes nothing the run returns: the object id and the report's error still come back, and nothing is retried", async () => {
@@ -727,8 +732,8 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
       answer: { result: "succeeded", providerObjectId: "pi_3Logged0001" },
       report: { data: null, error },
     });
-    expect(log).toHaveBeenCalledTimes(1);
-    expect(createPayment).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledOnce();
+    expect(createPayment).toHaveBeenCalledOnce();
     expect(calls.map((c) => c.fn)).toEqual([
       "claim_provider_operation",
       "record_provider_operation_result",
@@ -775,7 +780,7 @@ describe("AL-2681 PR 2b, issue 2857 item 34: a provider operation keeps inside i
       providerObjectId: "pi_3Stub0002",
     });
 
-    const clock = { monotonicMs: () => 1_000 };
+    const clock = { monotonicMs: () => 1000 };
     await runProviderOperation({
       rpc,
       adapter,
@@ -799,7 +804,7 @@ describe("AL-2681 PR 2b, issue 2857 item 34: a provider operation keeps inside i
       providerObjectId: "pi_3Stub0003",
     });
 
-    const clock = { monotonicMs: () => 1_000 };
+    const clock = { monotonicMs: () => 1000 };
 
     const run = await runProviderOperation({
       rpc,

@@ -59,8 +59,9 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.useRealTimers();
 
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function runContext(runId = RUN) {
@@ -128,7 +129,10 @@ function runHook({
   withLog = true,
 }: HookOptions = {}) {
   const readFile = vi.fn((file: string) => {
-    if (Object.hasOwn(files, file)) return files[file];
+    if (Object.hasOwn(files, file)) {
+      return files[file];
+    }
+
     throw missing(file);
   });
 
@@ -310,7 +314,7 @@ describe("evaluateHook: hook input", () => {
     const child = spawnSync(process.execPath, [GUARD], {
       input: "null",
       env: { ...process.env, WORKFLOW_ID: "", ARCHON_NODE_EXECUTION: "" },
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 30_000,
     });
 
@@ -366,7 +370,9 @@ describe("evaluateHook: hook input", () => {
     const stdin = hookInput("Write", { file_path: target, content: "x" });
 
     const realpath = (file: string) => {
-      if (file === target) throw missing(file);
+      if (file === target) {
+        throw missing(file);
+      }
 
       return file;
     };
@@ -504,7 +510,7 @@ describe("guard.mjs as the PreToolUse hook command", () => {
     const child = spawnSync(process.execPath, [GUARD], {
       input: hookInput("StructuredOutput", { result: {} }),
       env: { ...childEnv, CORE_FACTORY_CONFIG: config, ...env },
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 30_000,
     });
 
@@ -555,7 +561,7 @@ describe("guard.mjs as the PreToolUse hook command", () => {
       ARCHON_NODE_EXECUTION: JSON.stringify({ runId: RUN, path: "ghost" }),
     });
 
-    const lines = readFileSync(path.join(runDirectory, "guard.jsonl"), "utf8")
+    const lines = readFileSync(path.join(runDirectory, "guard.jsonl"), "utf-8")
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line));
@@ -604,7 +610,7 @@ describe("guard.mjs as the PreToolUse hook command", () => {
     const child = spawnSync(process.execPath, [GUARD], {
       input: hookInput("Write", { file_path: config, content: "x" }),
       env: { ...childEnv, ...identity, CORE_FACTORY_CONFIG: config },
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 30_000,
     });
 
@@ -682,7 +688,7 @@ describe.skipIf(process.platform === "win32")(
       const child = spawnSync(process.execPath, [GUARD], {
         input: hookInput("Write", { file_path: filePath, content: "x" }),
         env: { ...childEnv, ...nodeEnv(), CORE_FACTORY_CONFIG: config },
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 30_000,
       });
 

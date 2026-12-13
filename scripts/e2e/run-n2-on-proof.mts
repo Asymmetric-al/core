@@ -31,7 +31,7 @@ export interface ProofPorts {
 }
 
 export function proofPorts(env: NodeJS.ProcessEnv = process.env): ProofPorts {
-  const front = Number(env.N2_ON_FRONT_PORT ?? 25410);
+  const front = Number(env.N2_ON_FRONT_PORT ?? 25_410);
 
   return {
     front,
@@ -58,7 +58,9 @@ export function stackValuesFromStatus(
   for (const line of output.split(/\r?\n/)) {
     const match = /^([A-Z_]+)="?(.*?)"?$/.exec(line.trim());
 
-    if (match) reported[match[1]!] = match[2]!;
+    if (match) {
+      reported[match[1]!] = match[2]!;
+    }
   }
 
   const missing = [
@@ -302,7 +304,9 @@ export async function prepareRows(
     .map((line) => line.split("|") as [string, string]);
 
   for (const id of database.query(scratchRowsSql(seed)).split("\n")) {
-    if (id) restore.scratchRowIds.push(id);
+    if (id) {
+      restore.scratchRowIds.push(id);
+    }
   }
 
   for (const userId of [seed.personP, seed.personQ]) {
@@ -319,7 +323,7 @@ export function restoreRows(database: ProofDatabase, restore: Restore): void {
 
   for (const [id, hash] of restore.passwordHashes) {
     database.query(
-      `UPDATE auth.users SET encrypted_password = '${hash.replace(/'/g, "''")}' WHERE id = '${id}'`,
+      `UPDATE auth.users SET encrypted_password = '${hash.replaceAll("'", "''")}' WHERE id = '${id}'`,
     );
   }
 }
@@ -363,7 +367,7 @@ function stackDatabase(stack: StackValues): ProofDatabase {
 }
 
 function loadAverage(): number {
-  return Number(readFileSync("/proc/loadavg", "utf8").split(" ")[0]);
+  return Number(readFileSync("/proc/loadavg", "utf-8").split(" ")[0]);
 }
 
 export async function waitForQuietMachine(
@@ -390,7 +394,9 @@ export async function waitForQuietMachine(
 
     clearTimeout(timer);
 
-    if (stop) return;
+    if (stop) {
+      return;
+    }
   }
 }
 
@@ -429,7 +435,9 @@ async function build(env: NodeJS.ProcessEnv, logDir: string): Promise<void> {
       log: path.join(logDir, `build-${app}.log`),
     });
 
-    if (code !== 0) throw new Error(`the ${app} build failed; see ${logDir}`);
+    if (code !== 0) {
+      throw new Error(`the ${app} build failed; see ${logDir}`);
+    }
   }
 }
 
@@ -501,7 +509,10 @@ export function watchServers(
   });
 
   const fail = (message: string) => {
-    if (failure !== null) return;
+    if (failure !== null) {
+      return;
+    }
+
     failure = message;
     announce(message);
   };
@@ -527,7 +538,9 @@ export async function serveUntilStopped(
     watch.failed(),
   ]);
 
-  if (failure !== null) throw new Error(failure);
+  if (failure !== null) {
+    throw new Error(failure);
+  }
 
   return 0;
 }
@@ -546,7 +559,9 @@ export function holdInterrupts(): {
     const handler = () => {
       received ??= name;
 
-      for (const resolve of waiting.splice(0)) resolve(name);
+      for (const resolve of waiting.splice(0)) {
+        resolve(name);
+      }
     };
 
     process.on(name, handler);
@@ -563,7 +578,9 @@ export function holdInterrupts(): {
             waiting.push(resolve);
           }),
     release: () => {
-      for (const [name, handler] of handlers) process.off(name, handler);
+      for (const [name, handler] of handlers) {
+        process.off(name, handler);
+      }
     },
   };
 }
@@ -577,12 +594,17 @@ export async function waitForServers(
     watch.failure() ?? (interrupts.signal() ? "interrupted" : null);
 
   for (const port of ports) {
-    if (interrupts.signal()) return 130;
+    if (interrupts.signal()) {
+      return 130;
+    }
 
     try {
       await waitForServer(port, stopped);
     } catch (error) {
-      if (interrupts.signal()) return 130;
+      if (interrupts.signal()) {
+        return 130;
+      }
+
       throw error;
     }
   }
@@ -638,7 +660,10 @@ export async function runProofSpecs(
   child.kill("SIGTERM");
   await exited;
 
-  if (outcome.kind === "interrupted") return 130;
+  if (outcome.kind === "interrupted") {
+    return 130;
+  }
+
   throw new Error(outcome.failure);
 }
 
@@ -652,7 +677,9 @@ export async function waitForServer(
   while (Date.now() < deadline) {
     const failed = failure();
 
-    if (failed) throw new Error(failed);
+    if (failed) {
+      throw new Error(failed);
+    }
 
     try {
       await fetch(`http://localhost:${port}/`, { redirect: "manual" });
@@ -660,7 +687,7 @@ export async function waitForServer(
       return;
     } catch {
       await new Promise((resolve) => {
-        setTimeout(resolve, 1_000);
+        setTimeout(resolve, 1000);
       });
     }
   }
@@ -682,7 +709,9 @@ export function parseOptions(argv: readonly string[]): Options {
     (arg) => !["--skip-build", "--serve-only"].includes(arg),
   );
 
-  if (unknown.length > 0) throw new Error(`unknown option ${unknown[0]}`);
+  if (unknown.length > 0) {
+    throw new Error(`unknown option ${unknown[0]}`);
+  }
 
   return {
     build: !own.includes("--skip-build"),
@@ -708,7 +737,7 @@ export async function main(
     ["run", "supabase", "--", "status", "-o", "env", "--workdir", workdir],
     {
       cwd: REPO_ROOT,
-      encoding: "utf8",
+      encoding: "utf-8",
       shell: false,
     },
   );
@@ -727,7 +756,9 @@ export async function main(
   const logDir = path.join(REPO_ROOT, ".e2e-logs", "n2-on");
   mkdirSync(logDir, { recursive: true });
 
-  if (options.build) await build(env, logDir);
+  if (options.build) {
+    await build(env, logDir);
+  }
 
   const migrated = await run("bun", ["run", "cms:migrate"], {
     cwd: REPO_ROOT,
@@ -735,8 +766,9 @@ export async function main(
     log: path.join(logDir, "cms-migrate.log"),
   });
 
-  if (migrated !== 0)
+  if (migrated !== 0) {
     throw new Error(`the CMS migration failed; see ${logDir}`);
+  }
 
   const seeded = await run("bun", ["run", "cms:local:seed"], {
     cwd: REPO_ROOT,
@@ -744,7 +776,9 @@ export async function main(
     log: path.join(logDir, "cms-seed.log"),
   });
 
-  if (seeded !== 0) throw new Error(`the CMS seed failed; see ${logDir}`);
+  if (seeded !== 0) {
+    throw new Error(`the CMS seed failed; see ${logDir}`);
+  }
 
   const servers: ChildProcess[] = [];
   const restore = emptyRestore();
@@ -783,7 +817,10 @@ export async function main(
       interrupts,
     );
 
-    if (interrupted !== null) return interrupted;
+    if (interrupted !== null) {
+      return interrupted;
+    }
+
     await prepareRows(database, seed, secrets.password, restore);
 
     if (options.serveOnly) {
@@ -800,9 +837,13 @@ export async function main(
     );
     const failed = watch.failure();
 
-    if (failed) throw new Error(failed);
+    if (failed) {
+      throw new Error(failed);
+    }
 
-    if (interrupts.signal()) return 130;
+    if (interrupts.signal()) {
+      return 130;
+    }
 
     return await runProofSpecs(
       ["test", "-c", PROOF_CONFIG, ...options.playwrightArgs],
@@ -815,7 +856,9 @@ export async function main(
       finish(
         () => restoreRows(database, restore),
         () => {
-          for (const server of servers) server.kill("SIGTERM");
+          for (const server of servers) {
+            server.kill("SIGTERM");
+          }
         },
       );
     } finally {

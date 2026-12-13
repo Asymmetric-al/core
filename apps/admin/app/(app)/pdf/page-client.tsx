@@ -5,17 +5,19 @@ import {
   nativeRenderAnswerSchema,
   pdfTemplateAnswerSchema,
   pdfTemplatesAnswerSchema,
-  type PdfTemplateRowAnswer,
 } from "@asym/api/pdf-templates/answers";
-import { type EmailStudioFullConfig } from "@asym/config/email-studio";
-import { type PDFStudioFullConfig } from "@asym/config/pdf-studio";
+import type { PdfTemplateRowAnswer } from "@asym/api/pdf-templates/answers";
+import type { EmailStudioFullConfig } from "@asym/config/email-studio";
+import type { PDFStudioFullConfig } from "@asym/config/pdf-studio";
 import { ownApiFetch } from "@asym/database/own-api";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
 import {
   DocumentTemplateV1Schema,
   starterPdfTemplateFixtureByCategory,
-  type DocumentTemplateV1,
-  type TemplateCategory,
+} from "@asym/pdf-template-schema";
+import type {
+  DocumentTemplateV1,
+  TemplateCategory,
 } from "@asym/pdf-template-schema";
 import {
   ShortcutHint,
@@ -117,10 +119,8 @@ import React, {
 } from "react";
 import { toast } from "sonner";
 
-import {
-  NativePdfDocumentBuilderSection,
-  type NativePreviewState,
-} from "./native-pdf-document-builder-section";
+import { NativePdfDocumentBuilderSection } from "./native-pdf-document-builder-section";
+import type { NativePreviewState } from "./native-pdf-document-builder-section";
 import {
   FREE_MODE_PDF_EXPORT_NOTE,
   isUnlayerPdfExportBlocked,
@@ -140,11 +140,11 @@ import type { LegacyUnlayerDocumentEditorHandle } from "@asym/ui/components/stud
 import { useStudioFullscreen } from "@/components/studio/shell-navigation-guard";
 import {
   StudioExportedHtmlPreview,
-  type StudioPreviewDevice,
   StudioPreviewDeviceToggle,
   StudioSaveButton,
   StudioTemplateBreadcrumb,
 } from "@/components/studio/studio-chrome";
+import type { StudioPreviewDevice } from "@/components/studio/studio-chrome";
 import {
   isUnknownOutcome,
   readRefusalError,
@@ -312,9 +312,13 @@ function parseNativeTemplateJson(value: string): DocumentTemplateV1 {
 function corePageSizeToNative(
   pageSize: PDFMetadata["pageSize"],
 ): DocumentTemplateV1["pageSettings"]["pageSize"] {
-  if (pageSize === "A4") return "a4";
+  if (pageSize === "A4") {
+    return "a4";
+  }
 
-  if (pageSize === "Legal") return "legal";
+  if (pageSize === "Legal") {
+    return "legal";
+  }
 
   return "letter";
 }
@@ -322,9 +326,13 @@ function corePageSizeToNative(
 function nativePageSizeToCore(
   pageSize: DocumentTemplateV1["pageSettings"]["pageSize"],
 ): PDFMetadata["pageSize"] {
-  if (pageSize === "a4") return "A4";
+  if (pageSize === "a4") {
+    return "A4";
+  }
 
-  if (pageSize === "legal") return "Legal";
+  if (pageSize === "legal") {
+    return "Legal";
+  }
 
   return "Letter";
 }
@@ -365,46 +373,73 @@ function pdfStudioUiReducer(
   action: PDFStudioUiAction,
 ): PDFStudioUiState {
   switch (action.type) {
-    case "editor_ready":
+    case "editor_ready": {
       return {
         ...state,
         isEditorReady: true,
         studioConfig: action.config,
       };
-    case "set_saving":
+    }
+
+    case "set_saving": {
       return { ...state, isSaving: action.value };
-    case "set_exporting":
+    }
+
+    case "set_exporting": {
       return { ...state, isExporting: action.value };
-    case "set_unsaved_changes":
+    }
+
+    case "set_unsaved_changes": {
       return { ...state, hasUnsavedChanges: action.value };
-    case "set_preview_device":
+    }
+
+    case "set_preview_device": {
       return { ...state, previewDevice: action.value };
-    case "set_show_save_dialog":
+    }
+
+    case "set_show_save_dialog": {
       return { ...state, showSaveDialog: action.value };
-    case "open_export_dialog":
+    }
+
+    case "open_export_dialog": {
       return {
         ...state,
         exportedHtml: action.html,
         showExportDialog: true,
       };
-    case "set_show_export_dialog":
+    }
+
+    case "set_show_export_dialog": {
       return { ...state, showExportDialog: action.value };
-    case "set_show_delete_dialog":
+    }
+
+    case "set_show_delete_dialog": {
       return { ...state, showDeleteDialog: action.value };
-    case "set_fullscreen":
+    }
+
+    case "set_fullscreen": {
       return { ...state, isFullscreen: action.value };
-    case "toggle_fullscreen":
+    }
+
+    case "toggle_fullscreen": {
       return { ...state, isFullscreen: !state.isFullscreen };
-    case "set_copying_html":
+    }
+
+    case "set_copying_html": {
       return {
         ...state,
         isCopyingHtml: action.value,
         copiedHtml: action.value ? false : state.copiedHtml,
       };
-    case "set_copied_html":
+    }
+
+    case "set_copied_html": {
       return { ...state, copiedHtml: action.value };
-    default:
+    }
+
+    default: {
       return state;
+    }
   }
 }
 
@@ -768,7 +803,9 @@ export function PDFSaveDialogSection({
           onSubmit={(event) => {
             event.preventDefault();
 
-            if (!isSaving && metadata.name.trim()) onConfirmSave();
+            if (!isSaving && metadata.name.trim()) {
+              onConfirmSave();
+            }
           }}
         >
           <DialogHeader>
@@ -1471,7 +1508,10 @@ export function usePDFStudioController() {
       for (const thing of things) {
         const sent = sentDrafts.current.get(thing);
 
-        if (!sent) continue;
+        if (!sent) {
+          continue;
+        }
+
         sentDrafts.current.delete(thing);
         setDraftFound({
           draft: thing,
@@ -1509,7 +1549,9 @@ export function usePDFStudioController() {
   }, []);
 
   const handleSaveClick = useCallback(() => {
-    if (isWriteHeld) return;
+    if (isWriteHeld) {
+      return;
+    }
 
     if (metadata.engine !== "asym_pdf_document_builder" && !editorRef.current) {
       return;
@@ -1525,7 +1567,9 @@ export function usePDFStudioController() {
       return;
     }
 
-    if (!editorRef.current) return;
+    if (!editorRef.current) {
+      return;
+    }
 
     try {
       const data = await editorRef.current.exportHtml({
@@ -1610,7 +1654,10 @@ export function usePDFStudioController() {
 
     const editor = editorRef.current;
 
-    if (!editor) return;
+    if (!editor) {
+      return;
+    }
+
     dispatchUi({ type: "set_exporting", value: true });
     const result = await runUnlayerPdfExport(() => editor.exportPdf());
 
@@ -1699,7 +1746,9 @@ export function usePDFStudioController() {
   }, []);
 
   const handleConfirmSave = useCallback(async () => {
-    if (isWriteHeld) return;
+    if (isWriteHeld) {
+      return;
+    }
 
     if (metadata.engine !== "asym_pdf_document_builder" && !editorRef.current) {
       return;
@@ -1773,14 +1822,21 @@ export function usePDFStudioController() {
 
     dispatchUi({ type: "set_saving", value: false });
 
-    if (result.ok) return;
+    if (result.ok) {
+      return;
+    }
 
-    if (!metadata.id) sentDrafts.current.set(saveTarget, metadata);
+    if (!metadata.id) {
+      sentDrafts.current.set(saveTarget, metadata);
+    }
+
     afterWriteError(result.error, saveTarget);
   }, [afterWriteError, isWriteHeld, metadata, nativeTemplateText, saveTarget]);
 
   const handleDelete = useCallback(async () => {
-    if (!metadata.id || isWriteHeld) return;
+    if (!metadata.id || isWriteHeld) {
+      return;
+    }
 
     dispatchUi({ type: "set_show_delete_dialog", value: false });
 
@@ -1796,8 +1852,9 @@ export function usePDFStudioController() {
         },
       );
 
-      if (error instanceof Error)
+      if (error instanceof Error) {
         afterWriteError(error, archiveThing(metadata.id));
+      }
 
       return;
     }
@@ -1821,7 +1878,10 @@ export function usePDFStudioController() {
   }, [afterWriteError, isWriteHeld, metadata.id]);
 
   const handleCopyHtml = useCallback(async () => {
-    if (copyHtmlInFlightRef.current) return;
+    if (copyHtmlInFlightRef.current) {
+      return;
+    }
+
     copyHtmlInFlightRef.current = true;
 
     if (copiedHtmlTimeoutRef.current !== null) {
@@ -1871,7 +1931,7 @@ export function usePDFStudioController() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${metadata.name.toLowerCase().replace(/\s+/g, "-")}.${
+    a.download = `${metadata.name.toLowerCase().replaceAll(/\s+/g, "-")}.${
       isNative ? "json" : "html"
     }`;
     document.body.appendChild(a);
@@ -1916,7 +1976,10 @@ export function usePDFStudioController() {
         return;
       }
 
-      if (!editorRef.current) return;
+      if (!editorRef.current) {
+        return;
+      }
+
       dispatchUi({ type: "set_preview_device", value: device });
       editorRef.current.showPreview(device);
     },
@@ -1955,8 +2018,11 @@ export function usePDFStudioController() {
   const handleOpenTemplatePicker = useCallback(async () => {
     setShowTemplatePicker(true);
 
-    if (heldWrite) readAgain();
-    else await loadTemplates();
+    if (heldWrite) {
+      readAgain();
+    } else {
+      await loadTemplates();
+    }
   }, [heldWrite, loadTemplates, readAgain]);
 
   const replaceWithTemplate = useCallback((template: PDFTemplateListEntry) => {
@@ -2062,19 +2128,27 @@ export function usePDFStudioController() {
     handleDownloadHtml,
     handlePreview,
     handleNewTemplate: () => {
-      if (!isSaving && !isExporting)
+      if (!isSaving && !isExporting) {
         discardGuard.requestAction(replaceWithNewTemplate);
+      }
     },
     handleNewNativeTemplate: () => {
-      if (!isSaving && !isExporting)
+      if (!isSaving && !isExporting) {
         discardGuard.requestAction(replaceWithNewNativeTemplate);
+      }
     },
     handleOpenTemplatePicker,
     handleSelectTemplate: (template: PDFTemplateListEntry) => {
-      if (isSaving || isExporting) return;
+      if (isSaving || isExporting) {
+        return;
+      }
+
       setShowTemplatePicker(false);
 
-      if (template.id === metadata.id) return;
+      if (template.id === metadata.id) {
+        return;
+      }
+
       discardGuard.requestAction(() => replaceWithTemplate(template));
     },
   };

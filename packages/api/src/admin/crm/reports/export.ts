@@ -21,11 +21,12 @@ export function createAdminCrmReportExportHandler(deps?: {
 
   return withOperation(
     async ({ audit, auth, request, requestId, sessionClient }) => {
-      if (!isSameOriginDownload(request))
+      if (!isSameOriginDownload(request)) {
         return NextResponse.json(
           { error: "Same-origin download required" },
           { status: 403 },
         );
+      }
 
       const actor = requireCrmAccess(auth, {
         action: "crm.report.export",
@@ -51,11 +52,12 @@ export function createAdminCrmReportExportHandler(deps?: {
 
       const params = parseAdminCrmReportParams(query);
 
-      if (params.slice === "sync-failures")
+      if (params.slice === "sync-failures") {
         return NextResponse.json(
           { error: "Sync failures have no classified export reference." },
           { status: 422 },
         );
+      }
 
       try {
         const policies = await loadFieldPolicies({

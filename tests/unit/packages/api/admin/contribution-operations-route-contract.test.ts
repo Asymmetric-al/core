@@ -28,7 +28,7 @@ const routeSource = readFileSync(
     "../../../../../packages/api/src/admin/contribution-operations/route.ts",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 const VALID_ACTION_REQUEST = {
@@ -96,7 +96,7 @@ describe("admin/contribution-operations route contract", () => {
       actionType: "refund",
       reason: "Donor requested a refund",
       confirmationToken: "confirm-refund",
-      payload: { amount: 5_000 },
+      payload: { amount: 5000 },
     });
 
     expect(parsed.success).toBe(true);
@@ -332,7 +332,7 @@ vi.mock("../../../../../packages/api/src/donor-portal/route-helpers", () => ({
       auth: { profileId: string; tenantId: string };
     }) => Promise<Response>,
   ) =>
-    handler({
+    await handler({
       supabaseAdmin: {},
       auth: { profileId: "profile-1", tenantId: "tenant-1" },
     }),

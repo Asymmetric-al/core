@@ -29,7 +29,10 @@ let realtimeStatus;
 let cleanupFailures;
 
 function check(condition, label) {
-  if (!condition) failedCheck = label;
+  if (!condition) {
+    failedCheck = label;
+  }
+
   assert.ok(condition, label);
   checks.push(label);
 }
@@ -165,8 +168,8 @@ async function verify(input) {
     const result = spawnSync(invocation.command, invocation.args, {
       env: invocation.env,
       input: sql,
-      encoding: "utf8",
-      timeout: 12000,
+      encoding: "utf-8",
+      timeout: 12_000,
       stdio: ["pipe", "pipe", "pipe"],
     });
 
@@ -191,7 +194,7 @@ async function verify(input) {
       tenant_id: tenantIds[0],
       legal_entity_id: legalEntityId,
       name: `SDK qualification fund ${runId}`,
-      goal_amount: 12345,
+      goal_amount: 12_345,
       currency: "USD",
     },
   ];
@@ -214,8 +217,11 @@ async function verify(input) {
         getAll: () => [...cookies].map(([name, value]) => ({ name, value })),
         setAll: (updates) => {
           for (const { name, value, options: cookieOptions } of updates) {
-            if (!value || cookieOptions.maxAge === 0) cookies.delete(name);
-            else cookies.set(name, value);
+            if (!value || cookieOptions.maxAge === 0) {
+              cookies.delete(name);
+            } else {
+              cookies.set(name, value);
+            }
           }
         },
       },
@@ -369,12 +375,17 @@ async function verify(input) {
         acceptChange(message.payload),
       )
       .subscribe((status, error) => {
-        if (cleaningUp) return;
+        if (cleaningUp) {
+          return;
+        }
 
-        if (/^[A-Z_]{1,30}$/.test(status)) realtimeStatus = status;
+        if (/^[A-Z_]{1,30}$/.test(status)) {
+          realtimeStatus = status;
+        }
 
-        if (status === "SUBSCRIBED") acceptSubscription();
-        else if (["CHANNEL_ERROR", "TIMED_OUT"].includes(status)) {
+        if (status === "SUBSCRIBED") {
+          acceptSubscription();
+        } else if (["CHANNEL_ERROR", "TIMED_OUT"].includes(status)) {
           failedCheck = "realtime-subscription";
           providerErrorCode = /token|jwt|signature/i.test(error?.message ?? "")
             ? "realtime-authentication"
@@ -415,7 +426,7 @@ async function verify(input) {
       funds.length === 1 &&
         funds[0].tenant_id === tenantIds[0] &&
         funds[0].legal_entity_id === legalEntityId &&
-        funds[0].goal_amount === 12345 &&
+        funds[0].goal_amount === 12_345 &&
         funds[0].currency === "usd",
       "caller-token-reads-minor-units-and-currency",
     );
@@ -519,14 +530,20 @@ async function verify(input) {
         legalEntity: {
           label: "remove-owned-legal-entity",
           run: async () => {
-            if (!entityAttempted) return;
+            if (!entityAttempted) {
+              return;
+            }
+
             assert.equal(entityQuery(LEGAL_ENTITY_FIXTURE_DELETE), "0");
           },
         },
         membership: {
           label: "remove-owned-membership",
           run: async () => {
-            if (!membershipUserId) return;
+            if (!membershipUserId) {
+              return;
+            }
+
             assert.equal(entityQuery(MEMBERSHIP_FIXTURE_DELETE), "0");
           },
         },
@@ -544,9 +561,13 @@ async function verify(input) {
       }),
     );
 
-    if (failures.length === 0) checks.push("fixture-census-restored");
+    if (failures.length === 0) {
+      checks.push("fixture-census-restored");
+    }
 
-    if (failures.length > 0) cleanupFailures = failures;
+    if (failures.length > 0) {
+      cleanupFailures = failures;
+    }
 
     if (verificationFailed) {
       ({ step, failedCheck, providerErrorCode, realtimeStatus } =

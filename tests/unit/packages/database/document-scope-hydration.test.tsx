@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
-import { hydrateRoot, type Root } from "react-dom/client";
+import { hydrateRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -52,9 +53,7 @@ describe("AL-2671 N6 tie-off, item 9: the retirement notice is chosen after hydr
     document.cookie = `${SIGNAL}=; max-age=0; path=/`;
     const recoverable = vi.fn();
 
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const consoleError = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     try {
       await act(async () => {

@@ -54,6 +54,7 @@ describe("CMS PostgreSQL command connection", () => {
       Array(4).fill("fixture-dir"),
     );
   });
+
   it("honours the query password over the login part without passing either in argv", () => {
     answer({ status: 0, stdout: "1", stderr: "" });
     runPsql("SELECT 1", {
@@ -64,6 +65,7 @@ describe("CMS PostgreSQL command connection", () => {
     expect(options.env.PGPASSWORD).toBe("query-fixture");
     expect(args.join(" ")).not.toMatch(/login-fixture|query-fixture/);
   });
+
   it.each(["", "?sslmode=require", "?sslmode=disable"])(
     "requires verified hosted TLS for query %j before starting psql",
     (query) => {
@@ -76,6 +78,7 @@ describe("CMS PostgreSQL command connection", () => {
       expect(spawnSync).not.toHaveBeenCalled();
     },
   );
+
   it("uses encrypted libpq-compatible settings without putting credentials in argv", () => {
     answer({ status: 0, stdout: "1\n", stderr: "" });
 
@@ -134,8 +137,10 @@ describe("CMS PostgreSQL command connection", () => {
       PGTARGETSESSIONATTRS: "read-write",
       PGSSLROOTCERT: CA_FILE,
       PGPASSWORD: "ambient-password",
-    }))
+    })) {
       vi.stubEnv(key, value);
+    }
+
     answer({ status: 0, stdout: "1", stderr: "" });
     runPsql("SELECT 1;", {
       databaseUrl: "postgresql://db.example/postgres?sslmode=verify-full",
@@ -151,8 +156,10 @@ describe("CMS PostgreSQL command connection", () => {
       "PGUSER",
       "PGOPTIONS",
       "PGTARGETSESSIONATTRS",
-    ])
+    ]) {
       expect(env[key], key).toBeUndefined();
+    }
+
     expect(env.PGSSLROOTCERT).toBe(CA_FILE);
     expect(env.PGPASSWORD).toBe("ambient-password");
   });
@@ -169,7 +176,7 @@ describe("CMS PostgreSQL command connection", () => {
     expect(() =>
       runPsql("SELECT 1;", { databaseUrl: `${databaseUrl}${extra}` }),
     ).toThrow(/refused/);
-    expect(spawnSync.mock.calls).toHaveLength(priorCalls);
+    expect(spawnSync).toHaveBeenCalledTimes(priorCalls);
   });
 
   it("hands the local CMS session role to psql as PGOPTIONS, for a loopback address only", () => {
@@ -218,7 +225,7 @@ describe("CMS PostgreSQL command connection", () => {
     expect(() =>
       runPsqlFile("reviewed-migration.sql", { databaseUrl: routedUrl }),
     ).toThrow("service");
-    expect(spawnSync.mock.calls).toHaveLength(priorCalls);
+    expect(spawnSync).toHaveBeenCalledTimes(priorCalls);
   });
 
   // Review L2: the query is read as libpq reads it: %XX decoded, + kept.
@@ -303,8 +310,10 @@ const pgOnly = (env: Record<string, string | undefined>) =>
 
 describe("the CMS builder's ambient settings (review M3)", () => {
   it("keeps nothing of a hostile environment but the shared list", () => {
-    for (const [key, value] of Object.entries(HOSTILE_PG_ENV))
+    for (const [key, value] of Object.entries(HOSTILE_PG_ENV)) {
       vi.stubEnv(key, value);
+    }
+
     answer({ status: 0, stdout: "1\n", stderr: "" });
     runPsql("SELECT 1;", {
       databaseUrl:
@@ -382,8 +391,10 @@ describe("the CA file the CMS builder hands psql (phase 15, P3)", () => {
   ])(
     "refuses %s for a hosted address, before psql starts",
     (_case, ambient, databaseUrl, words) => {
-      for (const [key, value] of Object.entries(ambient))
+      for (const [key, value] of Object.entries(ambient)) {
         vi.stubEnv(key, value);
+      }
+
       spawnSync.mockReset();
       answer({ status: 0, stdout: "1\n", stderr: "" });
 
@@ -420,12 +431,14 @@ describe("the CA file the CMS builder hands psql (phase 15, P3)", () => {
       for (const call of [
         () => runPsql("SELECT 1;", { databaseUrl }),
         () => runPsqlFile("x.sql", { databaseUrl }),
-      ])
+      ]) {
         expect(call).toThrow(
-          databaseUrl !== hosted
-            ? /must set sslmode=verify-full/
-            : /CMS database connection is refused: .*Set PGSSLROOTCERT to a file holding the project's CA certificate/,
+          databaseUrl === hosted
+            ? /CMS database connection is refused: .*Set PGSSLROOTCERT to a file holding the project's CA certificate/
+            : /must set sslmode=verify-full/,
         );
+      }
+
       expect(spawnSync).not.toHaveBeenCalled();
     },
   );

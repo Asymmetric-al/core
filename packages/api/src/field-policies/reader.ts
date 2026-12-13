@@ -1,8 +1,5 @@
-import {
-  isSensitivityCategory,
-  type SensitivityCategory,
-  type Surface,
-} from "./taxonomy";
+import { isSensitivityCategory } from "./taxonomy";
+import type { SensitivityCategory, Surface } from "./taxonomy";
 
 import type { RequestSessionClient } from "../shared/request-session-client";
 
@@ -71,8 +68,9 @@ export async function loadFieldPolicies({
     },
   });
 
-  if (!wholeKey.test(surface) || reservedReceipts.has(recordType))
+  if (!wholeKey.test(surface) || reservedReceipts.has(recordType)) {
     return result;
+  }
 
   const { data, error } = await sessionClient
     .from("field_policies")
@@ -83,7 +81,9 @@ export async function loadFieldPolicies({
     .eq("surface", surface)
     .is("tenant_id", null);
 
-  if (error) throw new Error("Unable to load field policies");
+  if (error) {
+    throw new Error("Unable to load field policies");
+  }
 
   const duplicates = new Set<string>();
 
@@ -99,8 +99,10 @@ export async function loadFieldPolicies({
       typeof raw.visible !== "boolean" ||
       typeof raw.editable !== "boolean" ||
       typeof raw.exportable !== "boolean"
-    )
+    ) {
       continue;
+    }
+
     const fieldKey: string = raw.field_key;
 
     if (rows.has(fieldKey) || duplicates.has(fieldKey)) {

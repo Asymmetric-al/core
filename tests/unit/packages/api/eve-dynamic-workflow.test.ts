@@ -12,8 +12,8 @@ import {
   prepareEveDynamicWorkflow,
   resumeEveDynamicWorkflow,
   validateEveDynamicWorkflowPlan,
-  type EveDynamicWorkflowPlan,
 } from "@asym/api/eve/dynamic-workflow";
+import type { EveDynamicWorkflowPlan } from "@asym/api/eve/dynamic-workflow";
 import { createClearedEveKillSwitchState } from "@asym/api/eve/governance/types";
 
 function plan(

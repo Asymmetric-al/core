@@ -17,7 +17,7 @@ const hooksPath = fileURLToPath(
 describe("TanStack foundation guardrails", () => {
   it("keeps TanStack DB ownership in shared packages instead of the admin app", () => {
     const packageJson = JSON.parse(
-      readFileSync(adminPackageJsonPath, "utf8"),
+      readFileSync(adminPackageJsonPath, "utf-8"),
     ) as {
       dependencies?: Record<string, string>;
     };
@@ -26,7 +26,7 @@ describe("TanStack foundation guardrails", () => {
   });
 
   it("does not disable TypeScript checking in shared TanStack DB sources", () => {
-    const hooksSource = readFileSync(hooksPath, "utf8");
+    const hooksSource = readFileSync(hooksPath, "utf-8");
 
     expect(hooksSource).not.toMatch(/@ts-nocheck/);
   });

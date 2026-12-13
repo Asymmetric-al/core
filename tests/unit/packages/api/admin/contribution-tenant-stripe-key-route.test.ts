@@ -115,7 +115,9 @@ function tenantAdminAuthContext() {
 function makeSupabaseAdmin() {
   return {
     from: (table: string) => {
-      if (table !== "tenants") throw new Error(`unexpected table ${table}`);
+      if (table !== "tenants") {
+        throw new Error(`unexpected table ${table}`);
+      }
 
       return {
         select: () => ({
@@ -147,7 +149,7 @@ describe("AL-2681 #2857 item 77: contribution operations route returns 500 Inter
     expect(
       readFileSync(
         `${root}apps/admin/app/api/admin/contribution-operations/[contributionId]/route.ts`,
-        "utf8",
+        "utf-8",
       ).trim(),
     ).toBe(
       'export { GET } from "@asym/api/admin/contribution-operations/route";',
@@ -179,7 +181,7 @@ describe("AL-2681 #2857 item 77: contribution operations route returns 500 Inter
 
         expect(response.status).toBe(500);
         expect(body.error).toBe("Internal error");
-        expect(typeof body.requestId).toBe("string");
+        expect(body.requestId).toBeTypeOf("string");
         expect(JSON.stringify(body)).not.toContain(lookupMessage);
         expect(JSON.stringify(body)).not.toContain("Unauthorized");
         expect(JSON.stringify(body)).not.toContain("Forbidden");

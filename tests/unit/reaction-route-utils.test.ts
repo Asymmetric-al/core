@@ -143,7 +143,7 @@ describe("reaction route handlers", () => {
     );
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ success: true, applied: true });
+    await expect(res.json()).resolves.toEqual({ success: true, applied: true });
     expect(mocks.from).not.toHaveBeenCalled();
     expect(mocks.rpc).toHaveBeenCalledWith("react_to_ministry_update", {
       p_tenant_id: "tenant-2",

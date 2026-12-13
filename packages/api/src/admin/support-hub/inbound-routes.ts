@@ -1,4 +1,4 @@
-import { type AuthenticatedContext } from "@asym/auth/context";
+import type { AuthenticatedContext } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -56,9 +56,14 @@ async function sendAndFinish(
   tenantId: string,
   row: DispatchRow,
 ): Promise<RouteDispatchOutcome> {
-  if (row.status === "dead_letter") return "dead_letter";
+  if (row.status === "dead_letter") {
+    return "dead_letter";
+  }
 
-  if (row.status === "dispatched") return "already_dispatched";
+  if (row.status === "dispatched") {
+    return "already_dispatched";
+  }
+
   let dispatched = false;
   let errorCode: string | null = null;
   let errorMessage: string | null = null;
@@ -117,9 +122,13 @@ async function sendAndFinish(
   const finished = (data ?? null) as FinishDispatchPayload | null;
   const resultingStatus = finished?.status ?? finished?.request?.status;
 
-  if (resultingStatus === "dead_letter") return "dead_letter";
+  if (resultingStatus === "dead_letter") {
+    return "dead_letter";
+  }
 
-  if (resultingStatus === "dispatched") return "already_dispatched";
+  if (resultingStatus === "dispatched") {
+    return "already_dispatched";
+  }
 
   return "queued_for_recovery";
 }

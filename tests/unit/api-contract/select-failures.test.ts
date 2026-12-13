@@ -8,19 +8,15 @@ import { describe, expect, it } from "vitest";
 
 import { inventorySelects } from "../../integration/api-contract/select-inventory";
 
-import {
-  KNOWN_SELECT_DEFECTS,
-  type KnownSelectDefect,
-} from "../../integration/api-contract/known-defects";
+import { KNOWN_SELECT_DEFECTS } from "../../integration/api-contract/known-defects";
+import type { KnownSelectDefect } from "../../integration/api-contract/known-defects";
 import {
   triageFailures,
   verifySessionSelects,
-  type SelectFailure,
 } from "../../integration/api-contract/select-failures";
-import {
-  SESSION_READ_SELECTS,
-  type SessionReadSelect,
-} from "../../integration/api-contract/session-read-selects";
+import type { SelectFailure } from "../../integration/api-contract/select-failures";
+import { SESSION_READ_SELECTS } from "../../integration/api-contract/session-read-selects";
+import type { SessionReadSelect } from "../../integration/api-contract/session-read-selects";
 
 const FILE = "packages/api/src/admin/comments/comment.ts";
 
@@ -171,7 +167,7 @@ describe("verifySessionSelects", () => {
   it("handles listed 42501, stale passes, unlisted 42501, phantom columns, and broad matches", async () => {
     const ok = async () => null;
     const run = verifySessionSelects;
-    expect(await run([rev], [item], ok)).toEqual({
+    await expect(run([rev], [item], ok)).resolves.toEqual({
       failures: [],
       verified: [rev.sites],
       stale: [],

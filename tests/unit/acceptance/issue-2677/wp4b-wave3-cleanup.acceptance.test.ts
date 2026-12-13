@@ -19,7 +19,9 @@ describe("Wave 3 test cleanup", () => {
       removeUser: async (user) => {
         steps.push(user);
 
-        if (user === "first") throw new Error("fixture failure");
+        if (user === "first") {
+          throw new Error("fixture failure");
+        }
 
         return new Response(null, { status: user === "second" ? 503 : 204 });
       },
@@ -47,7 +49,7 @@ describe("Wave 3 test cleanup", () => {
       removeUser,
     });
 
-    expect(close).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledOnce();
     expect(removeUser.mock.calls).toEqual([["created before sign-in failed"]]);
     expect(failures).toEqual(["storage failed"]);
   });

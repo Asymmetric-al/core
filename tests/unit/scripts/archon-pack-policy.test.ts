@@ -51,7 +51,9 @@ function realpathOver(existing: string[] = EXISTING, links: Links = {}) {
   const present = new Set<string>(["/"]);
 
   for (const entry of existing) {
-    for (let at = entry; at !== "/"; at = posix.dirname(at)) present.add(at);
+    for (let at = entry; at !== "/"; at = posix.dirname(at)) {
+      present.add(at);
+    }
   }
 
   return (target: string): string => {
@@ -63,12 +65,16 @@ function realpathOver(existing: string[] = EXISTING, links: Links = {}) {
           resolved === candidate || resolved.startsWith(`${candidate}/`),
       );
 
-      if (!link) break;
+      if (!link) {
+        break;
+      }
+
       resolved = links[link] + resolved.slice(link.length);
     }
 
-    if (!present.has(resolved))
+    if (!present.has(resolved)) {
       throw Object.assign(new Error(`ENOENT: ${target}`), { code: "ENOENT" });
+    }
 
     return resolved;
   };
@@ -82,8 +88,10 @@ function lstatOver(existing: string[] = EXISTING, links: Links = {}) {
   const realpath = realpathOver(existing, links);
 
   return (target: string) => {
-    if (Object.hasOwn(links, target))
+    if (Object.hasOwn(links, target)) {
       return { isSymbolicLink: () => true, isDirectory: () => false };
+    }
+
     const real = realpath(target);
 
     const directory =

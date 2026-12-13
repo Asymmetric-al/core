@@ -58,7 +58,9 @@ export function ConversationAssigneeMenu({
         authorAgentId: currentAgentId ?? undefined,
       });
 
-      if (!next) toast.info("No other agent is available.");
+      if (!next) {
+        toast.info("No other agent is available.");
+      }
     } catch (error) {
       toastSupportWriteFailure(error, ASSIGN_FAILED);
     }
@@ -69,7 +71,9 @@ export function ConversationAssigneeMenu({
   );
 
   useEffect(() => {
-    if (assign.error) reportAssignFailure(assign.error);
+    if (assign.error) {
+      reportAssignFailure(assign.error);
+    }
   }, [assign.error]);
 
   const assignTo = (assigneeAgentId: string | null) =>

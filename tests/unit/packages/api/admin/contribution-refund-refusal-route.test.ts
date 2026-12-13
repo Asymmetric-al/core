@@ -111,7 +111,7 @@ describe("AL-2681 part C-3 fix round B1: the refund refusal's sentence reaches t
     const response = await POST(refundRequest());
 
     expect(response.status).toBe(503);
-    expect(await response.json()).toMatchObject({ error: REFUSAL });
+    await expect(response.json()).resolves.toMatchObject({ error: REFUSAL });
   });
 
   it("any other 503 still answers Internal error, so no other server message gets through", async () => {
@@ -122,6 +122,8 @@ describe("AL-2681 part C-3 fix round B1: the refund refusal's sentence reaches t
     const response = await POST(refundRequest());
 
     expect(response.status).toBe(503);
-    expect(await response.json()).toMatchObject({ error: "Internal error" });
+    await expect(response.json()).resolves.toMatchObject({
+      error: "Internal error",
+    });
   });
 });

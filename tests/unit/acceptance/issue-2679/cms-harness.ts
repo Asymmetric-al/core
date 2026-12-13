@@ -103,7 +103,7 @@ export async function bootCmsStack() {
   const admin = new pg.Client({ connectionString: ADMIN_URL });
   await admin.connect();
 
-  const created: Array<[string, string]> = [];
+  const created: [string, string][] = [];
 
   const person = async (
     tenantId: string,
@@ -173,7 +173,7 @@ export async function bootCmsStack() {
   const navigation = async (
     tenantId: string,
     siteId: string,
-    items: Array<Record<string, unknown>> = [
+    items: Record<string, unknown>[] = [
       { label: "Out", href: "https://x.test/a" },
     ],
   ) => {
@@ -273,7 +273,7 @@ export async function bootCmsStack() {
       const value = error as {
         name?: string;
         status?: number;
-        data?: { errors?: Array<{ path?: string; message?: string }> };
+        data?: { errors?: { path?: string; message?: string }[] };
         message?: string;
       };
 
@@ -369,7 +369,7 @@ export const relationshipNode = (relationTo: string, value: string) => ({
 export const uploadNode = (relationTo: string, value: string) => ({
   type: "upload",
   format: "",
-  id: randomUUID().replace(/-/g, "").slice(0, 24),
+  id: randomUUID().replaceAll("-", "").slice(0, 24),
   relationTo,
   value,
   fields: null,
@@ -383,6 +383,6 @@ export const internalLink = (relationTo: string, value: string) => ({
   format: "",
   indent: 0,
   version: 3,
-  id: randomUUID().replace(/-/g, "").slice(0, 24),
+  id: randomUUID().replaceAll("-", "").slice(0, 24),
   fields: { linkType: "internal", newTab: false, doc: { relationTo, value } },
 });

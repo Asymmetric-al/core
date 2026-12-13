@@ -7,8 +7,10 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   dispatchLedgerRequest,
   mapWorkflowDispatchRequestRow,
-  type RequestWorkflowDispatchDeps,
-  type WorkflowDispatchRequestRow,
+} from "../../../../packages/api/src/workflows/ledger";
+import type {
+  RequestWorkflowDispatchDeps,
+  WorkflowDispatchRequestRow,
 } from "../../../../packages/api/src/workflows/ledger";
 import { WorkflowLedgerTable } from "../../../../packages/api/tests/oracles/workflow-ledger-table";
 import {
@@ -16,8 +18,8 @@ import {
   IN_MIGRATE_JOB,
   removeTwoTenants,
   seedTwoTenants,
-  type Fixture,
 } from "../issue-2681/wp8a-p2r1a-harness";
+import type { Fixture } from "../issue-2681/wp8a-p2r1a-harness";
 
 const COMMAND = "record_workflow_dispatch_outcome";
 const TABLE = "public.workflow_dispatch_requests";
@@ -249,7 +251,10 @@ describe.skipIf(!ADMIN_URL)(
             await db.query("SELECT pg_blocking_pids($1) AS pids", [pid])
           ).rows[0].pids as number[];
 
-          if (blockers.length > 0) return true;
+          if (blockers.length > 0) {
+            return true;
+          }
+
           await new Promise((resolve) => setTimeout(resolve, 25));
         }
 
@@ -397,7 +402,7 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(viaWrapper.code).toBe("42501");
           expect(direct.code).toBe("42501");
-          expect(await stored(id)).toMatchObject({
+          await expect(stored(id)).resolves.toMatchObject({
             status: "pending",
             dispatch_attempts: 0,
           });
@@ -453,7 +458,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(denied.code).toBe("42501");
-          expect(await stored(id)).toEqual(before);
+          await expect(stored(id)).resolves.toEqual(before);
         },
       );
     });
@@ -589,7 +594,9 @@ describe.skipIf(!ADMIN_URL)(
             effect(model.before as never, model.after as never),
           );
 
-          if (answer.outcome === "unchanged") expect(after).toEqual(before);
+          if (answer.outcome === "unchanged") {
+            expect(after).toEqual(before);
+          }
 
           if (after.dispatched_at !== before.dispatched_at) {
             const stamped = Date.parse(after.dispatched_at ?? "");
@@ -680,7 +687,7 @@ describe.skipIf(!ADMIN_URL)(
             message: real.message,
           });
           expect(model.after).toEqual(model.before);
-          expect(await stored(id)).toEqual(before);
+          await expect(stored(id)).resolves.toEqual(before);
         },
       );
 
@@ -689,15 +696,17 @@ describe.skipIf(!ADMIN_URL)(
           rpc(name: string, args: Record<string, unknown>): { data: Answer };
         };
 
-        expect(await record(UNKNOWN_REQUEST, accepted())).toEqual({
+        await expect(record(UNKNOWN_REQUEST, accepted())).resolves.toEqual({
           outcome: "unknown_anchor",
           request_id: UNKNOWN_REQUEST,
         });
-        expect(await record(UNKNOWN_REQUEST, { dispatched: null })).toEqual({
+        await expect(
+          record(UNKNOWN_REQUEST, { dispatched: null }),
+        ).resolves.toEqual({
           outcome: "unknown_anchor",
           request_id: UNKNOWN_REQUEST,
         });
-        expect(await record(null, refused())).toEqual({
+        await expect(record(null, refused())).resolves.toEqual({
           outcome: "unknown_anchor",
           request_id: null,
         });
@@ -735,7 +744,7 @@ describe.skipIf(!ADMIN_URL)(
           const stopped = await refusal(() => record(id, outcome));
 
           expect(stopped.code).toBe(code);
-          expect(await stored(id)).toEqual(before);
+          await expect(stored(id)).resolves.toEqual(before);
         },
       );
 
@@ -757,7 +766,7 @@ describe.skipIf(!ADMIN_URL)(
         });
         expect(model.answer.error).toEqual(real);
         expect(model.after).toEqual(model.before);
-        expect(await stored(id)).toEqual(before);
+        await expect(stored(id)).resolves.toEqual(before);
       });
 
       it("keeps dispatch_attempts exact across ten start-fenced inbound-resume refusals with 60s * n backoff and on acceptance", async () => {
@@ -808,7 +817,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         expect(acceptedAnswer.outcome).toBe("recorded");
-        expect(await stored(acceptedId)).toMatchObject({
+        await expect(stored(acceptedId)).resolves.toMatchObject({
           status: "dispatched",
           dispatch_attempts: 1,
           event_ids: ["evt-resume-1"],
@@ -829,7 +838,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(sixArgAnswer.outcome).toBe("recorded");
-        expect(await stored(defaultId)).toMatchObject({
+        await expect(stored(defaultId)).resolves.toMatchObject({
           status: "dispatched",
           dispatch_attempts: 1,
           event_ids: ["evt-six"],
@@ -851,7 +860,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(crossed).toEqual(NOT_FOUND);
-        expect(await stored(id)).toMatchObject({
+        await expect(stored(id)).resolves.toMatchObject({
           status: "pending",
           dispatch_attempts: 0,
           event_ids: [],
@@ -891,7 +900,7 @@ describe.skipIf(!ADMIN_URL)(
             code: "25001",
             message: "read_committed_required",
           });
-          expect(await stored(id)).toEqual(before);
+          await expect(stored(id)).resolves.toEqual(before);
         },
       );
 
@@ -908,11 +917,13 @@ describe.skipIf(!ADMIN_URL)(
             isolation,
           );
 
-        expect(await refusal(() => direct("REPEATABLE READ"))).toEqual({
-          code: "25001",
-          message: "read_committed_required",
-        });
-        expect(await refusal(() => direct("READ COMMITTED"))).toEqual({
+        await expect(refusal(() => direct("REPEATABLE READ"))).resolves.toEqual(
+          {
+            code: "25001",
+            message: "read_committed_required",
+          },
+        );
+        await expect(refusal(() => direct("READ COMMITTED"))).resolves.toEqual({
           code: "22023",
           message: "A dispatch outcome is accepted or refused",
         });
@@ -934,7 +945,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(waited).toBe(true);
         expect(answer.outcome).toBe("recorded");
         expect(answer.request?.dispatch_attempts).toBe(5);
-        expect(await stored(id)).toMatchObject({
+        await expect(stored(id)).resolves.toMatchObject({
           status: "failed",
           dispatch_attempts: 5,
         });
@@ -981,8 +992,8 @@ describe.skipIf(!ADMIN_URL)(
         await caller.query("SET LOCAL ROLE service_role");
         await caller.query(CALL, argsOf(id, refused()));
 
-        expect(await lockAs("KEY SHARE")).toBe("none");
-        expect(await lockAs("NO KEY UPDATE")).toBe("55P03");
+        await expect(lockAs("KEY SHARE")).resolves.toBe("none");
+        await expect(lockAs("NO KEY UPDATE")).resolves.toBe("55P03");
       });
 
       it.each([
@@ -1044,7 +1055,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(waited).toBe(true);
           expect(answer.outcome).toBe(expected);
           expect(answer.request).toEqual(await stored(id));
-          expect(await stored(id)).toMatchObject({
+          await expect(stored(id)).resolves.toMatchObject({
             status,
             dispatch_attempts: attempts,
             event_ids: eventIds,
@@ -1065,7 +1076,7 @@ describe.skipIf(!ADMIN_URL)(
         await holder.query("COMMIT");
 
         expect(waited).toBe(true);
-        expect(await pending).toEqual(NOT_FOUND);
+        await expect(pending).resolves.toEqual(NOT_FOUND);
         expect(
           (
             await db.query(
@@ -1088,7 +1099,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(waited).toBe(true);
         expect(answer.outcome).toBe("recorded");
-        expect(await stored(id)).toMatchObject({
+        await expect(stored(id)).resolves.toMatchObject({
           status: "dispatched",
           dispatch_attempts: 1,
           event_ids: ["evt-kept"],
@@ -1175,11 +1186,12 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const answer of answers.filter(
           (item) => item.outcome === "unchanged",
-        ))
+        )) {
           expect(answer.request).toMatchObject({
             status: "dispatched",
             event_ids: ["evt-won"],
           });
+        }
       });
 
       it("keeps the first of two deliveries sent at once", async () => {
@@ -1203,7 +1215,9 @@ describe.skipIf(!ADMIN_URL)(
         });
         expect(final.event_ids).toEqual(winner?.request?.event_ids);
 
-        for (const answer of answers) expect(answer.request).toEqual(final);
+        for (const answer of answers) {
+          expect(answer.request).toEqual(final);
+        }
       });
 
       it("meets the recovery scan's dead-letter write in either order without a deadlock", async () => {
@@ -1240,24 +1254,26 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(waited).toBe(true);
         expect(lateAnswer.outcome).toBe("unchanged");
-        expect(await stored(first)).toMatchObject({
+        await expect(stored(first)).resolves.toMatchObject({
           status: "dead_letter",
           dispatch_attempts: 10,
         });
         expect(scanWaited).toBe(true);
         expect(early.outcome).toBe("recorded");
-        expect(await stored(second)).toMatchObject({
+        await expect(stored(second)).resolves.toMatchObject({
           status: "dispatched",
           dispatch_attempts: 11,
           event_ids: ["evt-late"],
         });
-        expect(await stored(third)).toMatchObject({ status: "dead_letter" });
+        await expect(stored(third)).resolves.toMatchObject({
+          status: "dead_letter",
+        });
       });
     });
 
     describe("the lease commands on the narrowed grant (#2776)", () => {
       const lease = async (sql: string, params: unknown[]) =>
-        asRole(
+        await asRole(
           db,
           "service_role",
           async () =>
@@ -1297,7 +1313,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(claimed).toMatchObject({ claimed: true, attempt: 1 });
         expect(completed.tenant_id).toBe(fx.A.tenant);
-        expect(await stored(delivered)).toMatchObject({
+        await expect(stored(delivered)).resolves.toMatchObject({
           status: "dispatched",
           dispatch_attempts: 1,
           event_ids: ["evt-leased"],
@@ -1305,7 +1321,7 @@ describe.skipIf(!ADMIN_URL)(
         });
         expect(claimedToo).toMatchObject({ claimed: true, attempt: 1 });
         expect(failed.tenant_id).toBe(fx.A.tenant);
-        expect(await stored(refusedOne)).toMatchObject({
+        await expect(stored(refusedOne)).resolves.toMatchObject({
           status: "failed",
           dispatch_attempts: 1,
           last_error_code: "workflow_dispatch_failed",
@@ -1329,12 +1345,12 @@ describe.skipIf(!ADMIN_URL)(
         expect(held.status).toBe("processing");
         expect(acceptedAnswer.outcome).toBe("unchanged");
         expect(refusedAnswer.outcome).toBe("unchanged");
-        expect(await stored(id)).toEqual(held);
+        await expect(stored(id)).resolves.toEqual(held);
         await lease(
           "SELECT public.complete_workflow_dispatch_request($1::uuid, $2::integer, ARRAY['evt-leased']) AS answer",
           [id, claimed.attempt],
         );
-        expect(await stored(id)).toMatchObject({
+        await expect(stored(id)).resolves.toMatchObject({
           status: "dispatched",
           dispatch_attempts: 1,
           event_ids: ["evt-leased"],
@@ -1348,7 +1364,7 @@ describe.skipIf(!ADMIN_URL)(
           file.endsWith("_al2973_dispatch_outcome_command.sql"),
         );
 
-        const text = readFileSync(join(MIGRATIONS, name ?? ""), "utf8");
+        const text = readFileSync(join(MIGRATIONS, name ?? ""), "utf-8");
         const lines = text.split("\n");
 
         return { text, lines: lines.slice(0, lines.indexOf("BEGIN;")) };
@@ -1419,7 +1435,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(Object.values(committed)).toEqual([true]);
         expect(Object.values(undone)).toEqual([false]);
         expect(after).toEqual(before);
-        expect(await catalog()).toEqual(applied);
+        await expect(catalog()).resolves.toEqual(applied);
       });
 
       it("stops a second run at the first function it creates and changes nothing", async () => {
@@ -1430,7 +1446,7 @@ describe.skipIf(!ADMIN_URL)(
           code: "42723",
           message: `function "${COMMAND}" already exists with same argument types`,
         });
-        expect(await catalog()).toEqual(applied);
+        await expect(catalog()).resolves.toEqual(applied);
       });
     });
 
@@ -1598,7 +1614,7 @@ describe.skipIf(!ADMIN_URL)(
             "workflow_dispatch_request_update_failed: read_committed_required",
           ),
         );
-        expect(await stored(kept)).toMatchObject({
+        await expect(stored(kept)).resolves.toMatchObject({
           status: "pending",
           dispatch_attempts: 0,
         });

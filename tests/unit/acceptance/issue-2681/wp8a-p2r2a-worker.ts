@@ -1,10 +1,11 @@
-import { tryClaim, tryReport, type Attempt } from "./wp8a-p2r1a-harness";
-import {
-  runProviderOperation,
-  type ProviderOperationRpc,
-  type ProviderOperationRpcArgs,
-  type ProviderOperationRpcName,
-  type RpcResponse,
+import { tryClaim, tryReport } from "./wp8a-p2r1a-harness";
+import type { Attempt } from "./wp8a-p2r1a-harness";
+import { runProviderOperation } from "../../../../packages/api/src/donate/provider-operations/run";
+import type {
+  ProviderOperationRpc,
+  ProviderOperationRpcArgs,
+  ProviderOperationRpcName,
+  RpcResponse,
 } from "../../../../packages/api/src/donate/provider-operations/run";
 import { createStripePaymentAdapter } from "../../../../packages/api/src/donate/provider-operations/stripe-adapter";
 
@@ -37,15 +38,16 @@ export async function runWorker(
 
     await hooks.beforeReport?.();
 
-    if (hooks.dropReport)
+    if (hooks.dropReport) {
       return { data: null, error: { message: "the worker crashed" } };
+    }
 
     return rpcAnswer(
       await tryReport(db, a.p_operation_id, a.p_attempt, a.p_result),
     );
   };
 
-  return runProviderOperation({
+  return await runProviderOperation({
     rpc,
     adapter: createStripePaymentAdapter({
       secretKey: "sk_test_provider_fake",

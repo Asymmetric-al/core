@@ -43,7 +43,7 @@ function trend(overrides: Partial<GivingTrend> = {}): GivingTrend {
     month,
     soFar: index === MONTHS.length - 1,
     giftCount: index === 3 ? 2 : index === 12 ? 1 : 0,
-    netCents: index === 3 ? 650050 : index === 12 ? 1200 : 0,
+    netCents: index === 3 ? 650_050 : index === 12 ? 1200 : 0,
   }));
 
   return {
@@ -90,8 +90,8 @@ describe("GivingTrendCard", () => {
   });
 
   it.each([
-    ["JPY", 10000, "¥10,000", 10000],
-    ["KWD", 1230, "KWD\u00a01.230", 1.23],
+    ["JPY", 10_000, "¥10,000", 10_000],
+    ["KWD", 1230, "KWD\u00A01.230", 1.23],
   ])(
     "preserves %s minor-unit precision in exact labels",
     (currency, minorUnits, expected, majorUnits) => {

@@ -6,8 +6,8 @@ import {
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
-  type ChartConfig,
 } from "@asym/ui/components/shadcn/chart";
+import type { ChartConfig } from "@asym/ui/components/shadcn/chart";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import dynamic from "next/dynamic";
 
@@ -56,7 +56,9 @@ function monthDate(month: string): Date {
 }
 
 function joinNames(names: string[]): string {
-  if (names.length <= 2) return names.join(" and ");
+  if (names.length <= 2) {
+    return names.join(" and ");
+  }
 
   return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
@@ -145,7 +147,9 @@ export function mixedCurrencyNotice(
   trend: Pick<GivingTrend, "currency" | "currencies">,
   totals: string,
 ): string | null {
-  if (trend.currency || trend.currencies.length === 0) return null;
+  if (trend.currency || trend.currencies.length === 0) {
+    return null;
+  }
 
   return trend.currencies.includes("unknown")
     ? `Some gifts in this period have no currency recorded, so ${totals} can't be added together.`

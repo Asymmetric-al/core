@@ -65,7 +65,7 @@ function renderField(fetchMock: ReturnType<typeof answer>) {
 }
 
 function readRepoFile(relative: string) {
-  return readFileSync(path.resolve(process.cwd(), relative), "utf8");
+  return readFileSync(path.resolve(process.cwd(), relative), "utf-8");
 }
 
 let fetchDescriptor: PropertyDescriptor | undefined;
@@ -98,7 +98,7 @@ describe("AL-2681 P4a staff receipt-file field", () => {
     await view.findByText(
       "In the queue: files are made every 30 minutes, ten at a time. Reopen the gift to check.",
     );
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
     const [url] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(STATE_URL);
   });
@@ -268,7 +268,7 @@ describe("AL-2681 P4a staff receipt-file field", () => {
   it("refreshes gift detail on 409 stale-revision while keeping evidence and idempotencyKey, and renders a scrollable dialog (T2/T3)", async () => {
     const STAGED = "00000000-0000-4000-8000-000000000102";
     const PARENT = "00000000-0000-4000-8000-000000000103";
-    const postedBodies: Array<Record<string, unknown>> = [];
+    const postedBodies: Record<string, unknown>[] = [];
 
     const replies = [
       new Response(

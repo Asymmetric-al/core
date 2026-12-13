@@ -13,7 +13,8 @@ import {
   stepsWithTheWrongCondition,
 } from "../helpers/local-supabase-steps";
 import { runJobSteps, stepsWithOutcome } from "../helpers/step-outcomes";
-import { loadWorkflowJobs, type WorkflowStep } from "../helpers/workflow-yaml";
+import { loadWorkflowJobs } from "../helpers/workflow-yaml";
+import type { WorkflowStep } from "../helpers/workflow-yaml";
 import mailConfig from "../../../playwright.auth-mail.config";
 
 const coreJourneys = BROWSER_JOURNEYS.filter(
@@ -287,10 +288,11 @@ it.each(mailJobs)(
         failed === mail ? "failure" : "skipped",
       );
 
-      for (const n of RUNS_ONLY_AFTER_A_FAILURE)
+      for (const n of RUNS_ONLY_AFTER_A_FAILURE) {
         expect(run.outcomes.get(mailSteps.find((s) => s.name === n)!)).toBe(
           "success",
         );
+      }
     }
 
     expect(runJobSteps(mailSteps, { cancelled: true }).outcomes.get(mail)).toBe(

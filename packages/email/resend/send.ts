@@ -24,7 +24,7 @@ const DISPLAY_NAME_DROPPED_CHARS = /[<>\p{Cc}]/gu;
 function formatAddress(email: string, name?: string, legacy = false): string {
   const shown = legacy
     ? name
-    : name?.replace(DISPLAY_NAME_DROPPED_CHARS, "").trim();
+    : name?.replaceAll(DISPLAY_NAME_DROPPED_CHARS, "").trim();
 
   if (!shown) {
     return email;
@@ -50,22 +50,22 @@ function escapeHtmlValue(value: string): string {
 
 function stripHtml(html: string): string {
   return html
-    .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, "")
-    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, "")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/\s+/g, " ")
+    .replaceAll(/<style[^>]*>[\s\S]*?<\/style>/gi, "")
+    .replaceAll(/<script[^>]*>[\s\S]*?<\/script>/gi, "")
+    .replaceAll(/<[^>]+>/g, " ")
+    .replaceAll(/\s+/g, " ")
     .trim();
 }
 
 function sanitizeTagToken(value: string): string {
-  return value.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 256);
+  return value.replaceAll(/[^A-Za-z0-9_-]/g, "_").slice(0, 256);
 }
 
 function buildTags(
-  tags?: Array<{ name: string; value: string }>,
+  tags?: { name: string; value: string }[],
   customArgs?: Record<string, string>,
-): Array<{ name: string; value: string }> | undefined {
-  const normalized: Array<{ name: string; value: string }> = [];
+): { name: string; value: string }[] | undefined {
+  const normalized: { name: string; value: string }[] = [];
 
   if (Array.isArray(tags)) {
     for (const tag of tags) {
@@ -149,7 +149,7 @@ function displayNameHasControlCharacters(name: string | undefined): boolean {
 
 function collectDisplayNames(
   options: SendEmailOptions,
-): Array<string | undefined> {
+): (string | undefined)[] {
   const recipients = Array.isArray(options.to) ? options.to : [options.to];
 
   return [
@@ -440,7 +440,7 @@ export async function sendTestEmail(
   fromName: string,
   options: SendTestEmailOptions = {},
 ): Promise<EmailSendResult> {
-  return sendEmail(apiKey, {
+  return await sendEmail(apiKey, {
     to: { email: toEmail },
     from: { email: fromEmail, name: fromName },
     ...testEmailContent({ fromEmail, fromName, toEmail }),

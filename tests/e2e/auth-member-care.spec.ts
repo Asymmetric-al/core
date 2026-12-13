@@ -12,8 +12,8 @@ import {
   SEEDED_PASSWORD,
   signIn,
   withOwner,
-  type Person,
 } from "./helpers/request-scope-reads";
+import type { Person } from "./helpers/request-scope-reads";
 
 const env = readAuthMailEnv();
 const runTag = randomUUID().slice(0, 6);
@@ -96,7 +96,10 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
   });
 
   test.afterAll(async () => {
-    if (!env?.dbUrl) return;
+    if (!env?.dbUrl) {
+      return;
+    }
+
     await withOwner(env, async (db) => {
       await db.query(
         "delete from public.member_care_private_notes where missionary_id = $1",
@@ -219,9 +222,9 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
       0,
     );
 
-    const directoryJson = (await directDirectory.json()) as Array<{
+    const directoryJson = (await directDirectory.json()) as {
       id: string;
-    }>;
+    }[];
 
     expect(directoryJson.some((row) => row.id === subjectId)).toBe(true);
 

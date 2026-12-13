@@ -37,7 +37,7 @@ describe("parked provider command routes", () => {
 
     const resp = await parkedGET(
       new NextRequest(
-        endpoint + "?" + new URLSearchParams({ before: time, id, limit: "12" }),
+        `${endpoint}?${new URLSearchParams({ before: time, id, limit: "12" })}`,
       ),
     );
 
@@ -53,6 +53,7 @@ describe("parked provider command routes", () => {
     });
     expect(resp.headers.get("cache-control")).toContain("no-store");
   });
+
   it("returns the public session refusal and never includes the database message", async () => {
     rpc.mockResolvedValue({
       data: null,
@@ -79,16 +80,17 @@ describe("parked provider command routes", () => {
     );
 
     expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({
+    await expect(res.json()).resolves.toEqual({
       code: "SESSION_EXPIRED",
       error: "Sign in again.",
     });
   });
+
   it("rejects an unpaired cursor and caller-supplied tenant before the database call", async () => {
     rpc.mockClear();
 
     const res = await parkedGET(
-      new NextRequest(endpoint + "?before=2027-01-01T00:00:00Z"),
+      new NextRequest(`${endpoint}?before=2027-01-01T00:00:00Z`),
     );
 
     expect(res.status).toBe(400);

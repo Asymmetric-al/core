@@ -429,7 +429,7 @@ describe("adjudication needs its trusted plan (verifier new defect)", () => {
 
   it("blocks instead of passing to final when the assess-plan ledger is missing", () => {
     // Verifier probe: rulings present, plan null -> used to return kind 'final'.
-    for (const missing of [null, {}, { disputes: [] }, { disputes: "D1" }])
+    for (const missing of [null, {}, { disputes: [] }, { disputes: "D1" }]) {
       expect(
         planAdjudication({
           agabus: agabus([["D1", "ACCEPT"]]),
@@ -442,6 +442,7 @@ describe("adjudication needs its trusted plan (verifier new defect)", () => {
         kind: "blocked",
         blocked: { code: "adjudication-plan-missing" },
       });
+    }
   });
 
   it("blocks when Agabus rules on a claim the plan does not contain", () => {

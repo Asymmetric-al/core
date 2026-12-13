@@ -35,7 +35,9 @@ const DOCUMENT_TABS: Record<
 export function StudioDocumentTab({ path, req }: DocumentTabServerProps) {
   const tab = DOCUMENT_TABS[path];
 
-  if (!tab) return null;
+  if (!tab) {
+    return null;
+  }
 
   return (
     <li className="flex">

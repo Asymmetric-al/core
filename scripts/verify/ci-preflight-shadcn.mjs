@@ -42,11 +42,17 @@ function plainObject(value) {
 function manifestProjection(text) {
   const manifest = plainObject(JSON.parse(text));
 
-  if (!manifest) throw new Error("not a manifest");
+  if (!manifest) {
+    throw new Error("not a manifest");
+  }
+
   const projection = {};
 
   for (const [key, value] of Object.entries(manifest)) {
-    if (IRRELEVANT_MANIFEST_KEYS.has(key)) continue;
+    if (IRRELEVANT_MANIFEST_KEYS.has(key)) {
+      continue;
+    }
+
     projection[key] = DEPENDENCY_GROUPS.includes(key)
       ? (plainObject(value)?.shadcn ?? null)
       : value;
@@ -61,12 +67,13 @@ function lockKeyNames(key) {
   const parts = key.split("/");
   const names = [];
 
-  for (let index = 0; index < parts.length; index += 1)
+  for (let index = 0; index < parts.length; index += 1) {
     names.push(
       parts[index].startsWith("@") && index + 1 < parts.length
         ? `${parts[index]}/${parts[++index]}`
         : parts[index],
     );
+  }
 
   return names;
 }
@@ -77,7 +84,9 @@ function lockDependencyKey(packages, from, name) {
   for (const scope = lockKeyNames(from); scope.length > 0; scope.pop()) {
     const candidate = `${scope.join("/")}/${name}`;
 
-    if (Object.hasOwn(packages, candidate)) return candidate;
+    if (Object.hasOwn(packages, candidate)) {
+      return candidate;
+    }
   }
 
   return Object.hasOwn(packages, name) ? name : null;
@@ -88,8 +97,10 @@ function lockProjection(text) {
   const packages = plainObject(lock?.packages);
   const workspaces = plainObject(lock?.workspaces);
 
-  if (!packages || !workspaces || !Object.hasOwn(packages, "shadcn"))
+  if (!packages || !workspaces || !Object.hasOwn(packages, "shadcn")) {
     throw new Error("no shadcn entry");
+  }
+
   // The CLI's own dependency tree, as Bun resolves it.
   const tree = new Set();
   const pending = ["shadcn"];
@@ -97,23 +108,32 @@ function lockProjection(text) {
   while (pending.length > 0) {
     const key = pending.pop();
 
-    if (tree.has(key)) continue;
+    if (tree.has(key)) {
+      continue;
+    }
+
     tree.add(key);
     const entry = packages[key];
 
-    if (!Array.isArray(entry)) throw new Error(`unreadable entry ${key}`);
+    if (!Array.isArray(entry)) {
+      throw new Error(`unreadable entry ${key}`);
+    }
+
     const meta = entry.find((part) => plainObject(part)) ?? {};
 
     for (const group of [
       "dependencies",
       "optionalDependencies",
       "peerDependencies",
-    ])
+    ]) {
       for (const name of Object.keys(plainObject(meta[group]) ?? {})) {
         const dependency = lockDependencyKey(packages, key, name);
 
-        if (dependency !== null) pending.push(dependency);
+        if (dependency !== null) {
+          pending.push(dependency);
+        }
       }
+    }
   }
 
   const { workspaces: _workspaces, packages: _packages, ...settings } = lock;
@@ -151,8 +171,9 @@ export function shadcnResolutionChanged(file, before, after) {
         ? lockProjection
         : null;
 
-  if (!project || typeof before !== "string" || typeof after !== "string")
+  if (!project || typeof before !== "string" || typeof after !== "string") {
     return true;
+  }
 
   try {
     return JSON.stringify(project(before)) !== JSON.stringify(project(after));

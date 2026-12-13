@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   jar: new Map<string, string>(),
-  sets: [] as Array<{
+  sets: [] as {
     name: string;
     value: string;
     options?: Record<string, unknown>;
-  }>,
+  }[],
   open: vi.fn(),
   confirm: vi.fn(),
   stash: vi.fn(),
@@ -32,8 +32,11 @@ vi.mock("next/headers", () => ({
     set: (name: string, value: string, options?: Record<string, unknown>) => {
       h.sets.push({ name, value, options });
 
-      if (value) h.jar.set(name, value);
-      else h.jar.delete(name);
+      if (value) {
+        h.jar.set(name, value);
+      } else {
+        h.jar.delete(name);
+      }
     },
   }),
   headers: async () =>
@@ -140,28 +143,31 @@ function provider(
       if (url.endsWith("/auth/v1/user") && call.method === "GET") {
         userReads += 1;
 
-        if (userReads === options.userOutageOn)
+        if (userReads === options.userOutageOn) {
           return Response.json({ message: "down" }, { status: 503 });
+        }
 
         return Response.json(USER);
       }
 
       if (url.endsWith("/auth/v1/user") && call.method === "PUT") {
-        if (options.saveRefusal)
+        if (options.saveRefusal) {
           return Response.json(
             { code: 422, error_code: options.saveRefusal, msg: "refused" },
             { status: 422 },
           );
+        }
 
         return Response.json(USER);
       }
 
-      if (url.includes("/auth/v1/logout"))
+      if (url.includes("/auth/v1/logout")) {
         return options.logoutFails
           ? Response.json({ message: "down" }, { status: 503 })
           : new Response(null, { status: 204 });
+      }
 
-      if (url.includes("grant_type=password"))
+      if (url.includes("grant_type=password")) {
         return options.signInFails
           ? Response.json({ message: "down" }, { status: 503 })
           : Response.json({
@@ -172,6 +178,7 @@ function provider(
               refresh_token: "fresh",
               user: USER,
             });
+      }
 
       return Response.json({}, { status: 404 });
     }),
@@ -225,7 +232,7 @@ const landingCleared = (response: Response) =>
     .some((cookie) => cookie.startsWith("asym_landing=;"));
 
 const authCookies = () =>
-  Array.from(h.jar.keys()).filter((name) => /auth-token/.test(name));
+  Array.from(h.jar.keys()).filter((name) => name.includes("auth-token"));
 
 function holdSession(method: string, name = "sb-doorway-fixture-auth-token") {
   const held = {
@@ -253,8 +260,17 @@ beforeEach(() => {
   h.host = "localhost:3000";
   h.proto = "http";
 
-  for (const fn of [h.open, h.confirm, h.consume, h.advance, h.redeem, h.clear])
+  for (const fn of [
+    h.open,
+    h.confirm,
+    h.consume,
+    h.advance,
+    h.redeem,
+    h.clear,
+  ]) {
     fn.mockReset();
+  }
+
   h.confirm.mockResolvedValue(true);
   h.stash.mockResolvedValue(true);
   h.consume.mockResolvedValue(true);
@@ -279,7 +295,7 @@ describe("AL-2671 N4 2a: recovery at the doorway's landing step (ruling D4: the 
       );
 
       expect(response.status).toBe(400);
-      expect(await response.text()).toContain('name="password"');
+      await expect(response.text()).resolves.toContain('name="password"');
     }
 
     expect(h.open).not.toHaveBeenCalled();
@@ -378,7 +394,7 @@ describe("AL-2671 N4 2a: recovery at the doorway's landing step (ruling D4: the 
     );
 
     expect(response.status).toBe(422);
-    expect(await response.text()).toContain(
+    await expect(response.text()).resolves.toContain(
       "Choose a password you haven’t used here.",
     );
     expect(h.consume).not.toHaveBeenCalled();
@@ -520,7 +536,7 @@ describe("AL-2671 N4 2a fix round F4: an outage is truthful and can be tried aga
     );
 
     expect(response.status).toBe(200);
-    expect(await response.text()).toContain("Your password is saved");
+    await expect(response.text()).resolves.toContain("Your password is saved");
     expect(landingCleared(response)).toBe(true);
     expect(h.advance).toHaveBeenCalledWith(USER.id);
     expect(authCookies()).toEqual([]);
@@ -568,6 +584,7 @@ describe("AL-2671 N4 2a fix round 2 (R1): a recovery session never outlives a re
     ).toContain(`Bearer ${verified.accessToken}`);
     expect(calls.some((c) => c.method === "PUT")).toBe(true);
   });
+
   it("once the provider has taken the new password, a landing the records refuse at confirmation (link replaced or landing expired meanwhile) still advances the login's epoch, so every earlier link ends, and the person reads 410 (confirmation N1)", async () => {
     provider();
     const landing = newLandingId();
@@ -618,6 +635,7 @@ describe("AL-2671 N4 2a fix round 2 (R1): a recovery session never outlives a re
     expect(h.advance).toHaveBeenCalledWith(USER.id);
     expect(calls.filter((c) => c.method === "PUT")).toHaveLength(1);
   });
+
   it("never lets a session that is not a recovery session stand in for the link's token (guard)", async () => {
     provider();
     holdSession("password");

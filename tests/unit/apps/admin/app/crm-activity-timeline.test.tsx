@@ -297,7 +297,10 @@ describe("CRM Activity timeline money display (#1990)", () => {
   afterEach(() => {
     cleanup();
 
-    for (const queryClient of queryClients.splice(0)) queryClient.clear();
+    for (const queryClient of queryClients.splice(0)) {
+      queryClient.clear();
+    }
+
     vi.unstubAllGlobals();
     // Query libraries can catch a rejected fetch; retain a fail-closed harness.
     expect(unexpectedRequests).toEqual([]);
@@ -341,7 +344,9 @@ describe("CRM Activity timeline money display (#1990)", () => {
 
   it("preserves EUR currency when rendering 1,234 native cents in activity", async () => {
     const activity = await renderActivity(donorDetail(1234, "EUR"));
-    expect(await activity.findByText("+€12.34", { exact: true })).toBeTruthy();
+    await expect(
+      activity.findByText("+€12.34", { exact: true }),
+    ).resolves.toBeTruthy();
   });
 
   it("preserves EUR currency in the matching gift history row", async () => {
@@ -356,7 +361,9 @@ describe("CRM Activity timeline money display (#1990)", () => {
 
   it("keeps the USD fallback for an activity without a currency code", async () => {
     const activity = await renderActivity(donorDetail(1234, null));
-    expect(await activity.findByText("+$12.34", { exact: true })).toBeTruthy();
+    await expect(
+      activity.findByText("+$12.34", { exact: true }),
+    ).resolves.toBeTruthy();
   });
 
   it.each([0, null])(

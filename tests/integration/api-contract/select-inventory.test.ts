@@ -8,11 +8,8 @@ import path from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import {
-  inventorySelects,
-  inventorySelectsInSource,
-  type SelectSite,
-} from "./select-inventory";
+import { inventorySelects, inventorySelectsInSource } from "./select-inventory";
+import type { SelectSite } from "./select-inventory";
 
 const one = (source: string): SelectSite[] =>
   inventorySelectsInSource("pkg/file.ts", source);
@@ -56,7 +53,7 @@ describe("inventorySelectsInSource", () => {
       table: "missionary_tasks",
       line: 6,
     });
-    expect(sites[0]?.select?.replace(/\s+/g, "")).toBe(
+    expect(sites[0]?.select?.replaceAll(/\s+/g, "")).toBe(
       "id,donor:donors!missionary_tasks_donor_id_fkey(id,name)",
     );
   });
@@ -121,7 +118,9 @@ describe("inventorySelectsInSource", () => {
       [4, null, "id"],
     ]);
 
-    for (const site of sites) expect(site.unresolved).toMatch(/\S/);
+    for (const site of sites) {
+      expect(site.unresolved).toMatch(/\S/);
+    }
   });
 
   it("ignores rpc() selects and .select calls that are not Supabase chains", () => {
@@ -141,6 +140,7 @@ describe("inventorySelectsInSource", () => {
 
 describe("inventorySelects (files)", () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "al2708-inventory-"));
+
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   it("follows a relative named import to an exported const", () => {

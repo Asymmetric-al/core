@@ -1,4 +1,5 @@
-import { isValidElement, Suspense, type ReactElement } from "react";
+import { isValidElement, Suspense } from "react";
+import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -29,7 +30,7 @@ vi.mock("@asym/database/supabase/server", () => ({
     rpc: async (fn: string, args: Record<string, unknown>) => {
       state.calls.push(fn);
 
-      if (fn === "resolve_verified_host")
+      if (fn === "resolve_verified_host") {
         return {
           data:
             args.p_host === "www.hope-mission.org"
@@ -44,10 +45,13 @@ vi.mock("@asym/database/supabase/server", () => ({
               : [],
           error: null,
         };
+      }
 
-      if (fn === "resolve_home_host") return { data: [], error: null };
+      if (fn === "resolve_home_host") {
+        return { data: [], error: null };
+      }
 
-      if (fn === "check_website_hand_off")
+      if (fn === "check_website_hand_off") {
         return {
           data:
             args.p_site_id === "a1a1a1a1-0000-4000-8000-000000000001"
@@ -60,6 +64,8 @@ vi.mock("@asym/database/supabase/server", () => ({
               : [],
           error: null,
         };
+      }
+
       throw new Error(`unexpected call ${fn}`);
     },
   }),
@@ -108,16 +114,23 @@ function findSuspense(
     for (const child of node) {
       const found = findSuspense(child);
 
-      if (found) return found;
+      if (found) {
+        return found;
+      }
     }
 
     return undefined;
   }
 
-  if (!isValidElement(node)) return undefined;
+  if (!isValidElement(node)) {
+    return undefined;
+  }
+
   const element = node as ReactElement<{ children: unknown }>;
 
-  if (element.type === Suspense) return element;
+  if (element.type === Suspense) {
+    return element;
+  }
 
   return findSuspense(element.props.children);
 }
@@ -125,7 +138,9 @@ function findSuspense(
 function suspenseIn(node: unknown): ReactElement<{ children: unknown }> {
   const found = findSuspense(node);
 
-  if (!found) throw new Error("no Suspense element");
+  if (!found) {
+    throw new Error("no Suspense element");
+  }
 
   return found;
 }

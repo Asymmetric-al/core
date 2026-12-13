@@ -41,21 +41,27 @@ const DONOR_MONEY_TABLES = [
 async function rowsOf<T>(query: QueryResult<T>): Promise<T[]> {
   const { data, error } = await query;
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 
   return data ?? [];
 }
 
 async function hasGivingHistory(supabase: AdminClient, userId: string) {
   const named = async (table: string, column: string, values: string[]) => {
-    if (values.length === 0) return false;
+    if (values.length === 0) {
+      return false;
+    }
 
     const { count, error } = await supabase
       .from(table)
       .select("id", { count: "exact", head: true })
       .in(column, values);
 
-    if (error) throw new Error(error.message);
+    if (error) {
+      throw new Error(error.message);
+    }
 
     return (count ?? 0) > 0;
   };
@@ -116,11 +122,15 @@ async function hasGivingHistory(supabase: AdminClient, userId: string) {
   ];
 
   for (const table of MONEY_TABLES) {
-    if (await named(table, "missionary_id", missionaryIds)) return true;
+    if (await named(table, "missionary_id", missionaryIds)) {
+      return true;
+    }
   }
 
   for (const table of DONOR_MONEY_TABLES) {
-    if (await named(table, "donor_id", donorIds)) return true;
+    if (await named(table, "donor_id", donorIds)) {
+      return true;
+    }
   }
 
   const tenantIds = [
@@ -143,7 +153,9 @@ async function hasGivingHistory(supabase: AdminClient, userId: string) {
       }),
     );
 
-    if (gifts.length > 0) return true;
+    if (gifts.length > 0) {
+      return true;
+    }
   }
 
   return false;

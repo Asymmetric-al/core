@@ -78,6 +78,7 @@ describe.skipIf(!ADMIN_URL)(
     const sampleHashB = "b".repeat(64);
 
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function seedFixture() {
@@ -316,7 +317,7 @@ describe.skipIf(!ADMIN_URL)(
         true,
       );
       expect(
-        defs.some((d) => /\(tenant_id, status, created_at DESC\)/.test(d)),
+        defs.some((d) => d.includes("(tenant_id, status, created_at DESC)")),
       ).toBe(true);
       expect(indexNames).not.toContain("media_assets_pending_purge_idx");
       expect(indexNames).not.toContain(
@@ -449,13 +450,14 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(careRows).toHaveLength(5);
 
-      for (const row of careRows)
+      for (const row of careRows) {
         expect(row).toMatchObject({
           sensitivity_category: "care",
           visible: false,
           editable: false,
           exportable: false,
         });
+      }
 
       const statusRows = policyRows.rows.filter(
         (r) => r.field_key === "status",
@@ -538,7 +540,7 @@ describe.skipIf(!ADMIN_URL)(
           "published",
         );
 
-        const forbiddenStatements: Array<[string, string, unknown[]]> = [
+        const forbiddenStatements: [string, string, unknown[]][] = [
           [
             "tenant_id",
             `update public.media_assets set tenant_id = $1 where id = $2`,
@@ -611,7 +613,7 @@ describe.skipIf(!ADMIN_URL)(
           __dirname,
           "../../../../supabase/migrations/20261123020000_media_custody.sql",
         ),
-        "utf8",
+        "utf-8",
       );
 
       const doBlockMatch = /DO \$\$[\s\S]*?END \$\$;/m.exec(migrationSql);
@@ -1253,12 +1255,12 @@ describe.skipIf(!ADMIN_URL)(
 
                   return { code: null as string | null, message: "" };
                 },
-                (err: { code?: string; message?: string }) => {
+                (error: { code?: string; message?: string }) => {
                   settled = true;
 
                   return {
-                    code: err.code ?? "?",
-                    message: err.message ?? String(err),
+                    code: error.code ?? "?",
+                    message: error.message ?? String(error),
                   };
                 },
               );
@@ -1591,7 +1593,9 @@ describe.skipIf(!ADMIN_URL)(
         const mutatesTable =
           /\b(insert\s+into|update)\s+public\.media_assets\b/i.test(src);
 
-        if (!mutatesTable) return false;
+        if (!mutatesTable) {
+          return false;
+        }
 
         return (
           /\b(content_hash|master_key|variants|byte_size|width|height)\b/i.test(

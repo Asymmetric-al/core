@@ -62,11 +62,17 @@ export function nextPartnerLinkStep(
     isLoadingMore: boolean;
   },
 ): PartnerLinkStep {
-  if (list.isLoading || list.hasError) return "wait";
+  if (list.isLoading || list.hasError) {
+    return "wait";
+  }
 
-  if (loadedIds.includes(partnerId)) return "open";
+  if (loadedIds.includes(partnerId)) {
+    return "open";
+  }
 
-  if (list.isLoadingMore) return "wait";
+  if (list.isLoadingMore) {
+    return "wait";
+  }
 
   return list.hasMore ? "load-more" : "missing";
 }
@@ -77,36 +83,46 @@ export function applyDonorsStatFilter(
   const nextFilters = createDefaultDonorsFilters();
 
   switch (filterType) {
-    case "atRisk":
+    case "atRisk": {
       return {
         ...nextFilters,
         statusFilter: "At Risk",
         selectedDonorId: null,
       };
-    case "activePledge":
+    }
+
+    case "activePledge": {
       return {
         ...nextFilters,
         pledgeFilter: "Active",
         selectedDonorId: null,
       };
-    case "lapsed":
+    }
+
+    case "lapsed": {
       return {
         ...nextFilters,
         statusFilter: "Lapsed",
         selectedDonorId: null,
       };
-    case "new":
+    }
+
+    case "new": {
       return {
         ...nextFilters,
         statusFilter: "New",
         selectedDonorId: null,
       };
-    case "needsAttention":
+    }
+
+    case "needsAttention": {
       return {
         ...nextFilters,
         statusFilter: "Needs Attention",
         selectedDonorId: null,
       };
+    }
+
     default: {
       const exhaustive: never = filterType;
       throw new Error(`Unhandled donors stat filter: ${String(exhaustive)}`);
@@ -206,7 +222,9 @@ export function getDonorEmailHref(
 export function getDonorCallUnavailableReason(
   donor: Pick<Donor, "phone" | "mobile" | "is_anonymous">,
 ): string | null {
-  if (donor.is_anonymous) return "Anonymous partners can’t be called";
+  if (donor.is_anonymous) {
+    return "Anonymous partners can’t be called";
+  }
 
   return getDonorCallHref(donor) ? null : "No phone number on file";
 }
@@ -215,7 +233,9 @@ export function getDonorEmailUnavailableReason(
   email: string | null | undefined,
   isAnonymous = false,
 ): string | null {
-  if (isAnonymous) return "Anonymous partners can’t be emailed";
+  if (isAnonymous) {
+    return "Anonymous partners can’t be emailed";
+  }
 
   return getDonorEmailHref(email) ? null : "No email address on file";
 }

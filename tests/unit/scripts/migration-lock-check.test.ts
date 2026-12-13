@@ -28,6 +28,7 @@ import {
 
 describe("the large-table list", () => {
   afterEach(removeTempDirs);
+
   it("gives every table a reason that says what makes it grow", () => {
     expect(Object.keys(LARGE_TABLES).length).toBeGreaterThanOrEqual(15);
 
@@ -64,7 +65,7 @@ describe("the large-table list", () => {
     for (const file of readdirSync(dir).filter((name) =>
       /^\d{14}_.+\.sql$/.test(name),
     )) {
-      const sql = readFileSync(path.join(dir, file), "utf8");
+      const sql = readFileSync(path.join(dir, file), "utf-8");
 
       const statements = splitStatementsWithLines(
         stripCommentsAndLiteralsFromSql(sql),
@@ -74,7 +75,9 @@ describe("the large-table list", () => {
         const statement = text.trim();
         const create = createTable.exec(statement);
 
-        if (create) created.add(tableName(create[1]));
+        if (create) {
+          created.add(tableName(create[1]));
+        }
 
         const drop =
           /^DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([\s\S]+?)(?:\s+(?:CASCADE|RESTRICT))?$/i.exec(
@@ -82,14 +85,16 @@ describe("the large-table list", () => {
           );
 
         if (drop) {
-          for (const name of splitTopLevelCommas(drop[1]))
+          for (const name of splitTopLevelCommas(drop[1])) {
             dropped.add(tableName(name));
+          }
         }
 
         const alter = ALTER_TABLE_RE.exec(statement);
 
-        if (alter && /^RENAME\s+TO\b/i.test(alter[2]!))
+        if (alter && /^RENAME\s+TO\b/i.test(alter[2]!)) {
           renamed.push(tableName(alter[1]));
+        }
       }
     }
 
@@ -180,13 +185,14 @@ describe("the lock check on a large table", () => {
       (sql: string) => `/* outer /* ${sql} */ still a comment */`,
     ],
   ])("passes every form inside %s", (_case, wrap) => {
-    for (const [, sql] of FAILING_FORMS)
+    for (const [, sql] of FAILING_FORMS) {
       expect(kinds(wrap(sql)), sql).toEqual([]);
+    }
   });
 
   it("passes every form inside a string literal", () => {
     for (const [, sql] of FAILING_FORMS) {
-      const quoted = sql.replace(/'/g, "''");
+      const quoted = sql.replaceAll("'", "''");
       expect(kinds(`SELECT '${quoted}';`), sql).toEqual([]);
       expect(kinds(`SELECT E'${quoted}';`), sql).toEqual([]);
       expect(
@@ -446,7 +452,7 @@ describe("statements that lock or rewrite a listed table outright", () => {
     expect(kinds(sql.replace("public.donors", "public.funds"))).toEqual([]);
     expect(
       kinds(
-        "CREATE TABLE public.donors (id uuid, total_given bigint);\n" + sql,
+        `CREATE TABLE public.donors (id uuid, total_given bigint);\n${sql}`,
       ),
     ).toEqual([]);
   });

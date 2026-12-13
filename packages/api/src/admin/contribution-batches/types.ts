@@ -86,7 +86,7 @@ export interface ProcessContributionBatchInput {
   records: ContributionBatchRecord[];
   reason?: string | null;
   confirmationToken?: string | null;
-  actorPermissions?: Array<"finance:manage_contributions">;
+  actorPermissions?: "finance:manage_contributions"[];
   actorCapabilities?: string[];
   executeContributionAction: (input: {
     tenantId: string;
@@ -98,7 +98,7 @@ export interface ProcessContributionBatchInput {
     actionType: ContributionActionType;
     reason?: string | null;
     confirmationToken?: string | null;
-    actorPermissions?: Array<"finance:manage_contributions">;
+    actorPermissions?: "finance:manage_contributions"[];
     payload: Record<string, unknown>;
   }) => Promise<{ auditEventId?: string | null; taskIds?: string[] }>;
   createFollowUpTask?: (input: {

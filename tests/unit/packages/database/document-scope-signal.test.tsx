@@ -32,7 +32,9 @@ const SIGNAL = "asym-session";
 function signalFor(value: string | null) {
   document.cookie = `${SIGNAL}=; max-age=0; path=/`;
 
-  if (value !== null) document.cookie = `${SIGNAL}=${value}; path=/`;
+  if (value !== null) {
+    document.cookie = `${SIGNAL}=${value}; path=/`;
+  }
 }
 
 const fetchMock = vi.fn(async () => Response.json({}));
@@ -71,7 +73,9 @@ afterEach(() => {
   for (const pair of document.cookie.split(";")) {
     const name = pair.trim().split("=")[0];
 
-    if (name) document.cookie = `${name}=; max-age=0; path=/`;
+    if (name) {
+      document.cookie = `${name}=; max-age=0; path=/`;
+    }
   }
 
   window.history.replaceState(null, "", "/");
@@ -94,7 +98,7 @@ describe("AL-2671 N6 PR 1, invariant 5: the tab signal says which session is sig
     returnToTab();
     expect(mod.getDocumentScope()).toBeNull();
     expect(screen.queryByText("rows of the first organization")).toBeNull();
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("another tab's sign-out clears the signal, and the tab gives way on return", async () => {
@@ -102,7 +106,7 @@ describe("AL-2671 N6 PR 1, invariant 5: the tab signal says which session is sig
     await renderPage();
     signalFor(null);
     returnToTab();
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -121,7 +125,7 @@ describe("AL-2671 N6 PR 1, invariant 5: the tab signal says which session is sig
       );
       expect(mod.getDocumentScope()).toBeNull();
       expect(screen.queryByText("rows of the first organization")).toBeNull();
-      expect(reloadDocument).toHaveBeenCalledTimes(1);
+      expect(reloadDocument).toHaveBeenCalledOnce();
     },
   );
 
@@ -135,6 +139,6 @@ describe("AL-2671 N6 PR 1, invariant 5: the tab signal says which session is sig
       </mod.DocumentScopeProvider>,
     );
     expect(mod.getDocumentScope()).toBeNull();
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 });

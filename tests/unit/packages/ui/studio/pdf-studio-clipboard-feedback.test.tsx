@@ -76,9 +76,9 @@ describe("PDF Studio clipboard feedback", () => {
     );
     expect(screen.queryByText("Setting copied to clipboard.")).toBeNull();
     await act(async () => resolveCopy());
-    expect(
-      await screen.findByText("Setting copied to clipboard."),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("Setting copied to clipboard."),
+    ).resolves.toBeTruthy();
   });
 
   it("reports clipboard failure without a successful copy announcement", async () => {
@@ -115,7 +115,7 @@ describe("PDF Studio page", () => {
 
     const source = readFileSync(
       "apps/admin/app/(app)/pdf/page-client.tsx",
-      "utf8",
+      "utf-8",
     );
 
     expect(source).not.toContain("PDF Studio is using the free editor");

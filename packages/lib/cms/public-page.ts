@@ -108,7 +108,7 @@ function readPublicPageSlug(slug: string) {
   ).split("/");
 
   return {
-    first: first.replace(/[A-Z]/g, (letter) => letter.toLowerCase()),
+    first: first.replaceAll(/[A-Z]/g, (letter) => letter.toLowerCase()),
     deeper: rest.length > 0,
   };
 }
@@ -164,14 +164,17 @@ export function buildPublicCmsReadPath(descriptor: PublicCmsPageDescriptor) {
       return `/api/cms/public/pages/${encodePathSegments(slug)}`;
     }
 
-    case "missionary-giving-page":
+    case "missionary-giving-page": {
       return `/api/cms/public/missionary-pages/${encodeURIComponent(
         normalizePublicCmsLookupValue(descriptor.missionaryId),
       )}`;
-    case "project-page":
+    }
+
+    case "project-page": {
       return `/api/cms/public/project-pages/${encodeURIComponent(
         normalizePublicCmsLookupValue(descriptor.slug),
       )}`;
+    }
   }
 }
 
@@ -179,16 +182,21 @@ export function getPublicCmsDescriptorError(
   descriptor: PublicCmsPageDescriptor,
 ): string | null {
   switch (descriptor.kind) {
-    case "page":
+    case "page": {
       return null;
-    case "missionary-giving-page":
+    }
+
+    case "missionary-giving-page": {
       return normalizePublicCmsLookupValue(descriptor.missionaryId)
         ? null
         : "Missionary id required";
-    case "project-page":
+    }
+
+    case "project-page": {
       return normalizePublicCmsLookupValue(descriptor.slug)
         ? null
         : "Slug required";
+    }
   }
 }
 
@@ -220,7 +228,7 @@ export function sanitizePublicCmsHref(value: unknown) {
 
   const trimmed = value.trim();
 
-  if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed)) {
+  if (!trimmed || /[\u0000-\u001F\u007F]/.test(trimmed)) {
     return null;
   }
 
@@ -364,16 +372,21 @@ function normalizePublicCmsHost(host: string | null | undefined) {
 
 function descriptorCacheToken(descriptor: PublicCmsPageDescriptor) {
   switch (descriptor.kind) {
-    case "page":
+    case "page": {
       return encodeURIComponent(
         normalizePublicCmsPageSlug(descriptor.slugSegments),
       );
-    case "missionary-giving-page":
+    }
+
+    case "missionary-giving-page": {
       return encodeURIComponent(
         normalizePublicCmsLookupValue(descriptor.missionaryId),
       );
-    case "project-page":
+    }
+
+    case "project-page": {
       return encodeURIComponent(normalizePublicCmsLookupValue(descriptor.slug));
+    }
   }
 }
 

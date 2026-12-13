@@ -69,9 +69,13 @@ const WRAPPED = Symbol.for("asym.webStudio.documentFetch");
 type WrappableWindow = Window & { [WRAPPED]?: true };
 
 function requestUrl(input: RequestInfo | URL): string {
-  if (typeof input === "string") return input;
+  if (typeof input === "string") {
+    return input;
+  }
 
-  if (input instanceof URL) return input.href;
+  if (input instanceof URL) {
+    return input.href;
+  }
 
   return input.url;
 }
@@ -101,7 +105,10 @@ function requestMethod(input: RequestInfo | URL, init?: RequestInit): string {
  * to reload when it names a Web Studio refusal. Next reads the answer itself.
  */
 function noticeRefusedServerFunction(response: Response): void {
-  if (response.ok) return;
+  if (response.ok) {
+    return;
+  }
+
   void response
     .clone()
     .text()
@@ -114,7 +121,10 @@ function noticeRefusedServerFunction(response: Response): void {
 export function installWebStudioDocumentFetch(
   target: WrappableWindow = window,
 ): void {
-  if (target[WRAPPED]) return;
+  if (target[WRAPPED]) {
+    return;
+  }
+
   const original = target.fetch.bind(target);
 
   const refused = () =>
@@ -136,7 +146,9 @@ export function installWebStudioDocumentFetch(
       return original(input, init);
     }
 
-    if (url.origin !== target.location.origin) return original(input, init);
+    if (url.origin !== target.location.origin) {
+      return original(input, init);
+    }
 
     const headers = new Headers(
       init?.headers ?? (input instanceof Request ? input.headers : undefined),
@@ -177,7 +189,10 @@ export function installWebStudioDocumentFetch(
       });
     }
 
-    if (!isWebStudioApiPath(pathname)) return original(input, init);
+    if (!isWebStudioApiPath(pathname)) {
+      return original(input, init);
+    }
+
     headers.set(TENANT_HEADER, scope.tenantId);
     headers.set(ASSIGNMENT_HEADER, scope.assignmentId);
 

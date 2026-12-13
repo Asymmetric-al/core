@@ -13,10 +13,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+const ROOT = path.resolve(import.meta.dirname, "../..");
 
 const LIBRARY_ENTRIES = [
   ["@asym/lib/posts/link-policy", "packages/lib/posts/link-policy.ts"],
@@ -136,13 +133,13 @@ export const ROUTE_APPS = ["admin", "donor", "missionary"];
 
 function apiEntries(root) {
   const api = JSON.parse(
-    readFileSync(path.join(root, "packages/api/package.json"), "utf8"),
+    readFileSync(path.join(root, "packages/api/package.json"), "utf-8"),
   );
 
   return Object.entries(api.exports).flatMap(([key, target]) => {
     const name = `@asym/api${key.slice(1)}`;
 
-    if (typeof target !== "string" || !/\.tsx?$/.test(target))
+    if (typeof target !== "string" || !/\.tsx?$/.test(target)) {
       return [
         [
           name,
@@ -152,9 +149,12 @@ function apiEntries(root) {
           "UNSUPPORTED_EXPORT",
         ],
       ];
+    }
 
-    if (!target.includes("*"))
+    if (!target.includes("*")) {
       return [[name, path.posix.join("packages/api", target)]];
+    }
+
     const [before, after] = target.split("*");
     const dir = path.posix.join("packages/api", before);
 
@@ -164,8 +164,9 @@ function apiEntries(root) {
           .filter((file) => file.endsWith(after))
       : [];
 
-    if (matched.length === 0)
+    if (matched.length === 0) {
       return [[name, path.posix.join("packages/api", target), "NO_MATCH"]];
+    }
 
     return matched.map((file) => [
       name.replace("*", file.slice(0, -after.length)),
@@ -179,8 +180,9 @@ function routeFiles(root, relative) {
     .flatMap((entry) => {
       const child = path.posix.join(relative, entry.name);
 
-      if (entry.isDirectory())
+      if (entry.isDirectory()) {
         return entry.name === "node_modules" ? [] : routeFiles(root, child);
+      }
 
       return /^route\.(tsx?|jsx?|mjs)$/.test(entry.name)
         ? [[child, child]]
@@ -232,8 +234,11 @@ async function asProduction(run) {
   try {
     return await run();
   } finally {
-    if (before === undefined) delete process.env.NODE_ENV;
-    else process.env.NODE_ENV = before;
+    if (before === undefined) {
+      delete process.env.NODE_ENV;
+    } else {
+      process.env.NODE_ENV = before;
+    }
   }
 }
 
@@ -255,16 +260,18 @@ async function readConfiguration(text, app) {
     if (
       ts.isImportDeclaration(node) &&
       ts.isStringLiteral(node.moduleSpecifier)
-    )
+    ) {
       imports.add(node.moduleSpecifier.text);
+    }
 
     const named =
       node.parent !== undefined &&
       ts.isPropertyAssignment(node.parent) &&
       node.parent.name === node;
 
-    if (ts.isIdentifier(node) && node.text === EXTERNALS_KEY && !named)
+    if (ts.isIdentifier(node) && node.text === EXTERNALS_KEY && !named) {
       refuse();
+    }
 
     if (ts.isPropertyAssignment(node) && node.name.text === EXTERNALS_KEY) {
       const list = node.initializer;
@@ -272,8 +279,10 @@ async function readConfiguration(text, app) {
       if (
         !ts.isArrayLiteralExpression(list) ||
         !list.elements.every(ts.isStringLiteral)
-      )
+      ) {
         refuse();
+      }
+
       externals.push(...list.elements.map((element) => element.text));
     }
 
@@ -291,10 +300,10 @@ export async function hostingExternals(root = ROOT, apps = ROUTE_APPS) {
       root,
       "node_modules/next/dist/lib/server-external-packages.jsonc",
     ),
-    "utf8",
+    "utf-8",
   )
-    .replace(/^\s*\/\/.*$/gm, "")
-    .replace(/,(\s*\])/g, "$1");
+    .replaceAll(/^\s*\/\/.*$/gm, "")
+    .replaceAll(/,(\s*\])/g, "$1");
 
   const added = [];
 
@@ -302,14 +311,16 @@ export async function hostingExternals(root = ROOT, apps = ROUTE_APPS) {
     const config = path.join(root, "apps", app, "next.config.ts");
 
     const { imports, externals: own } = await readConfiguration(
-      readFileSync(config, "utf8"),
+      readFileSync(config, "utf-8"),
       app,
     );
 
     added.push(...own);
 
     for (const [specifier, wrap] of WRAPPERS) {
-      if (!imports.has(specifier)) continue;
+      if (!imports.has(specifier)) {
+        continue;
+      }
 
       const wrapped = await asProduction(async () =>
         wrap(
@@ -328,11 +339,12 @@ export function nodeBuiltins(node = "node") {
   const run = spawnSync(
     node,
     ["-p", "JSON.stringify(require('node:module').builtinModules)"],
-    { encoding: "utf8", env: loaderEnvironment("") },
+    { encoding: "utf-8", env: loaderEnvironment("") },
   );
 
-  if (run.status !== 0)
+  if (run.status !== 0) {
     throw new Error(`${node} did not list its built-in modules.`);
+  }
 
   return new Set(JSON.parse(run.stdout));
 }
@@ -343,13 +355,16 @@ function installedFile(specifier, from) {
   for (let dir = from; ; dir = path.dirname(dir)) {
     const candidate = path.join(dir, "node_modules", name);
 
-    if (existsSync(path.join(candidate, "package.json")))
+    if (existsSync(path.join(candidate, "package.json"))) {
       return Bun.resolveSync(
         path.join(candidate, specifier.slice(name.length)),
         from,
       );
+    }
 
-    if (path.dirname(dir) === dir) return null;
+    if (path.dirname(dir) === dir) {
+      return null;
+    }
   }
 }
 
@@ -373,7 +388,7 @@ export function nodeResolver(node = "node") {
           "-p",
           `require.resolve(${JSON.stringify(specifier)}, { paths: [${JSON.stringify(from)}] })`,
         ],
-        { encoding: "utf8", env: loaderEnvironment("") },
+        { encoding: "utf-8", env: loaderEnvironment("") },
       );
 
       answers.set(key, run.status === 0 ? run.stdout.trim() : specifier);
@@ -398,41 +413,50 @@ export const hostingLayout = (
   name: "packages-the-hosting-build-keeps-external",
   setup(build) {
     build.onResolve({ filter: /^[^./]/ }, (args) => {
-      if (args.path.startsWith(`${VALUE}:`))
+      if (args.path.startsWith(`${VALUE}:`)) {
         return { path: args.path.slice(VALUE.length + 1), namespace: VALUE };
+      }
 
-      if (args.path === "server-only")
+      if (args.path === "server-only") {
         return { path: "node:process", external: true };
+      }
 
-      if (args.path.startsWith("node:") || builtins.has(args.path))
+      if (args.path.startsWith("node:") || builtins.has(args.path)) {
         return { path: args.path, external: true };
+      }
 
       if (externals.has(packageName(args.path)) && args.resolveDir) {
-        if (args.kind === "require-resolve")
+        if (args.kind === "require-resolve") {
           return {
             path: resolveWithNode(args.path, args.resolveDir),
             external: true,
           };
+        }
 
-        if (args.kind === "require-call")
+        if (args.kind === "require-call") {
           return {
             path: JSON.stringify([args.path, args.resolveDir, "require"]),
             namespace: VALUE,
           };
+        }
+
         const key = JSON.stringify([args.path, args.resolveDir]);
         seen.add(key);
 
-        if (args.kind === "dynamic-import")
+        if (args.kind === "dynamic-import") {
           return {
             path: JSON.stringify([args.path, args.resolveDir, "import"]),
             namespace: VALUE,
           };
+        }
 
         return { path: key, namespace: IMPORT };
       }
 
-      if (!RUNTIME_BUILTINS.has(args.path) || !args.resolveDir)
+      if (!RUNTIME_BUILTINS.has(args.path) || !args.resolveDir) {
         return undefined;
+      }
+
       const installed = installedFile(args.path, args.resolveDir);
 
       return installed ? { path: installed } : undefined;
@@ -524,7 +548,7 @@ export const LOAD_LIMIT_MS = 180_000;
 
 function timedOut(progressFile, limit) {
   const lines = existsSync(progressFile)
-    ? readFileSync(progressFile, "utf8").split("\n").filter(Boolean)
+    ? readFileSync(progressFile, "utf-8").split("\n").filter(Boolean)
     : [];
 
   const loaded = [];
@@ -541,15 +565,25 @@ function timedOut(progressFile, limit) {
       continue;
     }
 
-    if (line.start) pending = line.start;
+    if (line.start) {
+      pending = line.start;
+    }
 
-    if (line.loaded) loaded.push(line.loaded);
+    if (line.loaded) {
+      loaded.push(line.loaded);
+    }
 
-    if (line.failure) failures.push(line.failure);
+    if (line.failure) {
+      failures.push(line.failure);
+    }
 
-    if (line.wrote) wrote.push(line.wrote);
+    if (line.wrote) {
+      wrote.push(line.wrote);
+    }
 
-    if (line.loaded || line.failure) pending = null;
+    if (line.loaded || line.failure) {
+      pending = null;
+    }
   }
 
   failures.push({
@@ -581,8 +615,11 @@ function runLoader(node, args, options, limit) {
       timedOut = true;
 
       try {
-        if (group) process.kill(-child.pid, "SIGKILL");
-        else child.kill("SIGKILL");
+        if (group) {
+          process.kill(-child.pid, "SIGKILL");
+        } else {
+          child.kill("SIGKILL");
+        }
       } catch {
         child.kill("SIGKILL");
       }
@@ -640,7 +677,7 @@ export async function loadServerEntries({
       ],
     });
 
-    if (!built.success)
+    if (!built.success) {
       return {
         built: false,
         loaded: [],
@@ -654,6 +691,8 @@ export async function loadServerEntries({
         ],
         wrote: [],
       };
+    }
+
     const list = path.join(out, "entries.json");
     const result = path.join(out, "result.json");
     const progress = path.join(out, "progress.jsonl");
@@ -706,7 +745,7 @@ export async function loadServerEntries({
       };
     }
 
-    if (child.status !== 0 || !existsSync(result))
+    if (child.status !== 0 || !existsSync(result)) {
       return {
         built: true,
         loaded: [],
@@ -720,7 +759,9 @@ export async function loadServerEntries({
         ],
         wrote: [],
       };
-    const answer = JSON.parse(readFileSync(result, "utf8"));
+    }
+
+    const answer = JSON.parse(readFileSync(result, "utf-8"));
 
     return {
       built: true,

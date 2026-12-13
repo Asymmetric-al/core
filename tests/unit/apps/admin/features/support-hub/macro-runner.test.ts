@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  runSupportMacro,
-  type MacroLookup,
-  type MacroMutationBag,
+import { runSupportMacro } from "../../../../../../apps/admin/features/support-hub/lib/macro-runner";
+import type {
+  MacroLookup,
+  MacroMutationBag,
 } from "../../../../../../apps/admin/features/support-hub/lib/macro-runner";
 import type {
   SupportAssignee,
@@ -129,17 +129,18 @@ function buildMockMutations(): MacroMutationBag & {
 beforeEach(() => {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => {
-      return new Response(
-        JSON.stringify({
-          message: { id: "msg-activity", conversationId: CONVERSATION.id },
-        }),
-        {
-          status: 201,
-          headers: { "content-type": "application/json" },
-        },
-      );
-    }),
+    vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            message: { id: "msg-activity", conversationId: CONVERSATION.id },
+          }),
+          {
+            status: 201,
+            headers: { "content-type": "application/json" },
+          },
+        ),
+    ),
   );
 });
 
@@ -180,7 +181,7 @@ describe("runSupportMacro", () => {
       labelId: LABEL.id,
       mode: "add",
     });
-    expect(mutations.spies.snooze).toHaveBeenCalledTimes(1);
+    expect(mutations.spies.snooze).toHaveBeenCalledOnce();
   });
 
   it("logs an activity row per action", async () => {

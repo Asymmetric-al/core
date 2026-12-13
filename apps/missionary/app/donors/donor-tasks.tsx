@@ -81,11 +81,16 @@ export function DonorTasks({
   } = useTasks({ donorId, askAgain: !paused });
 
   React.useEffect(() => {
-    if (notSetUp) onNotSetUp?.();
+    if (notSetUp) {
+      onNotSetUp?.();
+    }
   }, [notSetUp, onNotSetUp]);
   const wasPaused = React.useRef(paused);
   React.useEffect(() => {
-    if (wasPaused.current && !paused && notSetUp) void refresh();
+    if (wasPaused.current && !paused && notSetUp) {
+      void refresh();
+    }
+
     wasPaused.current = paused;
   }, [notSetUp, paused, refresh]);
   const [taskDialogOpen, setTaskDialogOpen] = React.useState(false);
@@ -121,11 +126,16 @@ export function DonorTasks({
   React.useEffect(() => {
     const pending = completionFocus.current;
 
-    if (!pending) return;
+    if (!pending) {
+      return;
+    }
+
     completionFocus.current = null;
     const current = document.activeElement;
 
-    if (current && current !== document.body && current.isConnected) return;
+    if (current && current !== document.body && current.isConnected) {
+      return;
+    }
 
     const target =
       checkboxRefs.current.get(pending.taskId) ??
@@ -165,20 +175,29 @@ export function DonorTasks({
     taskId: string,
     element: HTMLElement | null,
   ) => {
-    if (element) checkboxRefs.current.set(taskId, element);
-    else checkboxRefs.current.delete(taskId);
+    if (element) {
+      checkboxRefs.current.set(taskId, element);
+    } else {
+      checkboxRefs.current.delete(taskId);
+    }
   };
 
   const handleRegisterDeleteAction = (
     taskId: string,
     element: HTMLElement | null,
   ) => {
-    if (element) deleteActionRefs.current.set(taskId, element);
-    else deleteActionRefs.current.delete(taskId);
+    if (element) {
+      deleteActionRefs.current.set(taskId, element);
+    } else {
+      deleteActionRefs.current.delete(taskId);
+    }
   };
 
   const requestDelete = (task: Task, trigger?: HTMLElement) => {
-    if (deletionInFlight.current) return;
+    if (deletionInFlight.current) {
+      return;
+    }
+
     deleteReturnFocus.current =
       trigger ?? deleteActionRefs.current.get(task.id) ?? null;
     setDeleteError(null);
@@ -186,15 +205,21 @@ export function DonorTasks({
   };
 
   const confirmDelete = () => {
-    if (!taskToDelete || deletionInFlight.current) return;
+    if (!taskToDelete || deletionInFlight.current) {
+      return;
+    }
+
     deletionInFlight.current = true;
     setDeletePending(true);
     setDeleteError(null);
 
     return deleteTask(taskToDelete.id)
       .then((deleted) => {
-        if (deleted === true || deleted === "not_set_up") setTaskToDelete(null);
-        else setDeleteError("Could not delete this task. Please try again.");
+        if (deleted === true || deleted === "not_set_up") {
+          setTaskToDelete(null);
+        } else {
+          setDeleteError("Could not delete this task. Please try again.");
+        }
       })
       .catch(() => {
         setDeleteError("Could not delete this task. Please try again.");
@@ -224,7 +249,10 @@ export function DonorTasks({
           defaultDonorId={donorId}
           open={taskDialogOpen && !paused && !notSetUp}
           onOpenChange={(open) => {
-            if (open && loading) return;
+            if (open && loading) {
+              return;
+            }
+
             setTaskDialogOpen(open);
 
             if (!open) {
@@ -301,7 +329,9 @@ export function DonorTasks({
       <AlertDialog
         open={taskToDelete !== null && !notSetUp && !paused}
         onOpenChange={(open, details) => {
-          if (open) return;
+          if (open) {
+            return;
+          }
 
           if (deletionInFlight.current) {
             details.cancel();

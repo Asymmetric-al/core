@@ -15,8 +15,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const __filename = import.meta.filename;
+const __dirname = import.meta.dirname;
 const defaultRepoRoot = path.resolve(__dirname, "..");
 
 const gitSafeEnv = Object.fromEntries(
@@ -100,7 +100,7 @@ function resolveGitDir(repoRoot) {
 
     resolvedGitDir = path.resolve(
       repoRoot,
-      readFileSync(dotGitPath, "utf8")
+      readFileSync(dotGitPath, "utf-8")
         .trim()
         .replace(/^gitdir:\s*/i, ""),
     );
@@ -116,7 +116,7 @@ function resolveGitDir(repoRoot) {
   }
 }
 
-function run(command, args, { cwd, encoding = "utf8", stdio }) {
+function run(command, args, { cwd, encoding = "utf-8", stdio }) {
   const result = spawnSync(command, args, {
     cwd,
     env: gitSafeEnv,
@@ -198,7 +198,10 @@ function posixRelative(from, to) {
 }
 
 function normalizeNewlines(buffer) {
-  return buffer.toString("utf8").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  return buffer
+    .toString("utf-8")
+    .replaceAll("\r\n", "\n")
+    .replaceAll("\r", "\n");
 }
 
 async function collectRelativeFiles(root) {

@@ -74,7 +74,7 @@ describe("rich-text-editor/extensions", () => {
 
     expect(htmlAttributes.target).toBe("_blank");
     expect(htmlAttributes.rel).toBe("noopener noreferrer");
-    expect(typeof isAllowedUri).toBe("function");
+    expect(isAllowedUri).toBeTypeOf("function");
     expect(isAllowedUri("https://example.com")).toBe(true);
     expect(isAllowedUri("javascript:alert(1)")).toBe(false);
   });

@@ -66,12 +66,19 @@ test.describe("Donation flow", () => {
     const donatePosts: string[] = [];
     const configPosts: string[] = [];
     page.on("request", (request) => {
-      if (request.method() !== "POST") return;
+      if (request.method() !== "POST") {
+        return;
+      }
+
       const path = new URL(request.url()).pathname;
 
-      if (path === "/api/donate") donatePosts.push(request.url());
+      if (path === "/api/donate") {
+        donatePosts.push(request.url());
+      }
 
-      if (path === "/api/checkout/config") configPosts.push(request.url());
+      if (path === "/api/checkout/config") {
+        configPosts.push(request.url());
+      }
     });
 
     await page.goto(
@@ -129,15 +136,17 @@ test.describe("Donation flow", () => {
       if (
         request.method() === "POST" &&
         new URL(request.url()).pathname === "/api/donate"
-      )
+      ) {
         donatePosts.push(request.url());
+      }
     });
     page.on("response", (response) => {
       if (
         response.request().method() === "POST" &&
         new URL(response.url()).pathname === "/api/checkout/config"
-      )
+      ) {
         configAnswers.push(response.status());
+      }
     });
 
     await page.goto(

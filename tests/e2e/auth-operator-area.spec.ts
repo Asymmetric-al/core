@@ -3,14 +3,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 
 import AxeBuilder from "@axe-core/playwright";
-import {
-  expect,
-  test,
-  type BrowserContext,
-  type Page,
-  type Request,
-  type Response,
-} from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { BrowserContext, Page, Request, Response } from "@playwright/test";
 
 import {
   AUTH_MAIL_TENANT_ID,
@@ -21,15 +15,14 @@ import {
   uniqueTestEmail,
   waitForHydratedForm,
   warmUpRoutes,
-  type AuthMailEnv,
 } from "./helpers/auth-mail";
+import type { AuthMailEnv } from "./helpers/auth-mail";
 import { readBrowserStores } from "./helpers/browser-stores";
 import {
   operatorDocumentProblems,
-  type OperatorNavigation,
   readFailedRequest,
-  type Read,
 } from "./helpers/operator-reads";
+import type { OperatorNavigation, Read } from "./helpers/operator-reads";
 import { withOwner } from "./helpers/request-scope-reads";
 import { closePagesAfterFailure } from "./helpers/secret-pages";
 import { totp, totpStep } from "./helpers/totp";
@@ -91,7 +84,7 @@ function operatorScript(
       reason,
     ],
     {
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 60_000,
       env: {
         ...process.env,
@@ -134,7 +127,9 @@ async function signIn(page: Page, person: Person) {
 
       return;
     } catch {
-      if (submitted && atOperatorArea(new URL(page.url()))) return;
+      if (submitted && atOperatorArea(new URL(page.url()))) {
+        return;
+      }
 
       if (attempt === 5) {
         throw new Error(`sign-in for ${person.email} did not reach /operator`);
@@ -174,12 +169,15 @@ function comparableHeaders(headers: Record<string, string>) {
 function sessionAccessToken(
   cookies: Awaited<ReturnType<BrowserContext["cookies"]>>,
 ): string {
-  const chunks = new Map<string, Array<[number, string]>>();
+  const chunks = new Map<string, [number, string][]>();
 
   for (const cookie of cookies) {
     const match = /^(sb-.+-auth-token)(?:\.(\d+))?$/.exec(cookie.name);
 
-    if (!match) continue;
+    if (!match) {
+      continue;
+    }
+
     const parts = chunks.get(match[1]!) ?? [];
     parts.push([Number(match[2] ?? 0), cookie.value]);
     chunks.set(match[1]!, parts);
@@ -187,7 +185,9 @@ function sessionAccessToken(
 
   const [parts] = [...chunks.values()];
 
-  if (!parts) throw new Error("the browser holds no Supabase session cookie");
+  if (!parts) {
+    throw new Error("the browser holds no Supabase session cookie");
+  }
 
   const joined = parts
     .sort(([a], [b]) => a - b)
@@ -195,13 +195,14 @@ function sessionAccessToken(
     .join("");
 
   const text = joined.startsWith("base64-")
-    ? Buffer.from(joined.slice("base64-".length), "base64url").toString("utf8")
+    ? Buffer.from(joined.slice("base64-".length), "base64url").toString("utf-8")
     : decodeURIComponent(joined);
 
   const session = JSON.parse(text) as { access_token?: string };
 
-  if (!session.access_token)
+  if (!session.access_token) {
     throw new Error("the session cookie holds no token");
+  }
 
   return session.access_token;
 }
@@ -239,7 +240,7 @@ async function storageSnapshot(
 }
 
 async function ownerTextScan(stack: AuthMailEnv) {
-  return withOwner(stack, async (db) => {
+  return await withOwner(stack, async (db) => {
     await db.query(`
       create or replace function pg_temp.operator_area_text_scan()
       returns table (place text, value text, unreadable boolean)
@@ -364,14 +365,17 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     await warmUpRoutes(ADMIN_ORIGIN, ["/login"]);
   });
 
-  test.afterEach(async ({ page }, testInfo) =>
-    closePagesAfterFailure(testInfo, page.context()),
+  test.afterEach(
+    async ({ page }, testInfo) =>
+      await closePagesAfterFailure(testInfo, page.context()),
   );
 
   test.afterAll(async () => {
     const stack = env;
 
-    if (!stack?.dbUrl) return;
+    if (!stack?.dbUrl) {
+      return;
+    }
 
     const people = [operator, keeper, outsider].filter(
       (person): person is Person => person !== null,
@@ -393,7 +397,9 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
       );
     });
 
-    for (const person of people) await deleteUser(stack, person.userId);
+    for (const person of people) {
+      await deleteUser(stack, person.userId);
+    }
   });
 
   test("J3: a fresh visitor on the operations address is sent to sign-in, privately (D-18, AL-2671 N6 PR 1 fix round 1, R6: with the cookie module's one cache header)", async ({
@@ -466,7 +472,10 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
       "strict-origin-when-cross-origin",
     );
 
-    for (const name of AREA_ONLY) expect(area.headers()[name]).toBeUndefined();
+    for (const name of AREA_ONLY) {
+      expect(area.headers()[name]).toBeUndefined();
+    }
+
     expect(unknown.status()).toBe(404);
     expect(await unknown.text()).toBe("");
     expect(comparableHeaders(area.headers())).toEqual(
@@ -478,7 +487,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     });
 
     expect(home.status()).toBe(307);
-    expect(new URL(home.headers()["location"]!, ADMIN_ORIGIN).pathname).toBe(
+    expect(new URL(home.headers().location!, ADMIN_ORIGIN).pathname).toBe(
       `/${AUTH_MAIL_TENANT_ID}`,
     );
   });
@@ -491,17 +500,17 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     expect(existsSync(logFile), "the admin server's log file exists").toBe(
       true,
     );
-    const logAtStart = readFileSync(logFile, "utf8");
+    const logAtStart = readFileSync(logFile, "utf-8");
     expect(logAtStart.split("\n").filter(Boolean).length).toBeGreaterThan(0);
     const logSizeAtStart = statSync(logFile).size;
 
-    const reads: Array<Promise<Read>> = [];
-    const outgoing: Array<{ where: string; text: string }> = [];
+    const reads: Promise<Read>[] = [];
+    const outgoing: { where: string; text: string }[] = [];
 
-    const areaResponses: Array<{
+    const areaResponses: {
       status: number;
       headers: Record<string, string>;
-    }> = [];
+    }[] = [];
 
     const consoleLines: string[] = [];
     let enrolQr = "";
@@ -514,7 +523,10 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     page.context().on("request", (request: Request) => {
       const url = new URL(request.url());
 
-      if (url.origin !== ADMIN_ORIGIN) return;
+      if (url.origin !== ADMIN_ORIGIN) {
+        return;
+      }
+
       const where = `${request.method()} ${url.pathname}`;
       openAdminRequests.set(request, where);
 
@@ -524,21 +536,26 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
         request.isNavigationRequest() &&
         request.resourceType() === "document" &&
         request.frame() === page.mainFrame()
-      )
+      ) {
         documents.set(request, navigation);
+      }
+
       outgoing.push({
         where,
         text: [
           request.url(),
           JSON.stringify(request.headers()),
-          request.postDataBuffer()?.toString("utf8") ?? "",
+          request.postDataBuffer()?.toString("utf-8") ?? "",
         ].join("\n"),
       });
     });
     page.context().on("requestfailed", (request: Request) => {
       const where = openAdminRequests.get(request);
 
-      if (where === undefined) return;
+      if (where === undefined) {
+        return;
+      }
+
       openAdminRequests.delete(request);
       reads.push(
         readFailedRequest(
@@ -552,18 +569,23 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     page.context().on("requestfinished", (request: Request) => {
       const where = openAdminRequests.get(request);
 
-      if (where === undefined) return;
+      if (where === undefined) {
+        return;
+      }
+
       openAdminRequests.delete(request);
       const named = isOperatorRoute(new URL(request.url()));
       reads.push(
         (async (): Promise<Read> => {
           const response = await request.response();
 
-          if (!response) return { where, named, text: null, reason: "none" };
+          if (!response) {
+            return { where, named, text: null, reason: "none" };
+          }
 
           try {
             const headers = JSON.stringify(await response.allHeaders());
-            const body = (await response.body()).toString("utf8");
+            const body = (await response.body()).toString("utf-8");
 
             return {
               where,
@@ -648,7 +670,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
         .locator("code")
         .textContent()) ?? "";
 
-    const secret = shownKey.replace(/\s/g, "");
+    const secret = shownKey.replaceAll(/\s/g, "");
     expect(/^[A-Z2-7]{16,}$/.test(secret), "the page shows a base32 key").toBe(
       true,
     );
@@ -801,7 +823,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
       holds(consoleLines.join("\n"), forms),
       "a console message holds the key",
     ).toBe(false);
-    const log = readFileSync(logFile, "utf8");
+    const log = readFileSync(logFile, "utf-8");
     expect(statSync(logFile).size).toBeGreaterThan(logSizeAtStart);
     expect(holds(log, forms), "the admin server's log holds the key").toBe(
       false,

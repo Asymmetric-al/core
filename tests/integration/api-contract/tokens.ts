@@ -16,8 +16,10 @@ export function mintToken(
   secret: string,
   options: { now?: number; ttlSeconds?: number } = {},
 ): string {
-  if (secret.length < 32)
+  if (secret.length < 32) {
     throw new Error("JWT secret must be at least 32 characters");
+  }
+
   const now = options.now ?? Math.floor(Date.now() / 1000);
 
   const body = `${encode({ alg: "HS256", typ: "JWT" })}.${encode({

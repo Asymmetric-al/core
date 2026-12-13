@@ -10,8 +10,8 @@ import {
   required,
   service,
   url,
-  type Person,
 } from "./identity-keys.postgrest-fixture";
+import type { Person } from "./identity-keys.postgrest-fixture";
 import {
   listMissionaryTasks,
   writeMissionaryTask,
@@ -197,7 +197,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         `rest/v1/donations?select=id&tenant_id=eq.${TA}`,
       );
 
-      expect(await body(otherTenant)).toEqual([]);
+      await expect(body(otherTenant)).resolves.toEqual([]);
     });
 
     it("WP5 claim A fix round (B2): a linked donor reads no record of where its address came from through the Data API: a select naming email_source or email_revision on donors answers 400, its whole row carries neither, and the private provenance table is not served; its own row still reads, and the owner reads its provenance", async () => {
@@ -235,7 +235,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
 
         expect(hidden.status).toBe(status);
-        expect(await body(hidden)).toMatchObject({ code });
+        await expect(body(hidden)).resolves.toMatchObject({ code });
       }
 
       expect(
@@ -254,7 +254,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         `rest/v1/donors?select=id&profile_id=eq.${user.donor}`,
       );
 
-      expect(await body(byProfile)).toEqual([{ id: ids.dDonor }]);
+      await expect(body(byProfile)).resolves.toEqual([{ id: ids.dDonor }]);
 
       for (const column of ["id", "user_id"]) {
         const profile = await api(
@@ -262,7 +262,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           { bearer: token.donor },
         );
 
-        expect(await body(profile)).toEqual([{ id: user.donor }]);
+        await expect(body(profile)).resolves.toEqual([{ id: user.donor }]);
       }
 
       const lookup = await as(
@@ -270,7 +270,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         `rest/v1/donors?select=id&tenant_id=eq.${TA}&profile_id=in.(${user.donor})&limit=2`,
       );
 
-      expect(await body(lookup)).toEqual([{ id: ids.dDonor }]);
+      await expect(body(lookup)).resolves.toEqual([{ id: ids.dDonor }]);
 
       const upsert = await as(
         "donor",
@@ -355,7 +355,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       const revealed = await reveal("admin");
       expect(revealed.status).toBe(200);
-      expect(await body(revealed)).toEqual({
+      await expect(body(revealed)).resolves.toEqual({
         party_id: ids.pMissionary,
         legal_name: "Legal Worker",
         real_country: "Country",
@@ -381,7 +381,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         });
 
         expect(old.status, who).toBe(403);
-        expect(await body(old)).toMatchObject({
+        await expect(body(old)).resolves.toMatchObject({
           code: "42501",
           message: "permission denied for function read_party_restricted",
         });
@@ -440,7 +440,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         },
       );
 
-      expect(await body(restricted)).toMatchObject({
+      await expect(body(restricted)).resolves.toMatchObject({
         security_level: "high_risk",
         security_level_source: "manual",
         do_not_publish: true,
@@ -458,7 +458,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         },
       );
 
-      expect(await body(projected)).toBe("Shepherd");
+      await expect(body(projected)).resolves.toBe("Shepherd");
     });
 
     it("an unmatched claim start, a random-token redemption, a direct read and a status read through the Data API: the wiring of the claim entries (the four-way equality of matched and unmatched starts is proved in account-claims.realstack)", async () => {
@@ -471,7 +471,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
 
       expect(started.status).toBe(200);
-      expect(await body(started)).toEqual({ status: "received" });
+      await expect(body(started)).resolves.toEqual({ status: "received" });
 
       const redeemed = await api("rest/v1/rpc/redeem_account_claim", {
         bearer: token.staffB,
@@ -479,14 +479,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         headers: inA,
       });
 
-      expect(await body(redeemed)).toEqual({ status: "refused" });
+      await expect(body(redeemed)).resolves.toEqual({ status: "refused" });
 
       const direct = await api(`rest/v1/account_claim_requests?select=*`, {
         bearer: token.staffB,
         headers: inA,
       });
 
-      expect(await body(direct)).toEqual([]);
+      await expect(body(direct)).resolves.toEqual([]);
 
       const status = await api("rest/v1/rpc/account_claim_status", {
         bearer: token.staffB,
@@ -494,7 +494,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         headers: inA,
       });
 
-      expect(await body(status)).toEqual([]);
+      await expect(body(status)).resolves.toEqual([]);
     });
 
     it("WP5 rest 2 item zero (b) through the Data API: a login already tied by its own donor to another Party of the organization redeems a valid claim token and gets the uniform refusal; nothing is linked (its one link stays on its own Party), the claimed donor is untouched, the refusal is audited as caller_already_linked and the pair is recorded once (red: linked) (D-18, AL-2678 WP5-Expand: the tie to its own donor is the login's account link, not donors.profile_id, and the audited reason is the one the function gives a caller who already holds a link, as in party-lock)", async () => {
@@ -641,7 +641,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
         const status = await statusAs(headers);
         expect(status.status, JSON.stringify(headers)).toBe(200);
-        expect(await body(status), JSON.stringify(headers)).toEqual([]);
+        await expect(body(status)).resolves.toEqual([]);
       }
     });
   },

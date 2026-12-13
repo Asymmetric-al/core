@@ -28,10 +28,12 @@ it("uses only trusted options; managed content keeps its package order", async (
     ).toEqual(["a", "z"]);
     await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
 
-    for (const profile of ["trusted", "managed"] as const)
+    for (const profile of ["trusted", "managed"] as const) {
       await expect(
         formatSource("sample.ts", "export const =", profile),
       ).rejects.toThrow(/sample.ts/);
+    }
+
     await cp(
       "scripts/lib/format-source.mts",
       path.join(root, "format-source.mts"),
@@ -48,7 +50,7 @@ it("uses only trusted options; managed content keeps its package order", async (
         "-e",
         'import {formatSource} from "./format-source.mts"; await formatSource("probe.js", "1", "trusted");',
       ],
-      { cwd: root, encoding: "utf8" },
+      { cwd: root, encoding: "utf-8" },
     );
 
     expect(missing.status).toBe(1);

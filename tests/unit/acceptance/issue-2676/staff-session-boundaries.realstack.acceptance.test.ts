@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { codeOf, createDomainWorld, type Org } from "./domain-world";
+import { codeOf, createDomainWorld } from "./domain-world";
+import type { Org } from "./domain-world";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
 
 import type pg from "pg";
@@ -20,6 +21,7 @@ describe.skipIf(!ADMIN_URL)(
 
     beforeAll(() => w.connect());
     beforeEach(() => w.reset());
+
     afterAll(async () => {
       await observer.query(
         "delete from authz.memberships where user_id = any($1::uuid[])",
@@ -114,17 +116,17 @@ describe.skipIf(!ADMIN_URL)(
             [sid],
           ),
         );
-        expect(await staffState(s1, true)).toBe("expired");
+        await expect(staffState(s1, true)).resolves.toBe("expired");
         await s1.query("select set_config('request.headers',$1,true)", [
           JSON.stringify({ "x-asym-tenant": other.tenantId }),
         ]);
-        expect(
-          await codeOf(
+        await expect(
+          codeOf(
             s1.query("select public.resolve_command_assignment($1)", [
               other.tenantId,
             ]),
           ),
-        ).toBe("42501");
+        ).resolves.toBe("42501");
       });
     });
 
@@ -150,12 +152,12 @@ describe.skipIf(!ADMIN_URL)(
           });
 
         await age(59);
-        expect(await staffState(s1, false)).toBe("active");
-        expect(await lastSeen()).toBeGreaterThan(58.9);
-        expect(await staffState(s1, true)).toBe("active");
-        expect(await lastSeen()).toBeLessThan(1);
+        await expect(staffState(s1, false)).resolves.toBe("active");
+        await expect(lastSeen()).resolves.toBeGreaterThan(58.9);
+        await expect(staffState(s1, true)).resolves.toBe("active");
+        await expect(lastSeen()).resolves.toBeLessThan(1);
         await age(61);
-        expect(await staffState(s1, false)).toBe("expired");
+        await expect(staffState(s1, false)).resolves.toBe("expired");
 
         const ended = await asOwner(s1, () =>
           s1.query<{ ended: boolean }>(
@@ -165,7 +167,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(ended.rows[0]!.ended).toBe(true);
-        expect(await staffState(s1, true)).toBe("expired");
+        await expect(staffState(s1, true)).resolves.toBe("expired");
       });
     });
 
@@ -182,8 +184,8 @@ describe.skipIf(!ADMIN_URL)(
             [sid],
           );
         });
-        expect(await staffState(s1, false)).toBe("expired");
-        expect(await staffState(s1, true)).toBe("expired");
+        await expect(staffState(s1, false)).resolves.toBe("expired");
+        await expect(staffState(s1, true)).resolves.toBe("expired");
       });
     });
 
@@ -206,7 +208,7 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).result.attempt.id;
 
-        const commands: Array<[string, unknown[]]> = [
+        const commands: [string, unknown[]][] = [
           [
             "select public.start_domain_verification($1,$2,$3,array['website']::text[],'production')",
             [org.tenantId, `shop.${org.host}`, org.siteId],
@@ -225,17 +227,17 @@ describe.skipIf(!ADMIN_URL)(
         for (const [sql, params] of commands) {
           await inStaffTx(org, async (sid) => {
             await asOwner(s1, async () => {
-              if (kind === "stale")
+              if (kind === "stale") {
                 await s1.query(
                   "update private.staff_session_proofs set proved_at = clock_timestamp() - interval '10 minutes 1 second' where session_id=$1",
                   [sid],
                 );
-              else if (kind === "elsewhere")
+              } else if (kind === "elsewhere") {
                 await s1.query(
                   "update private.staff_session_proofs set tenant_id=$2 where session_id=$1",
                   [sid, other.tenantId],
                 );
-              else {
+              } else {
                 const second = randomUUID();
                 await s1.query(
                   "insert into auth.sessions(id,user_id,created_at) values ($1,$2,clock_timestamp())",
@@ -263,7 +265,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(refused?.hint, sql).toBe("FRESH_PROOF_REQUIRED");
           });
           await inStaffTx(org, async () => {
-            expect(await codeOf(s1.query(sql, params)), sql).toBeNull();
+            await expect(codeOf(s1.query(sql, params))).resolves.toBeNull();
           });
         }
       },
@@ -292,7 +294,7 @@ describe.skipIf(!ADMIN_URL)(
               }),
             ],
           );
-          expect(await staffState(s1, true)).toBe("unrestricted");
+          await expect(staffState(s1, true)).resolves.toBe("unrestricted");
 
           const command = await s1.query<{ result: { role: string } }>(
             "select public.resolve_command_assignment($1) as result",

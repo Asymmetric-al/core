@@ -29,7 +29,7 @@ export function buildVitestInvocation(reportFile, cli = vitestCli) {
       ...(process.env.GITHUB_ACTIONS === "true"
         ? ["--reporter=github-actions"]
         : []),
-      ...failureSummaryReporters(repoRoot).map((file) => "--reporter=" + file),
+      ...failureSummaryReporters(repoRoot).map((file) => `--reporter=${file}`),
       `--outputFile.json=${reportFile}`,
       // The module cache lives in node_modules and is wiped when the lockfile
       // hash differs. A run from a fixture root that shares node_modules would
@@ -52,7 +52,9 @@ function rootPrefixes(root) {
 }
 
 function isAcceptanceFile(name, roots) {
-  if (typeof name !== "string") return false;
+  if (typeof name !== "string") {
+    return false;
+  }
 
   return roots.some((root) => {
     const relative = path.relative(root, name).split(path.sep).join("/");
@@ -70,8 +72,10 @@ export function summarizeReport(report, root = repoRoot) {
     !report ||
     typeof report !== "object" ||
     !Array.isArray(report.testResults)
-  )
+  ) {
     return null;
+  }
+
   const roots = rootPrefixes(root);
 
   const summary = {
@@ -83,17 +87,28 @@ export function summarizeReport(report, root = repoRoot) {
   };
 
   for (const file of report.testResults) {
-    if (!file || !Array.isArray(file.assertionResults)) return null;
+    if (!file || !Array.isArray(file.assertionResults)) {
+      return null;
+    }
 
-    if (!isAcceptanceFile(file.name, roots)) continue;
+    if (!isAcceptanceFile(file.name, roots)) {
+      continue;
+    }
+
     summary.files += 1;
 
-    if (file.status === "failed") summary.failedFiles += 1;
+    if (file.status === "failed") {
+      summary.failedFiles += 1;
+    }
 
     for (const test of file.assertionResults) {
-      if (test?.status === "passed") summary.passed += 1;
-      else if (test?.status === "failed") summary.failed += 1;
-      else summary.skipped += 1;
+      if (test?.status === "passed") {
+        summary.passed += 1;
+      } else if (test?.status === "failed") {
+        summary.failed += 1;
+      } else {
+        summary.skipped += 1;
+      }
     }
   }
 
@@ -104,10 +119,13 @@ export function summarizeReport(report, root = repoRoot) {
 export function acceptanceProblems({ status, signal, error, report, summary }) {
   const problems = [];
 
-  if (error) problems.push(`Vitest could not be spawned: ${error.message}`);
+  if (error) {
+    problems.push(`Vitest could not be spawned: ${error.message}`);
+  }
 
-  if (status !== 0)
+  if (status !== 0) {
     problems.push(`Vitest exited with status ${status ?? `signal ${signal}`}`);
+  }
 
   if (!summary) {
     problems.push("Vitest JSON summary is missing or unreadable");
@@ -115,28 +133,32 @@ export function acceptanceProblems({ status, signal, error, report, summary }) {
     return problems;
   }
 
-  if (summary.files === 0)
+  if (summary.files === 0) {
     problems.push(`no test files were collected under ${ACCEPTANCE_DIR}/`);
+  }
 
-  if (summary.passed + summary.failed === 0)
+  if (summary.passed + summary.failed === 0) {
     problems.push("no acceptance tests executed (all skipped or todo)");
+  }
 
-  if (summary.failed > 0 || summary.failedFiles > 0)
+  if (summary.failed > 0 || summary.failedFiles > 0) {
     problems.push("acceptance tests failed");
+  }
 
   if (
     report.success !== true ||
     report.numFailedTests > 0 ||
     report.numFailedTestSuites > 0
-  )
+  ) {
     problems.push("Vitest reported an unsuccessful run");
+  }
 
   return problems;
 }
 
 function readReport(reportFile) {
   try {
-    return JSON.parse(readFileSync(reportFile, "utf8"));
+    return JSON.parse(readFileSync(reportFile, "utf-8"));
   } catch {
     return null;
   }
@@ -170,10 +192,11 @@ export function runAcceptanceTests({
     const report = readReport(reportFile);
     const summary = report ? summarizeReport(report, root) : null;
 
-    if (summary)
+    if (summary) {
       log(
         `acceptance-tests: ${summary.files} files, ${summary.passed} passed, ${summary.skipped} skipped, ${summary.failed} failed`,
       );
+    }
 
     const problems = acceptanceProblems({
       status: result.status,
@@ -183,7 +206,9 @@ export function runAcceptanceTests({
       summary,
     });
 
-    for (const problem of problems) logError(`acceptance-tests: ${problem}`);
+    for (const problem of problems) {
+      logError(`acceptance-tests: ${problem}`);
+    }
 
     return problems.length === 0 ? 0 : 1;
   } finally {
@@ -195,4 +220,6 @@ const isMain =
   typeof process.argv[1] === "string" &&
   import.meta.url === pathToFileURL(process.argv[1]).href;
 
-if (isMain) process.exit(runAcceptanceTests());
+if (isMain) {
+  process.exit(runAcceptanceTests());
+}

@@ -12,7 +12,7 @@ const MINUTES_IN_31_DAYS = 31 * 24 * 60;
 type CronTrigger = { cron: string };
 
 function getSingleCronTrigger(
-  triggers: ReadonlyArray<unknown> | undefined,
+  triggers: readonly unknown[] | undefined,
 ): string {
   const crons = (triggers ?? []).filter(
     (trigger): trigger is CronTrigger =>
@@ -100,7 +100,7 @@ describe("workflow recovery cron cadence (free-tier execution budget)", () => {
       return sum + runsPer31Days(cron) * (scan.stepsPerRun + 1);
     }, 0);
 
-    expect(totalExecutions).toBe(7_471);
+    expect(totalExecutions).toBe(7471);
     expect(totalExecutions).toBeLessThanOrEqual(15_000);
     expect(totalExecutions).toBeLessThan(INNGEST_FREE_MONTHLY_EXECUTIONS);
   });

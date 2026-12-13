@@ -27,7 +27,9 @@ export function SupportFailureBanner({
   const [retrying, setRetrying] = React.useState(false);
   const bannerRef = React.useRef<HTMLDivElement | null>(null);
 
-  if (!failure) return null;
+  if (!failure) {
+    return null;
+  }
 
   // Hand focus on before the banner unmounts, or it drops to the page body.
   // Focus the agent moved elsewhere during a retry stays where it is.
@@ -98,23 +100,40 @@ export function SupportFailureBanner({
 
 function labelForKind(kind: string): string {
   switch (kind) {
-    case "send-reply":
+    case "send-reply": {
       return "Reply";
-    case "save-draft":
+    }
+
+    case "save-draft": {
       return "Draft save";
-    case "add-note":
+    }
+
+    case "add-note": {
       return "Internal note";
-    case "assign":
+    }
+
+    case "assign": {
       return "Assignment";
-    case "set-status":
+    }
+
+    case "set-status": {
       return "Status change";
-    case "toggle-label":
+    }
+
+    case "toggle-label": {
       return "Label change";
-    case "snooze":
+    }
+
+    case "snooze": {
       return "Snooze";
-    case "run-macro":
+    }
+
+    case "run-macro": {
       return "Macro";
-    default:
+    }
+
+    default: {
       return "Action";
+    }
   }
 }

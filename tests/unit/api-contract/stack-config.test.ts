@@ -58,7 +58,7 @@ describe("readApiSettings", () => {
 
   it("matches the repository's supabase/config.toml", () => {
     const settings = readApiSettings(
-      readFileSync(path.join(repoRoot, "supabase/config.toml"), "utf8"),
+      readFileSync(path.join(repoRoot, "supabase/config.toml"), "utf-8"),
     );
 
     expect(settings.schemas).toContain("public");
@@ -112,14 +112,16 @@ describe("assertLoopbackDatabaseUrl", () => {
     for (const url of [
       "postgresql://postgres:postgres@localhost:5432/db",
       "postgresql://postgres@127.0.0.1:54400/db",
-    ])
+    ]) {
       expect(() => assertLoopbackDatabaseUrl(url)).not.toThrow();
+    }
 
     for (const url of [
       "postgresql://postgres@db.example.supabase.co:5432/postgres",
       "not a url",
-    ])
+    ]) {
       expect(() => assertLoopbackDatabaseUrl(url)).toThrow(/loopback|valid/);
+    }
   });
 
   it("refuses query parameters that move the connection off the checked host", () => {
@@ -130,10 +132,12 @@ describe("assertLoopbackDatabaseUrl", () => {
       "postgresql://postgres@localhost:5432/db?sslmode=disable&hostaddr=10.0.0.5",
       "postgresql://postgres@localhost/db?service=production",
       "postgresql://postgres@localhost/db?HOST=db.example.supabase.co",
-    ])
+    ]) {
       expect(() => assertLoopbackDatabaseUrl(url), url).toThrow(
         /host|hostaddr|service/,
       );
+    }
+
     expect(() =>
       assertLoopbackDatabaseUrl(
         "postgresql://postgres@127.0.0.1:5432/db?sslmode=disable",
@@ -179,8 +183,9 @@ describe.skipIf(process.platform === "win32")(
   () => {
     const roots: string[] = [];
     afterEach(() => {
-      for (const dir of roots.splice(0))
+      for (const dir of roots.splice(0)) {
         rmSync(dir, { recursive: true, force: true });
+      }
     });
 
     function runWithMarker(command: string, marker: string) {
@@ -218,7 +223,7 @@ else if (args.includes("-c")) console.log(marker);
         process.execPath,
         ["scripts/api-contract/stack.mjs", command],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
           timeout: 5000,
           env: {
             ...process.env,
@@ -240,7 +245,7 @@ else if (args.includes("-c")) console.log(marker);
         },
       );
 
-      const calls = readFileSync(log, "utf8")
+      const calls = readFileSync(log, "utf-8")
         .trim()
         .split("\n")
         .filter(Boolean)
@@ -280,8 +285,12 @@ else if (args.includes("-c")) console.log(marker);
       (command) => {
         const { result, calls } = runWithMarker(command, "disposable");
 
-        if (command === "seed") expect(result.status).toBe(0);
-        else expect(result.stderr).toContain("fake docker invoked");
+        if (command === "seed") {
+          expect(result.status).toBe(0);
+        } else {
+          expect(result.stderr).toContain("fake docker invoked");
+        }
+
         expect(calls).toHaveLength(3);
 
         for (const { args, pg } of calls) {
@@ -294,9 +303,9 @@ else if (args.includes("-c")) console.log(marker);
 
         const write = calls[2]!;
 
-        if (command === "seed")
+        if (command === "seed") {
           expect(write.args).toContain("supabase/seed.sql");
-        else {
+        } else {
           expect(write.input).toContain(
             "CREATE OR REPLACE FUNCTION auth.uid()",
           );
@@ -465,15 +474,15 @@ describe("defaultStateFile", () => {
 
 describe("postgrestBinding", () => {
   it("binds PostgREST to loopback when it shares the host network", () => {
-    expect(postgrestBinding({ hostNetwork: true, restPort: 54401 })).toEqual({
+    expect(postgrestBinding({ hostNetwork: true, restPort: 54_401 })).toEqual({
       serverHost: "127.0.0.1",
-      serverPort: 54401,
+      serverPort: 54_401,
       publish: null,
     });
   });
 
   it("publishes the container port on loopback only otherwise", () => {
-    expect(postgrestBinding({ hostNetwork: false, restPort: 54401 })).toEqual({
+    expect(postgrestBinding({ hostNetwork: false, restPort: 54_401 })).toEqual({
       serverHost: "!4",
       serverPort: 3000,
       publish: "127.0.0.1:54401:3000",

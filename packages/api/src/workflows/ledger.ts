@@ -1,16 +1,13 @@
 import { acquireWorkClaim, releaseWorkClaim } from "./claims";
-import {
-  dispatchWorkflowEvent,
-  type WorkflowDispatchInput,
-  type WorkflowDispatchResult,
-} from "./dispatch";
+import { dispatchWorkflowEvent } from "./dispatch";
+import type { WorkflowDispatchInput, WorkflowDispatchResult } from "./dispatch";
 import { envelopeInvalidMessage } from "./envelope-guard";
 import {
   EMAIL_INBOUND_PROCESS_EVENT,
   MEMBER_INVITATION_EVENT,
   workflowEventEnvelopeSchema,
-  type WorkflowEventEnvelope,
 } from "./events";
+import type { WorkflowEventEnvelope } from "./events";
 import { isInboundTenantActive } from "../email/inbound-tenant";
 import { isRecord } from "../shared/json-coerce";
 
@@ -400,10 +397,13 @@ async function ownsInboundHandoff(
       .is("initial_dispatch_request_id", null)
       .select("id");
 
-    if (claimed.error)
-      throw new Error("inbound_dispatch_link_failed: " + claimed.error.message);
+    if (claimed.error) {
+      throw new Error(`inbound_dispatch_link_failed: ${claimed.error.message}`);
+    }
 
-    if ((claimed.data ?? []).length > 0) return true;
+    if ((claimed.data ?? []).length > 0) {
+      return true;
+    }
   }
 
   const current = await client
@@ -413,8 +413,9 @@ async function ownsInboundHandoff(
     .eq("tenant_id", request.tenantId)
     .maybeSingle();
 
-  if (current.error)
-    throw new Error("inbound_dispatch_link_failed: " + current.error.message);
+  if (current.error) {
+    throw new Error(`inbound_dispatch_link_failed: ${current.error.message}`);
+  }
 
   return (
     (current.data as { initial_dispatch_request_id?: string | null } | null)
@@ -442,10 +443,11 @@ async function retireSupersededInbound(
     .select()
     .maybeSingle();
 
-  if (retired.error)
+  if (retired.error) {
     throw new Error(
-      "workflow_dispatch_request_update_failed: " + retired.error.message,
+      `workflow_dispatch_request_update_failed: ${retired.error.message}`,
     );
+  }
 
   return {
     outcome: "already_dispatched",
@@ -470,38 +472,48 @@ async function dispatchClaimedRequest(
       .eq("id", request.id)
       .single();
 
-    if (error || !data)
+    if (error || !data) {
       throw new Error(
-        "workflow_dispatch_request_lookup_failed: " +
-          (error?.message ?? "missing row"),
+        `workflow_dispatch_request_lookup_failed: ${
+          error?.message ?? "missing row"
+        }`,
       );
+    }
 
     const current = mapWorkflowDispatchRequestRow(
       data as WorkflowDispatchRequestRow,
     );
 
-    if (current.status === "dispatched")
+    if (current.status === "dispatched") {
       return { outcome: "already_dispatched", request: current, error: null };
+    }
 
     if (
       (current.status !== "pending" && current.status !== "failed") ||
       current.dispatchAttempts !== request.dispatchAttempts
-    )
+    ) {
       return {
         outcome: "failed",
         request: current,
         error: current.lastErrorMessage,
       };
+    }
+
     const resume = isInboundResume(current);
 
-    if (resume && !(await isInboundTenantActive(deps.client, current.tenantId)))
+    if (
+      resume &&
+      !(await isInboundTenantActive(deps.client, current.tenantId))
+    ) {
       return { outcome: "pending", request: current, error: null };
+    }
 
     if (
       isInboundRequest(current) &&
       !(await ownsInboundHandoff(deps.client, current))
-    )
-      return retireSupersededInbound(deps.client, current);
+    ) {
+      return await retireSupersededInbound(deps.client, current);
+    }
 
     if (resume) {
       const started = await deps.client
@@ -514,13 +526,15 @@ async function dispatchClaimedRequest(
         .select("id")
         .maybeSingle();
 
-      if (started.error)
+      if (started.error) {
         throw new Error(
-          "inbound_dispatch_attempt_failed: " + started.error.message,
+          `inbound_dispatch_attempt_failed: ${started.error.message}`,
         );
+      }
 
-      if (!started.data)
+      if (!started.data) {
         return { outcome: "pending", request: current, error: null };
+      }
 
       return await dispatchLedgerRequest(
         deps,
@@ -571,8 +585,10 @@ export async function dispatchWithWorkClaim(
     claimedBy,
   });
 
-  if (!claim.acquired || !claim.claimId)
+  if (!claim.acquired || !claim.claimId) {
     return { outcome: "pending", request, reused: true, error: null };
+  }
+
   let result: RequestWorkflowDispatchResult | undefined;
   let handoffError: unknown;
   let release: ClaimReleaseFailure | undefined;
@@ -609,8 +625,10 @@ export async function dispatchWithWorkClaim(
   }
 
   if (!result) {
-    if (release)
+    if (release) {
       throw new HandoffAndReleaseError(requestId, handoffError, release);
+    }
+
     throw handoffError;
   }
 

@@ -3,12 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 import { preflightEveGithubReview } from "../../packages/eve-runtime/src/github/review-preflight";
 
 function githubWithFiles(
-  files: Array<{
+  files: {
     filename?: unknown;
     patch?: unknown;
     previous_filename?: unknown;
     status?: unknown;
-  }>,
+  }[],
 ) {
   return {
     request: vi.fn(async () => ({ body: files })),

@@ -15,10 +15,10 @@ const OTHER_DONOR = "00000000-0000-4000-8000-0000000000b3";
 type Row = Record<string, unknown>;
 
 const gift = (n: number) =>
-  `00000000-0000-4000-8000-${String(200000 + n).padStart(12, "0")}`;
+  `00000000-0000-4000-8000-${String(200_000 + n).padStart(12, "0")}`;
 
 const factsId = (n: number, version = 1) =>
-  `00000000-0000-4000-8000-${String(300000 + n * 10 + version).padStart(12, "0")}`;
+  `00000000-0000-4000-8000-${String(300_000 + n * 10 + version).padStart(12, "0")}`;
 
 function facts(
   n: number,
@@ -56,16 +56,16 @@ function file(
     pending_reason:
       input.status === "pending" ? (input.reason ?? "awaiting_render") : null,
     claimed_at:
-      input.claimedAt !== undefined
-        ? input.claimedAt
-        : input.status === "rendering"
+      input.claimedAt === undefined
+        ? input.status === "rendering"
           ? minutesBefore(2)
-          : null,
+          : null
+        : input.claimedAt,
   };
 }
 
 function fakeClient(tables: Record<string, Row[]>) {
-  const calls: Array<{ fn: string; ids: string[] }> = [];
+  const calls: { fn: string; ids: string[] }[] = [];
   const flight = { open: 0, most: 0 };
 
   return {
@@ -87,10 +87,16 @@ function fakeClient(tables: Record<string, Row[]>) {
       const latestFacts = new Map<string, Row>();
 
       for (const row of tables.gift_receipt_facts ?? []) {
-        if (row.tenant_id !== TENANT) continue;
+        if (row.tenant_id !== TENANT) {
+          continue;
+        }
+
         const gId = String(row.posted_gift_id);
 
-        if (!idSet.has(gId)) continue;
+        if (!idSet.has(gId)) {
+          continue;
+        }
+
         const seen = latestFacts.get(gId);
 
         if (!seen || Number(row.facts_version) > Number(seen.facts_version)) {
@@ -109,10 +115,16 @@ function fakeClient(tables: Record<string, Row[]>) {
       const latestFiles = new Map<string, Row>();
 
       for (const row of tables.gift_receipt_files ?? []) {
-        if (row.tenant_id !== TENANT) continue;
+        if (row.tenant_id !== TENANT) {
+          continue;
+        }
+
         const fId = String(row.facts_id);
 
-        if (!ownFactsById.has(fId)) continue;
+        if (!ownFactsById.has(fId)) {
+          continue;
+        }
+
         const seen = latestFiles.get(fId);
 
         if (

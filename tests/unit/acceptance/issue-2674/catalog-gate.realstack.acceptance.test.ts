@@ -40,14 +40,14 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 const json = (file: string) =>
-  JSON.parse(readFileSync(file, "utf8")) as unknown;
+  JSON.parse(readFileSync(file, "utf-8")) as unknown;
 
 type Failure = { code: string; table?: string; function?: string };
 
 /** Every function this suite plants is named acc2674_*. */
 const planted = (failures: Failure[]) =>
   failures
-    .filter((f) => /acc2674_/.test(String(f.function ?? f.table)))
+    .filter((f) => String(f.function ?? f.table).includes("acc2674_"))
     .map((f) => `${f.code} ${f.function ?? f.table}`)
     .sort();
 
@@ -342,6 +342,7 @@ const CASES: [string, string, string[], unknown?][] = [
 describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
 
   /** The gate's verdict on the catalog with `sql` applied, in a rolled-back transaction. */
@@ -352,7 +353,10 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
     await db.query("begin");
 
     try {
-      if (sql) await db.query(sql);
+      if (sql) {
+        await db.query(sql);
+      }
+
       const r = await queryTenantRlsCatalog(db);
 
       const snapshot = JSON.parse(
@@ -526,14 +530,17 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
           : json(ANON_DEFINER_ALLOWLIST_PATH),
       );
 
-      if (expected.length) expect(planted(r.failures)).toEqual(expected);
-      else
+      if (expected.length) {
+        expect(planted(r.failures)).toEqual(expected);
+      } else {
         expect(
           r.failures.map((f: Failure) => `${f.code} ${f.function ?? f.table}`),
         ).toEqual([
           "DEFINER_PUBLIC_EXECUTE public.handle_new_user()",
           "DEFINER_ANON_EXECUTE public.handle_new_user()",
         ]);
+      }
+
       expect(r.ok).toBe(false);
     },
   );

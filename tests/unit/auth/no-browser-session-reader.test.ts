@@ -9,14 +9,14 @@ const ROOT = path.resolve(__dirname, "../../..");
 const sources = execFileSync(
   "git",
   ["ls-files", "--", "apps", "packages", ":!**/*.test.*", ":!**/tests/**"],
-  { cwd: ROOT, encoding: "utf8" },
+  { cwd: ROOT, encoding: "utf-8" },
 )
   .split("\n")
   .filter(
     (file) => /\.(ts|tsx)$/.test(file) && existsSync(path.join(ROOT, file)),
   );
 
-const read = (file: string) => readFileSync(path.join(ROOT, file), "utf8");
+const read = (file: string) => readFileSync(path.join(ROOT, file), "utf-8");
 const isClientModule = (text: string) => /^\s*["']use client["']/.test(text);
 
 const PROVIDER_SESSION_CALL =
@@ -58,7 +58,7 @@ describe("AL-2671 N6 PR 1, invariant 3: no page script holds a session", () => {
         ":!**/*.test.*",
         ":!**/tests/**",
       ],
-      { cwd: ROOT, encoding: "utf8" },
+      { cwd: ROOT, encoding: "utf-8" },
     )
       .split("\n")
       .filter(
@@ -76,7 +76,9 @@ describe("AL-2671 N6 PR 1, invariant 3: no page script holds a session", () => {
     const aliasRoot = (from: string) => {
       const app = /^apps\/([^/]+)\//.exec(from)?.[1];
 
-      if (!app) return null;
+      if (!app) {
+        return null;
+      }
 
       return app === "factory-console" ? `apps/${app}/src` : `apps/${app}`;
     };
@@ -84,7 +86,9 @@ describe("AL-2671 N6 PR 1, invariant 3: no page script holds a session", () => {
     const resolve = (from: string, specifier: string) => {
       const root = specifier.startsWith("@/") ? aliasRoot(from) : null;
 
-      if (specifier.startsWith("@/") && !root) return undefined;
+      if (specifier.startsWith("@/") && !root) {
+        return undefined;
+      }
 
       const base = root
         ? path.posix.join(root, specifier.slice(2))
@@ -104,7 +108,11 @@ describe("AL-2671 N6 PR 1, invariant 3: no page script holds a session", () => {
 
     while (queue.length > 0) {
       const file = queue.pop()!;
-      const code = read(file).replace(/(?:import|export)\s+type\s[^;]*;/g, "");
+
+      const code = read(file).replaceAll(
+        /(?:import|export)\s+type\s[^;]*;/g,
+        "",
+      );
 
       for (const match of code.matchAll(relative)) {
         const target = resolve(file, match[1]!);

@@ -14,10 +14,8 @@ import {
   SUPPORT_INBOX_SECTIONS,
   SUPPORT_INBOX_VIEWS,
 } from "../types/conversation";
-import {
-  DEFAULT_SUPPORT_INBOX_ROUTE_STATE,
-  type SupportInboxRouteState,
-} from "../types/route-state";
+import { DEFAULT_SUPPORT_INBOX_ROUTE_STATE } from "../types/route-state";
+import type { SupportInboxRouteState } from "../types/route-state";
 
 import type {
   SupportConversationStatus,
@@ -187,7 +185,9 @@ export function parseSupportInboxRouteState(
   const single = (key: string): string | null => {
     const raw = searchParams[key];
 
-    if (Array.isArray(raw)) return raw[0] ?? null;
+    if (Array.isArray(raw)) {
+      return raw[0] ?? null;
+    }
 
     return typeof raw === "string" ? raw : null;
   };

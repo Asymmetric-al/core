@@ -29,6 +29,7 @@ describe("Support settings navigation", () => {
     expect(rules.getAttribute("aria-current")).toBe("page");
     expect(screen.queryByRole("link", { name: "Automations" })).toBeNull();
   });
+
   it("links tickets and keeps nested tickets active without selecting Inbox", () => {
     route.pathname = "/support/tickets/new";
     render(<SupportSubNav section="tickets" />);
@@ -39,6 +40,7 @@ describe("Support settings navigation", () => {
       screen.getByRole("link", { name: "Inbox" }).getAttribute("aria-current"),
     ).toBeNull();
   });
+
   it("keeps Reports active on every report and names Assignment rules", () => {
     route.pathname = "/support/reports/agents";
     render(<SupportSubNav section="reports" />);
@@ -51,6 +53,7 @@ describe("Support settings navigation", () => {
     render(<SupportSettingsSideNav />);
     expect(screen.getByRole("link", { name: "Assignment rules" })).toBeTruthy();
   });
+
   it("names each page once: the inbox page by its title, under Routing", () => {
     render(<SupportSettingsSideNav />);
     // "Inbox" stays the name of the top tab only.

@@ -7,7 +7,7 @@ const migrationSql = readFileSync(
     "../../../supabase/migrations/20260718003127_eve_kill_switch_control.sql",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 const switchKeys = [

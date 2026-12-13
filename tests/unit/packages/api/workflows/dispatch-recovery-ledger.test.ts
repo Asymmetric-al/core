@@ -93,7 +93,9 @@ describe("ledger-backed dispatch recovery", () => {
       table.rows.push(first, second);
       table.failedReleaseTenants.add(TENANT_A);
 
-      if (secondReleaseFails) table.failedReleaseTenants.add(TENANT_B);
+      if (secondReleaseFails) {
+        table.failedReleaseTenants.add(TENANT_B);
+      }
 
       const dispatcher = vi
         .fn()
@@ -146,7 +148,9 @@ describe("ledger-backed dispatch recovery", () => {
       table.rows.push(row);
       table.claimsTakenOver.add(TENANT_A);
 
-      if (throws) table.fault = "update";
+      if (throws) {
+        table.fault = "update";
+      }
 
       const dispatcher = vi.fn().mockResolvedValue({
         dispatched: true,
@@ -355,7 +359,10 @@ describe("ledger-backed dispatch recovery", () => {
 
       table.inbox.push(message);
 
-      if (rival) table.held = `${TENANT_B}/email_inbound_message/${message.id}`;
+      if (rival) {
+        table.held = `${TENANT_B}/email_inbound_message/${message.id}`;
+      }
+
       const dispatcher = vi.fn().mockResolvedValue(answer);
       await expect(
         runDispatchRecoveryScan(
@@ -418,8 +425,11 @@ describe("ledger-backed dispatch recovery", () => {
       async (failure, message, exhaustedStatus) => {
         const { table, exhausted, due, options } = mixedBatch();
 
-        if (failure === "fails") table.fault = "deadLetter";
-        else table.omitDeadLetterCount = true;
+        if (failure === "fails") {
+          table.fault = "deadLetter";
+        } else {
+          table.omitDeadLetterCount = true;
+        }
 
         const dispatcher = vi.fn().mockResolvedValue({
           dispatched: true,
@@ -477,7 +487,10 @@ describe("ledger-backed dispatch recovery", () => {
         const { table, due, options } = mixedBatch();
         table.fault = "deadLetter";
 
-        if (releaseFailed) table.failedReleaseTenants.add(due.tenant_id);
+        if (releaseFailed) {
+          table.failedReleaseTenants.add(due.tenant_id);
+        }
+
         using log = vi.spyOn(console, "error").mockImplementation(() => {});
 
         const dispatcher = vi
@@ -542,9 +555,14 @@ describe("ledger-backed dispatch recovery", () => {
 
       table.rows.push(exhausted, ...due);
 
-      if (outcome === "fails") table.fault = "deadLetter";
+      if (outcome === "fails") {
+        table.fault = "deadLetter";
+      }
 
-      if (outcome === "returns no count") table.omitDeadLetterCount = true;
+      if (outcome === "returns no count") {
+        table.omitDeadLetterCount = true;
+      }
+
       const client = table.client();
       const rpc = vi.spyOn(client, "rpc");
 
@@ -594,7 +612,7 @@ describe("ledger-backed dispatch recovery", () => {
         held: [],
         receipts: due.map((row) => [`receipt-${row.subject_id}`]),
       });
-      expect(rpc.mock.calls).toHaveLength(due.length * 3);
+      expect(rpc).toHaveBeenCalledTimes(due.length * 3);
       expect(rpc.mock.invocationCallOrder.at(-1)).toBeLessThan(
         batch.mock.invocationCallOrder[0]!,
       );

@@ -128,7 +128,7 @@ it("opens one dialog with a Reload action when a call is refused, and leaves the
   expect(screen.getAllByRole("alertdialog")).toHaveLength(1);
 
   fireEvent.click(screen.getByRole("button", { name: "Reload" }));
-  expect(reload).toHaveBeenCalledTimes(1);
+  expect(reload).toHaveBeenCalledOnce();
 });
 
 it("opens it only once in a document", async () => {
@@ -147,7 +147,7 @@ it("keeps one notice with a Reload action once the dialog is closed", () => {
   expect(notice.textContent).toContain(MESSAGE);
   reload.mockClear();
   fireEvent.click(within(notice).getByRole("button", { name: "Reload" }));
-  expect(reload).toHaveBeenCalledTimes(1);
+  expect(reload).toHaveBeenCalledOnce();
 });
 
 it("hands Payload a refused autosave without a message, so it raises no toast per pause; an explicit save keeps it", async () => {

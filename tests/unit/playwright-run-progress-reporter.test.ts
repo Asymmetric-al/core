@@ -72,7 +72,7 @@ reporter: [
 
   const completed = spawnSync(process.execPath, args, {
     cwd: directory,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: environment,
     timeout: 15_000,
   });
@@ -82,8 +82,8 @@ reporter: [
   try {
     expect(completed.status, completed.stderr).toBe(0);
     expect(existsSync(sentinel)).toBe(true);
-    expect(readFileSync(sentinel, "utf8")).toBe("caller-owned-results");
-    const finalized = JSON.parse(readFileSync(statusFile, "utf8"));
+    expect(readFileSync(sentinel, "utf-8")).toBe("caller-owned-results");
+    const finalized = JSON.parse(readFileSync(statusFile, "utf-8"));
     expect(finalized).toMatchObject({
       status: "passed",
       totalTests: 1,
@@ -92,7 +92,7 @@ reporter: [
     expect(finalized.finishedAt).toEqual(expect.any(String));
     expect(existsSync(path.join(report, "index.html"))).toBe(true);
     expect(
-      JSON.parse(readFileSync(path.join(report, "results.json"), "utf8")).stats
+      JSON.parse(readFileSync(path.join(report, "results.json"), "utf-8")).stats
         .expected,
     ).toBe(1);
 
@@ -112,11 +112,15 @@ reporter: [
       interval: 25,
     });
 
-    if (process.platform === "win32") child.kill("SIGKILL");
-    else process.kill(-child.pid!, "SIGKILL");
+    if (process.platform === "win32") {
+      child.kill("SIGKILL");
+    } else {
+      process.kill(-child.pid!, "SIGKILL");
+    }
+
     await closed;
-    expect(readFileSync(sentinel, "utf8")).toBe("caller-owned-results");
-    const interrupted = JSON.parse(readFileSync(statusFile, "utf8"));
+    expect(readFileSync(sentinel, "utf-8")).toBe("caller-owned-results");
+    const interrupted = JSON.parse(readFileSync(statusFile, "utf-8"));
     expect(interrupted).toMatchObject({
       status: "running",
       totalTests: 2,
@@ -144,14 +148,14 @@ reporter: [
 
     const failed = spawnSync(process.execPath, args, {
       cwd: directory,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: { ...environment, REPORTER_FAIL: "1" },
       timeout: 15_000,
     });
 
     expect(failed.status).toBe(1);
-    expect(readFileSync(sentinel, "utf8")).toBe("caller-owned-results");
-    const failureContent = readFileSync(statusFile, "utf8");
+    expect(readFileSync(sentinel, "utf-8")).toBe("caller-owned-results");
+    const failureContent = readFileSync(statusFile, "utf-8");
     expect(JSON.parse(failureContent)).toMatchObject({
       status: "failed",
       totalTests: 2,
@@ -160,13 +164,16 @@ reporter: [
     });
     expect(failureContent).not.toContain("confidential");
     expect(
-      JSON.parse(readFileSync(path.join(report, "results.json"), "utf8")).stats
+      JSON.parse(readFileSync(path.join(report, "results.json"), "utf-8")).stats
         .unexpected,
     ).toBe(1);
   } finally {
     if (child && child.exitCode === null && child.signalCode === null) {
-      if (process.platform === "win32") child.kill("SIGKILL");
-      else process.kill(-child.pid!, "SIGKILL");
+      if (process.platform === "win32") {
+        child.kill("SIGKILL");
+      } else {
+        process.kill(-child.pid!, "SIGKILL");
+      }
     }
 
     rmSync(directory, { recursive: true, force: true });
@@ -188,9 +195,9 @@ it("survives HTML folder removal and a hard kill during report finalization with
   const barrier = path.join(directory, "finalization-barrier.ts");
   writeFileSync(
     path.join(directory, "finalization.spec.ts"),
-    "import {test} from " +
-      JSON.stringify(path.resolve("node_modules/@playwright/test/index.mjs")) +
-      "; test('finishes before reports',()=>{});",
+    `import {test} from ${JSON.stringify(
+      path.resolve("node_modules/@playwright/test/index.mjs"),
+    )}; test('finishes before reports',()=>{});`,
   );
   // A public reporter extension pauses finalization after real HTML/JSON
   // generation, then removes the HTML-owned folder before the process is killed.
@@ -202,19 +209,17 @@ it("survives HTML folder removal and a hard kill during report finalization with
       "  async onEnd() {",
       '    if(process.env.REPORTER_FINALIZATION_HANG !== "1") return;',
       "    const generated = {",
-      "      html: existsSync(" +
-        JSON.stringify(path.join(report, "index.html")) +
-        "),",
-      "      json: existsSync(" +
-        JSON.stringify(path.join(report, "results.json")) +
-        ")",
+      `      html: existsSync(${JSON.stringify(
+        path.join(report, "index.html"),
+      )}),`,
+      `      json: existsSync(${JSON.stringify(
+        path.join(report, "results.json"),
+      )})`,
       "    };",
-      "    rmSync(" +
-        JSON.stringify(report) +
-        ", {recursive:true, force:true});",
-      "    writeFileSync(" +
-        JSON.stringify(marker) +
-        ", JSON.stringify(generated));",
+      `    rmSync(${JSON.stringify(report)}, {recursive:true, force:true});`,
+      `    writeFileSync(${JSON.stringify(
+        marker,
+      )}, JSON.stringify(generated));`,
       "    await new Promise(()=>setInterval(()=>{},1000));",
       "  }",
       "}",
@@ -222,23 +227,21 @@ it("survives HTML folder removal and a hard kill during report finalization with
   );
   writeFileSync(
     configFile,
-    "export default " +
-      JSON.stringify({
-        testDir: directory,
-        outputDir: path.join(directory, "artifacts"),
-        workers: 1,
-        retries: 0,
-        reporter: [
-          [
-            path.resolve("tests/e2e/run-progress-reporter.ts"),
-            { outputFile: statusFile },
-          ],
-          ["html", { outputFolder: report, open: "never" }],
-          ["json", { outputFile: path.join(report, "results.json") }],
-          [barrier],
+    `export default ${JSON.stringify({
+      testDir: directory,
+      outputDir: path.join(directory, "artifacts"),
+      workers: 1,
+      retries: 0,
+      reporter: [
+        [
+          path.resolve("tests/e2e/run-progress-reporter.ts"),
+          { outputFile: statusFile },
         ],
-      }) +
-      ";",
+        ["html", { outputFolder: report, open: "never" }],
+        ["json", { outputFile: path.join(report, "results.json") }],
+        [barrier],
+      ],
+    })};`,
   );
 
   const args = [
@@ -260,12 +263,12 @@ it("survives HTML folder removal and a hard kill during report finalization with
     const completed = spawnSync(process.execPath, args, {
       cwd: directory,
       env: environment,
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 15_000,
     });
 
     expect(completed.status, completed.stderr).toBe(0);
-    expect(JSON.parse(readFileSync(statusFile, "utf8"))).toMatchObject({
+    expect(JSON.parse(readFileSync(statusFile, "utf-8"))).toMatchObject({
       status: "passed",
       finishedAttempts: 1,
     });
@@ -284,17 +287,21 @@ it("survives HTML folder removal and a hard kill during report finalization with
       timeout: 10_000,
       interval: 25,
     });
-    expect(JSON.parse(readFileSync(marker, "utf8"))).toEqual({
+    expect(JSON.parse(readFileSync(marker, "utf-8"))).toEqual({
       html: true,
       json: true,
     });
     expect(existsSync(report)).toBe(false);
 
-    if (process.platform === "win32") child.kill("SIGKILL");
-    else process.kill(-child.pid!, "SIGKILL");
+    if (process.platform === "win32") {
+      child.kill("SIGKILL");
+    } else {
+      process.kill(-child.pid!, "SIGKILL");
+    }
+
     await closed;
-    expect(readFileSync(sentinel, "utf8")).toBe("caller-owned-results");
-    const unfinished = JSON.parse(readFileSync(statusFile, "utf8"));
+    expect(readFileSync(sentinel, "utf-8")).toBe("caller-owned-results");
+    const unfinished = JSON.parse(readFileSync(statusFile, "utf-8"));
     expect(unfinished).toMatchObject({
       status: "running",
       phase: "reporting",
@@ -306,8 +313,11 @@ it("survives HTML folder removal and a hard kill during report finalization with
     expect(unfinished.finishedAt).toBeUndefined();
   } finally {
     if (child && child.exitCode === null && child.signalCode === null) {
-      if (process.platform === "win32") child.kill("SIGKILL");
-      else process.kill(-child.pid!, "SIGKILL");
+      if (process.platform === "win32") {
+        child.kill("SIGKILL");
+      } else {
+        process.kill(-child.pid!, "SIGKILL");
+      }
     }
 
     rmSync(directory, { recursive: true, force: true });

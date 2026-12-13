@@ -31,8 +31,8 @@ afterEach(cleanup);
 it("refreshes contribution lists and needs attention after staff adopt a parked payment", async () => {
   const client = getQueryClient();
 
-  const list = ["admin", "contributions", "page"],
-    attention = ["admin", "mission-control", "needs-attention", "tenant"];
+  const list = ["admin", "contributions", "page"];
+  const attention = ["admin", "mission-control", "needs-attention", "tenant"];
 
   client.setQueryData(list, []);
   client.setQueryData(attention, []);

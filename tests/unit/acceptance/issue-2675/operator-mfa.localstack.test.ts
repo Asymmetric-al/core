@@ -51,7 +51,7 @@ it.runIf(REQUIRED && !READY)(
 /** The claims of an access token, unverified: what Auth says it issued. */
 function claims(token: string): Record<string, unknown> {
   return JSON.parse(
-    Buffer.from(token.split(".")[1]!, "base64url").toString("utf8"),
+    Buffer.from(token.split(".")[1]!, "base64url").toString("utf-8"),
   ) as Record<string, unknown>;
 }
 
@@ -147,18 +147,26 @@ async function cleanupProofUsers(
 
   const missing = users.filter((user) => !user.id).map((user) => user.email);
 
-  if (missing.length)
+  if (missing.length) {
     await attempt(async () => {
-      for (const id of await steps.findIds(missing)) ids.add(id);
+      for (const id of await steps.findIds(missing)) {
+        ids.add(id);
+      }
     });
+  }
+
   await attempt(() => steps.removeOperators([...ids]));
   await attempt(() => steps.removeAudit([...ids]));
 
-  for (const id of ids) await attempt(() => steps.removeLogin(id));
+  for (const id of ids) {
+    await attempt(() => steps.removeLogin(id));
+  }
+
   await attempt(steps.close);
 
-  if (errors.length)
+  if (errors.length) {
     throw new AggregateError(errors, "the stack proof's cleanup failed");
+  }
 }
 
 it("recovers an unrecorded login and attempts every cleanup after a failed operator deletion", async () => {
@@ -176,7 +184,7 @@ it("recovers an unrecorded login and attempts every cleanup after a failed opera
         throw new Error("operator cleanup failed");
       },
       removeAudit: async (ids) => {
-        removed.push(`audit:${ids.join()}`);
+        removed.push(`audit:${ids.join(",")}`);
       },
       removeLogin: async (id) => {
         removed.push(`login:${id}`);
@@ -285,7 +293,7 @@ describe.skipIf(!READY)(
           "Second-factor proof on a local stack",
         ],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
           timeout: 60_000,
           env: { ...process.env, OPERATORS_DATABASE_URL: DB_URL },
         },
@@ -330,10 +338,11 @@ describe.skipIf(!READY)(
             headers: { apikey: SERVICE, authorization: `Bearer ${SERVICE}` },
           });
 
-          if (removed.status !== 200)
+          if (removed.status !== 200) {
             throw new Error(
               `deleting proof login ${id} answered ${removed.status}`,
             );
+          }
         },
         close: () => db.end(),
       }),
@@ -459,7 +468,7 @@ describe.skipIf(!READY)(
           "Factor and refresh proof on a local stack",
         ],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
           timeout: 60_000,
           env: { ...process.env, OPERATORS_DATABASE_URL: DB_URL },
         },
@@ -587,10 +596,11 @@ describe.skipIf(!READY)(
             headers: { apikey: SERVICE, authorization: `Bearer ${SERVICE}` },
           });
 
-          if (removed.status !== 200)
+          if (removed.status !== 200) {
             throw new Error(
               `deleting proof login ${id} answered ${removed.status}`,
             );
+          }
         },
         close: () => db.end(),
       }),
@@ -712,7 +722,7 @@ describe.skipIf(!READY)(
           "Operator reads proof on a local stack",
         ],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
           timeout: 60_000,
           env: { ...process.env, OPERATORS_DATABASE_URL: DB_URL },
         },
@@ -861,10 +871,11 @@ describe.skipIf(!READY)(
             headers: { apikey: SERVICE, authorization: `Bearer ${SERVICE}` },
           });
 
-          if (removed.status !== 200)
+          if (removed.status !== 200) {
             throw new Error(
               `deleting proof login ${id} answered ${removed.status}`,
             );
+          }
         },
         close: () => db.end(),
       }),
@@ -874,14 +885,15 @@ describe.skipIf(!READY)(
       expect(claims(operatorAal2).aal).toBe("aal2");
       const listed = await picker(operatorAal2, DEMO, scoped(DEMO));
       expect(listed.status, JSON.stringify(listed.json)).toBe(200);
-      const people = listed.json as Array<Record<string, unknown>>;
+      const people = listed.json as Record<string, unknown>[];
       expect(people).toContainEqual(
         expect.objectContaining({ id: operator.id, email: operator.email }),
       );
       expect(people.map((p) => p.id)).not.toContain(person.id);
 
-      for (const p of people)
+      for (const p of people) {
         expect(Object.keys(p).sort()).toEqual(["display_name", "email", "id"]);
+      }
     });
 
     it("gives the operator at aal2 the history with no organization, and only rows with none", async () => {
@@ -889,15 +901,16 @@ describe.skipIf(!READY)(
       expect(rows.status, JSON.stringify(rows.json)).toBe(200);
       expect(Array.isArray(rows.json)).toBe(true);
 
-      for (const row of rows.json as Array<Record<string, unknown>>)
+      for (const row of rows.json as Record<string, unknown>[]) {
         expect(row.tenant_id).toBeNull();
+      }
     });
 
     it("refuses both reads at aal1, to a person who is not an operator at aal2, and the picker for another organization or without the request's own", async () => {
       expect(claims(operatorAal1).aal).toBe("aal1");
       expect(claims(personAal2).aal).toBe("aal2");
 
-      const refusals: Array<[string, () => ReturnType<typeof read>, string]> = [
+      const refusals: [string, () => ReturnType<typeof read>, string][] = [
         [
           "picker at aal1",
           () => picker(operatorAal1, DEMO, scoped(DEMO)),

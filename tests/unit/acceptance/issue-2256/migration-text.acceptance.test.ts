@@ -37,7 +37,7 @@ const sha256 = (p: string) =>
   createHash("sha256").update(readFileSync(p)).digest("hex");
 
 const lsFiles = (...dirs: string[]) =>
-  execFileSync("git", ["ls-files", "-z", ...dirs], { encoding: "utf8" })
+  execFileSync("git", ["ls-files", "-z", ...dirs], { encoding: "utf-8" })
     .split("\0")
     .filter((f) => f && !f.includes("node_modules/"));
 
@@ -110,8 +110,9 @@ describe("#2256 forward migration text", () => {
 
     for (const s of st.filter((x) =>
       /^CREATE (UNIQUE )?(TABLE|INDEX)\b/i.test(x),
-    ))
+    )) {
       expect(s).toMatch(/^CREATE (UNIQUE )?(TABLE|INDEX) IF NOT EXISTS /i);
+    }
 
     const c = st.findIndex((s) =>
       new RegExp(
@@ -132,13 +133,14 @@ describe("#2256 forward migration text", () => {
     expect(d).toBeLessThan(c);
     const sql = code(sqlFile(MIGRATION));
 
-    for (const [t] of SEAMS)
+    for (const [t] of SEAMS) {
       expect(sql, t).toMatch(
         new RegExp(
           `ALTER TABLE (ONLY )?(public\\.)?${t}\\s+ADD COLUMN IF NOT EXISTS person_id uuid(\\s+NULL)?\\s*[;,]`,
           "i",
         ),
       );
+    }
 
     for (const n of CONSTRAINTS) {
       expect(sql, `${n} guarded by a pg_constraint lookup`).toMatch(
@@ -171,10 +173,11 @@ describe("#2256 forward migration text", () => {
 
     expect(ins.length).toBeGreaterThan(0);
 
-    for (const s of ins)
+    for (const s of ins) {
       expect(s, "In 5").toMatch(
         /ON CONFLICT ON CONSTRAINT field_policies_lookup_key DO NOTHING$/i,
       );
+    }
   });
 
   it("no other forward migration names persons or person_id, except the WP5 drop (D-18, AL-2678: parties replaces the scaffold; the drop names it only to check it is empty and remove it)", () => {
@@ -190,29 +193,30 @@ describe("#2256 forward migration text", () => {
       .filter((f) => /^\d{14}_.*\.sql$/.test(f) && f !== OWN)
       .filter((f) => !POLICY_MIGRATION.test(f))
       .filter((f) => !DROP_MIGRATION.test(f))
-      .filter((f) => re.test(code(readFileSync(path.join(DIR, f), "utf8"))));
+      .filter((f) => re.test(code(readFileSync(path.join(DIR, f), "utf-8"))));
 
     expect(hits).toEqual([]);
     const dropMigration = readdirSync(DIR).find((f) => DROP_MIGRATION.test(f));
 
     const dropNaming = code(
-      readFileSync(path.join(DIR, dropMigration!), "utf8"),
+      readFileSync(path.join(DIR, dropMigration!), "utf-8"),
     )
       .split("\n")
       .filter((line) => re.test(line));
 
     expect(dropNaming.length).toBeGreaterThan(0);
 
-    for (const line of dropNaming)
+    for (const line of dropNaming) {
       expect(line).toMatch(
         /FROM public\.persons;|WHERE person_id IS NOT NULL;|'preflight failed: % persons rows|DROP COLUMN person_id;|AND field_key = 'person_id';|DROP TABLE public\.persons;/,
       );
+    }
 
     const policyMigration = readdirSync(DIR).find((f) =>
       POLICY_MIGRATION.test(f),
     );
 
-    const naming = code(readFileSync(path.join(DIR, policyMigration!), "utf8"))
+    const naming = code(readFileSync(path.join(DIR, policyMigration!), "utf-8"))
       .split("\n")
       .filter((line) => re.test(line));
 
@@ -240,8 +244,10 @@ describe("#2256 rollback", () => {
 
     const drop = at(/DROP TABLE (IF EXISTS )?(public\.)?persons\b/i);
 
-    for (const i of [del, ...cons, ...cols, drop])
+    for (const i of [del, ...cons, ...cols, drop]) {
       expect(i).toBeGreaterThan(-1);
+    }
+
     expect(del).toBeLessThan(Math.min(...cons));
     expect(Math.max(...cons)).toBeLessThan(Math.min(...cols));
     expect(Math.max(...cols)).toBeLessThan(drop);
@@ -256,7 +262,7 @@ describe("#2256 seams, readers and writers", () => {
 
     const hits = lsFiles("packages", "apps", "supabase/functions")
       .filter((f) => SRC.test(f) && !TEST.test(f))
-      .filter((f) => re.test(readFileSync(f, "utf8")));
+      .filter((f) => re.test(readFileSync(f, "utf-8")));
 
     expect(hits.sort()).toEqual(READER_APPS);
   });
@@ -269,7 +275,7 @@ describe("#2256 seams, readers and writers", () => {
   it("6b (S): no app code filters profiles by tenant or role (the reader manifest's filter half)", () => {
     const hits = lsFiles("packages", "apps", "supabase/functions")
       .filter((f) => SRC.test(f) && !TEST.test(f))
-      .flatMap((f) => profileQueryFilterHits(f, readFileSync(f, "utf8")));
+      .flatMap((f) => profileQueryFilterHits(f, readFileSync(f, "utf-8")));
 
     expect(hits).toEqual([]);
   });
@@ -290,8 +296,9 @@ describe("#2256 seams, readers and writers", () => {
       'await admin.from("donors").select("id, profiles(id)").or("role.eq.admin", { foreignTable: "profiles" });',
     ];
 
-    for (const text of planted)
+    for (const text of planted) {
       expect(profileQueryFilterHits("planted.ts", text), text).not.toEqual([]);
+    }
 
     const clean = [
       'await admin.from("profiles").select("id").eq("id", profileId);',
@@ -303,8 +310,9 @@ describe("#2256 seams, readers and writers", () => {
       'await admin.from("donors").select("id, profiles(id)").order("created_at", { referencedTable: "profiles" });',
     ];
 
-    for (const text of clean)
+    for (const text of clean) {
       expect(profileQueryFilterHits("clean.ts", text), text).toEqual([]);
+    }
   });
 
   it("7: no app/script/tooling code names person_id or persons (D-18: AL-2671 ruling-pin-tax Q2)", () => {
@@ -314,9 +322,11 @@ describe("#2256 seams, readers and writers", () => {
     const hits: string[] = [];
 
     for (const f of lsFiles(...APP_DIRS, "supabase/functions")) {
-      if (f === "scripts/verify/field-policy-census.mjs") continue;
+      if (f === "scripts/verify/field-policy-census.mjs") {
+        continue;
+      }
 
-      const lines = readFileSync(f, "utf8")
+      const lines = readFileSync(f, "utf-8")
         .split("\n")
         .filter((l) => re.test(l));
 
@@ -326,8 +336,9 @@ describe("#2256 seams, readers and writers", () => {
           PROSE.get(f) === lines.length &&
           lines.every((l) => !/\bperson_id\b/.test(l))
         )
-      )
+      ) {
         hits.push(`${f} (${lines.length})`);
+      }
     }
 
     expect(hits).toEqual([]);
@@ -339,7 +350,7 @@ describe("#2256 seams, readers and writers", () => {
     for (const f of lsFiles(...APP_DIRS).filter(
       (x) => SRC.test(x) && !TEST.test(x),
     )) {
-      const t = readFileSync(f, "utf8");
+      const t = readFileSync(f, "utf-8");
 
       for (const m of t.matchAll(/\.from\(\s*["'`]missionaries["'`]\s*\)/g)) {
         const rest = t.slice(m.index! + m[0].length);
@@ -359,7 +370,7 @@ describe("#2256 seams, readers and writers", () => {
     }
 
     expect(sites.sort()).toEqual([]);
-    const profile = readFileSync("packages/api/src/profile/index.ts", "utf8");
+    const profile = readFileSync("packages/api/src/profile/index.ts", "utf-8");
 
     const keys = new Set(
       [...profile.matchAll(/\bmissionaryUpdate\.(\w+)\s*=/g)].map((m) => m[1]),
@@ -380,7 +391,7 @@ describe("#2256 seams, readers and writers", () => {
 
     const careCommands = readFileSync(
       path.join(DIR, careCommandFiles[0]!),
-      "utf8",
+      "utf-8",
     );
 
     const attentionWriter =
@@ -404,15 +415,19 @@ describe("#2256 seams, readers and writers", () => {
 
     const bad: string[] = [];
 
-    for (const f of files)
-      for (const s of code(readFileSync(f, "utf8")).split(";"))
+    for (const f of files) {
+      for (const s of code(readFileSync(f, "utf-8")).split(";")) {
         if (
           /\b(INSERT\s+INTO|UPDATE|COPY)\s+(ONLY\s+)?(public\.)?"?missionaries"?\b/i.test(
             s,
           ) &&
           /\bperson_id\b/i.test(s)
-        )
+        ) {
           bad.push(`${f}: ${s.trim().slice(0, 80)}`);
+        }
+      }
+    }
+
     expect(bad).toEqual([]);
   });
 });
@@ -467,17 +482,20 @@ describe("#2256 census artifacts and docs", () => {
       ...READER_APPS,
       // Every policy reader by name, incl. #2406 addendum 1's storage policies.
       ...READER_POLICIES.map((p) => p.replace(/^\S+ /, "")),
-    ])
+    ]) {
       expect(doc, n).toContain(n);
-    const rollback = path.basename(ROLLBACK).replace(/\./g, "\\.");
+    }
+
+    const rollback = path.basename(ROLLBACK).replaceAll(".", "\\.");
 
     for (const re of [
       ...[/inert/i, /\bpersons\b/, /\(tenant_id, person_id\)/, /re-?hom/i],
       /person_id IS NULL OR tenant_id IS NOT NULL/i,
       ...[/23503/, /donor_merge_candidates/, /\banon\b/, new RegExp(rollback)],
       ...[/#2254/, /#2267/, /#2268/],
-    ])
+    ]) {
       expect(doc).toMatch(re);
+    }
   });
 
   it("14: the field-policies README states 176 / 880 and the v3 supplement", () => {
@@ -486,8 +504,9 @@ describe("#2256 census artifacts and docs", () => {
     for (const re of [
       /\b176\b/,
       /\b880\b/,
-      new RegExp(V3.replace(/\./g, "\\.")),
-    ])
+      new RegExp(V3.replaceAll(".", "\\.")),
+    ]) {
       expect(readme).toMatch(re);
+    }
   });
 });

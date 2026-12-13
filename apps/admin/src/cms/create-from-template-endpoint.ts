@@ -89,7 +89,7 @@ async function existingPage(
   field: "missionaryId" | "fundId",
   value: string,
 ) {
-  return actorFindOne(req, {
+  return await actorFindOne(req, {
     collection: "pages",
     draft: true,
     where: { [field]: { equals: value } },
@@ -239,7 +239,7 @@ async function resolveTarget(
 function refusalResponse(error: unknown): Response | null {
   if (error instanceof ValidationError) {
     const errors =
-      (error.data as { errors?: Array<{ path?: string; message?: string }> })
+      (error.data as { errors?: { path?: string; message?: string }[] })
         ?.errors ?? [];
 
     const slug = errors
@@ -272,8 +272,9 @@ export const webStudioCreateFromTemplateEndpoint: Endpoint = {
       const json = await ensureJsonBody(req as Request);
       parsed = bodySchema.parse(json);
     } catch (error) {
-      if (error instanceof ApiHttpError && error.status === 415)
+      if (error instanceof ApiHttpError && error.status === 415) {
         return jsonResponse({ errors: [{ message: error.message }] }, 415);
+      }
 
       return jsonResponse({ error: "Invalid request body" }, 400);
     }
@@ -295,11 +296,15 @@ export const webStudioCreateFromTemplateEndpoint: Endpoint = {
 
     const site = await chooseSite(req, parsed.site);
 
-    if (!site.ok) return site.response;
+    if (!site.ok) {
+      return site.response;
+    }
 
     const target = await resolveTarget(req, starter.family, parsed);
 
-    if (!target.ok) return target.response;
+    if (!target.ok) {
+      return target.response;
+    }
 
     const data: PageCreateFields = {
       site: site.site,
@@ -323,7 +328,10 @@ export const webStudioCreateFromTemplateEndpoint: Endpoint = {
     } catch (error) {
       const response = refusalResponse(error);
 
-      if (response) return response;
+      if (response) {
+        return response;
+      }
+
       throw error;
     }
   },

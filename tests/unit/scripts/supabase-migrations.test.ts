@@ -42,7 +42,7 @@ const root = fileURLToPath(new URL("../../../", import.meta.url));
 const MANIFEST = JSON.parse(
   readFileSync(
     path.join(root, "docs/security/field-policies/manifest.json"),
-    "utf8",
+    "utf-8",
   ),
 ) as {
   surfaces: string[];
@@ -69,7 +69,7 @@ const LISTED = (
   JSON.parse(
     readFileSync(
       path.join(root, "docs/security/rls-deny-by-default-exceptions.json"),
-      "utf8",
+      "utf-8",
     ),
   ) as { entries: unknown[] }
 ).entries.length;
@@ -80,8 +80,9 @@ const VERIFIER_RUN_LIMIT = { timeout: 180_000 };
 const VERIFIER_CHILD_LIMIT_MS = 150_000;
 
 afterEach(() => {
-  for (const directory of roots.splice(0))
+  for (const directory of roots.splice(0)) {
     rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 function runVerifier(
@@ -102,7 +103,7 @@ function runVerifier(
   const manifest = JSON.parse(
     readFileSync(
       path.join(root, "docs/security/field-policies/manifest.json"),
-      "utf8",
+      "utf-8",
     ),
   );
 
@@ -144,7 +145,7 @@ function runVerifier(
           field_key: column.name,
           surface,
           tenant_id: null,
-          visible: flags[0] === "v",
+          visible: flags.startsWith("v"),
           editable: flags[1] === "e",
           exportable: flags[2] === "x",
           sensitivity_category: column.category,
@@ -157,7 +158,7 @@ function runVerifier(
   const listed = JSON.parse(
     readFileSync(
       path.join(root, "docs/security/rls-deny-by-default-exceptions.json"),
-      "utf8",
+      "utf-8",
     ),
   ).entries.map((entry: { table: string }) => entry.table);
 
@@ -172,7 +173,7 @@ function runVerifier(
   });
 
   const { entries: references } = JSON.parse(
-    readFileSync(path.join(root, SAME_TENANT_KEY_EXCEPTIONS_PATH), "utf8"),
+    readFileSync(path.join(root, SAME_TENANT_KEY_EXCEPTIONS_PATH), "utf-8"),
   ) as {
     entries: {
       child: string;
@@ -369,7 +370,7 @@ function runVerifier(
     policies: JSON.parse(
       readFileSync(
         path.join(root, "docs/security/tenant-policy-exceptions.json"),
-        "utf8",
+        "utf-8",
       ),
     )
       .entries.map(
@@ -416,7 +417,7 @@ function runVerifier(
     session_reader_callers: JSON.parse(
       readFileSync(
         path.join(root, "docs/security/staff-session-claim-review.json"),
-        "utf8",
+        "utf-8",
       ),
     ).entries[0].callers.map(
       (c: { signature: string; bodySha256: string }) => ({
@@ -451,7 +452,7 @@ function runVerifier(
             root,
             "supabase/migrations/20261205010100_n6_staff_database_gate.sql",
           ),
-          "utf8",
+          "utf-8",
         )
           .split("AS $$")[1]!
           .split("$$;")[0]!,
@@ -546,8 +547,10 @@ else if (sql.startsWith("-- field-policy-manifest-gate:v1")) {
       // lives in the routing rule it shares with the admin app, so the copy
       // carries that file too. The case still fails only on the edited source.
       "packages/env/src/database-url.mjs",
-    ])
+    ]) {
       cpSync(path.join(root, rel), path.join(repo, rel), { recursive: true });
+    }
+
     appendFileSync(path.join(repo, MIGRATION), "-");
   }
 
@@ -556,7 +559,7 @@ else if (sql.startsWith("-- field-policy-manifest-gate:v1")) {
     [path.join(repo, "scripts/verify/supabase-migrations.mjs"), ...cliArgs],
     {
       cwd: repo,
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: childLimitMs,
       killSignal: "SIGKILL",
       env: {
@@ -566,7 +569,7 @@ else if (sql.startsWith("-- field-policy-manifest-gate:v1")) {
           : {
               GIT_DIR: spawnSync("git", ["rev-parse", "--absolute-git-dir"], {
                 cwd: root,
-                encoding: "utf8",
+                encoding: "utf-8",
               }).stdout.trim(),
             }),
         ...ambient,
@@ -577,12 +580,12 @@ else if (sql.startsWith("-- field-policy-manifest-gate:v1")) {
     },
   );
 
-  const capturedCalls: Array<{
+  const capturedCalls: {
     args: string[];
     stdinSql: string | null;
     pg: Record<string, string>;
-  }> = existsSync(calls)
-    ? readFileSync(calls, "utf8")
+  }[] = existsSync(calls)
+    ? readFileSync(calls, "utf-8")
         .trim()
         .split("\n")
         .map((line) => JSON.parse(line))
@@ -716,14 +719,17 @@ describe(suite, () => {
       expect(result.status).not.toBe(0);
       expect(result.stdout).not.toContain("forward Supabase migrations");
 
-      if (mode === "query-failure")
+      if (mode === "query-failure") {
         expect(result.stderr).toContain("Injected census query failure");
+      }
 
-      if (mode === "rls-gate-drift")
+      if (mode === "rls-gate-drift") {
         expect(result.stderr).toContain("FORCE_MISSING donors");
+      }
 
-      if (mode === "rls-gate-malformed")
+      if (mode === "rls-gate-malformed") {
         expect(result.stderr).toContain("printed no snapshot");
+      }
     },
     VERIFIER_RUN_LIMIT.timeout,
   );
@@ -766,7 +772,7 @@ describe(suite, () => {
     "a verifier child that does not return is stopped by its own limit, because no Vitest timer fires while spawnSync waits (PR 3028 review, note 5)",
     () => {
       const started = Date.now();
-      const result = runVerifier("hang", undefined, false, {}, [], 2_000);
+      const result = runVerifier("hang", undefined, false, {}, [], 2000);
       expect(String(result.error)).toContain("ETIMEDOUT");
       expect(result.signal).toBe("SIGKILL");
       expect(Date.now() - started).toBeLessThan(20_000);
@@ -915,7 +921,7 @@ describe(suite, () => {
       ],
       {
         cwd: root,
-        encoding: "utf8",
+        encoding: "utf-8",
         env: { ...process.env, DATABASE_URL: "" },
       },
     );
@@ -932,7 +938,7 @@ describe(suite, () => {
       ],
       {
         cwd: root,
-        encoding: "utf8",
+        encoding: "utf-8",
         env: { ...process.env, DATABASE_URL: "" },
       },
     );
@@ -970,11 +976,11 @@ describe(suite, () => {
     expect(setupSql.endsWith("\nCOMMIT;")).toBe(true);
     expect(setupSql).toContain("PASSWORD 'pw''123'");
 
-    const calls: Array<{
+    const calls: {
       databaseUrl: string;
       args: string[];
       input?: string;
-    }> = [];
+    }[] = [];
 
     const errors: string[] = [];
 

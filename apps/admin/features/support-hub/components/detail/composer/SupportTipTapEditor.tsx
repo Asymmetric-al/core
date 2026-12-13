@@ -5,8 +5,8 @@ import {
   EditorRoot,
   EditorToolbar,
   useEditorContext,
-  type Extensions,
 } from "@asym/ui/components/shadcn/rich-text-editor";
+import type { Extensions } from "@asym/ui/components/shadcn/rich-text-editor";
 import { cn } from "@asym/ui/lib/utils";
 import * as React from "react";
 
@@ -106,13 +106,17 @@ function EditorFocus({
     handleRef,
     () => ({
       focus: () => {
-        if (editor?.isEditable) editor.commands.focus("end");
+        if (editor?.isEditable) {
+          editor.commands.focus("end");
+        }
       },
     }),
     [editor],
   );
   React.useEffect(() => {
-    if (active && editor?.isEditable) editor.commands.focus("end");
+    if (active && editor?.isEditable) {
+      editor.commands.focus("end");
+    }
   }, [active, editor]);
 
   return null;

@@ -33,7 +33,10 @@ async function pass(method: string, factorId?: string) {
       (gate.factorId === undefined || gate.factorId === factorId),
   );
 
-  if (index < 0) return;
+  if (index === -1) {
+    return;
+  }
+
   const [gate] = h.gates.splice(index, 1);
   gate!.reached();
   await gate!.opened;
@@ -91,13 +94,16 @@ vi.mock("@asym/database/supabase/server", () => ({
             await pass("challengeAndVerify", factorId);
             h.calls.push(`verify:${factorId}`);
 
-            if (!h.factors.has(factorId))
+            if (!h.factors.has(factorId)) {
               return { error: { code: "mfa_factor_not_found", status: 404 } };
+            }
 
-            if (code !== GOOD)
+            if (code !== GOOD) {
               return {
                 error: { code: "mfa_verification_failed", status: 422 },
               };
+            }
+
             h.factors.set(factorId, "verified");
             session.level = "aal2";
 
@@ -109,8 +115,10 @@ vi.mock("@asym/database/supabase/server", () => ({
             if (
               h.factors.get(factorId) === "verified" &&
               session.level !== "aal2"
-            )
+            ) {
               return { error: { code: "insufficient_aal", status: 403 } };
+            }
+
             h.calls.push(`unenroll:${factorId}`);
             h.factors.delete(factorId);
 
@@ -130,14 +138,19 @@ vi.mock("../../../../packages/api/src/identity/protected-links", () => ({
   takeLinkIssuanceLease: async () => {
     await Promise.resolve();
 
-    if (h.lease) return null;
+    if (h.lease) {
+      return null;
+    }
+
     h.leases += 1;
     h.lease = `00000000-0000-4000-8000-00000000000${h.leases}`;
 
     return h.lease;
   },
   releaseLinkIssuanceLease: async (_account: string, token: string) => {
-    if (h.lease === token) h.lease = null;
+    if (h.lease === token) {
+      h.lease = null;
+    }
   },
 }));
 
@@ -269,7 +282,10 @@ describe("AL-2671 N6 PR 1 addendum 1, A1: every change to an operator's factors 
     paused.release();
     await first;
     expect(second.status).toBe(409);
-    expect(await second.json()).toMatchObject({ ok: false, reread: true });
+    await expect(second.json()).resolves.toMatchObject({
+      ok: false,
+      reread: true,
+    });
     expect(ids("verified").sort()).toEqual(["f-1", "f-2", "f-3"]);
   });
 
@@ -281,7 +297,7 @@ describe("AL-2671 N6 PR 1 addendum 1, A1: every change to an operator's factors 
       fetch?: typeof fetch;
     };
 
-    expect(typeof transport?.fetch).toBe("function");
+    expect(transport?.fetch).toBeTypeOf("function");
     vi.stubGlobal(
       "fetch",
       (_input: unknown, init?: RequestInit) =>
@@ -341,7 +357,7 @@ describe("AL-2671 N6 PR 1 addendum 1, A2: no second factor is verified at the fi
     ]);
     h.levels = ["aal1"];
     const response = await verify("f-1");
-    expect(await response.json()).toEqual({ ok: true });
+    await expect(response.json()).resolves.toEqual({ ok: true });
     expect([...h.factors]).toEqual([["f-1", "verified"]]);
   });
 
@@ -349,7 +365,7 @@ describe("AL-2671 N6 PR 1 addendum 1, A2: no second factor is verified at the fi
     h.factors = new Map([["f-1", "verified"]]);
     h.levels = ["aal1"];
     const response = await verify("f-1");
-    expect(await response.json()).toEqual({ ok: true });
+    await expect(response.json()).resolves.toEqual({ ok: true });
   });
 
   it("a factor id that is not the caller's own is answered as unknown before any code is judged", async () => {

@@ -24,8 +24,9 @@ export async function readAuthSender(
     !row.domain_authenticated ||
     !row.resend_api_key_encrypted ||
     !row.default_from_email
-  )
+  ) {
     return null;
+  }
 
   return {
     apiKey: decryptResendApiKey(row.resend_api_key_encrypted),
@@ -43,7 +44,8 @@ const ESCAPES: Record<string, string> = {
   "'": "&#39;",
 };
 
-const escape = (value: string) => value.replace(/[&<>"']/g, (c) => ESCAPES[c]!);
+const escape = (value: string) =>
+  value.replaceAll(/[&<>"']/g, (c) => ESCAPES[c]!);
 
 export function recoveryMail(
   organization: string | null,

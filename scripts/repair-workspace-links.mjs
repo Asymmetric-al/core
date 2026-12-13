@@ -17,7 +17,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 
 const SKIPPABLE_SYMLINK_ERROR_CODES = new Set([
   "EPERM",
@@ -33,7 +33,7 @@ const MAX_BACKUP_PATH_ATTEMPTS = 1000;
 /** @param {string} repoRoot */
 function discoverWorkspaceDirs(repoRoot, fileSystem) {
   const rootPackageJson = JSON.parse(
-    fileSystem.readFileSync(path.join(repoRoot, "package.json"), "utf8"),
+    fileSystem.readFileSync(path.join(repoRoot, "package.json"), "utf-8"),
   );
 
   const globs = rootPackageJson?.workspaces ?? [];
@@ -50,7 +50,9 @@ function discoverWorkspaceDirs(repoRoot, fileSystem) {
     if (glob.endsWith("/*")) {
       const parent = path.join(repoRoot, glob.slice(0, -2));
 
-      if (!fileSystem.existsSync(parent)) continue;
+      if (!fileSystem.existsSync(parent)) {
+        continue;
+      }
 
       for (const entry of fileSystem.readdirSync(parent)) {
         dirs.add(path.join(parent, entry));
@@ -68,7 +70,7 @@ function discoverWorkspaceDirs(repoRoot, fileSystem) {
 /** @param {string} dir */
 function readPackageJson(dir, fileSystem) {
   return JSON.parse(
-    fileSystem.readFileSync(path.join(dir, "package.json"), "utf8"),
+    fileSystem.readFileSync(path.join(dir, "package.json"), "utf-8"),
   );
 }
 
@@ -80,7 +82,9 @@ function createBackupPath(linkPath, fileSystem) {
   for (let attempt = 0; attempt < MAX_BACKUP_PATH_ATTEMPTS; attempt += 1) {
     const backupPath = `${linkPath}.repair-backup-${process.pid}-${attempt}`;
 
-    if (!fileSystem.existsSync(backupPath)) return backupPath;
+    if (!fileSystem.existsSync(backupPath)) {
+      return backupPath;
+    }
   }
 
   throw new Error(
@@ -91,7 +95,9 @@ function createBackupPath(linkPath, fileSystem) {
 function findInterruptedRepairBackup(linkPath, fileSystem) {
   const parentDir = path.dirname(linkPath);
 
-  if (!fileSystem.existsSync(parentDir)) return null;
+  if (!fileSystem.existsSync(parentDir)) {
+    return null;
+  }
 
   const backupPrefix = `${path.basename(linkPath)}.repair-backup-`;
 
@@ -120,7 +126,9 @@ export function repairWorkspaceLinks(repoRoot, fileSystem = fs) {
   for (const dir of workspaceDirs) {
     const pkg = readPackageJson(dir, fileSystem);
 
-    if (pkg.name) packageDirByName.set(pkg.name, dir);
+    if (pkg.name) {
+      packageDirByName.set(pkg.name, dir);
+    }
   }
 
   const repaired = [];
@@ -142,7 +150,9 @@ export function repairWorkspaceLinks(repoRoot, fileSystem = fs) {
 
       const targetDir = packageDirByName.get(depName);
 
-      if (!targetDir) continue;
+      if (!targetDir) {
+        continue;
+      }
 
       const linkPath = path.join(consumerDir, "node_modules", depName);
 
@@ -176,7 +186,9 @@ export function repairWorkspaceLinks(repoRoot, fileSystem = fs) {
         }
       }
 
-      if (!needsRepair) continue;
+      if (!needsRepair) {
+        continue;
+      }
 
       const backupPath = createBackupPath(linkPath, fileSystem);
 
@@ -235,8 +247,7 @@ export function repairWorkspaceLinks(repoRoot, fileSystem = fs) {
 }
 
 const isDirectRun =
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename;
 
 if (isDirectRun) {
   const repoRoot = path.resolve(__dirname, "..");

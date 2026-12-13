@@ -51,6 +51,7 @@ describe("React Doctor supported CLI report boundary", () => {
       parseReactDoctorReport(report, "apps/admin", root).diagnostics,
     ).toEqual([diagnostic]);
   });
+
   it("rejects partial projects, missing checks, mismatched counts, scores, and protocol/version drift", () => {
     for (const invalid of [
       { ...report, projects: [{ ...report.projects[0], complete: false }] },
@@ -96,10 +97,11 @@ describe("React Doctor supported CLI report boundary", () => {
           score: null,
         },
       },
-    ])
+    ]) {
       expect(() =>
         parseReactDoctorReport(invalid, "apps/admin", root),
       ).toThrow();
+    }
   });
 });
 

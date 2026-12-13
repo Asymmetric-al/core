@@ -28,7 +28,7 @@ describe("AL-2680 publish serializer", () => {
   it("never imports isomorphic-dompurify, jsdom, or html/sanitize", () => {
     const source = readFileSync(
       "apps/admin/src/cms/publish-serializer.ts",
-      "utf8",
+      "utf-8",
     );
 
     expect(source).not.toMatch(/isomorphic-dompurify|jsdom|html\/sanitize/);
@@ -208,7 +208,7 @@ describe("AL-2680 publish serializer", () => {
     expect(serialized.referencedWorkerIds).toEqual([WORKER_REF]);
     expect(serialized.referencedFundIds).toEqual([FUND_REF]);
 
-    const blocks = serialized.body.blocks as Array<Record<string, unknown>>;
+    const blocks = serialized.body.blocks as Record<string, unknown>[];
     expect(blocks.map((b) => b.blockType)).toEqual([
       "hero",
       "rich-text",
@@ -460,12 +460,12 @@ describe("AL-2680 publish serializer", () => {
     );
     expect(serialized.referencedFundIds).toEqual([fundPath]);
 
-    const checkoutCases: Array<{
+    const checkoutCases: {
       href: string;
       params: Record<string, string>;
       expectedKind: "missionary" | "fund";
       expectedId: string;
-    }> = [
+    }[] = [
       {
         href: `/checkout?workerId=${workerAlias}`,
         params: { workerId: workerAlias },
@@ -807,7 +807,7 @@ describe("AL-2680 publish serializer", () => {
     ]) {
       expect(() => page(href), href).toThrow(
         new RegExp(
-          `Call-to-action block "Visit" links to ${href.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}, an address Web Studio cannot read`,
+          `Call-to-action block "Visit" links to ${href.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")}, an address Web Studio cannot read`,
         ),
       );
       expect(() => menu(href), href).toThrow(
@@ -999,16 +999,16 @@ describe("AL-2680 publish serializer", () => {
       { mediaAltById: new Map(), sitePagePaths: livePaths },
     );
 
-    const blocks = inlineDropped.body.blocks as Array<{
+    const blocks = inlineDropped.body.blocks as {
       body: {
         root: {
-          children: Array<{
+          children: {
             type: string;
-            children: Array<{ type: string; text?: string }>;
-          }>;
+            children: { type: string; text?: string }[];
+          }[];
         };
       };
-    }>;
+    }[];
 
     const paragraphChildren = blocks[0]!.body.root.children[0]!.children;
     expect(paragraphChildren.map((node) => node.type)).toEqual([

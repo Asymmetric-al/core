@@ -59,6 +59,7 @@ describe("#2180 criterion 4: R2 rejects unmodelled triggers, naming them", () =>
         const problems = g.selfHostedRunnerProblems(tree);
         expectProblem(problems, "runner-probe.yml", 2, "on", trigger);
       });
+
       it("added to a hosted caller of a locally reachable fixture", async () => {
         const g = await guard();
         const on = `\n  pull_request:${block(trigger)}`;
@@ -80,6 +81,7 @@ describe("#2180 criterion 4: R2 rejects unmodelled triggers, naming them", () =>
     const problems = g.selfHostedRunnerProblems(tree);
     expectProblem(problems, "runner-probe.yml", 2, "on", "pull_request_target");
   });
+
   it("list form `on: [push, issue_comment]` on a reachable workflow", async () => {
     const g = await guard();
 
@@ -91,6 +93,7 @@ describe("#2180 criterion 4: R2 rejects unmodelled triggers, naming them", () =>
     const problems = g.selfHostedRunnerProblems(tree);
     expectProblem(problems, "runner-probe.yml", 2, "on", "issue_comment");
   });
+
   it("control: modelled triggers on a reachable workflow raise no R2", async () => {
     const g = await guard();
     const on = "[merge_group, pull_request, push, workflow_dispatch]";
@@ -99,6 +102,7 @@ describe("#2180 criterion 4: R2 rejects unmodelled triggers, naming them", () =>
     expect(matching(problems, "runner-probe.yml", 2)).toEqual([]);
     expectProblem(problems, "runner-probe.yml", 1, "probe");
   });
+
   it("control: hosted, non-calling workflows may use workflow_call (shadscan.yml)", async () => {
     const g = await guard();
     expect(realTree()["shadscan.yml"]).toContain("workflow_call:");

@@ -30,7 +30,7 @@ function fixtureGit(
     "git",
     [
       "-c",
-      "core.hooksPath=" + path.join(cwd, ".git", "disabled-fixture-hooks"),
+      `core.hooksPath=${path.join(cwd, ".git", "disabled-fixture-hooks")}`,
       "-c",
       "user.name=Fixture",
       "-c",
@@ -41,7 +41,7 @@ function fixtureGit(
     ],
     {
       cwd,
-      encoding: "utf8",
+      encoding: "utf-8",
       // Git hooks export directory/index overrides. A fixture must never inherit
       // those overrides or it can stage and commit into its caller's repository.
       env: Object.fromEntries(
@@ -99,13 +99,13 @@ async function createFixture(emil = false) {
         recursive: true,
       });
       await cp(canonical, source, { recursive: true });
-      const current = await readFile(path.join(source, "SKILL.md"), "utf8");
+      const current = await readFile(path.join(source, "SKILL.md"), "utf-8");
       await writeFile(
         path.join(source, "SKILL.md"),
-        current.replace(
+        `${current.replaceAll(
           /<!-- CORE-OVERLAY-START -->[\s\S]*?<!-- CORE-OVERLAY-END -->/g,
           "",
-        ) + "\nFixture upstream revision.\n",
+        )}\nFixture upstream revision.\n`,
       );
     } else {
       await writeFile(path.join(canonical, "SKILL.md"), `# old ${name}\n`);
@@ -113,11 +113,12 @@ async function createFixture(emil = false) {
     }
   }
 
-  if (emil)
+  if (emil) {
     await cp(
       path.join(repoRoot, "skills-lock.json"),
       path.join(root, "skills-lock.json"),
     );
+  }
 
   return root;
 }
@@ -155,7 +156,7 @@ async function createGithubFixture() {
   }
 
   const file = path.join(root, "scripts/refresh-upstream-skills.mjs");
-  const script = await readFile(file, "utf8");
+  const script = await readFile(file, "utf-8");
   const marker = 'repo: "https://github.com/cursor/plugins.git"';
   expect(script).toContain(marker);
   await writeFile(
@@ -181,7 +182,7 @@ async function createGithubFixture() {
 // its named fault was reached, so an earlier compatibility error cannot pass.
 async function injectFault(root: string, fault: string) {
   const file = path.join(root, "scripts/refresh-upstream-skills.mjs");
-  let source = await readFile(file, "utf8");
+  let source = await readFile(file, "utf-8");
 
   for (const name of ["rename", "rm", "writeFile"]) {
     const needle = `  ${name},\n`;
@@ -251,15 +252,17 @@ async function writeFile(target, content, ...options) {
     expect(source).toContain(needle);
     source = source.replace(
       needle,
-      needle +
-        '  console.error("REACHED_POST_SWAP_FAILURE");\n  globalThis.fixtureSwapFailed = true;\n  throw new Error("post-swap failure");\n',
+      `${
+        needle
+      }  console.error("REACHED_POST_SWAP_FAILURE");\n  globalThis.fixtureSwapFailed = true;\n  throw new Error("post-swap failure");\n`,
     );
     const restore = "async function rollbackSwappedRefresh(swappedRefresh) {\n";
     expect(source).toContain(restore);
     source = source.replace(
       restore,
-      restore +
-        '  if (swappedRefresh.skillName === "supabase-postgres-best-practices") { console.error("REACHED_ONE_RESTORE_FAILURE"); throw new Error("restore failure"); }\n',
+      `${
+        restore
+      }  if (swappedRefresh.skillName === "supabase-postgres-best-practices") { console.error("REACHED_ONE_RESTORE_FAILURE"); throw new Error("restore failure"); }\n`,
     );
   }
 
@@ -268,8 +271,9 @@ async function writeFile(target, content, ...options) {
     expect(source).toContain(groupEntry);
     source = source.replace(
       groupEntry,
-      groupEntry +
-        '  if (group.source !== "cursor/plugins") { if (globalThis.fixtureCursorGroupReached) console.error("REACHED_LATER_GITHUB_GROUP"); return 0; }\n  globalThis.fixtureCursorGroupReached = true;\n',
+      `${
+        groupEntry
+      }  if (group.source !== "cursor/plugins") { if (globalThis.fixtureCursorGroupReached) console.error("REACHED_LATER_GITHUB_GROUP"); return 0; }\n  globalThis.fixtureCursorGroupReached = true;\n`,
     );
   }
 
@@ -290,7 +294,7 @@ function run(
     ],
     {
       cwd: root,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         ...Object.fromEntries(
           Object.entries(process.env).filter(
@@ -314,8 +318,9 @@ function run(
 }
 
 afterEach(async () => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     await rm(root, { recursive: true, force: true });
+  }
 });
 
 describe("skill refresh transaction", () => {
@@ -349,7 +354,7 @@ describe("skill refresh transaction", () => {
 
       expect(saved.status, saved.stderr).toBe(0);
       const scriptPath = path.join(root, "scripts/refresh-upstream-skills.mjs");
-      const script = await readFile(scriptPath, "utf8");
+      const script = await readFile(scriptPath, "utf-8");
       expect(script).toContain('  "weekly-review",');
       await writeFile(
         scriptPath,
@@ -372,17 +377,18 @@ describe("skill refresh transaction", () => {
       expect(result.output).toContain(
         "Reviewed support file must remain executable",
       );
-      expect(await readFile(path.join(canonical, "SKILL.md"), "utf8")).toBe(
-        "# Existing reviewed tree\n",
-      );
+      await expect(
+        readFile(path.join(canonical, "SKILL.md"), "utf-8"),
+      ).resolves.toBe("# Existing reviewed tree\n");
       expect(
         (await stat(path.join(canonical, "scripts/impeccable"))).mode & 0o777,
       ).toBe(0o755);
-      expect(await readFile(path.join(root, "skills-lock.json"))).toEqual(
-        lockBefore,
-      );
+      await expect(
+        readFile(path.join(root, "skills-lock.json")),
+      ).resolves.toEqual(lockBefore);
     },
   );
+
   it.skipIf(process.platform === "win32").each(["mode-exdev", "partial-lock"])(
     "preserves source executable modes through refresh publication and rollback (%s)",
     async (fault) => {
@@ -422,7 +428,7 @@ describe("skill refresh transaction", () => {
       // Git records owner execution, while checkout applies the current umask.
       // Observe the actual cloned source instead of assuming 0755/0644 modes.
       const scriptPath = path.join(root, "scripts/refresh-upstream-skills.mjs");
-      const script = await readFile(scriptPath, "utf8");
+      const script = await readFile(scriptPath, "utf-8");
 
       const copy =
         "    await cp(upstreamSkillDir, staging, { recursive: true });";
@@ -440,14 +446,17 @@ ${copy}`,
         ),
       );
 
-      if (fault === "partial-lock") await injectFault(root, fault);
+      if (fault === "partial-lock") {
+        await injectFault(root, fault);
+      }
+
       const result = run(root, fault, "cursor/plugins");
       expect(result.status, result.output).toBe(
         fault === "partial-lock" ? 1 : 0,
       );
 
       const clonedModes: Record<string, number> = JSON.parse(
-        await readFile(path.join(root, "observed-source-modes.json"), "utf8"),
+        await readFile(path.join(root, "observed-source-modes.json"), "utf-8"),
       );
 
       expect(clonedModes["launcher.sh"] & 0o100).toBe(0o100);
@@ -458,15 +467,17 @@ ${copy}`,
 
       if (fault === "partial-lock") {
         expect(result.output).toContain("REACHED_PARTIAL_LOCK_WRITE");
-        expect(
-          await readFile(path.join(canonical, "launcher.sh"), "utf8"),
-        ).toBe("#!/bin/sh\n# Original executable\n");
-      } else
+        await expect(
+          readFile(path.join(canonical, "launcher.sh"), "utf-8"),
+        ).resolves.toBe("#!/bin/sh\n# Original executable\n");
+      } else {
         expect(
           (await stat(path.join(canonical, "ordinary.sh"))).mode & 0o777,
         ).toBe(clonedModes["ordinary.sh"]);
+      }
     },
   );
+
   it("isolates fixture Git directory, worktree and index from inherited hook state", async () => {
     const root = await createFixture();
     const parent = path.join(root, "sentinel-repository");
@@ -511,10 +522,7 @@ ${copy}`,
     const beforeIndex = await readFile(path.join(parent, ".git/index"));
     const hookMarker = path.join(root, "FIXTURE_HOOK_EXECUTED");
     const hook = path.join(target, ".git/hooks/pre-commit");
-    await writeFile(
-      hook,
-      '#!/bin/sh\nprintf executed > "' + hookMarker + '"\n',
-    );
+    await writeFile(hook, `#!/bin/sh\nprintf executed > "${hookMarker}"\n`);
     await chmod(hook, 0o755);
     await writeFile(
       path.join(target, "fixture.txt"),
@@ -544,7 +552,7 @@ ${copy}`,
     expect(
       fixtureGit(parent, ["rev-parse", "HEAD"], cleanEnvironment).stdout,
     ).toBe(beforeHead);
-    expect(await readFile(path.join(parent, ".git/index"))).toEqual(
+    await expect(readFile(path.join(parent, ".git/index"))).resolves.toEqual(
       beforeIndex,
     );
     expect(
@@ -554,6 +562,7 @@ ${copy}`,
       code: "ENOENT",
     });
   });
+
   it.each(["missing formatter", "malformed source"])(
     "preserves the skill, companions and lock on %s",
     async (failure) => {
@@ -591,21 +600,21 @@ ${copy}`,
       const result = run(root, "", "cursor/plugins");
       expect(result.status).not.toBe(0);
       expect(result.output).toMatch(/Oxfmt failed/u);
-      expect(await Promise.all(outputs.map((file) => readFile(file)))).toEqual(
-        before,
-      );
+      await expect(
+        Promise.all(outputs.map((file) => readFile(file))),
+      ).resolves.toEqual(before);
     },
   );
+
   it("formats staged source with trusted options without executing vendor configuration, plugins or lifecycle hooks", async () => {
     const root = await createGithubFixture();
     const upstream = path.join(root, "upstream");
     const vendor = path.join(upstream, "cursor-team-kit/skills/weekly-review");
     const marker = path.join(root, "VENDOR_CODE_EXECUTED");
 
-    const payload =
-      'require("node:fs").writeFileSync(' +
-      JSON.stringify(marker) +
-      ', "bad"); module.exports = {};\n';
+    const payload = `require("node:fs").writeFileSync(${JSON.stringify(
+      marker,
+    )}, "bad"); module.exports = {};\n`;
 
     await mkdir(path.join(vendor, "nested"));
     await writeFile(path.join(vendor, ".prettierrc.cjs"), payload);
@@ -644,12 +653,15 @@ ${copy}`,
     const result = run(root, "", "cursor/plugins");
     expect(result.status, result.output).toBe(0);
     const canonical = path.join(root, "docs/ai/skills/weekly-review");
-    expect(
-      await readFile(path.join(canonical, "nested/probe.js"), "utf8"),
-    ).toBe("const value = { a: 1 };\n");
-    expect(await readFile(path.join(canonical, "opaque.bin"))).toEqual(binary);
+    await expect(
+      readFile(path.join(canonical, "nested/probe.js"), "utf-8"),
+    ).resolves.toBe("const value = { a: 1 };\n");
+    await expect(readFile(path.join(canonical, "opaque.bin"))).resolves.toEqual(
+      binary,
+    );
     await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
   });
+
   it("restores the original skill after source removal fails during an EXDEV backup", async () => {
     const root = await createFixture();
     await injectFault(root, "partial-backup");
@@ -657,7 +669,7 @@ ${copy}`,
     expect(result.output).toContain("REACHED_PARTIAL_CANONICAL_REMOVAL");
     expect(result.status).not.toBe(0);
     await expect(
-      readFile(path.join(root, "docs/ai/skills/supabase/SKILL.md"), "utf8"),
+      readFile(path.join(root, "docs/ai/skills/supabase/SKILL.md"), "utf-8"),
     ).resolves.toBe("# old supabase\n");
   });
 
@@ -670,7 +682,7 @@ ${copy}`,
     await expect(
       readFile(
         path.join(root, "docs/ai/skills/supabase/unrelated.txt"),
-        "utf8",
+        "utf-8",
       ),
     ).resolves.toBe("keep occupied destination");
 
@@ -682,7 +694,7 @@ ${copy}`,
     await expect(
       readFile(
         path.join(root, "docs/ai/skills", backups[0], "SKILL.md"),
-        "utf8",
+        "utf-8",
       ),
     ).resolves.toBe("# old supabase\n");
     expect(result.output).toContain("rollback was incomplete");
@@ -699,7 +711,7 @@ ${copy}`,
       expect(result.status).not.toBe(0);
       expect(result.output).not.toContain("upstream skill refresh complete");
       await expect(
-        readFile(path.join(root, "docs/ai/skills/supabase/SKILL.md"), "utf8"),
+        readFile(path.join(root, "docs/ai/skills/supabase/SKILL.md"), "utf-8"),
       ).resolves.toBe("# old supabase\n");
     },
   );
@@ -707,7 +719,7 @@ ${copy}`,
   it("keeps the prior lockfile and all canonical skills after a partial lock write", async () => {
     const root = await createFixture(true);
     const lockPath = path.join(root, "skills-lock.json");
-    const originalLock = await readFile(lockPath, "utf8");
+    const originalLock = await readFile(lockPath, "utf-8");
 
     const originals = new Map(
       await Promise.all(
@@ -717,7 +729,7 @@ ${copy}`,
               name,
               await readFile(
                 path.join(root, "docs/ai/skills", name, "SKILL.md"),
-                "utf8",
+                "utf-8",
               ),
             ] as const,
         ),
@@ -728,12 +740,13 @@ ${copy}`,
     const result = run(root, "partial-lock", "emilkowalski/skills");
     expect(result.output).toContain("REACHED_PARTIAL_LOCK_WRITE");
     expect(result.status).not.toBe(0);
-    await expect(readFile(lockPath, "utf8")).resolves.toBe(originalLock);
+    await expect(readFile(lockPath, "utf-8")).resolves.toBe(originalLock);
 
-    for (const [name, original] of originals)
+    for (const [name, original] of originals) {
       await expect(
-        readFile(path.join(root, "docs/ai/skills", name, "SKILL.md"), "utf8"),
+        readFile(path.join(root, "docs/ai/skills", name, "SKILL.md"), "utf-8"),
       ).resolves.toBe(original);
+    }
   });
 
   it("successfully refreshes both skills without leaving transaction artifacts", async () => {
@@ -741,10 +754,12 @@ ${copy}`,
     const result = run(root, "none");
     expect(result.status, result.output).toBe(0);
 
-    for (const name of ["supabase", "supabase-postgres-best-practices"])
+    for (const name of ["supabase", "supabase-postgres-best-practices"]) {
       await expect(
-        readFile(path.join(root, "docs/ai/skills", name, "SKILL.md"), "utf8"),
+        readFile(path.join(root, "docs/ai/skills", name, "SKILL.md"), "utf-8"),
       ).resolves.toBe(`# new ${name}\n`);
+    }
+
     expect(
       (await readdir(path.join(root, "docs/ai/skills"))).filter((name) =>
         name.startsWith("."),
@@ -757,7 +772,7 @@ ${copy}`,
     async (fault) => {
       const root = await createGithubFixture();
       const lockPath = path.join(root, "skills-lock.json");
-      const originalLock = await readFile(lockPath, "utf8");
+      const originalLock = await readFile(lockPath, "utf-8");
       await injectFault(root, fault);
       const result = run(root, fault, "cursor/plugins");
       expect(result.output).toContain(
@@ -766,21 +781,22 @@ ${copy}`,
           : "REACHED_PARTIAL_COMPANION_WRITE",
       );
       expect(result.status).not.toBe(0);
-      await expect(readFile(lockPath, "utf8")).resolves.toBe(originalLock);
+      await expect(readFile(lockPath, "utf-8")).resolves.toBe(originalLock);
       await expect(
         readFile(
           path.join(root, "docs/ai/skills/weekly-review/SKILL.md"),
-          "utf8",
+          "utf-8",
         ),
       ).resolves.toBe("# Old weekly review\n");
 
       for (const name of [
         "ci-watcher.md",
         "thermo-nuclear-code-quality-review.md",
-      ])
+      ]) {
         await expect(
-          readFile(path.join(root, ".cursor/agents", name), "utf8"),
+          readFile(path.join(root, ".cursor/agents", name), "utf-8"),
         ).resolves.toBe(`old ${name}\n`);
+      }
     },
   );
 
@@ -799,13 +815,13 @@ ${copy}`,
     );
 
     expect(backups).toHaveLength(1);
-    await expect(readFile(path.join(folder, backups[0]), "utf8")).resolves.toBe(
-      "old ci-watcher.md\n",
-    );
+    await expect(
+      readFile(path.join(folder, backups[0]), "utf-8"),
+    ).resolves.toBe("old ci-watcher.md\n");
     await expect(
       readFile(
         path.join(root, "docs/ai/skills/weekly-review/SKILL.md"),
-        "utf8",
+        "utf-8",
       ),
     ).resolves.toBe("# Old weekly review\n");
   });
@@ -817,7 +833,7 @@ ${copy}`,
 
       const originalLock = await readFile(
         path.join(root, "skills-lock.json"),
-        "utf8",
+        "utf-8",
       );
 
       await injectFault(root, "companion-rollback-clone-cleanup");
@@ -835,7 +851,10 @@ ${copy}`,
       expect(result.status, result.output).not.toBe(0);
       expect(result.output).toContain("Skill refresh rollback failed");
 
-      if (focused) expect(result.output).toContain("rollback was incomplete");
+      if (focused) {
+        expect(result.output).toContain("rollback was incomplete");
+      }
+
       expect(result.output).not.toContain("REACHED_LATER_GITHUB_GROUP");
       expect(result.output).not.toContain("without changing canonical skills");
       expect(result.output).not.toContain("upstream skill refresh complete");
@@ -851,31 +870,31 @@ ${copy}`,
         );
 
         expect(backups, name).toHaveLength(1);
-        expect(await readFile(path.join(folder, backups[0]!), "utf8")).toBe(
-          `old ${name}\n`,
-        );
+        await expect(
+          readFile(path.join(folder, backups[0]!), "utf-8"),
+        ).resolves.toBe(`old ${name}\n`);
       }
 
       // The failed rollback leaves this new companion live; its old bytes must
       // remain in the backup above rather than being falsely reported restored.
-      expect(await readFile(path.join(folder, "ci-watcher.md"), "utf8")).toBe(
-        "new ci-watcher.md\n",
-      );
-      expect(
-        await readFile(
+      await expect(
+        readFile(path.join(folder, "ci-watcher.md"), "utf-8"),
+      ).resolves.toBe("new ci-watcher.md\n");
+      await expect(
+        readFile(
           path.join(folder, "thermo-nuclear-code-quality-review.md"),
-          "utf8",
+          "utf-8",
         ),
-      ).toBe("old thermo-nuclear-code-quality-review.md\n");
-      expect(
-        await readFile(
+      ).resolves.toBe("old thermo-nuclear-code-quality-review.md\n");
+      await expect(
+        readFile(
           path.join(root, "docs/ai/skills/weekly-review/SKILL.md"),
-          "utf8",
+          "utf-8",
         ),
-      ).toBe("# Old weekly review\n");
-      expect(await readFile(path.join(root, "skills-lock.json"), "utf8")).toBe(
-        originalLock,
-      );
+      ).resolves.toBe("# Old weekly review\n");
+      await expect(
+        readFile(path.join(root, "skills-lock.json"), "utf-8"),
+      ).resolves.toBe(originalLock);
     },
   );
 
@@ -906,20 +925,21 @@ ${copy}`,
     await expect(
       readFile(
         path.join(root, "docs/ai/skills/weekly-review/SKILL.md"),
-        "utf8",
+        "utf-8",
       ),
     ).resolves.toContain("# New weekly review");
 
     for (const name of [
       "ci-watcher.md",
       "thermo-nuclear-code-quality-review.md",
-    ])
+    ]) {
       await expect(
-        readFile(path.join(root, ".cursor/agents", name), "utf8"),
+        readFile(path.join(root, ".cursor/agents", name), "utf-8"),
       ).resolves.toBe(`new ${name}\n`);
+    }
 
     const lock = JSON.parse(
-      await readFile(path.join(root, "skills-lock.json"), "utf8"),
+      await readFile(path.join(root, "skills-lock.json"), "utf-8"),
     );
 
     expect(lock.skills["weekly-review"].computedHash).not.toBe("old");
@@ -928,7 +948,7 @@ ${copy}`,
   it("preserves the write error and old state when file cleanup also fails", async () => {
     const root = await createGithubFixture();
     const lockPath = path.join(root, "skills-lock.json");
-    const oldLock = await readFile(lockPath, "utf8");
+    const oldLock = await readFile(lockPath, "utf-8");
     await injectFault(root, "partial-lock-cleanup");
     const result = run(root, "partial-lock-cleanup", "cursor/plugins");
     expect(result.output).toContain("REACHED_PARTIAL_LOCK_WRITE");
@@ -937,21 +957,22 @@ ${copy}`,
     expect(result.output.split("refresh-upstream-skills failed")[1]).toContain(
       "partial lock write",
     );
-    await expect(readFile(lockPath, "utf8")).resolves.toBe(oldLock);
+    await expect(readFile(lockPath, "utf-8")).resolves.toBe(oldLock);
     await expect(
       readFile(
         path.join(root, "docs/ai/skills/weekly-review/SKILL.md"),
-        "utf8",
+        "utf-8",
       ),
     ).resolves.toBe("# Old weekly review\n");
 
     for (const name of [
       "ci-watcher.md",
       "thermo-nuclear-code-quality-review.md",
-    ])
+    ]) {
       await expect(
-        readFile(path.join(root, ".cursor/agents", name), "utf8"),
+        readFile(path.join(root, ".cursor/agents", name), "utf-8"),
       ).resolves.toBe(`old ${name}\n`);
+    }
   });
 });
 
@@ -965,7 +986,7 @@ it("rejects a GitHub canonical symlink before reading its overlay", async () => 
   await rm(target, { recursive: true });
   await symlink(linked, target, "dir");
   const file = path.join(root, "scripts/refresh-upstream-skills.mjs");
-  let script = await readFile(file, "utf8");
+  let script = await readFile(file, "utf-8");
   expect(script).toContain("  readFile,\n");
   script = script.replace("  readFile,\n", "  readFile as realReadFile,\n");
   script += `
@@ -984,6 +1005,8 @@ async function readFile(target, ...options) {
   );
   expect(result.output).not.toContain("REACHED_UNEXPECTED_CANONICAL_READ");
   expect((await lstat(target)).isSymbolicLink()).toBe(true);
-  expect(await readlink(target)).toBe(linked);
-  expect(await readFile(path.join(linked, "SKILL.md"), "utf8")).toBe(original);
+  await expect(readlink(target)).resolves.toBe(linked);
+  await expect(readFile(path.join(linked, "SKILL.md"), "utf-8")).resolves.toBe(
+    original,
+  );
 });

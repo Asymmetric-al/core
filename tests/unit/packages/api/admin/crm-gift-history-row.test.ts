@@ -399,10 +399,10 @@ describe("admin/crm/detail/gift-history", () => {
   });
 
   it.each([
-    [7_500, 7_500, "partial_refund", "completed", true],
-    [7_500, 8_000, "partial_refund", "completed", true],
+    [7500, 7500, "partial_refund", "completed", true],
+    [7500, 8000, "partial_refund", "completed", true],
     [15_000, 10_000, "refunded", "refunded", false],
-    [7_500, 0, "none", "completed", true],
+    [7500, 0, "none", "completed", true],
   ] as const)(
     "classifies CRM refunds on the original charge with corrected %i and refunded %i",
     (amount, refunded, refundState, paymentStatus, available) => {
@@ -438,15 +438,15 @@ describe("admin/crm/detail/gift-history", () => {
     const row = buildCrmGiftHistoryRow({
       donation: {
         ...donation,
-        amount: 1_000,
-        refund_amount: 2_000,
+        amount: 1000,
+        refund_amount: 2000,
       },
       donor,
       fund,
       missionary,
       stagedGift: { ...stagedGift, twenty_record_id: null },
       provider: { stripePaymentIntentId: "pi_1", stripeChargeId: "ch_1" },
-      refundBasis: { originalAmountCents: 5_000 },
+      refundBasis: { originalAmountCents: 5000 },
       // Approval-gated refunds require the requester to hold BOTH the refund
       // and correction-request capabilities (#270 authorization parity).
       viewerCapabilities: [
@@ -475,8 +475,8 @@ describe("admin/crm/detail/gift-history", () => {
       },
       paymentStatus: donation.status,
       refund: {
-        amountCents: 5_000,
-        refundedAmountCents: 2_000,
+        amountCents: 5000,
+        refundedAmountCents: 2000,
         hasProviderCharge: true,
       },
     });
@@ -494,7 +494,7 @@ describe("admin/crm/detail/gift-history", () => {
       donation: {
         ...donation,
         amount: 10_000,
-        refund_amount: 5_000,
+        refund_amount: 5000,
         status: "refunded",
       },
       donor,
@@ -502,7 +502,7 @@ describe("admin/crm/detail/gift-history", () => {
       missionary,
       stagedGift: { ...stagedGift, twenty_record_id: null },
       provider: { stripePaymentIntentId: "pi_1", stripeChargeId: "ch_1" },
-      refundBasis: { originalAmountCents: 5_000 },
+      refundBasis: { originalAmountCents: 5000 },
       // Approval-gated refunds require the requester to hold BOTH the refund
       // and correction-request capabilities (#270 authorization parity).
       viewerCapabilities: [

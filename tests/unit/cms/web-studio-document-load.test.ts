@@ -21,7 +21,7 @@ const payloadPrompt = vi.fn((event: Event) => {
   event.preventDefault();
 });
 
-const added: Array<{ listener: unknown; capture: boolean }> = [];
+const added: { listener: unknown; capture: boolean }[] = [];
 const originalAdd = window.addEventListener.bind(window);
 
 beforeAll(() => {
@@ -97,7 +97,7 @@ it("adds the leave guard as the Web Studio document renders, before any form's p
 
 it("leaves Payload's prompt in place until the person chose to leave", () => {
   const event = unload();
-  expect(payloadPrompt).toHaveBeenCalledTimes(1);
+  expect(payloadPrompt).toHaveBeenCalledOnce();
   expect(event.defaultPrevented).toBe(true);
 });
 
@@ -126,7 +126,7 @@ it("asks again in a page the browser restores from its back/forward cache", () =
   payloadPrompt.mockClear();
 
   const event = unload();
-  expect(payloadPrompt).toHaveBeenCalledTimes(1);
+  expect(payloadPrompt).toHaveBeenCalledOnce();
   expect(event.defaultPrevented).toBe(true);
 });
 
@@ -148,7 +148,7 @@ it("asks again once the task that began the load is over and the document is sti
 
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
   const event = unload();
-  expect(payloadPrompt).toHaveBeenCalledTimes(1);
+  expect(payloadPrompt).toHaveBeenCalledOnce();
   expect(event.defaultPrevented).toBe(true);
 });
 
@@ -167,5 +167,5 @@ it("stops only the one prompt of the load it began, even within its task", () =>
   expect(payloadPrompt).not.toHaveBeenCalled();
   // A second unload in the same task is not the load the person chose.
   expect(unload().defaultPrevented).toBe(true);
-  expect(payloadPrompt).toHaveBeenCalledTimes(1);
+  expect(payloadPrompt).toHaveBeenCalledOnce();
 });

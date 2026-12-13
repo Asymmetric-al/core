@@ -79,7 +79,7 @@ const crmRecord: CrmGridRow = {
 const contribution: ContributionGridRow = {
   shared: {
     donationId: "donation-1",
-    amountCents: 10000,
+    amountCents: 10_000,
     currencyCode: "USD",
     giftDate: "2026-05-30T00:00:00.000Z",
     donorId: "donor-1",
@@ -108,8 +108,8 @@ const contribution: ContributionGridRow = {
   donorPhone: null,
   donorLocation: null,
   organizationName: null,
-  amount: 10000,
-  amountGross: 10000,
+  amount: 10_000,
+  amountGross: 10_000,
   amountNet: null,
   amountFee: null,
   amountTaxDeductible: null,
@@ -271,8 +271,11 @@ describe("record action menu groups", () => {
         ),
       );
     } finally {
-      if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
-      else Reflect.deleteProperty(navigator, "clipboard");
+      if (clipboard) {
+        Object.defineProperty(navigator, "clipboard", clipboard);
+      } else {
+        Reflect.deleteProperty(navigator, "clipboard");
+      }
     }
   });
 
@@ -324,8 +327,11 @@ describe("record action menu groups", () => {
         "Could not copy to clipboard",
       );
     } finally {
-      if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
-      else Reflect.deleteProperty(navigator, "clipboard");
+      if (clipboard) {
+        Object.defineProperty(navigator, "clipboard", clipboard);
+      } else {
+        Reflect.deleteProperty(navigator, "clipboard");
+      }
     }
   });
 });

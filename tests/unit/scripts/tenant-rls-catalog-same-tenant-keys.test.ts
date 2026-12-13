@@ -14,7 +14,7 @@ type Failure = { code: string; table: string; detail: string };
 const EXCEPTIONS_PATH = "docs/security/same-tenant-key-exceptions.json";
 
 const readExceptions = () =>
-  JSON.parse(readFileSync(EXCEPTIONS_PATH, "utf8")) as {
+  JSON.parse(readFileSync(EXCEPTIONS_PATH, "utf-8")) as {
     description: string;
     reasons: Record<string, string>;
     entries: {
@@ -461,7 +461,7 @@ describe("the reviewed same-tenant key exceptions", () => {
       "git",
       ["ls-tree", "--name-only", base, "--", EXCEPTIONS_PATH],
       {
-        encoding: "utf8",
+        encoding: "utf-8",
       },
     );
 
@@ -485,7 +485,7 @@ describe("the reviewed same-tenant key exceptions", () => {
 
     const previous = JSON.parse(
       execFileSync("git", ["show", `${base}:${EXCEPTIONS_PATH}`], {
-        encoding: "utf8",
+        encoding: "utf-8",
       }),
     ) as ReturnType<typeof readExceptions>;
 
@@ -496,7 +496,10 @@ describe("the reviewed same-tenant key exceptions", () => {
     const { description, reasons, entries } = readExceptions();
     expect(description.trim()).not.toBe("");
 
-    for (const text of Object.values(reasons)) expect(text.trim()).not.toBe("");
+    for (const text of Object.values(reasons)) {
+      expect(text.trim()).not.toBe("");
+    }
+
     expect(new Set(entries.map((e) => e.reason))).toEqual(
       new Set(Object.keys(reasons)),
     );
@@ -518,7 +521,8 @@ describe("the reviewed same-tenant key exceptions", () => {
       "contribution_operation_audit_events_donor_id_fkey",
       "contribution_notification_events_email_send_log_id_fkey",
       "follower_requests_donor_id_fkey",
-    ])
+    ]) {
       expect(names.has(name)).toBe(false);
+    }
   });
 });

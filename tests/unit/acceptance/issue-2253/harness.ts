@@ -63,7 +63,7 @@ export const KEY_RE =
   /(?<![A-Za-z0-9_])(?:(?:SUPABASE_)?SERVICE_ROLE_KEY|SUPABASE_SECRET_KEY)(?![A-Za-z0-9_])/g;
 
 export const read = (f: string) =>
-  existsSync(f) ? readFileSync(f, "utf8") : "";
+  existsSync(f) ? readFileSync(f, "utf-8") : "";
 
 /** Every temp dir this suite made, so teardown removes exactly those. */
 const made: string[] = [];
@@ -78,19 +78,25 @@ export function tempDir(prefix = "") {
 
 /** Teardown (afterAll): removes only the dirs this suite created. */
 export function removeTempDirs() {
-  for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true });
+  for (const d of made.splice(0)) {
+    rmSync(d, { recursive: true, force: true });
+  }
 }
 
 /** Copies a repo module and every relative module it imports into `root`. */
 function copyModule(rel: string, root: string, seen = new Set<string>()) {
-  if (seen.has(rel) || !existsSync(rel)) return;
+  if (seen.has(rel) || !existsSync(rel)) {
+    return;
+  }
+
   seen.add(rel);
   mkdirSync(path.join(root, path.dirname(rel)), { recursive: true });
   cpSync(rel, path.join(root, rel));
   const re = /(?:from|import\(|require\()\s*["'](\.{1,2}\/[^"']+)["']/g;
 
-  for (const m of read(rel).matchAll(re))
+  for (const m of read(rel).matchAll(re)) {
     copyModule(path.posix.join(path.posix.dirname(rel), m[1]!), root, seen);
+  }
 }
 
 /**
@@ -101,7 +107,9 @@ function copyModule(rel: string, root: string, seen = new Set<string>()) {
 export function tempRepo(modules: string[], files: Record<string, string>) {
   const root = tempDir();
 
-  for (const m of modules) copyModule(m, root);
+  for (const m of modules) {
+    copyModule(m, root);
+  }
 
   for (const [f, text] of Object.entries(files)) {
     mkdirSync(path.join(root, path.dirname(f)), { recursive: true });
@@ -114,8 +122,9 @@ export function tempRepo(modules: string[], files: Record<string, string>) {
   for (const args of [
     ["init", "-q"],
     ["add", "-A"],
-  ])
+  ]) {
     spawnSync("git", args, { cwd: root });
+  }
 
   return root;
 }
@@ -147,7 +156,7 @@ export function gate(files: Record<string, string>, entries: Entry[]) {
 
   const r = spawnSync(process.execPath, [GATE], {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf-8",
   });
 
   return { status: r.status, out: `${r.stdout}\n${r.stderr}` };

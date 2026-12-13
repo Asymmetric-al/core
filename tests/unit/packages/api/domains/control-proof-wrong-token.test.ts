@@ -143,7 +143,7 @@ const claimedDomain = {
   claim_attempt_id: ATTEMPT_A,
   claim_challenge_record_name: "_asym-verify.hope-missions.org",
   claim_challenge_sha256: createHash("sha256")
-    .update(OWN_TOKEN, "utf8")
+    .update(OWN_TOKEN, "utf-8")
     .digest("hex"),
 };
 
@@ -151,7 +151,7 @@ type Rpc = ReturnType<typeof vi.fn>;
 
 function adminRpc(): Rpc {
   return vi.fn(async (fn: string) => {
-    if (fn === "read_tenant_domain_onboarding")
+    if (fn === "read_tenant_domain_onboarding") {
       return {
         data: {
           onboarding_enabled: true,
@@ -161,11 +161,13 @@ function adminRpc(): Rpc {
         },
         error: null,
       };
+    }
 
-    if (fn === "touch_domain_verification_check")
+    if (fn === "touch_domain_verification_check") {
       return { data: { id: ATTEMPT_A }, error: null };
+    }
 
-    if (fn === "activate_domain")
+    if (fn === "activate_domain") {
       return {
         data: {
           domain: {
@@ -177,6 +179,7 @@ function adminRpc(): Rpc {
         },
         error: null,
       };
+    }
 
     return { data: null, error: { code: "P0001" } };
   });
@@ -184,10 +187,11 @@ function adminRpc(): Rpc {
 
 function operatorRpc(): Rpc {
   return vi.fn(async (fn: string) => {
-    if (fn === "platform_operator_session")
+    if (fn === "platform_operator_session") {
       return { data: { operator_id: OP_USER }, error: null };
+    }
 
-    if (fn === "read_operator_domain_onboarding")
+    if (fn === "read_operator_domain_onboarding") {
       return {
         data: {
           onboarding_enabled: true,
@@ -207,9 +211,11 @@ function operatorRpc(): Rpc {
         },
         error: null,
       };
+    }
 
-    if (fn === "touch_operator_domain_verification_check")
+    if (fn === "touch_operator_domain_verification_check") {
       return { data: { id: ATTEMPT_A }, error: null };
+    }
 
     return { data: null, error: { code: "P0001" } };
   });
@@ -363,7 +369,7 @@ describe.each(claimSurfaces)(
         const response = await check();
 
         expect(response.status).toBe(200);
-        expect(await response.json()).toMatchObject({
+        await expect(response.json()).resolves.toMatchObject({
           ok: false,
           code: "CONTROL_PROOF_MISSING",
           missingProof: "control",
@@ -392,7 +398,7 @@ describe.each(claimSurfaces)(
       const response = await check();
 
       expect(response.status).toBe(200);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         ok: true,
         phase: "claimed",
       });
@@ -420,7 +426,7 @@ describe("AL-2671 A-G2: activation re-checks the claim's own TXT token", () => {
       const response = await activate();
 
       expect(response.status).toBe(409);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         code: "CONTROL_PROOF_MISSING",
         missingProof: "control",
       });

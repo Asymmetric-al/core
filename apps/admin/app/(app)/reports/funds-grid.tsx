@@ -8,10 +8,12 @@ import {
   dataGridFeatures,
   dataGridSortValue,
   useTable,
-  type DataGridColumnDef,
-  type DataGridRow,
-  type PaginationState,
-  type SortingState,
+} from "@asym/ui/components/data-grid-panel";
+import type {
+  DataGridColumnDef,
+  DataGridRow,
+  PaginationState,
+  SortingState,
 } from "@asym/ui/components/data-grid-panel";
 import { DataGridColumnHeader } from "@asym/ui/components/reui/data-grid/data-grid-column-header";
 import {
@@ -25,7 +27,8 @@ import { Item, ItemContent } from "@asym/ui/components/shadcn/item";
 import { SearchX } from "lucide-react";
 import { useId, useState } from "react";
 
-import { describeCurrencies, type FundRow } from "./report-model";
+import { describeCurrencies } from "./report-model";
+import type { FundRow } from "./report-model";
 
 // One decimal everywhere ("7.0%", "45.7%"), so shares line up.
 const SHARE = new Intl.NumberFormat("en-US", {
@@ -44,7 +47,9 @@ const UTC_DAY = new Intl.DateTimeFormat("en-US", {
 });
 
 function lastGiftTimestamp(value: string | null): number {
-  if (!value) return Number.NEGATIVE_INFINITY;
+  if (!value) {
+    return Number.NEGATIVE_INFINITY;
+  }
 
   const parsed = DATE_ONLY.test(value)
     ? new Date(`${value}T00:00:00.000Z`).getTime()
@@ -54,7 +59,10 @@ function lastGiftTimestamp(value: string | null): number {
 }
 
 function lastGift(value: string | null) {
-  if (!value) return "—";
+  if (!value) {
+    return "—";
+  }
+
   const timestamp = lastGiftTimestamp(value);
 
   return Number.isFinite(timestamp) ? UTC_DAY.format(new Date(timestamp)) : "—";

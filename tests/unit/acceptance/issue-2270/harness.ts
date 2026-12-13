@@ -8,7 +8,7 @@ export const MIGRATION =
 export const DOC = "docs/security/function-execute-grants.md";
 
 export const read = (f: string) =>
-  existsSync(f) ? readFileSync(f, "utf8") : "";
+  existsSync(f) ? readFileSync(f, "utf-8") : "";
 
 /** Spec §1.2: exact EXECUTE grantees per function (regprocedure text). */
 export const GRANTS: Record<string, string[]> = {
@@ -60,9 +60,9 @@ COMMIT;`;
 /** SQL with comments removed, split into whitespace-normalized statements. */
 export function statements(sql: string) {
   return sql
-    .replace(/\/\*[\s\S]*?\*\//g, " ")
-    .replace(/--[^\n]*/g, " ")
+    .replaceAll(/\/\*[\s\S]*?\*\//g, " ")
+    .replaceAll(/--[^\n]*/g, " ")
     .split(";")
-    .map((s) => s.replace(/\s+/g, " ").trim())
+    .map((s) => s.replaceAll(/\s+/g, " ").trim())
     .filter(Boolean);
 }

@@ -48,7 +48,9 @@ test("shared page heading and description remain readable on the active surface"
     );
   });
 
-  for (const ratio of contrast) expect(ratio).toBeGreaterThanOrEqual(4.5);
+  for (const ratio of contrast) {
+    expect(ratio).toBeGreaterThanOrEqual(4.5);
+  }
 });
 
 test("page descriptions preserve complete readable text on mobile and desktop", async ({

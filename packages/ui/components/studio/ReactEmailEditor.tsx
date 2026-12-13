@@ -1,11 +1,11 @@
 "use client";
 
 import { ownApiFetch } from "@asym/database/own-api";
-import {
-  EMPTY_REACT_EMAIL_DESIGN,
-  type EmailStudioEditorHandle,
-  type EmailStudioExportOptions,
-  type EmailStudioExportResult,
+import { EMPTY_REACT_EMAIL_DESIGN } from "@asym/email/email-builder-types";
+import type {
+  EmailStudioEditorHandle,
+  EmailStudioExportOptions,
+  EmailStudioExportResult,
 } from "@asym/email/email-builder-types";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
 import { composeReactEmail } from "@react-email/editor/core";
@@ -152,9 +152,10 @@ export const ReactEmailEditor = forwardRef<
     [],
   );
 
-  const exportDesign = useCallback(async () => {
-    return asRecord(editorRef.current?.getJSON());
-  }, []);
+  const exportDesign = useCallback(
+    async () => asRecord(editorRef.current?.getJSON()),
+    [],
+  );
 
   const exportEmail = useCallback(
     async (
@@ -221,13 +222,15 @@ export const ReactEmailEditor = forwardRef<
     editorRef.current?.editor?.commands.focus();
   }, []);
 
-  const canUndo = useCallback(() => {
-    return editorRef.current?.editor?.can().undo() ?? false;
-  }, []);
+  const canUndo = useCallback(
+    () => editorRef.current?.editor?.can().undo() ?? false,
+    [],
+  );
 
-  const canRedo = useCallback(() => {
-    return editorRef.current?.editor?.can().redo() ?? false;
-  }, []);
+  const canRedo = useCallback(
+    () => editorRef.current?.editor?.can().redo() ?? false,
+    [],
+  );
 
   const insertMergeTag = useCallback((key: string) => {
     editorRef.current?.editor
@@ -276,12 +279,12 @@ export const ReactEmailEditor = forwardRef<
 
       const pending = pendingDesignRef.current;
 
-      if (pending !== null) {
-        pendingDesignRef.current = null;
-        applyLoadedDesign(editor, pending);
-      } else {
+      if (pending === null) {
         // A blank email shows its starting prompt before anyone clicks in.
         revealEmptyPlaceholders(editor);
+      } else {
+        pendingDesignRef.current = null;
+        applyLoadedDesign(editor, pending);
       }
 
       setIsReady(true);

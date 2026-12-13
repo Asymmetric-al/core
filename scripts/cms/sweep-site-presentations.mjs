@@ -106,9 +106,12 @@ export async function presentSites(payload, sites, { log = console.log } = {}) {
 
 async function main() {
   assertSweepTarget();
-  const sites = readSweepInput(readFileSync(0, "utf8"));
+  const sites = readSweepInput(readFileSync(0, "utf-8"));
 
-  if (sites.length === 0) return;
+  if (sites.length === 0) {
+    return;
+  }
+
   process.chdir(adminAppDir);
 
   const requireFromAdmin = createRequire(
@@ -129,10 +132,7 @@ async function main() {
   }
 }
 
-if (
-  process.argv[1] &&
-  fileURLToPath(import.meta.url) === path.resolve(process.argv[1])
-) {
+if (process.argv[1] && import.meta.filename === path.resolve(process.argv[1])) {
   main()
     .then(() => process.exit(0))
     .catch((error) => {

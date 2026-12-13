@@ -13,8 +13,8 @@ const state = vi.hoisted(() => ({
   admitAnswer: { data: [] as unknown, error: null as unknown },
   answer: { data: [] as unknown, error: null as unknown },
   stalledRpc: null as "admit_public_request_v2" | "read_public_release" | null,
-  calls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
-  signals: [] as Array<{ fn: string; signal: AbortSignal }>,
+  calls: [] as { fn: string; args: Record<string, unknown> }[],
+  signals: [] as { fn: string; signal: AbortSignal }[],
   lives: [] as unknown[],
   tags: [] as string[],
 }));
@@ -275,13 +275,13 @@ describe("readPublicRelease", () => {
     );
 
     await vi.advanceTimersByTimeAsync(VERIFIED_NAME_TIMEOUT_MS - 1);
-    expect(await Promise.race([outcome, Promise.resolve("waiting")])).toBe(
-      "waiting",
-    );
+    await expect(
+      Promise.race([outcome, Promise.resolve("waiting")]),
+    ).resolves.toBe("waiting");
     await vi.advanceTimersByTimeAsync(1);
-    expect(await Promise.race([outcome, Promise.resolve("waiting")])).toBe(
-      "public_release_unavailable",
-    );
+    await expect(
+      Promise.race([outcome, Promise.resolve("waiting")]),
+    ).resolves.toBe("public_release_unavailable");
     expect(state.calls.map((call) => call.fn)).toEqual([
       "admit_public_request_v2",
       "read_public_release",
@@ -305,13 +305,13 @@ describe("readPublicRelease", () => {
     );
 
     await vi.advanceTimersByTimeAsync(VERIFIED_NAME_TIMEOUT_MS - 1);
-    expect(await Promise.race([outcome, Promise.resolve("waiting")])).toBe(
-      "waiting",
-    );
+    await expect(
+      Promise.race([outcome, Promise.resolve("waiting")]),
+    ).resolves.toBe("waiting");
     await vi.advanceTimersByTimeAsync(1);
-    expect(await Promise.race([outcome, Promise.resolve("waiting")])).toBe(
-      "public_release_unavailable",
-    );
+    await expect(
+      Promise.race([outcome, Promise.resolve("waiting")]),
+    ).resolves.toBe("public_release_unavailable");
     expect(state.calls.map((call) => call.fn)).toEqual([
       "admit_public_request_v2",
     ]);

@@ -30,14 +30,17 @@ beforeEach(() => {
       if (
         String(input).endsWith("/api/auth/password") &&
         init?.method === "POST"
-      )
-        return passwordRoute(JSON.parse(String(init.body)));
+      ) {
+        return await passwordRoute(JSON.parse(String(init.body)));
+      }
 
       if (
         String(input).endsWith("/api/auth/recovery") &&
         init?.method === "POST"
-      )
-        return recoveryRoute(JSON.parse(String(init.body)));
+      ) {
+        return await recoveryRoute(JSON.parse(String(init.body)));
+      }
+
       throw new Error(`Unexpected request from the screen: ${String(input)}`);
     }),
   );
@@ -83,7 +86,7 @@ describe("asking for a reset link, with the switch off: Core's route and its mai
 
     expect(document.activeElement).toBe(email);
     expect(email.value).toBe("ada@example.com");
-    expect(recoveryRoute).toHaveBeenCalledTimes(1);
+    expect(recoveryRoute).toHaveBeenCalledOnce();
     type("Email", "corrected@example.com");
     fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
     expect((await screen.findByRole("status")).textContent).toContain(
@@ -169,7 +172,7 @@ describe("asking for a reset link, with the switch off: Core's route and its mai
 
     await screen.findByRole("status");
     expect(document.activeElement).toBe(back);
-    expect(recoveryRoute).toHaveBeenCalledTimes(1);
+    expect(recoveryRoute).toHaveBeenCalledOnce();
   });
 
   it("labels its own field while the sign-in screen stays mounted and hidden", () => {
@@ -229,9 +232,9 @@ describe("asking for a reset link on the organization's name, with the switch on
     await waitFor(() =>
       expect(recoveryRoute).toHaveBeenCalledWith({ email: "ada@example.com" }),
     );
-    expect(
-      await screen.findByText(/If an account uses ada@example.com/),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText(/If an account uses ada@example.com/),
+    ).resolves.toBeTruthy();
   });
 
   it("says the link works in whichever browser opens it, never only in this one, since the doorway carries it", async () => {
@@ -262,7 +265,7 @@ describe("asking for a reset link on the organization's name, with the switch on
     render(<ForgotPasswordScreen />);
     type("Email", "ada@example.com");
     fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
-    expect(await screen.findByText(error)).toBeTruthy();
+    await expect(screen.findByText(error)).resolves.toBeTruthy();
   });
 
   it("gives the general message for any other failure", async () => {
@@ -275,11 +278,11 @@ describe("asking for a reset link on the organization's name, with the switch on
     render(<ForgotPasswordScreen />);
     type("Email", "ada@example.com");
     fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
-    expect(
-      await screen.findByText(
+    await expect(
+      screen.findByText(
         "The reset link couldn’t be sent. Try again in a moment.",
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(screen.queryByText("raw")).toBeNull();
   });
 });
@@ -309,7 +312,7 @@ describe("choosing a new password", () => {
     try {
       render(<ResetPasswordScreen appId="donor" recovery="unavailable" />);
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-      expect(reload).toHaveBeenCalledTimes(1);
+      expect(reload).toHaveBeenCalledOnce();
     } finally {
       Object.defineProperty(window, "location", {
         configurable: true,
@@ -417,7 +420,7 @@ describe("choosing a new password", () => {
         screen.getByRole("button", { name: "Save new password" }),
       );
 
-      return screen.findByRole("alert");
+      return await screen.findByRole("alert");
     }
 
     it("an answer from in front of Core's route (404) is a known failure, never 'couldn't confirm'", async () => {
@@ -613,7 +616,7 @@ describe("choosing a new password", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Save new password" }),
       );
-      await waitFor(() => expect(passwordRoute).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(passwordRoute).toHaveBeenCalledOnce());
     } finally {
       vi.useRealTimers();
     }

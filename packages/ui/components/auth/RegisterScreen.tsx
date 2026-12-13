@@ -1,6 +1,6 @@
 "use client";
 
-import { type AppId } from "@asym/auth/demo-login";
+import type { AppId } from "@asym/auth/demo-login";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { ownApiFetch } from "@asym/database/own-api";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
@@ -38,7 +38,9 @@ async function askCoreToRegister(address: string): Promise<string | null> {
     body: JSON.stringify({ email: address }),
   });
 
-  if (response.ok) return null;
+  if (response.ok) {
+    return null;
+  }
 
   const { body } = await readJsonBody<{ code?: unknown; error?: unknown }>(
     response,
@@ -67,7 +69,10 @@ export function RegisterScreen({
     async (event: React.FormEvent<HTMLFormElement>) => {
       event.preventDefault();
 
-      if (!enabled || submissionInFlight.current) return;
+      if (!enabled || submissionInFlight.current) {
+        return;
+      }
+
       submissionInFlight.current = true;
       setIsSubmitting(true);
 

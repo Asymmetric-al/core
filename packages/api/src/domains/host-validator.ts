@@ -147,7 +147,7 @@ export function normalizeDomainHost(raw: string): DomainHostResult {
     };
   }
 
-  let normalized = raw.replace(/[A-Z]/g, (c) =>
+  let normalized = raw.replaceAll(/[A-Z]/g, (c) =>
     String.fromCharCode(c.charCodeAt(0) + 32),
   );
 
@@ -216,7 +216,9 @@ function operationsHostsFromEnv(
   for (const entry of parsed.names) {
     const bare = entry.replace(/:\d+$/, "");
 
-    if (bare) hosts.push(bare);
+    if (bare) {
+      hosts.push(bare);
+    }
   }
 
   return hosts;
@@ -231,7 +233,9 @@ export function isReservedDomainHost(
   }
 
   for (const suffix of LEGACY_PLATFORM_SUFFIXES) {
-    if (matchesSuffix(canonicalHost, suffix)) return true;
+    if (matchesSuffix(canonicalHost, suffix)) {
+      return true;
+    }
   }
 
   if (PUBLIC_SUFFIX_ONLY_SET.has(canonicalHost)) {
@@ -261,7 +265,9 @@ export function validateDomainHostForOnboarding(
 ): DomainHostResult {
   const normalized = normalizeDomainHost(raw);
 
-  if (!normalized.ok) return normalized;
+  if (!normalized.ok) {
+    return normalized;
+  }
 
   if (normalized.host.length > MAX_ONBOARDING_HOST_LENGTH) {
     return {
@@ -287,7 +293,7 @@ export function validateDomainHostForOnboarding(
 export function joinDnsTxtChunks(chunks: readonly string[]): string {
   const joined = chunks.join("");
 
-  return joined.replace(/^[ \t]+|[ \t]+$/g, "");
+  return joined.replaceAll(/^[ \t]+|[ \t]+$/g, "");
 }
 
 export function isBlankDomainReason(value: string): boolean {
@@ -308,11 +314,11 @@ function isApexUnderMultiLabelPublicSuffix(host: string): boolean {
   return false;
 }
 
-export function expectedPointingRecords(host: string): Array<{
+export function expectedPointingRecords(host: string): {
   type: "A" | "CNAME";
   name: string;
   value: string;
-}> {
+}[] {
   const labels = host.split(".");
 
   if (labels.length <= 2 || isApexUnderMultiLabelPublicSuffix(host)) {

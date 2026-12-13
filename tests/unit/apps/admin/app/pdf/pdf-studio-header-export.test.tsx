@@ -51,7 +51,7 @@ afterEach(() => {
 
 /** UI SDK wraps hints in left-to-right isolates so a right-to-left page never reorders them. */
 const plain = (text: string | null | undefined) =>
-  (text ?? "").replace(/[⁦⁩]/g, "");
+  (text ?? "").replaceAll(/[⁦⁩]/g, "");
 
 const noop = () => {};
 
@@ -109,7 +109,9 @@ function renderHeader(
     ).toBeTruthy();
   }
 
-  if (openMenu) fireEvent.click(screen.getByRole("button", { name: "Export" }));
+  if (openMenu) {
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+  }
 }
 
 describe("PDF Studio export menu", () => {
@@ -203,11 +205,11 @@ describe("PDF Studio export menu", () => {
 
   it("names native actions as a sample test render and JSON export, not a download", async () => {
     renderHeader(false, "asym_pdf_document_builder");
-    expect(
-      await screen.findByRole("menuitem", {
+    await expect(
+      screen.findByRole("menuitem", {
         name: /Test render with sample data/,
       }),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(
       screen.getByRole("menuitem", { name: /Export as JSON/ }),
     ).toBeTruthy();
@@ -216,6 +218,7 @@ describe("PDF Studio export menu", () => {
       screen.queryByText(/Scroll left or right within the editor below/),
     ).toBeNull();
   });
+
   it("warns before export in free mode that no PDF can be made", async () => {
     renderHeader(true);
 

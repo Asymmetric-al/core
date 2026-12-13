@@ -84,22 +84,22 @@ function parseSort(
 }
 
 function decodeBase64Url(value: string) {
-  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const normalized = value.replaceAll("-", "+").replaceAll("_", "/");
 
   const padded = normalized.padEnd(
     normalized.length + ((4 - (normalized.length % 4)) % 4),
     "=",
   );
 
-  return Buffer.from(padded, "base64").toString("utf8");
+  return Buffer.from(padded, "base64").toString("utf-8");
 }
 
 function encodeBase64Url(value: string) {
-  return Buffer.from(value, "utf8")
+  return Buffer.from(value, "utf-8")
     .toString("base64")
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/g, "");
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll(/=+$/g, "");
 }
 
 export function encodeCrmCursor(cursor: CrmCursor) {
@@ -147,9 +147,13 @@ export function decodeCrmCursor(
 }
 
 function parseHasPortal(value: string | null): boolean | null {
-  if (value === "true") return true;
+  if (value === "true") {
+    return true;
+  }
 
-  if (value === "false") return false;
+  if (value === "false") {
+    return false;
+  }
 
   return null;
 }

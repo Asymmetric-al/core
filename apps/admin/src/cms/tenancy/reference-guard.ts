@@ -24,9 +24,9 @@ type FieldLike = Field & {
   name?: string;
   type: string;
   fields?: Field[];
-  tabs?: Array<{ name?: string; fields: Field[] }>;
-  blocks?: Array<{ slug: string; fields: Field[] }>;
-  blockReferences?: Array<string | { slug: string; fields: Field[] }>;
+  tabs?: { name?: string; fields: Field[] }[];
+  blocks?: { slug: string; fields: Field[] }[];
+  blockReferences?: (string | { slug: string; fields: Field[] })[];
   relationTo?: string | string[];
   hasMany?: boolean;
 };
@@ -43,7 +43,9 @@ function pushRelation(
   relationTo: string | string[] | undefined,
   value: unknown,
 ) {
-  if (value === null || value === undefined) return;
+  if (value === null || value === undefined) {
+    return;
+  }
 
   if (Array.isArray(relationTo)) {
     if (!isRecord(value) || typeof value.relationTo !== "string") {
@@ -79,17 +81,26 @@ function findBlock(
   blockType: unknown,
   configBlocks: readonly BlockLike[],
 ): BlockLike | null {
-  if (typeof blockType !== "string") return null;
+  if (typeof blockType !== "string") {
+    return null;
+  }
+
   const inline = (field.blocks ?? []).find((block) => block.slug === blockType);
 
-  if (inline) return inline;
+  if (inline) {
+    return inline;
+  }
 
   for (const reference of field.blockReferences ?? []) {
     const slug = typeof reference === "string" ? reference : reference.slug;
 
-    if (slug !== blockType) continue;
+    if (slug !== blockType) {
+      continue;
+    }
 
-    if (typeof reference !== "string") return reference;
+    if (typeof reference !== "string") {
+      return reference;
+    }
 
     return configBlocks.find((block) => block.slug === slug) ?? null;
   }
@@ -132,13 +143,16 @@ function collectFields(
       continue;
     }
 
-    if (prefix === "" && STAMPED_FIELDS.has(name)) continue;
+    if (prefix === "" && STAMPED_FIELDS.has(name)) {
+      continue;
+    }
+
     const value = values[name];
     const path = `${prefix}${name}`;
 
     switch (field.type) {
       case "relationship":
-      case "upload":
+      case "upload": {
         if (Array.isArray(value)) {
           value.forEach((item, index) =>
             pushRelation(out, `${path}.${index}`, field.relationTo, item),
@@ -148,7 +162,9 @@ function collectFields(
         }
 
         break;
-      case "array":
+      }
+
+      case "array": {
         if (Array.isArray(value)) {
           value.forEach((row, index) =>
             collectFields(
@@ -162,11 +178,17 @@ function collectFields(
         }
 
         break;
-      case "group":
+      }
+
+      case "group": {
         collectFields(field.fields ?? [], value, `${path}.`, out, configBlocks);
         break;
-      case "richText":
-        if (value === null || value === undefined) break;
+      }
+
+      case "richText": {
+        if (value === null || value === undefined) {
+          break;
+        }
 
         if (!isLexicalState(value)) {
           out.refusals.push({
@@ -178,7 +200,9 @@ function collectFields(
 
         visitNode(value.root, `${path}.root`, out);
         break;
-      case "blocks":
+      }
+
+      case "blocks": {
         if (Array.isArray(value)) {
           value.forEach((row, index) => {
             const block = findBlock(
@@ -207,8 +231,11 @@ function collectFields(
         }
 
         break;
-      default:
+      }
+
+      default: {
         break;
+      }
     }
   }
 }
@@ -224,16 +251,21 @@ function isLexicalState(
 }
 
 function visitNode(node: unknown, path: string, out: Collected) {
-  if (!isRecord(node)) return;
+  if (!isRecord(node)) {
+    return;
+  }
+
   const fields = isRecord(node.fields) ? node.fields : null;
 
   switch (node.type) {
-    case "upload":
+    case "upload": {
       out.refusals.push({
         path,
         message: "Rich text links media as a reference, never as an upload.",
       });
       break;
+    }
+
     case "relationship": {
       const id = idOf(node.value);
 
@@ -273,13 +305,15 @@ function visitNode(node: unknown, path: string, out: Collected) {
     }
 
     case "block":
-    case "inlineBlock":
+    case "inlineBlock": {
       out.refusals.push({
         path,
         message: "This rich-text element is not allowed.",
       });
       break;
-    default:
+    }
+
+    default: {
       if ("relationTo" in node || (fields && "doc" in fields)) {
         out.refusals.push({
           path,
@@ -288,9 +322,12 @@ function visitNode(node: unknown, path: string, out: Collected) {
       }
 
       break;
+    }
   }
 
-  if (fields) walkData(fields, `${path}.fields`, out);
+  if (fields) {
+    walkData(fields, `${path}.fields`, out);
+  }
 
   if (Array.isArray(node.children)) {
     node.children.forEach((child, index) =>
@@ -308,13 +345,21 @@ function walkData(value: unknown, path: string, out: Collected) {
     return;
   }
 
-  if (!isRecord(value)) return;
+  if (!isRecord(value)) {
+    return;
+  }
+
   const lexical = isLexicalState(value);
 
-  if (lexical) visitNode(value.root, path ? `${path}.root` : "root", out);
+  if (lexical) {
+    visitNode(value.root, path ? `${path}.root` : "root", out);
+  }
 
   for (const [key, item] of Object.entries(value)) {
-    if (lexical && key === "root") continue;
+    if (lexical && key === "root") {
+      continue;
+    }
+
     walkData(item, path ? `${path}.${key}` : key, out);
   }
 }
@@ -325,7 +370,10 @@ function unique<T>(items: readonly T[], keyOf: (item: T) => string): T[] {
   return items.filter((item) => {
     const key = keyOf(item);
 
-    if (seen.has(key)) return false;
+    if (seen.has(key)) {
+      return false;
+    }
+
     seen.add(key);
 
     return true;
@@ -365,7 +413,10 @@ async function readTargets(
   const found = new Map<string, Target>();
   const valid = [...new Set(ids)].filter((id) => CANONICAL_UUID.test(id));
 
-  if (valid.length === 0) return found;
+  if (valid.length === 0) {
+    return found;
+  }
+
   const collection = relationTo as CollectionSlug;
   const where: Where = { id: { in: valid } };
   let docs: unknown[];
@@ -391,7 +442,7 @@ async function readTargets(
     docs = await serviceFind(req.payload, { collection, depth: 0, req, where });
   }
 
-  for (const doc of docs as Array<Record<string, unknown>>) {
+  for (const doc of docs as Record<string, unknown>[]) {
     found.set(String(doc.id), {
       id: String(doc.id),
       tenant: doc.tenant,

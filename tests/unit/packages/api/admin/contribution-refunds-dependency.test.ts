@@ -144,7 +144,10 @@ class TableQuery {
       Object.entries(this.filters).every(([key, value]) => {
         const jsonPath = key.match(/^(.+)->>(.+)$/);
 
-        if (!jsonPath) return row[key] === value;
+        if (!jsonPath) {
+          return row[key] === value;
+        }
+
         const jsonValue = row[jsonPath[1]!];
 
         return (
@@ -160,8 +163,9 @@ class TableQuery {
   private result(): { data: unknown; error: { message: string } | null } {
     if (this.upsertPayload) {
       if (this.table === "staged_gift_audit_events") {
-        if (!this.rows.some((row) => row.id === this.upsertPayload?.id))
+        if (!this.rows.some((row) => row.id === this.upsertPayload?.id)) {
           this.rows.push(this.upsertPayload);
+        }
 
         return { data: null, error: null };
       }
@@ -287,8 +291,9 @@ function createSupabaseStub(options: SupabaseStubOptions): {
   const client = {
     async rpc(name: string, args: Record<string, unknown> = {}) {
       if (name === "claim_contribution_refund_attempt_locked") {
-        if (options.claimError)
+        if (options.claimError) {
           return { data: null, error: options.claimError };
+        }
 
         const existing = refundAttempts.find(
           (row) =>
@@ -360,7 +365,10 @@ function createSupabaseStub(options: SupabaseStubOptions): {
             row.updated_at === args.p_expected_updated_at,
         );
 
-        if (!attempt) return { data: [], error: null };
+        if (!attempt) {
+          return { data: [], error: null };
+        }
+
         attempt.updated_at = nextIso();
         attempt.recovery_context = {
           approvalId: null,
@@ -425,7 +433,7 @@ function createSupabaseStub(options: SupabaseStubOptions): {
             row.updated_at === args.p_expected_updated_at,
         );
 
-        if (idx >= 0) {
+        if (idx !== -1) {
           refundAttempts.splice(idx, 1);
 
           return { data: true, error: null };
@@ -549,18 +557,18 @@ function createStripeStub(
   createStripe: () => StripeRefundsApi;
   calls: RecordedRefundCreate[];
   chargeRetrieves: string[];
-  paymentIntentRetrieves: Array<{
+  paymentIntentRetrieves: {
     id: string;
     params?: Stripe.PaymentIntentRetrieveParams;
-  }>;
+  }[];
 } {
   const calls: RecordedRefundCreate[] = [];
   const chargeRetrieves: string[] = [];
 
-  const paymentIntentRetrieves: Array<{
+  const paymentIntentRetrieves: {
     id: string;
     params?: Stripe.PaymentIntentRetrieveParams;
-  }> = [];
+  }[] = [];
 
   const configuredLiveCharge =
     options.liveCharge === undefined ? liveCharge() : options.liveCharge;
@@ -1812,7 +1820,7 @@ describe("contribution refundContribution dependency", () => {
           }
         }
 
-        return origRpc(name as never, args as never);
+        return await origRpc(name as never, args as never);
       };
 
       let retrieveCalls = 0;
@@ -1904,7 +1912,7 @@ describe("contribution refundContribution dependency", () => {
               row.state === "claimed",
           );
 
-          if (idx >= 0) {
+          if (idx !== -1) {
             stub.refundAttempts.splice(idx, 1);
 
             return { data: true, error: null };
@@ -1913,7 +1921,7 @@ describe("contribution refundContribution dependency", () => {
           return { data: false, error: null };
         }
 
-        return origRpc(name as never, args as never);
+        return await origRpc(name as never, args as never);
       };
 
       const stripe = createStripeStub(() => stripeRefund(), {
@@ -2009,7 +2017,7 @@ describe("legacy charge refund evidence", () => {
 
   const snapshot = (overrides: Row = {}) =>
     expandedCharge({
-      amount: 10000,
+      amount: 10_000,
       amount_refunded: 7000,
       currency: "usd",
       livemode: false,
@@ -2018,7 +2026,7 @@ describe("legacy charge refund evidence", () => {
     });
 
   function setup() {
-    const donation = donationRow({ amount: 10000 });
+    const donation = donationRow({ amount: 10_000 });
     const stagedGift = readyToPostStagedGift();
     const db = createSupabaseStub({ donation, stagedGift });
 
@@ -2150,7 +2158,7 @@ describe("legacy charge refund evidence", () => {
     );
     stripe.charges.retrieve.mockResolvedValue(snapshot());
     await apply();
-    expect(stripe.charges.retrieve).toHaveBeenCalledTimes(1);
+    expect(stripe.charges.retrieve).toHaveBeenCalledOnce();
     expect(stripe.refunds.list).toHaveBeenCalledTimes(2);
     expect(donation).toMatchObject({
       refund_amount: 7000,
@@ -2168,6 +2176,7 @@ describe("legacy charge refund evidence", () => {
     expect(stripe.refunds.list).toHaveBeenCalledTimes(2);
     expect(donation.stripe_refund_ids).toEqual([a.id]);
   });
+
   it("reconciles a changed charge on the second read, discarding the first candidate set", async () => {
     const { apply, donation, stripe } = setup();
     stripe.refunds.list
@@ -2220,7 +2229,7 @@ describe("legacy charge refund evidence", () => {
     const { apply, donation, stripe } = setup();
     let n = 0;
     stripe.refunds.list.mockImplementation(async () =>
-      page([refund("re_page_" + ++n, 1)], true),
+      page([refund(`re_page_${++n}`, 1)], true),
     );
     await apply();
     expect(stripe.refunds.list).toHaveBeenCalledTimes(10);

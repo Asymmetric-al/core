@@ -35,7 +35,7 @@ export class DocumentPurposeContractError extends Error {
 }
 
 export function isDocumentPurposeId(value: string): value is DocumentPurposeId {
-  return Object.prototype.hasOwnProperty.call(DOCUMENT_PURPOSE_CATALOG, value);
+  return Object.hasOwn(DOCUMENT_PURPOSE_CATALOG, value);
 }
 
 /** Exact lookup; unknown keys throw and never fall back to a general purpose. */

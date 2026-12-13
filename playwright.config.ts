@@ -1,4 +1,4 @@
-import path from "path";
+import path from "node:path";
 
 import { loadEnvConfig } from "@next/env";
 import { defineConfig, devices } from "@playwright/test";
@@ -180,7 +180,9 @@ const reuseExistingServer = shouldReuseExistingServer(process.env);
 const isRemoteBaseUrl = (() => {
   const envBase = resolveDonorBaseUrlEnv();
 
-  if (!envBase) return false;
+  if (!envBase) {
+    return false;
+  }
 
   try {
     const url = new URL(envBase);
@@ -301,7 +303,7 @@ const reportDirectory =
 
 const runStatusFile = path.join(
   path.dirname(reportDirectory),
-  path.basename(reportDirectory) + "-run-status.json",
+  `${path.basename(reportDirectory)}-run-status.json`,
 );
 
 export default defineConfig({

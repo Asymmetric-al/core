@@ -119,8 +119,9 @@ describe("the registry's subjects (no database)", () => {
   });
 
   it("registers every new capability of plan 5.4, and the missionary's partners.add, held by member:missionary alone (D-18, AL-2678 WP5 rest, D-16 ruling on Add Partner)", () => {
-    for (const capability of Object.keys(NEW_CAPABILITIES))
+    for (const capability of Object.keys(NEW_CAPABILITIES)) {
       expect(Object.keys(CAPABILITY_REGISTRY)).toContain(capability);
+    }
   });
 });
 
@@ -159,6 +160,7 @@ describe.skipIf(!ADMIN_URL)(
         sql[shape.label] = again.rows[0].caps as string[];
       }
     });
+
     afterAll(async () => {
       await db.query("rollback");
       await db.end();
@@ -188,16 +190,18 @@ describe.skipIf(!ADMIN_URL)(
     );
 
     it("a tenant administrator holds contributions.manage_settings; staff without the flag do not", () => {
-      for (const shape of SHAPES)
+      for (const shape of SHAPES) {
         expect(
           sql[shape.label]!.includes("contributions.manage_settings"),
           shape.label,
         ).toBe(shape.isTenantAdmin);
+      }
     });
 
     it("no subject can approve a widening (no holder until Phase 12)", () => {
-      for (const shape of SHAPES)
+      for (const shape of SHAPES) {
         expect(sql[shape.label]).not.toContain("permissions.approve_widening");
+      }
     });
   },
 );

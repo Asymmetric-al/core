@@ -13,10 +13,8 @@ import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import { DataTableResponsive } from "@asym/ui/components/shadcn/data-table";
-import {
-  flexRender,
-  type Row,
-} from "@asym/ui/components/shadcn/data-table/tanstack";
+import { flexRender } from "@asym/ui/components/shadcn/data-table/tanstack";
+import type { Row } from "@asym/ui/components/shadcn/data-table/tanstack";
 import {
   DropdownMenuContent,
   DropdownMenuGroup,
@@ -190,12 +188,18 @@ export function DonorsPageDetail() {
   }, []);
 
   React.useEffect(() => {
-    if (!isStacked || !selectedDonorId) return;
+    if (!isStacked || !selectedDonorId) {
+      return;
+    }
+
     detailRef.current?.scrollIntoView({ block: "start" });
     const backButton = backButtonNodeRef.current;
 
-    if (backButton) backButton.focus({ preventScroll: true });
-    else pendingBackFocusRef.current = true;
+    if (backButton) {
+      backButton.focus({ preventScroll: true });
+    } else {
+      pendingBackFocusRef.current = true;
+    }
   }, [isStacked, selectedDonorId]);
 
   const emailHref = selectedDonor
@@ -369,7 +373,9 @@ function DonorDetailTabRail({
       '[role="tab"][aria-selected="true"]',
     );
 
-    if (rail && tab) revealTabInRail(rail, tab);
+    if (rail && tab) {
+      revealTabInRail(rail, tab);
+    }
   }, [activeTab]);
 
   return (
@@ -727,7 +733,9 @@ function DonorDetailTags({
     ReturnType<typeof useDonorsPageViewFields>["donors"]["selected"]
   >;
 }) {
-  if (!selectedDonor.tags?.length) return null;
+  if (!selectedDonor.tags?.length) {
+    return null;
+  }
 
   return (
     <motion.div

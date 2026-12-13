@@ -114,7 +114,7 @@ export const UNSUPPORTED_MESSAGE =
   "Unsupported file type. Please use .jpg, .jpeg, .png, .webp, .gif";
 
 export const read = (f: string) =>
-  realFs.readFileSync(path.resolve(ROOT, f), "utf8");
+  realFs.readFileSync(path.resolve(ROOT, f), "utf-8");
 
 export const sha256 = (f: string) =>
   createHash("sha256").update(realFs.readFileSync(f)).digest("hex");
@@ -137,7 +137,7 @@ export function tempDir(prefix = "acc-2224-") {
 
 /* Static source helpers ------------------------------------------------ */
 
-export const specSource = () => realFs.readFileSync(SPEC_FILE, "utf8");
+export const specSource = () => realFs.readFileSync(SPEC_FILE, "utf-8");
 
 /** Text of `function name(...) {...}` or `const name = (...) => {...}`. */
 export function functionBody(src: string, name: string): string | undefined {
@@ -147,13 +147,19 @@ export function functionBody(src: string, name: string): string | undefined {
 
   const m = re.exec(src);
 
-  if (!m) return undefined;
+  if (!m) {
+    return undefined;
+  }
+
   const open = src.indexOf("{", src.indexOf(")", m.index));
   let depth = 0;
 
   for (let i = open; i < src.length; i++) {
-    if (src[i] === "{") depth++;
-    else if (src[i] === "}" && --depth === 0) return src.slice(m.index, i + 1);
+    if (src[i] === "{") {
+      depth++;
+    } else if (src[i] === "}" && --depth === 0) {
+      return src.slice(m.index, i + 1);
+    }
   }
 
   return undefined;
@@ -292,8 +298,8 @@ const MIME_BY_EXT: Record<string, string> = {
 const normCss = (s: string) =>
   s
     .trim()
-    .replace(/'/g, '"')
-    .replace(/\[([\w-]+)=([^"\]]+)\]/g, '[$1="$2"]');
+    .replaceAll("'", '"')
+    .replaceAll(/\[([\w-]+)=([^"\]]+)\]/g, '[$1="$2"]');
 
 const isParentSel = (s: string) => /^(xpath=)?\.\.$/.test(normCss(s));
 
@@ -302,11 +308,15 @@ const textMatch = (
   q: string | RegExp,
   exact?: boolean,
 ) => {
-  if (v === undefined) return false;
-  const norm = v.replace(/\s+/g, " ").trim();
+  if (v === undefined) {
+    return false;
+  }
 
-  if (q instanceof RegExp)
+  const norm = v.replaceAll(/\s+/g, " ").trim();
+
+  if (q instanceof RegExp) {
     return new RegExp(q.source, q.flags.replace("g", "")).test(norm);
+  }
 
   return exact ? norm === q : norm.toLowerCase().includes(q.toLowerCase());
 };
@@ -375,14 +385,17 @@ export class World {
     });
 
     if (baseline) {
-      els.push({
-        id: "public-avatar",
-        parent: "body",
-        text: "Public Avatar",
-        css: ["div"],
-        visible: true,
-      });
-      els.push(root(0), input(0));
+      els.push(
+        {
+          id: "public-avatar",
+          parent: "body",
+          text: "Public Avatar",
+          css: ["div"],
+          visible: true,
+        },
+        root(0),
+        input(0),
+      );
     } else {
       els.push({
         id: "photo-card",
@@ -415,7 +428,7 @@ export class World {
         enabled: true,
       });
 
-      if (this.avatar.src)
+      if (this.avatar.src) {
         els.push({
           id: "avatar-img",
           parent: avatarId,
@@ -424,7 +437,7 @@ export class World {
           attrs: { src: this.avatar.src },
           visible: true,
         });
-      else
+      } else {
         els.push({
           id: "avatar-fallback",
           parent: avatarId,
@@ -432,6 +445,7 @@ export class World {
           css: ["span"],
           visible: true,
         });
+      }
     }
 
     els.push({
@@ -444,7 +458,7 @@ export class World {
       visible: true,
     });
 
-    if (c.photoFormatCopy !== null)
+    if (c.photoFormatCopy !== null) {
       els.push({
         id: "copy",
         parent: photoParent,
@@ -454,6 +468,8 @@ export class World {
         css: ["p"],
         visible: true,
       });
+    }
+
     const photoInput = baseline ? 1 : 0;
 
     const uploadName = baseline
@@ -462,8 +478,7 @@ export class World {
         ? "Change photo"
         : "Upload photo";
 
-    els.push(root(photoInput), input(photoInput));
-    els.push({
+    els.push(root(photoInput), input(photoInput), {
       id: baseline ? "upload-new" : "upload-photo",
       parent: `root-${photoInput}`,
       role: "button",
@@ -474,7 +489,7 @@ export class World {
       enabled: c.uploadPhotoEnabled,
     });
 
-    if (c.removeButton && (baseline || this.avatar?.src))
+    if (c.removeButton && (baseline || this.avatar?.src)) {
       els.push({
         id: "remove",
         parent: photoParent,
@@ -485,27 +500,30 @@ export class World {
         visible: true,
         enabled: true,
       });
+    }
 
     if (this.dialogOpen) {
-      els.push({
-        id: "dialog",
-        parent: "body",
-        role: "dialog",
-        name: c.dialogTitle,
-        css: ['[role="dialog"]'],
-        visible: true,
-      });
-      els.push({
-        id: "dialog-title",
-        parent: "dialog",
-        role: "heading",
-        name: c.dialogTitle,
-        text: c.dialogTitle,
-        css: ["h2"],
-        visible: true,
-      });
+      els.push(
+        {
+          id: "dialog",
+          parent: "body",
+          role: "dialog",
+          name: c.dialogTitle,
+          css: ['[role="dialog"]'],
+          visible: true,
+        },
+        {
+          id: "dialog-title",
+          parent: "dialog",
+          role: "heading",
+          name: c.dialogTitle,
+          text: c.dialogTitle,
+          css: ["h2"],
+          visible: true,
+        },
+      );
 
-      for (const i of [0, 1])
+      for (const i of [0, 1]) {
         els.push({
           id: `slider-${i}`,
           parent: "dialog",
@@ -514,8 +532,9 @@ export class World {
           visible: true,
           enabled: true,
         });
+      }
 
-      if (c.cancelButton)
+      if (c.cancelButton) {
         els.push({
           id: "cancel",
           parent: "dialog",
@@ -526,6 +545,8 @@ export class World {
           visible: true,
           enabled: true,
         });
+      }
+
       els.push({
         id: "apply",
         parent: "dialog",
@@ -561,7 +582,10 @@ export class World {
 
   box(id: string): Box | null {
     if (id === "dialog") {
-      if (this.cfg.dialogBox !== undefined) return this.cfg.dialogBox;
+      if (this.cfg.dialogBox !== undefined) {
+        return this.cfg.dialogBox;
+      }
+
       const width = Math.min(512, this.viewport.width - 32);
 
       return {
@@ -576,7 +600,9 @@ export class World {
   }
 
   emit(event: string, arg: unknown) {
-    for (const l of [...(this.listeners.get(event) ?? [])]) l(arg);
+    for (const l of [...(this.listeners.get(event) ?? [])]) {
+      l(arg);
+    }
   }
 
   async request(method: string, url: string) {
@@ -591,7 +617,7 @@ export class World {
       resourceType: () => (url.includes("/api/") ? "fetch" : "document"),
     };
 
-    for (const r of this.routes)
+    for (const r of this.routes) {
       if (r.match(abs)) {
         const route = {
           request: () => req,
@@ -603,6 +629,7 @@ export class World {
 
         await r.handler(route, req);
       }
+    }
 
     this.emit("request", req);
     this.emit(
@@ -623,18 +650,25 @@ export class World {
     });
     const f = files[0];
 
-    if (!f) return;
+    if (!f) {
+      return;
+    }
+
     const c = this.cfg;
-    const ext = "." + (f.name.split(".").pop() ?? "").toLowerCase();
+    const ext = `.${(f.name.split(".").pop() ?? "").toLowerCase()}`;
 
     const typeOk =
       ACCEPT_SET.includes(f.mimeType) ||
       [".jpg", ".jpeg", ".png", ".webp", ".gif"].includes(ext);
 
     if (!typeOk) {
-      if (c.invalidToast) this.toasts.push(c.invalidMessage);
+      if (c.invalidToast) {
+        this.toasts.push(c.invalidMessage);
+      }
 
-      if (c.invalidOpensDialog) this.dialogOpen = true;
+      if (c.invalidOpensDialog) {
+        this.dialogOpen = true;
+      }
 
       return;
     }
@@ -653,23 +687,29 @@ export class World {
       return;
     }
 
-    if (via === "drop" ? c.dropOpensDialog : c.chooserOpensDialog)
+    if (via === "drop" ? c.dropOpensDialog : c.chooserOpensDialog) {
       this.dialogOpen = true;
+    }
   }
 
   async cancel() {
     const c = this.cfg;
 
-    if (c.cancelCloses) this.dialogOpen = false;
+    if (c.cancelCloses) {
+      this.dialogOpen = false;
+    }
 
-    if (c.cancelEmitsUploadRequest)
+    if (c.cancelEmitsUploadRequest) {
       await this.request("POST", "/api/upload/image");
+    }
 
-    if (c.cancelShowsSuccessToast)
+    if (c.cancelShowsSuccessToast) {
       this.toasts.push("Image uploaded successfully");
+    }
 
-    if (c.cancelChangesAvatar && this.avatar)
+    if (c.cancelChangesAvatar && this.avatar) {
       this.avatar = { ...this.avatar, src: `blob:${BASE_URL}/cropped` };
+    }
   }
 }
 
@@ -702,10 +742,13 @@ const PASS_THROUGH = new Set([
 function strict<T extends object>(obj: T, label: string): T {
   return new Proxy(obj, {
     get(t, k, r) {
-      if (typeof k === "symbol" || PASS_THROUGH.has(k))
+      if (typeof k === "symbol" || PASS_THROUGH.has(k)) {
         return Reflect.get(t, k, r);
+      }
 
-      if (!(k in t)) throw new FakeUnsupported(`${label}.${String(k)}`);
+      if (!(k in t)) {
+        throw new FakeUnsupported(`${label}.${String(k)}`);
+      }
 
       return Reflect.get(t, k, r);
     },
@@ -718,21 +761,22 @@ function strict<T extends object>(obj: T, label: string): T {
 const REAL_WAIT_MS = 150;
 
 function urlMatcher(u: unknown): (url: string) => boolean {
-  if (typeof u === "function")
+  if (typeof u === "function") {
     return (url) => Boolean((u as (x: unknown) => unknown)(new URL(url)));
+  }
 
-  if (u instanceof RegExp) return (url) => u.test(url);
+  if (u instanceof RegExp) {
+    return (url) => u.test(url);
+  }
 
   if (typeof u === "string") {
     if (u.includes("*")) {
       const re = new RegExp(
-        "^" +
-          u
-            .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
-            .replace(/\*\*/g, "\u0000")
-            .replace(/\*/g, "[^/]*")
-            .replace(/\u0000/g, ".*") +
-          "$",
+        `^${u
+          .replaceAll(/[.+?^${}()|[\]\\]/g, "\\$&")
+          .replaceAll("**", "\u0000")
+          .replaceAll("*", "[^/]*")
+          .replaceAll("\0", ".*")}$`,
       );
 
       return (url) => re.test(url);
@@ -775,20 +819,29 @@ const SUPPORTED_CSS = [
 
 function matchStep(el: El, s: Step): boolean {
   switch (s.k) {
-    case "css":
+    case "css": {
       return el.css.includes(normCss(s.sel));
-    case "role":
+    }
+
+    case "role": {
       return (
         el.role === s.role &&
         (s.opts?.name === undefined ||
           textMatch(el.name, s.opts.name, s.opts.exact))
       );
-    case "text":
+    }
+
+    case "text": {
       return textMatch(el.text, s.text, s.exact);
-    case "label":
+    }
+
+    case "label": {
       return textMatch(el.label, s.text, s.exact);
-    default:
+    }
+
+    default: {
       return false;
+    }
   }
 }
 
@@ -797,8 +850,11 @@ function resolve(w: World, steps: Step[], scope?: El[]): El[] {
   const byId = new Map(all.map((e) => [e.id, e]));
 
   const isDesc = (e: El, anc: El) => {
-    for (let p = e.parent; p; p = byId.get(p)?.parent)
-      if (p === anc.id) return true;
+    for (let p = e.parent; p; p = byId.get(p)?.parent) {
+      if (p === anc.id) {
+        return true;
+      }
+    }
 
     return false;
   };
@@ -812,8 +868,9 @@ function resolve(w: World, steps: Step[], scope?: El[]): El[] {
       continue;
     }
 
-    if (s.k === "css" && !SUPPORTED_CSS.includes(normCss(s.sel)))
+    if (s.k === "css" && !SUPPORTED_CSS.includes(normCss(s.sel))) {
       throw new FakeUnsupported(`CSS selector ${JSON.stringify(s.sel)}`);
+    }
 
     if (s.k === "nth") {
       const list = cur ?? [];
@@ -822,29 +879,40 @@ function resolve(w: World, steps: Step[], scope?: El[]): El[] {
     } else if (s.k === "filter") {
       const o = s.opts;
 
-      for (const k of Object.keys(o))
-        if (!["has", "hasNot", "hasText", "hasNotText", "visible"].includes(k))
+      for (const k of Object.keys(o)) {
+        if (
+          !["has", "hasNot", "hasText", "hasNotText", "visible"].includes(k)
+        ) {
           throw new FakeUnsupported(`locator.filter({${k}})`);
-      cur = (cur ?? []).filter((e) => {
-        if (o.has && resolve(w, (o.has as Locator).__steps, [e]).length === 0)
-          return false;
+        }
+      }
 
-        if (o.hasNot && resolve(w, (o.hasNot as Locator).__steps, [e]).length)
+      cur = (cur ?? []).filter((e) => {
+        if (o.has && resolve(w, (o.has as Locator).__steps, [e]).length === 0) {
           return false;
+        }
+
+        if (o.hasNot && resolve(w, (o.hasNot as Locator).__steps, [e]).length) {
+          return false;
+        }
 
         if (
           o.hasText !== undefined &&
           !textMatch(w.textContent(e.id), o.hasText as string | RegExp)
-        )
+        ) {
           return false;
+        }
 
         if (
           o.hasNotText !== undefined &&
           textMatch(w.textContent(e.id), o.hasNotText as string | RegExp)
-        )
+        ) {
           return false;
+        }
 
-        if (o.visible !== undefined && e.visible !== o.visible) return false;
+        if (o.visible !== undefined && e.visible !== o.visible) {
+          return false;
+        }
 
         return true;
       });
@@ -873,7 +941,9 @@ class FakeDataTransfer {
       if (f instanceof File) {
         this.files.push(f);
         this.types.push("Files");
-      } else if (typeof f === "string" && type) this.types.push(type);
+      } else if (typeof f === "string" && type) {
+        this.types.push(type);
+      }
     },
     clear: () => {
       this.files.length = 0;
@@ -894,8 +964,11 @@ async function inBrowser<T>(fn: (arg: unknown) => T, arg: unknown) {
   try {
     return await fn(arg === undefined ? undefined : structuredClone(arg));
   } finally {
-    if (prev === undefined) delete g.DataTransfer;
-    else g.DataTransfer = prev;
+    if (prev === undefined) {
+      delete g.DataTransfer;
+    } else {
+      g.DataTransfer = prev;
+    }
   }
 }
 
@@ -934,15 +1007,17 @@ function makeLocator(w: World, steps: Step[], page: () => unknown): Locator {
   const one = (action: string) => {
     const els = resolve(w, steps);
 
-    if (els.length === 0)
+    if (els.length === 0) {
       throw new Error(
         `locator.${action}: Timeout exceeded. waiting for locator(${describeSteps(steps)})`,
       );
+    }
 
-    if (els.length > 1)
+    if (els.length > 1) {
       throw new Error(
         `locator.${action}: strict mode violation: locator(${describeSteps(steps)}) resolved to ${els.length} elements`,
       );
+    }
 
     return els[0]!;
   };
@@ -964,7 +1039,7 @@ function makeLocator(w: World, steps: Step[], page: () => unknown): Locator {
             page,
           ),
         setFiles: async (files: unknown) =>
-          w.handleFiles(toFiles(w, files), "chooser"),
+          await w.handleFiles(toFiles(w, files), "chooser"),
       },
       "fileChooser",
     );
@@ -977,8 +1052,10 @@ function makeLocator(w: World, steps: Step[], page: () => unknown): Locator {
     nth: (n: number) => chain({ k: "nth", n }),
     filter: (opts: Record<string, unknown>) => chain({ k: "filter", opts }),
     locator: (sel: string | Locator, opts?: Record<string, unknown>) => {
-      if (isLocator(sel))
+      if (isLocator(sel)) {
         return makeLocator(w, [...steps, ...sel.__steps], page);
+      }
+
       const l = chain({ k: "css", sel });
 
       return opts
@@ -1000,7 +1077,9 @@ function makeLocator(w: World, steps: Step[], page: () => unknown): Locator {
     isVisible: async () => {
       const els = resolve(w, steps);
 
-      if (els.length > 1) one("isVisible");
+      if (els.length > 1) {
+        one("isVisible");
+      }
 
       return els[0]?.visible ?? false;
     },
@@ -1020,9 +1099,13 @@ function makeLocator(w: World, steps: Step[], page: () => unknown): Locator {
     boundingBox: async () => {
       const els = resolve(w, steps);
 
-      if (els.length > 1) one("boundingBox");
+      if (els.length > 1) {
+        one("boundingBox");
+      }
 
-      if (!els[0] || !els[0].visible) return null;
+      if (!els[0] || !els[0].visible) {
+        return null;
+      }
 
       return w.box(els[0].id);
     },
@@ -1039,25 +1122,32 @@ function makeLocator(w: World, steps: Step[], page: () => unknown): Locator {
               ? !els.some((e) => e.visible)
               : els.some((e) => e.visible);
 
-      if (!ok)
+      if (!ok) {
         throw new Error(
           `locator.waitFor: Timeout exceeded waiting for ${state}: ${describeSteps(steps)}`,
         );
+      }
     },
     click: async () => {
       const e = one("click");
 
-      if (!e.visible)
+      if (!e.visible) {
         throw new Error(`locator.click: element is not visible: ${e.id}`);
+      }
 
-      if (e.enabled === false)
+      if (e.enabled === false) {
         throw new Error(`locator.click: element is not enabled: ${e.id}`);
+      }
 
-      if (e.id === "upload-new") w.emit("filechooser", fileChooser(1));
-      else if (e.id === "upload-photo") w.emit("filechooser", fileChooser(0));
-      else if (e.id === "avatar-trigger") w.emit("filechooser", fileChooser(0));
-      else if (e.id === "cancel") await w.cancel();
-      else if (e.id === "apply") {
+      if (e.id === "upload-new") {
+        w.emit("filechooser", fileChooser(1));
+      } else if (e.id === "upload-photo") {
+        w.emit("filechooser", fileChooser(0));
+      } else if (e.id === "avatar-trigger") {
+        w.emit("filechooser", fileChooser(0));
+      } else if (e.id === "cancel") {
+        await w.cancel();
+      } else if (e.id === "apply") {
         w.dialogOpen = false;
         await w.request("POST", "/api/upload/image");
       }
@@ -1065,10 +1155,12 @@ function makeLocator(w: World, steps: Step[], page: () => unknown): Locator {
     setInputFiles: async (files: unknown) => {
       const e = one("setInputFiles");
 
-      if (!e.id.startsWith("input-"))
+      if (!e.id.startsWith("input-")) {
         throw new Error(
           "locator.setInputFiles: Node is not an HTMLInputElement",
         );
+      }
+
       await w.handleFiles(toFiles(w, files), "input");
     },
     dispatchEvent: async (type: string, init?: { dataTransfer?: unknown }) => {
@@ -1121,10 +1213,11 @@ function makeRequestContext(w: World) {
     const abs = new URL(url, BASE_URL);
     w.requests.push({ method, url: abs.toString() });
 
-    if (abs.pathname === "/api/auth/demo-account")
+    if (abs.pathname === "/api/auth/demo-account") {
       return method === "GET"
         ? fakeResponse(w.cfg.demo.status, w.cfg.demo.body, url)
         : fakeResponse(w.cfg.session.status, {}, url);
+    }
 
     if (abs.pathname === "/api/upload/image") {
       const auth = Object.entries(opts?.headers ?? {}).find(
@@ -1133,11 +1226,11 @@ function makeRequestContext(w: World) {
 
       const u = w.cfg.upload;
 
-      const status = !auth
-        ? u.missing
-        : auth === "Bearer invalid-token"
+      const status = auth
+        ? auth === "Bearer invalid-token"
           ? u.invalid
-          : u.other;
+          : u.other
+        : u.missing;
 
       const body =
         status === 401 && u.errorBody ? { error: "Unauthorized" } : {};
@@ -1174,7 +1267,10 @@ function makePage(w: World) {
   const waiter = (event: string, pred?: Listener, timeout?: number) =>
     new Promise<unknown>((res, rej) => {
       const l: Listener = (a) => {
-        if (pred && !pred(a)) return;
+        if (pred && !pred(a)) {
+          return;
+        }
+
         set.delete(l);
         clearTimeout(timer);
         res(a);
@@ -1187,7 +1283,7 @@ function makePage(w: World) {
           set.delete(l);
           rej(
             new Error(
-              `page.waitForEvent: Timeout ${timeout ?? 30000}ms exceeded while waiting for event "${event}"`,
+              `page.waitForEvent: Timeout ${timeout ?? 30_000}ms exceeded while waiting for event "${event}"`,
             ),
           );
         },
@@ -1196,7 +1292,10 @@ function makePage(w: World) {
     });
 
   const reqPred = (m: unknown): Listener => {
-    if (typeof m === "function") return (r) => (m as Listener)(r);
+    if (typeof m === "function") {
+      return (r) => (m as Listener)(r);
+    }
+
     const f = urlMatcher(m);
 
     return (r) => f((r as { url: () => string }).url());
@@ -1261,8 +1360,9 @@ function makePage(w: World) {
           !["filechooser", "request", "response", "requestfinished"].includes(
             event,
           )
-        )
+        ) {
           throw new FakeUnsupported(`page.waitForEvent("${event}")`);
+        }
 
         return waiter(event, opts?.predicate, opts?.timeout);
       },
@@ -1273,8 +1373,10 @@ function makePage(w: World) {
       waitForTimeout: async () => {},
       waitForLoadState: async () => {},
       on: (event: string, l: Listener) => {
-        if (!EVENTS.includes(event))
+        if (!EVENTS.includes(event)) {
           throw new FakeUnsupported(`page.on("${event}")`);
+        }
+
         listen(event, l);
 
         return page;
@@ -1324,7 +1426,9 @@ function makePage(w: World) {
       keyboard: strict(
         {
           press: async (key: string) => {
-            if (key === "Escape") w.dialogOpen = false;
+            if (key === "Escape") {
+              w.dialogOpen = false;
+            }
           },
         },
         "page.keyboard",
@@ -1359,13 +1463,18 @@ function pwMatchers(
     : "page/response";
 
   const check = (name: string, pass: boolean, detail: string) => {
-    if (pass !== negated) return;
+    if (pass !== negated) {
+      return;
+    }
 
     const err = new Error(
-      `${msg ? msg + "\n" : ""}expect(${label}).${negated ? "not." : ""}${name} failed: ${detail}`,
+      `${msg ? `${msg}\n` : ""}expect(${label}).${negated ? "not." : ""}${name} failed: ${detail}`,
     );
 
-    if (!soft) throw err;
+    if (!soft) {
+      throw err;
+    }
+
     const c = cur();
     c.softErrors.push({ step: c.stepStack.at(-1), message: err.message });
   };
@@ -1376,10 +1485,11 @@ function pwMatchers(
   const single = (name: string) => {
     const e = els();
 
-    if (e.length > 1)
+    if (e.length > 1) {
       throw new Error(
         `expect.${name}: strict mode violation: ${label} resolved to ${e.length} elements`,
       );
+    }
 
     return e[0];
   };
@@ -1425,7 +1535,7 @@ function pwMatchers(
     },
     toHaveText: async (t: string | RegExp) => {
       const txt = text("toHaveText");
-      const norm = (s: string) => s.replace(/\s+/g, " ").trim();
+      const norm = (s: string) => s.replaceAll(/\s+/g, " ").trim();
 
       const pass =
         txt !== undefined &&
@@ -1482,7 +1592,7 @@ function softProxy(v: object, cur: () => Current): unknown {
     get(t, k) {
       const val = Reflect.get(t, k);
 
-      if (typeof val === "function")
+      if (typeof val === "function") {
         return (...a: unknown[]) => {
           const record = (e: unknown) => {
             const c = cur();
@@ -1496,12 +1606,15 @@ function softProxy(v: object, cur: () => Current): unknown {
             const r = (val as (...x: unknown[]) => unknown).apply(t, a);
 
             return r instanceof Promise ? r.catch(record) : r;
-          } catch (e) {
-            record(e);
+          } catch (error) {
+            record(error);
           }
         };
+      }
 
-      if (val && typeof val === "object") return softProxy(val, cur);
+      if (val && typeof val === "object") {
+        return softProxy(val, cur);
+      }
 
       return val;
     },
@@ -1519,7 +1632,9 @@ function makeExpect(cur: () => Current) {
         typeof actual === "object" &&
         ("__fakePage" in actual || "__fakeResponse" in actual));
 
-    if (isPw) return pwMatchers(actual as Locator, message, soft, cur);
+    if (isPw) {
+      return pwMatchers(actual as Locator, message, soft, cur);
+    }
 
     const v =
       message === undefined ? vexpect(actual) : vexpect(actual, message);
@@ -1564,8 +1679,9 @@ function makeExpect(cur: () => Current) {
     "objectContaining",
     "stringContaining",
     "stringMatching",
-  ])
+  ]) {
     e[k] = (vexpect as unknown as Record<string, unknown>)[k];
+  }
 
   return e;
 }
@@ -1584,9 +1700,13 @@ const enoent = (p: string) =>
   });
 
 function vfsRead(w: World, p: string): Buffer {
-  if (w.vfs.has(p)) return w.vfs.get(p)!;
+  if (w.vfs.has(p)) {
+    return w.vfs.get(p)!;
+  }
 
-  if (w.cfg.fixtureMissing && p === TEST_IMAGE) throw enoent(p);
+  if (w.cfg.fixtureMissing && p === TEST_IMAGE) {
+    throw enoent(p);
+  }
 
   return realFs.readFileSync(p);
 }
@@ -1599,7 +1719,9 @@ function makeFs(getWorld: () => World) {
     (!(w().cfg.fixtureMissing && p === TEST_IMAGE) && realFs.existsSync(p));
 
   const write = (p: string, data: unknown) => {
-    if (isTmp(p)) return realFs.writeFileSync(p, data as string);
+    if (isTmp(p)) {
+      return realFs.writeFileSync(p, data as string);
+    }
 
     const log = p.startsWith(FIXTURES_DIR + path.sep)
       ? w().fsLog.fixtureWrites
@@ -1610,9 +1732,13 @@ function makeFs(getWorld: () => World) {
   };
 
   const unlink = (p: string) => {
-    if (isTmp(p)) return realFs.rmSync(p);
+    if (isTmp(p)) {
+      return realFs.rmSync(p);
+    }
 
-    if (!w().vfs.delete(p)) throw enoent(p);
+    if (!w().vfs.delete(p)) {
+      throw enoent(p);
+    }
   };
 
   type F = (...a: unknown[]) => unknown;
@@ -1621,16 +1747,21 @@ function makeFs(getWorld: () => World) {
     ...realFs,
     existsSync: (p: unknown) => exists(vfsPath(p)),
     accessSync: (p: unknown) => {
-      if (!exists(vfsPath(p))) throw enoent(vfsPath(p));
+      if (!exists(vfsPath(p))) {
+        throw enoent(vfsPath(p));
+      }
     },
     statSync: (p: unknown, o?: unknown) => {
       const ap = vfsPath(p);
       const b = w().vfs.get(ap);
 
-      if (b)
+      if (b) {
         return { isFile: () => true, isDirectory: () => false, size: b.length };
+      }
 
-      if (w().cfg.fixtureMissing && ap === TEST_IMAGE) throw enoent(ap);
+      if (w().cfg.fixtureMissing && ap === TEST_IMAGE) {
+        throw enoent(ap);
+      }
 
       return realFs.statSync(ap, o as never);
     },
@@ -1650,16 +1781,22 @@ function makeFs(getWorld: () => World) {
     rmSync: (p: unknown, o?: { force?: boolean }) => {
       try {
         unlink(vfsPath(p));
-      } catch (e) {
-        if (!o?.force) throw e;
+      } catch (error) {
+        if (!o?.force) {
+          throw error;
+        }
       }
     },
     mkdirSync: (p: unknown, o?: unknown) => {
       const ap = vfsPath(p);
 
-      if (isTmp(ap)) return realFs.mkdirSync(ap, o as never);
+      if (isTmp(ap)) {
+        return realFs.mkdirSync(ap, o as never);
+      }
 
-      if (!realFs.existsSync(ap)) w().fsLog.otherWrites.push(ap);
+      if (!realFs.existsSync(ap)) {
+        w().fsLog.otherWrites.push(ap);
+      }
 
       return undefined;
     },
@@ -1715,9 +1852,9 @@ export type Registry = {
 
 function transpile(src: string, file: string) {
   const patched = src
-    .replace(/import\.meta\.dirname/g, JSON.stringify(path.dirname(file)))
-    .replace(/import\.meta\.filename/g, JSON.stringify(file))
-    .replace(/import\.meta\.url/g, JSON.stringify(pathToFileURL(file).href));
+    .replaceAll("import.meta.dirname", JSON.stringify(path.dirname(file)))
+    .replaceAll("import.meta.filename", JSON.stringify(file))
+    .replaceAll("import.meta.url", JSON.stringify(pathToFileURL(file).href));
 
   return ts.transpileModule(patched, {
     fileName: file,
@@ -1742,11 +1879,18 @@ export function loadSpec(
   delete env.CI;
   Object.assign(env, opts.env ?? {});
 
-  for (const k of Object.keys(env)) if (env[k] === undefined) delete env[k];
+  for (const k of Object.keys(env)) {
+    if (env[k] === undefined) {
+      delete env[k];
+    }
+  }
 
   const proc = new Proxy(process, {
     get(t, k) {
-      if (k === "env") return env;
+      if (k === "env") {
+        return env;
+      }
+
       const v = Reflect.get(t, k);
 
       return typeof v === "function" ? v.bind(t) : v;
@@ -1756,10 +1900,11 @@ export function loadSpec(
   let binding: Binding | undefined;
 
   const cur = () => {
-    if (!binding)
+    if (!binding) {
       throw new Error(
         "#2224 harness: Playwright API used outside a running test",
       );
+    }
 
     return binding;
   };
@@ -1815,7 +1960,9 @@ export function loadSpec(
 
       let cond: unknown = args.length === 0 ? true : args[0];
 
-      if (typeof cond === "function") cond = (cond as Fn)(binding.fixtures);
+      if (typeof cond === "function") {
+        cond = (cond as Fn)(binding.fixtures);
+      }
 
       const reason =
         typeof args[1] === "string"
@@ -1824,10 +1971,15 @@ export function loadSpec(
             ? args[0]
             : "";
 
-      if (!cond) return;
+      if (!cond) {
+        return;
+      }
+
       binding.modifiers.push(kind);
 
-      if (kind === "skip" || kind === "fixme") throw new SkipSignal(reason);
+      if (kind === "skip" || kind === "fixme") {
+        throw new SkipSignal(reason);
+      }
     };
 
   const describe =
@@ -1838,12 +1990,17 @@ export function loadSpec(
 
       const named = typeof title === "string";
 
-      if (named) describeStack.push(title);
+      if (named) {
+        describeStack.push(title);
+      }
+
       describeMods.push([...mods]);
       fn();
       describeMods.pop();
 
-      if (named) describeStack.pop();
+      if (named) {
+        describeStack.pop();
+      }
     };
 
   const d = describe([]) as unknown as Record<string, unknown>;
@@ -1856,16 +2013,19 @@ export function loadSpec(
     reg.calls.push({ kind: "describe.configure", args: [o] });
   test.describe = d;
 
-  for (const kind of ["beforeEach", "afterEach", "beforeAll", "afterAll"])
+  for (const kind of ["beforeEach", "afterEach", "beforeAll", "afterAll"]) {
     test[kind] = (a: unknown, b?: unknown) =>
       reg.hooks.push({
         kind,
         describes: [...describeStack],
         fn: (typeof a === "function" ? a : b) as Fn,
       });
+  }
 
-  for (const kind of ["skip", "fixme", "fail", "slow"])
+  for (const kind of ["skip", "fixme", "fail", "slow"]) {
     test[kind] = modifier(kind);
+  }
+
   test.only = (t: string, fn: Fn) => registerTest(t, fn, ["only"]);
   test.setTimeout = (ms: number) => {
     reg.calls.push({ kind: "setTimeout", args: [ms] });
@@ -1884,15 +2044,17 @@ export function loadSpec(
 
     try {
       return await fn();
-    } catch (e) {
-      s.error = e instanceof Error ? e.message : String(e);
-      throw e;
+    } catch (error) {
+      s.error = error instanceof Error ? error.message : String(error);
+      throw error;
     } finally {
-      if (!s.error && c.softErrors.length > before)
+      if (!s.error && c.softErrors.length > before) {
         s.error = c.softErrors
           .slice(before)
           .map((x) => x.message)
           .join("\n");
+      }
+
       c.stepStack.pop();
     }
   };
@@ -1907,19 +2069,27 @@ export function loadSpec(
     const req = (id: string) => {
       reg.requires.push(id);
 
-      if (id === "@playwright/test") return pw;
+      if (id === "@playwright/test") {
+        return pw;
+      }
 
-      if (id === "fs" || id === "node:fs") return fsObj;
+      if (id === "fs" || id === "node:fs") {
+        return fsObj;
+      }
 
-      if (id === "fs/promises" || id === "node:fs/promises")
+      if (id === "fs/promises" || id === "node:fs/promises") {
         return fsObj.promises;
+      }
 
-      if (id === "process" || id === "node:process") return proc;
+      if (id === "process" || id === "node:process") {
+        return proc;
+      }
 
-      if (id === "canvas")
+      if (id === "canvas") {
         throw new Error(
           "Cannot find module 'canvas' (blocked by the #2224 harness)",
         );
+      }
 
       if (id.startsWith(".")) {
         const base = path.resolve(path.dirname(file), id);
@@ -1931,13 +2101,16 @@ export function loadSpec(
           path.join(base, "index.ts"),
         ].find((p) => realFs.existsSync(p) && realFs.statSync(p).isFile());
 
-        if (!hit) throw new Error(`Cannot find module '${id}' from ${file}`);
+        if (!hit) {
+          throw new Error(`Cannot find module '${id}' from ${file}`);
+        }
 
-        if (!cache.has(hit))
+        if (!cache.has(hit)) {
           cache.set(
             hit,
-            load(transpile(realFs.readFileSync(hit, "utf8"), hit), hit),
+            load(transpile(realFs.readFileSync(hit, "utf-8"), hit), hit),
           );
+        }
 
         return cache.get(hit);
       }
@@ -1984,10 +2157,11 @@ export function find(
 ) {
   const hits = reg.tests.filter(pred);
 
-  if (hits.length !== 1)
+  if (hits.length !== 1) {
     throw new Error(
       `#2224 harness: expected exactly one ${what}; found ${hits.length} in ${JSON.stringify(reg.tests.map((t) => t.title))}`,
     );
+  }
 
   return hits[0]!;
 }
@@ -2139,9 +2313,14 @@ export async function runTest(
   reg.bind(binding);
 
   const body = async () => {
-    for (const h of hooks("beforeAll")) await h.fn({ ...fixtures }, testInfo);
+    for (const h of hooks("beforeAll")) {
+      await h.fn({ ...fixtures }, testInfo);
+    }
 
-    for (const h of hooks("beforeEach")) await h.fn({ ...fixtures }, testInfo);
+    for (const h of hooks("beforeEach")) {
+      await h.fn({ ...fixtures }, testInfo);
+    }
+
     await tc.fn({ ...fixtures }, testInfo);
   };
 
@@ -2157,25 +2336,26 @@ export async function runTest(
         );
       }),
     ]);
-  } catch (e) {
-    if (e instanceof SkipSignal) {
+  } catch (error) {
+    if (error instanceof SkipSignal) {
       res.outcome = "skipped";
-      res.skipReason = e.reason;
+      res.skipReason = error.reason;
     } else {
       res.outcome = "failed";
-      res.error = message(e);
+      res.error = message(error);
     }
   } finally {
     clearTimeout(timer);
   }
 
   try {
-    for (const h of hooks("afterEach").reverse())
+    for (const h of hooks("afterEach").reverse()) {
       await h.fn({ ...fixtures }, testInfo);
-  } catch (e) {
+    }
+  } catch (error) {
     if (res.outcome === "passed") {
       res.outcome = "failed";
-      res.error = message(e);
+      res.error = message(error);
     }
   }
 
@@ -2187,8 +2367,10 @@ export async function runTest(
   }
 
   // test.fail() inverts the outcome, as in Playwright.
-  if (res.modifiers.includes("fail") && res.outcome !== "skipped")
+  if (res.modifiers.includes("fail") && res.outcome !== "skipped") {
     res.outcome = res.outcome === "failed" ? "passed" : "failed";
+  }
+
   res.details = [
     ...(res.error ? [res.error] : []),
     ...res.steps.filter((s) => s.error).map((s) => `${s.title}: ${s.error}`),
@@ -2206,7 +2388,7 @@ export async function runFresh(
 ) {
   const reg = loadSpec(opts);
 
-  return runTest(reg, choose(reg), cfg);
+  return await runTest(reg, choose(reg), cfg);
 }
 
 /* Unit-file mutants (criterion 8) -------------------------------------- */
@@ -2303,8 +2485,11 @@ export async function runUnitFile(
   const report = path.join(dir, "report.json");
   const env: Record<string, string> = {};
 
-  for (const [k, v] of Object.entries(process.env))
-    if (v !== undefined && !/^(VITEST|NODE_V8_COVERAGE)/.test(k)) env[k] = v;
+  for (const [k, v] of Object.entries(process.env)) {
+    if (v !== undefined && !/^(VITEST|NODE_V8_COVERAGE)/.test(k)) {
+      env[k] = v;
+    }
+  }
 
   if (mutant !== undefined) {
     const m = path.join(dir, "image-utils.mutant.ts");
@@ -2326,7 +2511,7 @@ export async function runUnitFile(
     "--coverage.enabled=false",
   ];
 
-  return new Promise((res) => {
+  return await new Promise((res) => {
     const child = spawn(process.execPath, args, { cwd: ROOT, env });
     let output = "";
     child.stdout.on("data", (b) => (output += b));
@@ -2339,7 +2524,7 @@ export async function runUnitFile(
       } = {};
 
       try {
-        j = JSON.parse(realFs.readFileSync(report, "utf8"));
+        j = JSON.parse(realFs.readFileSync(report, "utf-8"));
       } catch {
         // No report: the counts stay 0, which every caller treats as a failure.
       }

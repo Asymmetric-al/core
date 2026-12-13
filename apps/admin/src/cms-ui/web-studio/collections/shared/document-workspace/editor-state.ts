@@ -66,16 +66,22 @@ export function isLockedByAnotherEditor({
   documentIsLocked: boolean;
   userId: unknown;
 }): boolean {
-  if (!documentIsLocked) return false;
+  if (!documentIsLocked) {
+    return false;
+  }
 
   const editor =
     currentEditor && typeof currentEditor === "object"
       ? (currentEditor as { id?: unknown }).id
       : currentEditor;
 
-  if (editor === null || editor === undefined) return true;
+  if (editor === null || editor === undefined) {
+    return true;
+  }
 
-  if (userId === null || userId === undefined) return true;
+  if (userId === null || userId === undefined) {
+    return true;
+  }
 
   return String(editor) !== String(userId);
 }
@@ -215,9 +221,13 @@ export function glanceNativeDocumentStateItems(
   items: NativeDocumentStateItem[],
 ): NativeDocumentStateItem[] {
   return items.filter((item) => {
-    if (item.id === "editing") return false;
+    if (item.id === "editing") {
+      return false;
+    }
 
-    if (item.id === "publication") return item.tone !== "muted";
+    if (item.id === "publication") {
+      return item.tone !== "muted";
+    }
 
     return item.tone === "warning" || item.tone === "danger";
   });
@@ -227,7 +237,10 @@ function instantsDiffer(
   current: string | null | undefined,
   published: string | null | undefined,
 ): boolean {
-  if (!current || !published) return false;
+  if (!current || !published) {
+    return false;
+  }
+
   const currentMs = Date.parse(current);
   const publishedMs = Date.parse(published);
 
@@ -440,7 +453,9 @@ function resolvePreviewState(
 }
 
 export function describeUnpublishedVersions(count: number | undefined): string {
-  if (!count) return "None";
+  if (!count) {
+    return "None";
+  }
 
   return count === 1 ? "1 saved version" : `${count} saved versions`;
 }
@@ -456,7 +471,9 @@ export function documentHeading({
 }): string {
   const id = documentId == null ? "" : String(documentId);
 
-  if (title && title !== id) return title;
+  if (title && title !== id) {
+    return title;
+  }
 
   return id ? `Untitled (${id})` : `Untitled ${singular.toLowerCase()}`;
 }

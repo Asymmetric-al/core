@@ -19,7 +19,9 @@ export function OrganizationChoiceForm({
 }) {
   const [state, formAction] = useActionState(action, null);
   useEffect(() => {
-    if (state?.load) loadDocument(state.load);
+    if (state?.load) {
+      loadDocument(state.load);
+    }
   }, [state]);
 
   return <form action={formAction}>{children}</form>;

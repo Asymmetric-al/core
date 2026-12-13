@@ -25,8 +25,8 @@ import {
   staff,
   uniqueEmail,
   worker,
-  type GiftIntake,
 } from "./wp8a-rest1-harness";
+import type { GiftIntake } from "./wp8a-rest1-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -40,6 +40,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function paidGift(intake: GiftIntake) {
@@ -167,10 +168,11 @@ describe.skipIf(!ADMIN_URL)(
             { first: "Ann", last: "Other", address: ADDRESS },
             { first: "", last: "Lee", address: ADDRESS },
             { first: "Pat", last: "Smith", address: ADDRESS },
-          ])
+          ]) {
             expect(
               (await paidGift(await giftIntake(db, fx.A, { contact }))).holds,
             ).toEqual([]);
+          }
         }));
 
       it("a line for a restricted or high-risk worker waits; standard and sensitive do not", () =>
@@ -206,7 +208,7 @@ describe.skipIf(!ADMIN_URL)(
             reasons(
               (
                 await paidGift(
-                  await giftIntake(db, fx.A, { lines: [{ amount: 10000 }] }),
+                  await giftIntake(db, fx.A, { lines: [{ amount: 10_000 }] }),
                 )
               ).holds,
             );
@@ -216,15 +218,15 @@ describe.skipIf(!ADMIN_URL)(
             "DELETE FROM public.contribution_approval_policies WHERE tenant_id = $1",
             [fx.A.tenant],
           );
-          expect(await held()).toEqual([]);
+          await expect(held()).resolves.toEqual([]);
           await setThreshold(db, fx.A, null);
-          expect(await held()).toEqual([]);
-          await setThreshold(db, fx.A, 10001);
-          expect(await held()).toEqual([]);
-          await setThreshold(db, fx.A, 10000);
-          expect(await held()).toEqual(["large_gift"]);
+          await expect(held()).resolves.toEqual([]);
+          await setThreshold(db, fx.A, 10_001);
+          await expect(held()).resolves.toEqual([]);
+          await setThreshold(db, fx.A, 10_000);
+          await expect(held()).resolves.toEqual(["large_gift"]);
           await setThreshold(db, fx.A, 9999);
-          expect(await held()).toEqual(["large_gift"]);
+          await expect(held()).resolves.toEqual(["large_gift"]);
         }));
 
       it("a currency other than usd holds as threshold_currency_unknown when a threshold is set (no entity can be non-usd today, so the rule is read on its helper)", () =>
@@ -420,8 +422,9 @@ describe.skipIf(!ADMIN_URL)(
             ).code,
           ).toBe("42501");
 
-          for (const bad of ["", "  ", " 　ab﻿", "x".repeat(501)])
+          for (const bad of ["", "  ", " 　ab﻿", "x".repeat(501)]) {
             expect((await resolve(finance, bad)).code).toBe("22023");
+          }
 
           const done = outcomeOf(
             await resolve(finance, " Checked the worker's file "),
@@ -553,12 +556,12 @@ describe.skipIf(!ADMIN_URL)(
           const admin = await staff(db, fx.A, "admin");
           const finance = await staff(db, fx.A, "finance");
           const otherAdmin = await staff(db, fx.B, "admin");
-          expect((await set(finance, 100000)).code).toBe("42501");
+          expect((await set(finance, 100_000)).code).toBe("42501");
           expect((await set(admin, 0)).code).toBe("22023");
           expect((await set(admin, -5)).code).toBe("22023");
-          expect((await set(otherAdmin, 100000)).code).toBe("42501");
-          expect(outcomeOf(await set(admin, 100000))).toMatchObject({
-            large_gift_threshold_cents: 100000,
+          expect((await set(otherAdmin, 100_000)).code).toBe("42501");
+          expect(outcomeOf(await set(admin, 100_000))).toMatchObject({
+            large_gift_threshold_cents: 100_000,
           });
           expect(outcomeOf(await set(admin, null))).toMatchObject({
             large_gift_threshold_cents: null,
@@ -605,7 +608,7 @@ describe.skipIf(!ADMIN_URL)(
         const { holds } = await paidGift(
           await giftIntake(db, fx.A, {
             lines: [
-              { missionary: w, amount: 10000 },
+              { missionary: w, amount: 10_000 },
               { fund: fee, fee: true, amount: 300 },
             ],
           }),

@@ -106,7 +106,7 @@ it("takes page TTFB before consuming a slow body", async () => {
         const consume = response.arrayBuffer.bind(response);
         vi.spyOn(response, "arrayBuffer").mockImplementation(async () => {
           const bytes = await consume();
-          bodyTime += 60000;
+          bodyTime += 60_000;
 
           return bytes;
         });
@@ -117,8 +117,8 @@ it("takes page TTFB before consuming a slow body", async () => {
 
   try {
     const report = await local.run();
-    expect(bodyTime).toBeGreaterThanOrEqual(60000);
-    expect(report.page.p95TtfbMs).toBeLessThan(60000);
+    expect(bodyTime).toBeGreaterThanOrEqual(60_000);
+    expect(report.page.p95TtfbMs).toBeLessThan(60_000);
   } finally {
     transport.mockRestore();
     timer.mockRestore();
@@ -180,7 +180,7 @@ it("records a hanging image as a timeout", async () => {
   const report = await local.run();
   expect(report.timeouts).toBe(1);
   expect(report.passed).toBe(false);
-}, 30000);
+}, 30_000);
 
 it("rejects a directory containing an eager thumbnail", async () => {
   local.fixture.eager = true;

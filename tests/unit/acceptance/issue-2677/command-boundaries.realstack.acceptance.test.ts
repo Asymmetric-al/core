@@ -14,7 +14,7 @@ import {
   queryTenantRlsCatalog,
 } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 
-const list = (path: string) => JSON.parse(readFileSync(path, "utf8"));
+const list = (path: string) => JSON.parse(readFileSync(path, "utf-8"));
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),
@@ -49,7 +49,7 @@ it.skipIf(!ADMIN_URL)(
 
     try {
       await db.query("begin");
-      expect(await judge()).toEqual([]);
+      await expect(judge()).resolves.toEqual([]);
       await db.query(`create function ${writer}(p_tenant_id uuid) returns void language plpgsql security definer set search_path='' as $$ begin perform tenant_guard.begin_human_command(p_tenant_id); update authz.memberships set tenant_id=p_tenant_id where false; end $$;
       create function ${helper}(p_tenant_id uuid) returns void language plpgsql security invoker set search_path='' as $$ begin return; end $$;
       create function ${wrapper}(p_tenant_id uuid) returns void language sql security invoker set search_path='' as $$ select ${writer}(p_tenant_id) $$;
@@ -72,7 +72,7 @@ it.skipIf(!ADMIN_URL)(
       await db.query(
         `create or replace function ${wrapper}(p_tenant_id uuid) returns void language sql security invoker set search_path='' as $$ select ${writer}(p_tenant_id); select ${helper}(p_tenant_id) $$`,
       );
-      expect(await judge()).toContainEqual(
+      await expect(judge()).resolves.toContainEqual(
         expect.objectContaining({
           code: "WRAPPER_GRANTS_HUMAN",
           function: `${wrapper}(p_tenant_id uuid)`,

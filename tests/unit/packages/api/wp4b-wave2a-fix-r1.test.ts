@@ -20,9 +20,10 @@ import { membershipsForRole } from "../../../fixtures/auth-memberships";
 import type * as AuthModule from "@asym/auth/context";
 import type { AuthContext } from "@asym/auth/context";
 
-const MANIFEST_ROWS = expectedFieldPolicyRows(loadManifest()) as Array<
-  Record<string, unknown>
->;
+const MANIFEST_ROWS = expectedFieldPolicyRows(loadManifest()) as Record<
+  string,
+  unknown
+>[];
 
 const mocks = vi.hoisted(() => ({
   auth: null as AuthContext | null,
@@ -149,7 +150,7 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
               tenant_id: TENANT,
               worker_public_profile: null,
               mission_field: "Field",
-              funding_goal: 10000,
+              funding_goal: 10_000,
               current_funding: 0,
               location: "City",
               phone: null,

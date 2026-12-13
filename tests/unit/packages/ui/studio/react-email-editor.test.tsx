@@ -426,13 +426,13 @@ describe("@asym/ui ReactEmailEditor", () => {
 
     // The placeholder names real slash-menu blocks.
     const placeholder = (
-      editorState.extensions as Array<{
+      editorState.extensions as {
         name: string;
         options: {
           placeholder: (props: unknown) => string;
           emptyNodeClass: (props: unknown) => string;
         };
-      }>
+      }[]
     ).find((extension) => extension.name === "placeholder");
 
     expect(
@@ -478,7 +478,7 @@ describe("@asym/ui ReactEmailEditor", () => {
     });
     // Loaded content starts with a caret at the top, not a selection that
     // would open the formatting bubble.
-    expect(placeCaretAtStartMock).toHaveBeenCalledTimes(1);
+    expect(placeCaretAtStartMock).toHaveBeenCalledOnce();
   });
 
   it("does not notify onDesignUpdate when loadDesign applies stored template content", async () => {
@@ -502,7 +502,7 @@ describe("@asym/ui ReactEmailEditor", () => {
       { emitUpdate: false },
     );
     expect(onDesignUpdate).not.toHaveBeenCalled();
-    expect(placeCaretAtStartMock).toHaveBeenCalledTimes(1);
+    expect(placeCaretAtStartMock).toHaveBeenCalledOnce();
     expect(placeCaretAtStartMock.mock.invocationCallOrder[0]).toBeGreaterThan(
       editorState.setContentMock.mock.invocationCallOrder[0]!,
     );

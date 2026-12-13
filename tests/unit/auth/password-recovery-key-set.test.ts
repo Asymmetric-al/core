@@ -99,10 +99,13 @@ function provider(keySet: () => Response) {
       const url = input instanceof Request ? input.url : String(input);
       const method = init?.method ?? "GET";
 
-      if (url.includes("/.well-known/jwks.json")) return keySet();
+      if (url.includes("/.well-known/jwks.json")) {
+        return keySet();
+      }
 
-      if (url.endsWith("/auth/v1/user") && method === "GET")
+      if (url.endsWith("/auth/v1/user") && method === "GET") {
         return Response.json(USER);
+      }
 
       if (url.endsWith("/auth/v1/user") && method === "PUT") {
         saves.push(String(init?.body ?? ""));
@@ -110,8 +113,9 @@ function provider(keySet: () => Response) {
         return Response.json(USER);
       }
 
-      if (url.includes("/auth/v1/logout"))
+      if (url.includes("/auth/v1/logout")) {
         return new Response(null, { status: 204 });
+      }
 
       return Response.json({}, { status: 404 });
     }),
@@ -158,7 +162,7 @@ describe("AL-2671 N4 2a fix round F7: the password route reads a recovery window
 
     const response = await change();
     expect(response.status).toBe(503);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       code: "PASSWORD_UNAVAILABLE",
     });
     expect(saves).toEqual([]);
@@ -182,7 +186,7 @@ describe("AL-2671 N4 2a fix round F7: the password route reads a recovery window
 
     const response = await change();
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true });
+    await expect(response.json()).resolves.toEqual({ ok: true });
     expect(saves).toHaveLength(1);
   });
 });

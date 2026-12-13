@@ -103,11 +103,11 @@ export type DonorPortalSnapshot = {
   };
   summary: {
     yearToDateCents: number | null;
-    yearToDateByCurrency: Array<{
+    yearToDateByCurrency: {
       currency: string;
       amountCents: number;
       amount: number;
-    }>;
+    }[];
     lifetimeGivenCents: number;
     giftCount: number;
     activeRecurringGiftCount: number;
@@ -128,13 +128,13 @@ export type DonorPortalSnapshot = {
    * them can miss an older active gift. Absent means the list is complete.
    */
   recurringGiftsComplete?: boolean;
-  paymentMethods: Array<{
+  paymentMethods: {
     id: string;
     label: string;
     source: "stripe_subscription" | "donation_history";
     stripeManaged: boolean;
     recurringGiftIds: string[];
-  }>;
+  }[];
   feedPreferences: {
     showOrgPosts: boolean;
     showMissionaryPosts: boolean;
@@ -222,12 +222,12 @@ export function applyCommittedDonorPortalPatch(
       : (snapshot.profile?.lastName ?? null);
 
   const firstName =
-    patch.firstName !== undefined
-      ? patch.firstName.trim() || null
-      : keptFirstName;
+    patch.firstName === undefined
+      ? keptFirstName
+      : patch.firstName.trim() || null;
 
   const lastName =
-    patch.lastName !== undefined ? patch.lastName.trim() || null : keptLastName;
+    patch.lastName === undefined ? keptLastName : patch.lastName.trim() || null;
 
   const nameShownBefore =
     stored.fullName ??
@@ -247,24 +247,24 @@ export function applyCommittedDonorPortalPatch(
     ? {
         ...snapshot.profile,
         displayName:
-          patch.displayName !== undefined
-            ? patch.displayName
-            : personalNameChanged &&
-                !snapshot.donor?.name &&
-                !explicitDisplayName
+          patch.displayName === undefined
+            ? personalNameChanged &&
+              !snapshot.donor?.name &&
+              !explicitDisplayName
               ? [firstName, lastName].filter(Boolean).join(" ") ||
                 snapshot.profile.displayName
-              : snapshot.profile.displayName,
+              : snapshot.profile.displayName
+            : patch.displayName,
         firstName,
         lastName,
-        ...(nextFullName !== (snapshot.profile.fullName ?? null)
-          ? { fullName: nextFullName }
-          : {}),
-        phone: patch.phone !== undefined ? patch.phone : snapshot.profile.phone,
+        ...(nextFullName === (snapshot.profile.fullName ?? null)
+          ? {}
+          : { fullName: nextFullName }),
+        phone: patch.phone === undefined ? snapshot.profile.phone : patch.phone,
         avatarUrl:
-          patch.avatarUrl !== undefined
-            ? patch.avatarUrl
-            : snapshot.profile.avatarUrl,
+          patch.avatarUrl === undefined
+            ? snapshot.profile.avatarUrl
+            : patch.avatarUrl,
       }
     : snapshot.profile;
 
@@ -272,36 +272,36 @@ export function applyCommittedDonorPortalPatch(
     ? {
         ...snapshot.donor,
         preferredContact:
-          patch.preferredContact !== undefined
-            ? patch.preferredContact
-            : snapshot.donor.preferredContact,
+          patch.preferredContact === undefined
+            ? snapshot.donor.preferredContact
+            : patch.preferredContact,
         receiptEmailFrequency:
-          patch.receiptEmailFrequency !== undefined
-            ? patch.receiptEmailFrequency
-            : snapshot.donor.receiptEmailFrequency,
+          patch.receiptEmailFrequency === undefined
+            ? snapshot.donor.receiptEmailFrequency
+            : patch.receiptEmailFrequency,
         defaultUpdateFrequency:
-          patch.defaultUpdateFrequency !== undefined
-            ? patch.defaultUpdateFrequency
-            : snapshot.donor.defaultUpdateFrequency,
+          patch.defaultUpdateFrequency === undefined
+            ? snapshot.donor.defaultUpdateFrequency
+            : patch.defaultUpdateFrequency,
         preferredLanguage:
-          patch.preferredLanguage !== undefined
-            ? patch.preferredLanguage
-            : snapshot.donor.preferredLanguage,
+          patch.preferredLanguage === undefined
+            ? snapshot.donor.preferredLanguage
+            : patch.preferredLanguage,
         doNotContact:
-          patch.doNotContact !== undefined
-            ? patch.doNotContact
-            : snapshot.donor.doNotContact,
+          patch.doNotContact === undefined
+            ? snapshot.donor.doNotContact
+            : patch.doNotContact,
         doNotEmail:
-          patch.doNotEmail !== undefined
-            ? patch.doNotEmail
-            : snapshot.donor.doNotEmail,
+          patch.doNotEmail === undefined
+            ? snapshot.donor.doNotEmail
+            : patch.doNotEmail,
         givingPreferences:
-          patch.givingPreferences !== undefined
-            ? {
+          patch.givingPreferences === undefined
+            ? snapshot.donor.givingPreferences
+            : {
                 ...snapshot.donor.givingPreferences,
                 ...patch.givingPreferences,
-              }
-            : snapshot.donor.givingPreferences,
+              },
         address:
           patch.address === undefined
             ? snapshot.donor.address
@@ -316,8 +316,8 @@ export function applyCommittedDonorPortalPatch(
 
   return {
     ...snapshot,
-    ...(nextProfile !== undefined ? { profile: nextProfile } : {}),
-    ...(nextDonor !== undefined ? { donor: nextDonor } : {}),
+    ...(nextProfile === undefined ? {} : { profile: nextProfile }),
+    ...(nextDonor === undefined ? {} : { donor: nextDonor }),
   };
 }
 
@@ -359,7 +359,9 @@ export async function fetchDonorPortalSnapshot(
  * no account request for anonymous visitors.
  */
 export function knownDonorRecipient(missionaryId: string | null) {
-  if (!missionaryId) return null;
+  if (!missionaryId) {
+    return null;
+  }
 
   const snapshot = getQueryClient().getQueryData<DonorPortalSnapshot>(
     DONOR_PORTAL_QUERY_KEY,
@@ -393,7 +395,9 @@ export function useDonorPortalSnapshot() {
           DONOR_PORTAL_QUERY_KEY,
         );
 
-        if (current) return current;
+        if (current) {
+          return current;
+        }
       }
 
       return snapshot;
@@ -420,7 +424,7 @@ export function useUpdateDonorPortal() {
         method: "PATCH",
       });
 
-      return parseJsonResponse<{
+      return await parseJsonResponse<{
         portal: DonorPortalSnapshot | null;
         saved: true;
         refreshError?: string;
@@ -489,7 +493,10 @@ export async function openDonorBillingPortal(): Promise<DonorBillingPortalSessio
       response,
     );
   } catch (error) {
-    if (isBillingUnavailable(error)) return { status: "unavailable" };
+    if (isBillingUnavailable(error)) {
+      return { status: "unavailable" };
+    }
+
     throw error;
   }
 }
@@ -504,8 +511,10 @@ export async function fetchDonorWallet(): Promise<DonorWallet> {
   try {
     return await parseJsonResponse<DonorWallet>(response);
   } catch (error) {
-    if (isBillingUnavailable(error))
+    if (isBillingUnavailable(error)) {
       return { status: "unavailable", methods: [] };
+    }
+
     throw error;
   }
 }

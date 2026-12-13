@@ -7,12 +7,12 @@ import { executeCandidateCheck } from "../pack/.shared/executor.mjs";
 const root = process.argv[2];
 const image = process.argv[3];
 
-assert(
+assert.ok(
   root && path.isAbsolute(root),
   "Explicit disposable qualification root required",
 );
 
-assert(/^sha256:[a-f0-9]{64}$/.test(image), "Inspected image ID required");
+assert.ok(/^sha256:[a-f0-9]{64}$/.test(image), "Inspected image ID required");
 
 await mkdir(root, { recursive: true, mode: 0o700 });
 
@@ -62,7 +62,7 @@ assert.equal(successful.status, "passed");
 assert.equal(successful.cleanupConfirmed, true);
 
 assert.equal(
-  await readFile(path.join(workspace, "result.txt"), "utf8"),
+  await readFile(path.join(workspace, "result.txt"), "utf-8"),
   "verified",
 );
 
@@ -115,7 +115,7 @@ try {
 }
 
 assert.equal(
-  await readFile(path.join(workspace, "preserved.txt"), "utf8"),
+  await readFile(path.join(workspace, "preserved.txt"), "utf-8"),
   "unfinished candidate\n",
 );
 

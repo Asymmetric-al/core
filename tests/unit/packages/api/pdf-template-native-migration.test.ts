@@ -14,7 +14,7 @@ function readNativePdfStudioMigration() {
     throw new Error("Native PDF Studio migration not found.");
   }
 
-  return readFileSync(join(migrationsDir, migration), "utf8");
+  return readFileSync(join(migrationsDir, migration), "utf-8");
 }
 
 describe("native PDF Studio storage migration", () => {

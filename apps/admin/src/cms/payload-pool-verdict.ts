@@ -1,8 +1,10 @@
 import {
   payloadSessionRoleIssueCodeOf,
   requirePayloadRuntimeSession,
-  type PayloadDatabaseSessionClient,
-  type PayloadSessionRoleIssueCode,
+} from "./payload-database-config";
+import type {
+  PayloadDatabaseSessionClient,
+  PayloadSessionRoleIssueCode,
 } from "./payload-database-config";
 
 export type PayloadPoolVerdict =
@@ -69,5 +71,5 @@ export async function readAdminPayloadPoolVerdict(): Promise<PayloadPoolVerdict>
     return verdictOf(error, "unavailable");
   }
 
-  return pool ? readPayloadPoolVerdict(pool) : "unavailable";
+  return pool ? await readPayloadPoolVerdict(pool) : "unavailable";
 }

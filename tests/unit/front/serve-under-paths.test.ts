@@ -167,8 +167,11 @@ function upstreamsWith(
 ) {
   const env: Record<string, string | undefined> = { ...ON, ...BOTH_UPSTREAMS };
 
-  if (value === undefined) delete env[variable];
-  else env[variable] = value;
+  if (value === undefined) {
+    delete env[variable];
+  } else {
+    env[variable] = value;
+  }
 
   return env;
 }
@@ -290,7 +293,7 @@ describe("CORE_SERVE_UNDER_PATHS build switch", () => {
 
   it("lists CORE_SERVE_UNDER_PATHS in turbo.json build env and serve-under-paths.mjs in build inputs", () => {
     const turbo = JSON.parse(
-      readFileSync(path.join(process.cwd(), "turbo.json"), "utf8"),
+      readFileSync(path.join(process.cwd(), "turbo.json"), "utf-8"),
     ) as { tasks: { build: { env: string[]; inputs: string[] } } };
 
     expect(turbo.tasks.build.env).toContain(CORE_SERVE_UNDER_PATHS_ENV);
@@ -578,7 +581,9 @@ function serverRewrite(pathname: string) {
       sensitive: false,
     })(pathname);
 
-    if (params) return { rule, params };
+    if (params) {
+      return { rule, params };
+    }
   }
 
   return null;
@@ -745,7 +750,7 @@ describe("the three next.config.ts files in off and on modes", () => {
       "/invite/:path*",
       "/auth/link/:path*",
     ]);
-    expect(await adminCfg.redirects?.()).toEqual([]);
+    await expect(adminCfg.redirects?.()).resolves.toEqual([]);
     expect(adminCfg.skipTrailingSlashRedirect).toBe(true);
 
     const missionaryCfg = missionaryMod.default;
@@ -758,7 +763,7 @@ describe("the three next.config.ts files in off and on modes", () => {
       "/invite/:path*",
       "/auth/link/:path*",
     ]);
-    expect(await missionaryCfg.redirects?.()).toEqual([]);
+    await expect(missionaryCfg.redirects?.()).resolves.toEqual([]);
     expect(missionaryCfg.skipTrailingSlashRedirect).toBe(true);
 
     const donorCfg = donorMod.default;
@@ -769,7 +774,9 @@ describe("the three next.config.ts files in off and on modes", () => {
     expect(donorHeaders?.[0]?.source).not.toBe("/(.*)");
     expect(donorHeaders?.[2]?.source).not.toBe("/:all*(js|css)");
     expect(donorCfg.skipTrailingSlashRedirect).toBe(true);
-    expect(await donorCfg.rewrites?.()).toStrictEqual(EXPECTED_DONOR_REWRITES);
+    await expect(donorCfg.rewrites?.()).resolves.toStrictEqual(
+      EXPECTED_DONOR_REWRITES,
+    );
   });
 
   it.each(ORIGIN_VARIABLES)(
@@ -819,7 +826,7 @@ describe("the three next.config.ts files in off and on modes", () => {
 
   it("hashes both origins in the donor build and leaves the root build env alone", () => {
     const donorTurbo = JSON.parse(
-      readFileSync(path.join(process.cwd(), "apps/donor/turbo.json"), "utf8"),
+      readFileSync(path.join(process.cwd(), "apps/donor/turbo.json"), "utf-8"),
     ) as { tasks: { build: { env?: string[]; inputs: string[] } } };
 
     expect(donorTurbo.tasks.build.env).toEqual([
@@ -835,7 +842,7 @@ describe("the three next.config.ts files in off and on modes", () => {
     ]);
 
     const rootTurbo = JSON.parse(
-      readFileSync(path.join(process.cwd(), "turbo.json"), "utf8"),
+      readFileSync(path.join(process.cwd(), "turbo.json"), "utf-8"),
     ) as { tasks: { build: { env: string[] } } };
 
     expect(rootTurbo.tasks.build.env).toContain(CORE_SERVE_UNDER_PATHS_ENV);

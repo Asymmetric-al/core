@@ -8,13 +8,13 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
+const here = import.meta.dirname;
 const repo = path.resolve(here, "..", "..");
 const pack = path.join(here, "pack");
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 const role = (name) =>
-  readFileSync(path.join(pack, ".shared", "roles", `${name}.md`), "utf8");
+  readFileSync(path.join(pack, ".shared", "roles", `${name}.md`), "utf-8");
 
 const STAGES = {
   "deliver/commands/scope.md": [
@@ -66,7 +66,7 @@ const STAGES = {
 export function renderCommand(roleName, stage) {
   return [
     "---",
-    `description: ${stage.replace(/\n/g, " ")}`,
+    `description: ${stage.replaceAll("\n", " ")}`,
     "---",
     "",
     role(roleName).trimEnd(),
@@ -93,7 +93,7 @@ const SOURCES = [
 
 export function manifest() {
   const normalized = (file) =>
-    readFileSync(path.join(repo, file), "utf8").replace(/\r\n/g, "\n");
+    readFileSync(path.join(repo, file), "utf-8").replaceAll("\r\n", "\n");
 
   return {
     version: 1,
@@ -126,26 +126,32 @@ function main() {
     let actual = null;
 
     try {
-      actual = readFileSync(target, "utf8");
+      actual = readFileSync(target, "utf-8");
     } catch {}
 
     if (actual !== expected) {
-      if (check) problems.push(`${file} is stale`);
-      else writeFileSync(target, expected);
+      if (check) {
+        problems.push(`${file} is stale`);
+      } else {
+        writeFileSync(target, expected);
+      }
     }
   }
 
   const manifestFile = path.join(pack, ".shared", "roles", "manifest.json");
-  const expectedManifest = JSON.stringify(manifest(), null, 2) + "\n";
+  const expectedManifest = `${JSON.stringify(manifest(), null, 2)}\n`;
   let actualManifest = null;
 
   try {
-    actualManifest = readFileSync(manifestFile, "utf8");
+    actualManifest = readFileSync(manifestFile, "utf-8");
   } catch {}
 
   if (actualManifest !== expectedManifest) {
-    if (check) problems.push("roles/manifest.json is stale");
-    else writeFileSync(manifestFile, expectedManifest);
+    if (check) {
+      problems.push("roles/manifest.json is stale");
+    } else {
+      writeFileSync(manifestFile, expectedManifest);
+    }
   }
 
   if (problems.length) {
@@ -161,5 +167,6 @@ function main() {
   );
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1])
+if (process.argv[1] && import.meta.filename === process.argv[1]) {
   main();
+}

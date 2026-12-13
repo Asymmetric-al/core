@@ -1,10 +1,8 @@
 "use client";
 
 import { useReducedMotion } from "@asym/lib/motion";
-import {
-  ChartContainer,
-  type ChartConfig,
-} from "@asym/ui/components/shadcn/chart";
+import { ChartContainer } from "@asym/ui/components/shadcn/chart";
+import type { ChartConfig } from "@asym/ui/components/shadcn/chart";
 import { Area, AreaChart } from "recharts";
 
 import type { ChartDataPoint } from "@asym/lib/hooks";

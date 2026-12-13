@@ -97,19 +97,19 @@ describe.each([false, true])("no fresh proof, path routing %s", (on) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", on ? "1" : undefined);
       const host = on ? "give-hope-demo.localhost" : "admin.localhost";
 
-      const request = new NextRequest("http://" + host + "/api/admin/action", {
+      const request = new NextRequest(`http://${host}/api/admin/action`, {
         method: label === "tax ID" ? "PATCH" : body ? "POST" : "GET",
         headers: {
           host,
           "content-type": "application/json",
-          origin: "http://" + host,
+          origin: `http://${host}`,
         },
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
 
       const answer = await handler(request);
       expect(answer.status).toBe(403);
-      expect(await answer.json()).toMatchObject({
+      await expect(answer.json()).resolves.toMatchObject({
         code: "FRESH_PROOF_REQUIRED",
       });
       expect(answer.headers.get("x-asym-fresh-proof")).toBe("required");

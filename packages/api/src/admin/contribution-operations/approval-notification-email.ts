@@ -2,12 +2,8 @@ import { sendEmail } from "@asym/email";
 
 import { evaluateEmailConsentRecord } from "../../email/consent";
 import { decryptResendApiKey } from "../../email/crypto";
-import {
-  deliverMail,
-  mailClient,
-  suppressionAudit,
-  type MailDependencies,
-} from "../../email/gateway";
+import { deliverMail, mailClient, suppressionAudit } from "../../email/gateway";
+import type { MailDependencies } from "../../email/gateway";
 import { readSystemTenantSender } from "../../email/sender-secrets";
 import { tenantMemberProfileIds } from "../../shared/tenant-members";
 
@@ -86,7 +82,7 @@ export async function resolveApprovalEmailSendingSettings(
 }
 
 function humanizeActionType(actionType: string): string {
-  return actionType.replace(/_/g, " ");
+  return actionType.replaceAll("_", " ");
 }
 
 /**
@@ -96,11 +92,11 @@ function humanizeActionType(actionType: string): string {
  */
 function escapeHtml(value: string): string {
   return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
 }
 
 /**
@@ -307,7 +303,7 @@ export async function deliverApprovalEmailNotifications(input: {
           content: () => ({
             subject: content.subject,
             text: content.text,
-            html: `<p>${escapeHtml(content.text).replace(/\n/g, "<br />")}</p>`,
+            html: `<p>${escapeHtml(content.text).replaceAll("\n", "<br />")}</p>`,
           }),
         },
         deps,

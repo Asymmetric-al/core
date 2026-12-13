@@ -326,7 +326,7 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
           error_message: null,
           stripe_charge_id: "ch_posted_1",
           refunded_at: null,
-          refund_amount: 3_500,
+          refund_amount: 3500,
           source: "online",
           intake_format: "line_based",
           created_at: "2026-10-01T12:00:00Z",
@@ -416,7 +416,7 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
                 missionary_id: null,
                 worker_public_name: null,
                 is_fee_cover: false,
-                amount: 6_500,
+                amount: 6500,
               },
             ],
             error: null,
@@ -441,7 +441,9 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
         from(table: string) {
           const query = base.from(table);
 
-          if (table !== "donations") return query;
+          if (table !== "donations") {
+            return query;
+          }
 
           const wrapped = Object.assign(query, {
             or() {
@@ -477,7 +479,7 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
               missionary_id: null,
               worker_public_name: null,
               is_fee_cover: false,
-              amount: 6_500,
+              amount: 6500,
             },
           ],
         },
@@ -500,15 +502,15 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
     expect(response.status).toBe(200);
 
     const body = (await response.json()) as {
-      rows: Array<{
+      rows: {
         id: string;
         shared: { amountCents: number; correctionState: string };
-      }>;
+      }[];
     };
 
     expect(body.rows).toHaveLength(1);
     expect(body.rows[0]?.shared).toMatchObject({
-      amountCents: 6_500,
+      amountCents: 6500,
       correctionState: "applied",
     });
     expect(sessionRpc).toHaveBeenCalledExactlyOnceWith(
@@ -535,15 +537,15 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
     expect(response.status).toBe(200);
 
     const body = (await response.json()) as {
-      rows: Array<{
+      rows: {
         id: string;
         shared: { amountCents: number; correctionState: string };
-      }>;
+      }[];
     };
 
     expect(body.rows).toHaveLength(1);
     expect(body.rows[0]?.shared).toMatchObject({
-      amountCents: 6_500,
+      amountCents: 6500,
       correctionState: "applied",
     });
     expect(routeMocks.createRequestSessionClient).not.toHaveBeenCalled();

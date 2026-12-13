@@ -51,7 +51,9 @@ describe("Partners page add link", () => {
   it("opens the add-partner dialog when a link asks for it, then clears the request", async () => {
     mocks.search = "add=1&view=monthly";
     render(<DonorsPageHeader />);
-    expect(await screen.findByText("Add partner dialog is open")).toBeTruthy();
+    await expect(
+      screen.findByText("Add partner dialog is open"),
+    ).resolves.toBeTruthy();
     await waitFor(() =>
       expect(mocks.replace).toHaveBeenCalledWith("/donors?view=monthly", {
         scroll: false,
@@ -68,7 +70,9 @@ describe("Partners page add link", () => {
     expect(mocks.replace).not.toHaveBeenCalled();
     mocks.notSetUp = false;
     rerender(<DonorsPageHeader />);
-    expect(await screen.findByText("Add partner dialog is open")).toBeTruthy();
+    await expect(
+      screen.findByText("Add partner dialog is open"),
+    ).resolves.toBeTruthy();
     await waitFor(() =>
       expect(mocks.replace).toHaveBeenCalledWith("/donors", { scroll: false }),
     );

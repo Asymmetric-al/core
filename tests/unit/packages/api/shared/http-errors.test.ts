@@ -209,7 +209,7 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
 
     const raw409Response = toErrorResponse(raw409, raw409.message);
     expect(raw409Response.status).toBe(409);
-    expect(await raw409Response.json()).toEqual({
+    await expect(raw409Response.json()).resolves.toEqual({
       error: "Conflict with an existing record.",
     });
 
@@ -224,7 +224,7 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
     );
 
     expect(paddedStatusOnlyResponse.status).toBe(400);
-    expect(await paddedStatusOnlyResponse.json()).toEqual({
+    await expect(paddedStatusOnlyResponse.json()).resolves.toEqual({
       error: "Invalid request.",
     });
   });
@@ -275,7 +275,7 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
     );
 
     expect(apiErrRes.status).toBe(409);
-    expect(await apiErrRes.json()).toEqual({
+    await expect(apiErrRes.json()).resolves.toEqual({
       error: "A pending invitation already exists.",
       code: "INVITE_EXISTS",
     });
@@ -285,7 +285,7 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
     );
 
     expect(operatorRefusalRes.status).toBe(503);
-    expect(await operatorRefusalRes.json()).toEqual({
+    await expect(operatorRefusalRes.json()).resolves.toEqual({
       error: "Platform operator verification is paused.",
     });
 
@@ -297,14 +297,14 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
     );
 
     expect(contractErrRes.status).toBe(500);
-    expect(await contractErrRes.json()).toEqual({
+    await expect(contractErrRes.json()).resolves.toEqual({
       error: "Response schema contract check failed.",
     });
 
     const scopeRes = toErrorResponse(new ScopeRefusedError("tenant_mismatch"));
     expect(scopeRes.status).toBe(401);
     expect(scopeRes.headers.get(SCOPE_REFUSED_HEADER)).toBe("tenant_mismatch");
-    expect(await scopeRes.json()).toEqual({ error: "Unauthorized" });
+    await expect(scopeRes.json()).resolves.toEqual({ error: "Unauthorized" });
 
     const parsed = z
       .object({ email: z.string().email("Enter a valid email address.") })
@@ -313,7 +313,7 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
     expect(parsed.success).toBe(false);
     const zodRes = toErrorResponse(parsed.success ? null : parsed.error);
     expect(zodRes.status).toBe(400);
-    expect(await zodRes.json()).toEqual({
+    await expect(zodRes.json()).resolves.toEqual({
       error: "Enter a valid email address.",
     });
 
@@ -321,7 +321,7 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
     outageError.name = "SessionUnavailableError";
     const outageRes = toErrorResponse(outageError);
     expect(outageRes.status).toBe(503);
-    expect(await outageRes.json()).toEqual({
+    await expect(outageRes.json()).resolves.toEqual({
       error: "Session verification is unavailable.",
       code: "SESSION_UNAVAILABLE",
     });
@@ -333,7 +333,7 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
     });
 
     expect(notSetUpRes.status).toBe(409);
-    expect(await notSetUpRes.json()).toEqual({
+    await expect(notSetUpRes.json()).resolves.toEqual({
       error: WORKER_RECORD_NOT_SET_UP_MESSAGE,
       code: WORKER_RECORD_NOT_SET_UP,
     });
@@ -345,7 +345,7 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
     });
 
     expect(changedRes.status).toBe(409);
-    expect(await changedRes.json()).toEqual({
+    await expect(changedRes.json()).resolves.toEqual({
       error: WORKER_RECORD_CHANGED_MESSAGE,
       code: WORKER_RECORD_CHANGED,
     });
@@ -355,13 +355,13 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
     );
 
     expect(capabilityRes.status).toBe(403);
-    expect(await capabilityRes.json()).toEqual({
+    await expect(capabilityRes.json()).resolves.toEqual({
       error: "Forbidden: requires admin.dashboard.access",
     });
 
     const unauthRes = toErrorResponse(new Error("Unauthorized"));
     expect(unauthRes.status).toBe(401);
-    expect(await unauthRes.json()).toEqual({ error: "Unauthorized" });
+    await expect(unauthRes.json()).resolves.toEqual({ error: "Unauthorized" });
 
     const normalized500 = toApiHttpError(
       new Error('relation "secret_table" does not exist'),
@@ -378,9 +378,7 @@ describe("logApiError and reportOperationFailure structured log sanitization (AL
   });
 
   it("logApiError logs only operation, safe error name, and validated error code without PostgreSQL details or raw error objects", () => {
-    const consoleSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const consoleSpy = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     try {
       logApiError("admin.members.role", {
@@ -391,7 +389,7 @@ describe("logApiError and reportOperationFailure structured log sanitization (AL
         hint: "Email must be unique on table public.profiles",
       });
 
-      expect(consoleSpy).toHaveBeenCalledTimes(1);
+      expect(consoleSpy).toHaveBeenCalledOnce();
       expect(consoleSpy).toHaveBeenCalledWith(
         "[admin.members.role] Request failed",
         {
@@ -432,9 +430,7 @@ describe("logApiError and reportOperationFailure structured log sanitization (AL
   });
 
   it("logApiError preserves validated database error codes through toApiHttpError and Error.cause without logging raw details", () => {
-    const consoleSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const consoleSpy = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     try {
       const normalized = toApiHttpError(
@@ -491,9 +487,7 @@ describe("logApiError and reportOperationFailure structured log sanitization (AL
   });
 
   it("reportOperationFailure never emits PostgreSQL details, constraint names, or PII to console or Sentry", async () => {
-    const consoleSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const consoleSpy = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     try {
       const dbErr = Object.assign(

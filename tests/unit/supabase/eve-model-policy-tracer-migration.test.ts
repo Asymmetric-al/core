@@ -7,7 +7,7 @@ const migrationSql = readFileSync(
     "../../../supabase/migrations/20260718005737_eve_model_policy_tracer.sql",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 function functionBody(name: string): string {

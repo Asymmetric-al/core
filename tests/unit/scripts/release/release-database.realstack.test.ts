@@ -44,9 +44,13 @@ function database(label: string, { contract = true, marker = true } = {}) {
   created.push(db.name);
   psql(db.url, LEDGER_SQL);
 
-  if (contract) psql(db.url, CONTRACT_STUB_SQL);
+  if (contract) {
+    psql(db.url, CONTRACT_STUB_SQL);
+  }
 
-  if (contract && marker) psql(db.url, MARK_DISPOSABLE_SQL);
+  if (contract && marker) {
+    psql(db.url, MARK_DISPOSABLE_SQL);
+  }
 
   return db;
 }
@@ -58,14 +62,16 @@ function applyLedgers(url: string, supabase: string[], payload: string[]) {
   const s = values(supabase, (v) => `('${v}')`);
   const p = values(payload, (v) => `('${v}', 1)`);
 
-  if (s)
+  if (s) {
     psql(
       url,
       `INSERT INTO supabase_migrations.schema_migrations (version) VALUES ${s};`,
     );
+  }
 
-  if (p)
+  if (p) {
     psql(url, `INSERT INTO cms.payload_migrations (name, batch) VALUES ${p};`);
+  }
 }
 
 function step(name: string, url: string, extra: Record<string, string> = {}) {
@@ -73,7 +79,7 @@ function step(name: string, url: string, extra: Record<string, string> = {}) {
     process.execPath,
     ["scripts/release/release-database.mjs", name],
     {
-      encoding: "utf8",
+      encoding: "utf-8",
       shell: false,
       env: {
         ...process.env,
@@ -90,7 +96,9 @@ function step(name: string, url: string, extra: Record<string, string> = {}) {
 }
 
 afterAll(() => {
-  for (const name of created) dropDatabase(name);
+  for (const name of created) {
+    dropDatabase(name);
+  }
 });
 
 it.runIf(IN_MIGRATE_JOB && !adminDatabaseUrl)(
@@ -187,11 +195,13 @@ describe.skipIf(!adminDatabaseUrl)(
       applyLedgers(db.url, source.supabase, source.payload);
       psql(db.url, "SELECT platform.advance_environment('production')");
 
-      for (const ledger of ["supabase", "payload"] as const)
+      for (const ledger of ["supabase", "payload"] as const) {
         psql(
           db.url,
           `SELECT platform.record_migration_head('${ledger}', '${source[ledger].at(-1)}')`,
         );
+      }
+
       psql(db.url, OPEN_DEFAULTS_SQL.replace(" IN SCHEMA public", ""));
       psql(db.url, "CREATE TABLE public.inherits_default (id integer)");
       expect(
@@ -256,16 +266,17 @@ describe.skipIf(!adminDatabaseUrl)(
         const db = database("partial_contract", { marker: false });
         psql(db.url, "DROP FUNCTION public.platform_health()");
 
-        if (marker)
+        if (marker) {
           psql(
             db.url,
             "INSERT INTO platform.environment(kind) VALUES ('shared')",
           );
-        else
+        } else {
           psql(
             db.url,
             `SELECT platform.record_migration_head('supabase','${source.supabase.at(-1)}')`,
           );
+        }
 
         const result = step("first-rebuild", db.url, {
           RELEASE_ENVIRONMENT: "production",
@@ -306,17 +317,19 @@ describe.skipIf(!adminDatabaseUrl)(
       (marker, ledgers, signoff, expected) => {
         const db = database("first_guard", { marker: false });
 
-        if (marker)
+        if (marker) {
           psql(
             db.url,
             `INSERT INTO platform.environment (kind) VALUES ('${marker}')`,
           );
+        }
 
-        for (const ledger of ledgers)
+        for (const ledger of ledgers) {
           psql(
             db.url,
             `SELECT platform.record_migration_head('${ledger}', '${source[ledger].at(-1)}')`,
           );
+        }
 
         const result = step("first-rebuild", db.url, {
           RELEASE_ENVIRONMENT: "production",
@@ -339,11 +352,12 @@ describe.skipIf(!adminDatabaseUrl)(
         const db = createDatabase("empty_guard");
         created.push(db.name);
 
-        if (marked)
+        if (marked) {
           psql(
             db.url,
             "CREATE SCHEMA platform; CREATE TABLE platform.environment(kind text); INSERT INTO platform.environment VALUES ('disposable')",
           );
+        }
 
         const result = step("first-rebuild", db.url, {
           RELEASE_ENVIRONMENT: "production",
@@ -668,12 +682,14 @@ describe.skipIf(!adminDatabaseUrl)(
   { timeout: 180_000 },
   () => {
     const migration = (name: string) =>
-      readFileSync(`supabase/migrations/${name}`, "utf8");
+      readFileSync(`supabase/migrations/${name}`, "utf-8");
 
     const extract = (text: string, pattern: RegExp) => {
       const found = pattern.exec(text)?.[0];
 
-      if (!found) throw new Error(`no match for ${pattern}`);
+      if (!found) {
+        throw new Error(`no match for ${pattern}`);
+      }
 
       return found;
     };
@@ -706,7 +722,9 @@ describe.skipIf(!adminDatabaseUrl)(
       const db = database(label);
       psql(db.url, "CREATE SCHEMA IF NOT EXISTS private;");
 
-      if (table) psql(db.url, TABLE_SQL);
+      if (table) {
+        psql(db.url, TABLE_SQL);
+      }
 
       return db;
     }

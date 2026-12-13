@@ -187,7 +187,7 @@ export const PHASE_18_DESTRUCTIVE_CUTOVER_PLAN: DestructiveCutoverPlan = {
 export async function digestDestructiveCutoverPlan(
   plan: DestructiveCutoverPlan,
 ): Promise<string> {
-  return digestCanonicalValue(plan);
+  return await digestCanonicalValue(plan);
 }
 
 export function validateDestructiveCutoverPlan(

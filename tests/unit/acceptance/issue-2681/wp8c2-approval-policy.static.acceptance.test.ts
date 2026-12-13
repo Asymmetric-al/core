@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 
 const migration = readFileSync(
   "supabase/migrations/20261231010000_wp8c2_approval_policy.sql",
-  "utf8",
+  "utf-8",
 );
 
 const ownerBlock =
@@ -18,7 +18,7 @@ it.each([
   "read_contribution_change_approvals",
 ])("sets %s privileges as its owner", (name) => {
   const signature = new RegExp(
-    "FUNCTION tenant_guard\\." + name + "\\([^)]*\\)",
+    `FUNCTION tenant_guard\\.${name}\\([^)]*\\)`,
     "i",
   );
 

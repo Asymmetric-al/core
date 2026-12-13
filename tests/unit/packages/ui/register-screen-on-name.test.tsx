@@ -24,8 +24,10 @@ beforeEach(() => {
       if (
         String(input).endsWith("/api/auth/registration") &&
         init?.method === "POST"
-      )
-        return registrationRoute(JSON.parse(String(init.body)));
+      ) {
+        return await registrationRoute(JSON.parse(String(init.body)));
+      }
+
       throw new Error(`Unexpected request from the screen: ${String(input)}`);
     }),
   );
@@ -91,7 +93,7 @@ describe.each([
       render(<RegisterScreen appId="donor" enabled />);
       type("Email", "ada@example.com");
       fireEvent.click(screen.getByRole("button", { name: "Create account" }));
-      expect(await screen.findByText(error)).toBeTruthy();
+      await expect(screen.findByText(error)).resolves.toBeTruthy();
 
       registrationRoute.mockResolvedValueOnce(
         Response.json(
@@ -100,11 +102,11 @@ describe.each([
         ),
       );
       fireEvent.click(screen.getByRole("button", { name: "Create account" }));
-      expect(
-        await screen.findByText(
+      await expect(
+        screen.findByText(
           "Your account couldn’t be created. Try again in a moment.",
         ),
-      ).toBeTruthy();
+      ).resolves.toBeTruthy();
       expect(screen.queryByText("anything")).toBeNull();
     });
   },

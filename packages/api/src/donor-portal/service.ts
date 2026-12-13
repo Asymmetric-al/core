@@ -1,24 +1,21 @@
 import { z } from "zod";
 
-import {
-  buildDonorPortalSnapshot,
-  postedGiftIdsShown,
-  type DonorPortalDonationRow,
-  type DonorPostedGiftLine,
-  type DonorPortalDonorRow,
-  type DonorPortalFeedPreferencesRow,
-  type DonorPortalPledgeRow,
-  type DonorPortalProfileRow,
-  type DonorPortalSnapshot,
+import { buildDonorPortalSnapshot, postedGiftIdsShown } from "./model";
+import type {
+  DonorPortalDonationRow,
+  DonorPostedGiftLine,
+  DonorPortalDonorRow,
+  DonorPortalFeedPreferencesRow,
+  DonorPortalPledgeRow,
+  DonorPortalProfileRow,
+  DonorPortalSnapshot,
 } from "./model";
-import {
-  loadPortalFieldPolicy,
-  projectPortalRow,
-  type PortalAssignment,
-} from "../projection/portal";
+import { loadPortalFieldPolicy, projectPortalRow } from "../projection/portal";
+import type { PortalAssignment } from "../projection/portal";
 import { loadDonorReceiptFiles } from "../receipt-files/donor-file-states";
 import { ApiHttpError, toApiHttpError } from "../shared/http-errors";
-import { findOwnDonor, type OwnDonorLookup } from "../shared/queries";
+import { findOwnDonor } from "../shared/queries";
+import type { OwnDonorLookup } from "../shared/queries";
 
 import type { RequestSessionClient } from "../shared/request-session-client";
 
@@ -237,7 +234,7 @@ type PortalRpcClient = {
     fn: "donor_own_avatar_state",
   ): PromiseLike<
     SupabaseResult<
-      | Array<{ state?: string | null; asset_id?: string | null }>
+      | { state?: string | null; asset_id?: string | null }[]
       | { state?: string | null; asset_id?: string | null }
     >
   >;
@@ -306,7 +303,10 @@ export async function resolveDonorPortalContext(
       DONOR_SELECT,
     );
   } catch (error) {
-    if (error instanceof ApiHttpError) throw error;
+    if (error instanceof ApiHttpError) {
+      throw error;
+    }
+
     throw new ApiHttpError(
       500,
       error instanceof Error && error.message
@@ -354,13 +354,20 @@ async function readGiftHistory(client: RequestSessionClient) {
 
       after = gift.gift_key;
 
-      if (gift.donation) donations.push(gift.donation);
+      if (gift.donation) {
+        donations.push(gift.donation);
+      }
 
-      for (const line of gift.posted_lines ?? []) postedGiftLines.push(line);
+      for (const line of gift.posted_lines ?? []) {
+        postedGiftLines.push(line);
+      }
+
       donationsComplete &&= gift.intakes_complete;
     }
 
-    if (result.data.length < pageSize) break;
+    if (result.data.length < pageSize) {
+      break;
+    }
   }
 
   donations.sort(
@@ -500,7 +507,10 @@ async function readGivingSnapshot(
   for (let attempt = 1; attempt < GIVING_SNAPSHOT_ATTEMPTS; attempt += 1) {
     const next = await readGivingSnapshotOnce(client);
 
-    if (next.key === previous.key) return next;
+    if (next.key === previous.key) {
+      return next;
+    }
+
     previous = next;
   }
 

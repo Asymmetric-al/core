@@ -4,8 +4,8 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const __filename = import.meta.filename;
+const __dirname = import.meta.dirname;
 const repoRoot = path.resolve(__dirname, "..");
 const skillsRoot = path.join(repoRoot, "docs", "ai", "skills");
 
@@ -157,7 +157,7 @@ async function writeSkill({ skillName, repo, ref, sourcePath, license }) {
   const skillDir = path.join(skillsRoot, skillName);
 
   await mkdir(skillDir, { recursive: true });
-  await writeFile(path.join(skillDir, "SKILL.md"), content, "utf8");
+  await writeFile(path.join(skillDir, "SKILL.md"), content, "utf-8");
 
   console.log(
     `refreshed ${skillName} from ${repo}/${sourcePath} (${ref}, ${license})`,
@@ -191,7 +191,7 @@ async function writeReference({
   const referencesDir = path.join(skillsRoot, targetSkillName, "references");
 
   await mkdir(referencesDir, { recursive: true });
-  await writeFile(path.join(referencesDir, fileName), referenceText, "utf8");
+  await writeFile(path.join(referencesDir, fileName), referenceText, "utf-8");
 
   console.log(
     `refreshed ${targetSkillName}/references/${fileName} from ${repo}/${sourcePath} (${ref})`,
@@ -449,11 +449,11 @@ async function writeRouterAndReferences() {
   const referencesDir = path.join(routerDir, "references");
 
   await mkdir(referencesDir, { recursive: true });
-  await writeFile(path.join(routerDir, "SKILL.md"), routerSkill(), "utf8");
+  await writeFile(path.join(routerDir, "SKILL.md"), routerSkill(), "utf-8");
   await writeFile(
     path.join(referencesDir, "upstream.md"),
     upstreamReference(),
-    "utf8",
+    "utf-8",
   );
 
   for (const licenseSource of licenseSources) {
@@ -461,7 +461,7 @@ async function writeRouterAndReferences() {
     await writeFile(
       path.join(referencesDir, licenseSource.fileName),
       licenseText,
-      "utf8",
+      "utf-8",
     );
   }
 

@@ -16,11 +16,11 @@ describe("Phase 2 canonical currency amounts", () => {
     ["EUR", 2, "12.34", 1234, "€12.34"],
     ["JPY", 0, "500", 500, "¥500"],
     ["KRW", 0, "500", 500, "₩500"],
-    ["BHD", 3, "1.234", 1234, "BHD\u00a01.234"],
-    ["KWD", 3, "1.234", 1234, "KWD\u00a01.234"],
-    ["ISK", 0, "500", 500, "ISK\u00a0500"],
-    ["UGX", 0, "500", 500, "UGX\u00a0500"],
-    ["HUF", 2, "12.34", 1234, "HUF\u00a012.34"],
+    ["BHD", 3, "1.234", 1234, "BHD\u00A01.234"],
+    ["KWD", 3, "1.234", 1234, "KWD\u00A01.234"],
+    ["ISK", 0, "500", 500, "ISK\u00A0500"],
+    ["UGX", 0, "500", 500, "UGX\u00A0500"],
+    ["HUF", 2, "12.34", 1234, "HUF\u00A012.34"],
     ["TWD", 2, "12.34", 1234, "NT$12.34"],
   ] as const)(
     "represents %s in its canonical ISO minor units",
@@ -81,12 +81,12 @@ describe("Phase 2 canonical currency amounts", () => {
 
   it("parses exact decimal units at the safe integer boundary", () => {
     expect(parseMoneyToMinorUnits("90071992547409.91", "USD")).toBe(
-      9007199254740991,
+      9_007_199_254_740_991,
     );
     expect(() => parseMoneyToMinorUnits("90071992547409.92", "USD")).toThrow();
   });
 
-  it.each([1.5, NaN, Infinity, 9007199254740992])(
+  it.each([1.5, NaN, Infinity, 9_007_199_254_740_992])(
     "rejects unchecked minor units %s during formatting",
     (minor) => {
       expect(() => formatMoney(minor, "USD", "en-US")).toThrow();
@@ -111,7 +111,7 @@ describe("Phase 2 canonical currency amounts", () => {
   });
 
   it("uses the explicit locale only for presentation", () => {
-    expect(formatMoney(1234, "EUR", "de-DE")).toBe("12,34\u00a0€");
+    expect(formatMoney(1234, "EUR", "de-DE")).toBe("12,34\u00A0€");
     expect(() => assertTransactable("EUR", "USD")).toThrow();
   });
 });

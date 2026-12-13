@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
-  after: [] as Array<() => Promise<void> | void>,
+  after: [] as (() => Promise<void> | void)[],
   entry: vi.fn(),
   sole: vi.fn(),
   sender: vi.fn(),
@@ -116,7 +116,9 @@ function ask(
 }
 
 async function settle() {
-  while (h.after.length) await h.after.shift()!();
+  while (h.after.length) {
+    await h.after.shift()!();
+  }
 }
 
 async function answerOf(response: Response) {
@@ -138,12 +140,20 @@ describe.each([
   ["set", "1"],
 ])("with CORE_SERVE_UNDER_PATHS %s", (_mode, paths) => {
   beforeEach(() => {
-    if (paths) vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
-    else vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+    if (paths) {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
+    } else {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+    }
+
     h.after.length = 0;
 
-    for (const fn of Object.values(h))
-      if (typeof fn === "function" && "mockReset" in fn) fn.mockReset();
+    for (const fn of Object.values(h)) {
+      if (typeof fn === "function" && "mockReset" in fn) {
+        fn.mockReset();
+      }
+    }
+
     h.entry.mockResolvedValue(null);
     h.sole.mockResolvedValue(null);
     h.sender.mockImplementation(async (tenant: string) => SENDER(tenant));
@@ -244,15 +254,15 @@ describe.each([
           tenantId: TENANT_B,
         });
 
-        return ask(recovery);
+        return await ask(recovery);
       })(),
     );
 
     await settle();
-    expect(h.deliver).toHaveBeenCalledTimes(1);
+    expect(h.deliver).toHaveBeenCalledOnce();
     h.deliver.mockClear();
 
-    const cases: Array<() => void> = [
+    const cases: (() => void)[] = [
       () => h.sole.mockResolvedValueOnce(null),
       () => h.token.mockResolvedValueOnce(null),
       () => {
@@ -267,7 +277,7 @@ describe.each([
 
     for (const arrange of cases) {
       arrange();
-      expect(await answerOf(await ask(recovery))).toEqual(sent);
+      await expect(answerOf(await ask(recovery))).resolves.toEqual(sent);
       await settle();
     }
 
@@ -332,7 +342,9 @@ describe.each([
     ];
 
     for (const options of forged) {
-      expect(await answerOf(await ask(recovery, options))).toEqual(plain);
+      await expect(answerOf(await ask(recovery, options))).resolves.toEqual(
+        plain,
+      );
       await settle();
     }
 

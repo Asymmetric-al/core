@@ -183,7 +183,7 @@ it("loads Mission Control as a document from the phone navigation", async () => 
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
   });
-  expect(fixture.serverFunction).toHaveBeenCalledTimes(1);
+  expect(fixture.serverFunction).toHaveBeenCalledOnce();
 });
 
 it("loads Mission Control as a document from the not-found page", () => {
@@ -199,15 +199,19 @@ it("leaves no client link to Mission Control anywhere in Web Studio", () => {
 
   const visit = (file: string) => {
     if (statSync(file).isDirectory()) {
-      for (const entry of readdirSync(file)) visit(path.join(file, entry));
+      for (const entry of readdirSync(file)) {
+        visit(path.join(file, entry));
+      }
 
       return;
     }
 
-    if (!/\.(tsx|ts)$/.test(file)) return;
+    if (!/\.(tsx|ts)$/.test(file)) {
+      return;
+    }
 
     // A client `Link` (Payload's or Next's) whose address is Mission Control.
-    if (/<Link\b[^>]*?\bhref="\/"/s.test(readFileSync(file, "utf8"))) {
+    if (/<Link\b[^>]*?\bhref="\/"/s.test(readFileSync(file, "utf-8"))) {
       offenders.push(file);
     }
   };

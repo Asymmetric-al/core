@@ -1,4 +1,5 @@
-import { RESEND_ERROR_CODES, type ResendErrorCode } from "./constants";
+import { RESEND_ERROR_CODES } from "./constants";
+import type { ResendErrorCode } from "./constants";
 
 import type { DeliverabilityWarning } from "./types";
 

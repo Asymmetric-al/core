@@ -16,7 +16,7 @@ const jordan = { id: "m-jordan", name: "Jordan Hale", avatarUrl: null };
 const gift = (status: string, overrides: Record<string, unknown> = {}) => ({
   id: `d-${status}`,
   date: "2026-11-05T15:00:00.000Z",
-  amountCents: 5_000,
+  amountCents: 5000,
   amount: 50,
   currency: "usd",
   status,

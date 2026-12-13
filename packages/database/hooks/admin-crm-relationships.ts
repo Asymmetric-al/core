@@ -52,22 +52,33 @@ function mapSortField(sorting: SortingState): {
   }
 
   switch (primary.id) {
-    case "displayName":
+    case "displayName": {
       return { dir: primary.desc ? "desc" : "asc", sort: "displayName" };
-    case "domain":
+    }
+
+    case "domain": {
       return { dir: primary.desc ? "desc" : "asc", sort: "domain" };
-    case "status":
+    }
+
+    case "status": {
       return { dir: primary.desc ? "desc" : "asc", sort: "status" };
-    case "lastActivityAt":
+    }
+
+    case "lastActivityAt": {
       return { dir: primary.desc ? "desc" : "asc", sort: "lastActivityAt" };
-    case "commitmentAmountCents":
+    }
+
+    case "commitmentAmountCents": {
       return {
         dir: primary.desc ? "desc" : "asc",
         sort: "commitmentAmountCents",
       };
+    }
+
     case "updatedAt":
-    default:
+    default: {
       return { dir: primary.desc ? "desc" : "asc", sort: "updatedAt" };
+    }
   }
 }
 

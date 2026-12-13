@@ -186,7 +186,9 @@ function droppable(m: Manifest) {
     .reverse()
     .find((n) => !named.has(n) && !m.processor_identifiers.includes(n));
 
-  if (!column) throw new Error("the manifest classifies no donors column");
+  if (!column) {
+    throw new Error("the manifest classifies no donors column");
+  }
 
   return column;
 }
@@ -280,7 +282,9 @@ describe("AL-2674 manifest: the committed file", () => {
 
       // Dropped later, with its rows: the gate then holds it absent from the
       // migrated schema too (an unclassified column fails UNCLASSIFIED).
-      if (!entry) continue;
+      if (!entry) {
+        continue;
+      }
 
       const flags = Object.fromEntries(
         census.surfaces.map((s: string) => {
@@ -308,8 +312,9 @@ describe("AL-2674 manifest: the committed file", () => {
         ...RULED_DEPARTURES[`${c.recordType}.${c.name}`],
       };
 
-      if (RULED_DEPARTURES[`${c.recordType}.${c.name}`])
+      if (RULED_DEPARTURES[`${c.recordType}.${c.name}`]) {
         departed.push(`${c.recordType}.${c.name}`);
+      }
 
       const got = {
         type: entry.type,
@@ -322,8 +327,9 @@ describe("AL-2674 manifest: the committed file", () => {
         ),
       };
 
-      if (JSON.stringify(want) !== JSON.stringify(got))
+      if (JSON.stringify(want) !== JSON.stringify(got)) {
         mismatches.push(`${c.recordType}.${c.name}`);
+      }
     }
 
     expect(mismatches).toEqual([]);
@@ -595,8 +601,10 @@ describe("AL-2674 manifest: the gate fails on each kind of drift", () => {
     const root = mkdtempSync(path.join(os.tmpdir(), "acc-2674-pin-"));
     temps.push(root);
 
-    for (const rel of [H.FP, H.MIG])
+    for (const rel of [H.FP, H.MIG]) {
       cpSync(path.join(H.ROOT, rel), path.join(root, rel), { recursive: true });
+    }
+
     const m = manifest();
     expect(gate.manifestProblems(m, { root })).toEqual([]);
     appendFileSync(path.join(root, m.pinned_sources[2]!.path), "\n-- edited\n");
@@ -618,15 +626,17 @@ describe("AL-2674 manifest: the gate fails on each kind of drift", () => {
       "postgresql://u@127.0.0.1:5432/d",
       "postgresql://u@localhost/d",
       "postgresql://u@[::1]:5432/d",
-    ])
+    ]) {
       expect(gate.isLocalDatabaseUrl(url), url).toBe(true);
+    }
 
     for (const url of [
       "postgresql://u@db.example.supabase.co/d",
       "not a url",
       "",
-    ])
+    ]) {
       expect(gate.isLocalDatabaseUrl(url), url).toBe(false);
+    }
   });
 });
 
@@ -659,7 +669,10 @@ describe("AL-2680 WP7 part 4b: the ANON_READ check fails closed", () => {
     const m = manifest();
     const c: Catalog = { ...catalogOf(m), anon_readable: value };
 
-    if (value === undefined) delete c.anon_readable;
+    if (value === undefined) {
+      delete c.anon_readable;
+    }
+
     expect(anonProblems(m, c)).toEqual([
       expect.stringMatching(
         /^ANON_READ the catalog read gives no anon_readable list /,
@@ -694,7 +707,7 @@ describe("AL-2680 WP7 part 4b: the ANON_READ check fails closed", () => {
 
 describe("AL-2674 manifest: documentation", () => {
   it("the README describes the manifest as the classification of record and how to add and drop a column", () => {
-    const readme = readFileSync(path.join(H.ROOT, H.FP, "README.md"), "utf8");
+    const readme = readFileSync(path.join(H.ROOT, H.FP, "README.md"), "utf-8");
 
     for (const term of [
       "manifest.json",
@@ -704,7 +717,8 @@ describe("AL-2674 manifest: documentation", () => {
       "UNCLASSIFIED",
       "STALE",
       "historical",
-    ])
+    ]) {
       expect(readme, term).toContain(term);
+    }
   });
 });

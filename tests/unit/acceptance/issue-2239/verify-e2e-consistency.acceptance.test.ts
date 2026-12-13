@@ -11,12 +11,10 @@ import { describe, expect } from "vitest";
 
 import {
   attempt,
-  type Counters,
   itPosix as it,
   report,
   reportEntries,
   reportPathOf,
-  type Run,
   spec,
   suite,
   summary,
@@ -24,6 +22,7 @@ import {
   WRAPPER,
   wrapper,
 } from "./harness";
+import type { Counters, Run } from "./harness";
 
 import type { JSONReport, JSONReportSuite } from "@playwright/test/reporter";
 
@@ -322,8 +321,12 @@ describe("#2239 item 2: impossible values are rejected", () => {
     (status, attemptStatus) => {
       const odd = tcase("expected", [attempt(attemptStatus)]);
 
-      if (status === "(missing)") delete (odd as { status?: unknown }).status;
-      else set(odd, "status", status);
+      if (status === "(missing)") {
+        delete (odd as { status?: unknown }).status;
+      } else {
+        set(odd, "status", status);
+      }
+
       const suites = passingSuites();
       suites[0]!.suites![0]!.suites![0]!.specs.push(spec(A, "odd", 20, odd));
       expectReportFailure(wrapper(report(suites, PASSING_STATS), 0));
@@ -376,7 +379,7 @@ describe("#2239 item 3: a non-array nested specs/suites/tests/results fails clea
 
 describe("#2239 constraint: the wrapper stays dependency-free Node ESM", () => {
   it("C7: scripts/verify-e2e.mjs imports only node: builtins", () => {
-    const src = readFileSync(WRAPPER, "utf8");
+    const src = readFileSync(WRAPPER, "utf-8");
 
     const specifiers = [
       ...src.matchAll(/\bfrom\s+["']([^"']+)["']/g),

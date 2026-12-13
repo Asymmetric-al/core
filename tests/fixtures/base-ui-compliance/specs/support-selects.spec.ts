@@ -14,7 +14,9 @@ test("support intake validation/reset and server GET FormData", async ({
   let pendingRoute: Route | undefined;
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
+    if (message.type() === "error") {
+      errors.push(message.text());
+    }
   });
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
@@ -82,7 +84,10 @@ test("support intake validation/reset and server GET FormData", async ({
     summary: "Please resend the receipt.",
   });
 
-  if (!pendingRoute) throw new Error("Expected a held local ticket request");
+  if (!pendingRoute) {
+    throw new Error("Expected a held local ticket request");
+  }
+
   await pendingRoute.fulfill({ json: { id: "fixture-ticket" } });
   await expect(intake.getByText("Created ticket fixture-ticket")).toBeVisible();
   expect(

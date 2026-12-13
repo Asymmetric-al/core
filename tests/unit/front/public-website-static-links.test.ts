@@ -19,12 +19,16 @@ const GATED: Readonly<Record<string, readonly string[]>> = {
 };
 
 function sourceFiles(directory: string): string[] {
-  if (/\.(?:ts|tsx|js|jsx|mjs)$/.test(directory)) return [directory];
+  if (/\.(?:ts|tsx|js|jsx|mjs)$/.test(directory)) {
+    return [directory];
+  }
 
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const full = path.join(directory, entry.name);
 
-    if (entry.isDirectory()) return sourceFiles(full);
+    if (entry.isDirectory()) {
+      return sourceFiles(full);
+    }
 
     return /\.(?:ts|tsx|js|jsx|mjs)$/.test(entry.name) ? [full] : [];
   });
@@ -62,10 +66,11 @@ describe("N5 part 2 invariant 4 (AL-2671): the public website carries no static 
 
     for (const directory of WEBSITE_SOURCES) {
       for (const file of sourceFiles(directory)) {
-        const literals = refusedLiterals(readFileSync(file, "utf8"));
+        const literals = refusedLiterals(readFileSync(file, "utf-8"));
 
-        if (literals.length > 0)
+        if (literals.length > 0) {
           found[file.split(path.sep).join("/")] = literals;
+        }
       }
     }
 

@@ -12,7 +12,8 @@ import {
 import { createClient } from "@asym/database/supabase/server";
 import { after } from "next/server";
 
-import { accountClaimMail, readAuthSender, type AuthSender } from "./auth-mail";
+import { accountClaimMail, readAuthSender } from "./auth-mail";
+import type { AuthSender } from "./auth-mail";
 import { surfaceOfRequest } from "./doorway-page";
 import { linkOrigin } from "./link-request";
 import {
@@ -37,10 +38,8 @@ import {
   takeLinkIssuanceLease,
 } from "../identity/protected-links";
 import { ensureJsonBody } from "../shared/http-errors";
-import {
-  createRequestSessionClient,
-  type RequestSessionClient,
-} from "../shared/request-session-client";
+import { createRequestSessionClient } from "../shared/request-session-client";
+import type { RequestSessionClient } from "../shared/request-session-client";
 
 const KIND = "account_claim";
 const PURPOSE = "auth_account_claim";
@@ -94,7 +93,10 @@ async function openAndSend(
     .rpc("start_account_claim", { p_tenant_id: asked.tenantId })
     .setHeader(TENANT_HEADER, asked.tenantId);
 
-  if (error) return "unavailable";
+  if (error) {
+    return "unavailable";
+  }
+
   const token = randomBytes(32).toString("base64url");
   const { selector, verifier } = newLinkSecrets();
 
@@ -115,7 +117,7 @@ async function openAndSend(
       kind: KIND,
       selector,
     }),
-    tokenSha256: createHash("sha256").update(token, "utf8").digest(),
+    tokenSha256: createHash("sha256").update(token, "utf-8").digest(),
   };
 
   let providerCalled = false;
@@ -123,7 +125,10 @@ async function openAndSend(
   try {
     const issued = await issueAccountClaimLink(issuance);
 
-    if (!issued) return "not-issued";
+    if (!issued) {
+      return "not-issued";
+    }
+
     const url = `${linkOrigin(issued.host)}${asked.basePath}/auth/link/${selector}#v1.${verifier}`;
 
     if (!(await holdForSend())) {
@@ -146,14 +151,20 @@ async function openAndSend(
       },
     );
 
-    if (mailed.status === "sent") return "sent";
+    if (mailed.status === "sent") {
+      return "sent";
+    }
 
-    if (mailNotSent(mailed) || (mailed.called && !providerCalled))
+    if (mailNotSent(mailed) || (mailed.called && !providerCalled)) {
       await endUnsentLink(issuedLink, KIND);
+    }
 
     return mailed.status === "suppressed" ? "suppressed" : "send-failed";
   } catch (error) {
-    if (!providerCalled) await endUnsentLink(issuedLink, KIND);
+    if (!providerCalled) {
+      await endUnsentLink(issuedLink, KIND);
+    }
+
     throw error;
   }
 }
@@ -161,10 +172,13 @@ async function openAndSend(
 async function issueClaim(asked: AskedClaim): Promise<string> {
   const sender = await readAuthSender(asked.tenantId);
 
-  if (!sender) return "no-sender";
+  if (!sender) {
+    return "no-sender";
+  }
 
-  if (!(await takeLinkIssuance(signInAccountKey(asked.email), asked.address)))
+  if (!(await takeLinkIssuance(signInAccountKey(asked.email), asked.address))) {
     return "limited";
+  }
 
   const consent = await authMailConsent({
     tenantId: asked.tenantId,
@@ -172,10 +186,15 @@ async function issueClaim(asked: AskedClaim): Promise<string> {
     email: asked.email,
   });
 
-  if (!consent.allowed) return "suppressed";
+  if (!consent.allowed) {
+    return "suppressed";
+  }
+
   const lease = await takeLinkIssuanceLease(asked.email);
 
-  if (!lease) return "leased";
+  if (!lease) {
+    return "leased";
+  }
 
   try {
     return await openAndSend(asked, sender, () =>
@@ -194,8 +213,9 @@ async function claimQuietly(asked: AskedClaim): Promise<void> {
   try {
     const outcome = await issueClaim(asked);
 
-    if (outcome === "unavailable" || outcome === "send-failed")
+    if (outcome === "unavailable" || outcome === "send-failed") {
       console.error(`[auth] ${KIND}_link_${outcome.replace("-", "_")}`);
+    }
   } catch {
     console.error(`[auth] ${KIND}_link_unavailable`);
   }
@@ -215,11 +235,13 @@ async function signedInLogin(
 }
 
 export async function POST(request: Request): Promise<Response> {
-  if (isOrganizationNameRequest(request))
+  if (isOrganizationNameRequest(request)) {
     return organizationNameRefusalResponse();
+  }
 
-  if (surfaceOfRequest(request) !== "donor_account")
+  if (surfaceOfRequest(request) !== "donor_account") {
     return new Response(null, { status: 404 });
+  }
 
   try {
     await ensureJsonBody(request);
@@ -230,13 +252,21 @@ export async function POST(request: Request): Promise<Response> {
   const session = await createRequestSessionClient(request, null);
   const login = await signedInLogin(session);
 
-  if (!login) return noStoreJson(CLAIM_SIGN_IN, 401);
+  if (!login) {
+    return noStoreJson(CLAIM_SIGN_IN, 401);
+  }
+
   const entry = await readEntrySite(request);
 
-  if (!entry) return noStoreJson(CLAIM_NO_SITE, 409);
+  if (!entry) {
+    return noStoreJson(CLAIM_NO_SITE, 409);
+  }
+
   const address = signInClientAddress(request);
 
-  if (!address) return noStoreJson(CLAIM_UNAVAILABLE, 503);
+  if (!address) {
+    return noStoreJson(CLAIM_UNAVAILABLE, 503);
+  }
 
   const asked: AskedClaim = {
     session,
@@ -261,19 +291,25 @@ export async function readClaimPageState(
   const session = await createClient(null);
   const login = await signedInLogin(session);
 
-  if (!login) return "signed_out";
+  if (!login) {
+    return "signed_out";
+  }
 
   const entry = await readEntrySite(
     new Request("http://localhost/auth/claim", { headers }),
   );
 
-  if (!entry) return "no_site";
+  if (!entry) {
+    return "no_site";
+  }
 
   const { data, error } = await session
     .rpc("account_claim_status", { p_tenant_id: entry.tenantId })
     .setHeader(TENANT_HEADER, entry.tenantId);
 
-  if (error || !Array.isArray(data)) return "claim";
+  if (error || !Array.isArray(data)) {
+    return "claim";
+  }
 
   return data.some(
     (row: { status?: unknown } | null) => row?.status === "verified",

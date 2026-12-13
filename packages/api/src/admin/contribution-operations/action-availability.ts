@@ -146,7 +146,7 @@ function approveAvailability(
   return entry("approve_staged_gift", {
     available: false,
     blockedReason: `This gift is not awaiting finance review (current workflow state: ${
-      stagedGift.status?.replace(/_/g, " ") ?? "unknown"
+      stagedGift.status?.replaceAll("_", " ") ?? "unknown"
     }).`,
     nextStep:
       "Approval is only needed while a gift is received or needs review.",

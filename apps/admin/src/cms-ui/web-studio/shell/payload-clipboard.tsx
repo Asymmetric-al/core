@@ -44,7 +44,9 @@ export function PayloadClipboardReset() {
 function PayloadClipboardMarkReader() {
   const pathname = useRoutePathname();
   useEffect(() => {
-    if (takeClipboardResetMark()) clearPayloadClipboard();
+    if (takeClipboardResetMark()) {
+      clearPayloadClipboard();
+    }
   }, [pathname]);
 
   return null;

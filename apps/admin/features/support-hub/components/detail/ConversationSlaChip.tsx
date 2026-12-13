@@ -34,7 +34,9 @@ export function ConversationSlaChip({
       ? conversation.firstResponseDueAt
       : conversation.nextResponseDueAt;
 
-  if (!due) return null;
+  if (!due) {
+    return null;
+  }
 
   const overdue = isPastDue(due, nowIso);
   const minutes = minutesBetween(nowIso, due);

@@ -20,8 +20,9 @@ const environment = Object.fromEntries(
 );
 
 afterEach(async () => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     await rm(root, { recursive: true, force: true });
+  }
 });
 
 describe("reviewed Impeccable launcher line endings", () => {
@@ -87,7 +88,7 @@ describe("reviewed Impeccable launcher line endings", () => {
       const sync = () =>
         spawnSync(process.execPath, ["scripts/sync-agent-skills.mjs"], {
           cwd: root,
-          encoding: "utf8",
+          encoding: "utf-8",
           env: environment,
         });
 
@@ -97,16 +98,15 @@ describe("reviewed Impeccable launcher line endings", () => {
 
         for (const prefix of ["docs/ai", ".agents", ".cursor", ".claude"]) {
           const skill = path.join(root, prefix, "skills/impeccable");
-          expect(
-            await readFile(path.join(skill, "scripts/impeccable.cmd")),
-            prefix,
-          ).toEqual(expected);
+          await expect(
+            readFile(path.join(skill, "scripts/impeccable.cmd")),
+          ).resolves.toEqual(expected);
 
-          for (const [relative, bytes] of unchanged)
-            expect(
-              await readFile(path.join(skill, relative)),
-              prefix + "/" + relative,
-            ).toEqual(bytes);
+          for (const [relative, bytes] of unchanged) {
+            await expect(readFile(path.join(skill, relative))).resolves.toEqual(
+              bytes,
+            );
+          }
         }
       }
 
@@ -118,17 +118,17 @@ describe("reviewed Impeccable launcher line endings", () => {
 
   it("checks out the reviewed launcher with LF in canonical and all runtime locations", () => {
     for (const prefix of ["docs/ai", ".agents", ".cursor", ".claude"]) {
-      const file = prefix + "/skills/impeccable/scripts/impeccable.cmd";
+      const file = `${prefix}/skills/impeccable/scripts/impeccable.cmd`;
 
       const attributes = spawnSync(
         "git",
         ["check-attr", "text", "eol", "--", file],
-        { cwd: repo, encoding: "utf8", env: environment },
+        { cwd: repo, encoding: "utf-8", env: environment },
       );
 
       expect(attributes.status, attributes.stderr).toBe(0);
-      expect(attributes.stdout, file).toContain(file + ": text: set");
-      expect(attributes.stdout, file).toContain(file + ": eol: lf");
+      expect(attributes.stdout, file).toContain(`${file}: text: set`);
+      expect(attributes.stdout, file).toContain(`${file}: eol: lf`);
     }
   });
 });

@@ -600,8 +600,8 @@ describe.skipIf(!ADMIN_URL)(
             `alter table public.${table} enable trigger sync_care_images`,
           );
 
-          const object = randomUUID(),
-            asset = randomUUID();
+          const object = randomUUID();
+          const asset = randomUUID();
 
           await db.query(
             "insert into storage.objects(id,bucket_id,name,owner) values ($1,'document-uploads',$2,$3)",
@@ -645,8 +645,8 @@ describe.skipIf(!ADMIN_URL)(
           values($1,$2,$3,'ready',$4,128,'image/png','image/png',1,1,128,repeat('b',64),'verified','{"w320":{"key":"variant"}}')`,
             [asset, id.TA, id.UFC, purpose],
           );
-          expect(await run()).toBe(1);
-          expect(await run()).toBe(0);
+          await expect(run()).resolves.toBe(1);
+          await expect(run()).resolves.toBe(0);
           expect(calls).toBe(2);
           expect(
             (
@@ -1479,15 +1479,15 @@ describe.skipIf(!ADMIN_URL)(
           extra.reqB1,
         ];
 
-        expect(
-          await scopedAuditCounts(db, {
+        await expect(
+          scopedAuditCounts(db, {
             tenantIds: case4TenantIds,
             actorIds: case4ActorIds,
             resourceIds: case4ResourceIds,
             since: auditMarker,
             sentinelPrefix: "SENTINEL_",
           }),
-        ).toEqual({ audit_count: 0, cmd_count: 0 });
+        ).resolves.toEqual({ audit_count: 0, cmd_count: 0 });
         const careHeaders = scope("TA", id.mCare!);
 
         const threadRes = await asPersist(
@@ -1955,10 +1955,9 @@ describe.skipIf(!ADMIN_URL)(
               since: raceMarker,
             };
 
-            expect(
-              await scopedAuditCounts(connA, raceAuditScope),
-              `${cmdName} vs ${raceName} baseline logs`,
-            ).toEqual({ audit_count: 0, cmd_count: 0 });
+            await expect(
+              scopedAuditCounts(connA, raceAuditScope),
+            ).resolves.toEqual({ audit_count: 0, cmd_count: 0 });
 
             await connA.query("begin");
             await connA.query(raceSql);
@@ -2008,7 +2007,7 @@ describe.skipIf(!ADMIN_URL)(
                 };
               });
 
-            const lockDeadline = Date.now() + 5_000;
+            const lockDeadline = Date.now() + 5000;
             let waitEventType: string | null = null;
 
             while (Date.now() < lockDeadline && !settled) {
@@ -2075,10 +2074,9 @@ describe.skipIf(!ADMIN_URL)(
               "Initial Goal",
             );
 
-            expect(
-              await scopedAuditCounts(connA, raceAuditScope),
-              `${cmdName} vs ${raceName} audit logs`,
-            ).toEqual({ audit_count: 0, cmd_count: 0 });
+            await expect(
+              scopedAuditCounts(connA, raceAuditScope),
+            ).resolves.toEqual({ audit_count: 0, cmd_count: 0 });
           }
         }
       } finally {

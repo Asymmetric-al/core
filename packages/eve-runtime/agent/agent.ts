@@ -64,10 +64,10 @@ const verificationModel = mockModel({
 
 export default defineAgent({
   model: verificationModel,
-  modelContextWindowTokens: 8_192,
+  modelContextWindowTokens: 8192,
   reasoning: "none",
   limits: {
-    maxInputTokensPerSession: 2_000,
+    maxInputTokensPerSession: 2000,
     maxOutputTokensPerSession: 500,
   },
 });

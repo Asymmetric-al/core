@@ -95,7 +95,10 @@ async function startSave() {
   const save = screen.getByRole("button", { name: "Save changes" });
   const form = save.closest("form");
 
-  if (!form) throw new Error("location form not found");
+  if (!form) {
+    throw new Error("location form not found");
+  }
+
   save.focus();
   fireEvent.click(save);
   await waitFor(() => expect(upsert).toHaveBeenCalled());
@@ -144,7 +147,7 @@ describe("Location editor save focus", () => {
       request.reject(new Error("Save failed"));
     });
 
-    expect(await screen.findByText("Save failed")).toBeTruthy();
+    await expect(screen.findByText("Save failed")).resolves.toBeTruthy();
     await waitFor(() => expect(document.activeElement).toBe(save));
     expect(save.hasAttribute("disabled")).toBe(false);
     expect(form.getAttribute("aria-busy")).not.toBe("true");

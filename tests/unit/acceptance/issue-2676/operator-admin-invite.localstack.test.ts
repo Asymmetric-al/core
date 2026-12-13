@@ -37,7 +37,10 @@ function base32(secret: string): Buffer {
   for (const char of secret.replace(/=+$/, "").toUpperCase()) {
     const index = alphabet.indexOf(char);
 
-    if (index < 0) throw new Error("the TOTP secret is not base32");
+    if (index === -1) {
+      throw new Error("the TOTP secret is not base32");
+    }
+
     value = (value << 5) | index;
     bits += 5;
 
@@ -68,7 +71,7 @@ function totp(secret: string, at = Date.now()): string {
 
 function claims(token: string): Record<string, unknown> {
   return JSON.parse(
-    Buffer.from(token.split(".")[1]!, "base64url").toString("utf8"),
+    Buffer.from(token.split(".")[1]!, "base64url").toString("utf-8"),
   ) as Record<string, unknown>;
 }
 
@@ -201,7 +204,9 @@ describe.skipIf(!READY)(
     }
 
     async function mailCountFor(email: string): Promise<number> {
-      if (!MAIL_URL) return 0;
+      if (!MAIL_URL) {
+        return 0;
+      }
 
       const res = await fetch(
         `${MAIL_URL}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`,
@@ -224,7 +229,9 @@ describe.skipIf(!READY)(
     beforeAll(async () => {
       assertLoopbackHttp(API);
 
-      if (MAIL_URL) assertLoopbackHttp(MAIL_URL);
+      if (MAIL_URL) {
+        assertLoopbackHttp(MAIL_URL);
+      }
 
       if (!isLoopbackDatabaseUrl(DB_URL)) {
         throw new Error("DB_URL must point to a local database");
@@ -253,7 +260,7 @@ describe.skipIf(!READY)(
           "Operator admin invite TOTP proof on local stack",
         ],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
           timeout: 60_000,
           env: { ...process.env, OPERATORS_DATABASE_URL: DB_URL },
         },
@@ -272,8 +279,8 @@ describe.skipIf(!READY)(
       async function attempt(fn: () => Promise<void>) {
         try {
           await fn();
-        } catch (err) {
-          errors.push(err);
+        } catch (error) {
+          errors.push(error);
         }
       }
 
@@ -440,7 +447,7 @@ describe.skipIf(!READY)(
         message: GENERIC_INVITE_REFUSAL,
       });
 
-      expect(await mailCountFor(invitee.email)).toBe(0);
+      await expect(mailCountFor(invitee.email)).resolves.toBe(0);
     });
 
     it("refuses suspended tenants with 55000 and refuses once the tenant has a live administrator", async () => {
@@ -487,8 +494,8 @@ describe.skipIf(!READY)(
       expect(afterAdmin.status).toBe(403);
       expect(afterAdmin.json?.code).toBe("42501");
 
-      expect(await mailCountFor(invitee.email)).toBe(0);
-      expect(await mailCountFor(outsider.email)).toBe(0);
+      await expect(mailCountFor(invitee.email)).resolves.toBe(0);
+      await expect(mailCountFor(outsider.email)).resolves.toBe(0);
     });
   },
 );

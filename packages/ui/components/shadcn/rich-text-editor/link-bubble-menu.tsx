@@ -28,7 +28,9 @@ export function LinkBubbleMenu() {
     useEditorState({
       editor,
       selector: ({ editor: currentEditor }) => {
-        if (!currentEditor) return DEFAULT_LINK_BUBBLE_STATE;
+        if (!currentEditor) {
+          return DEFAULT_LINK_BUBBLE_STATE;
+        }
 
         return {
           href:
@@ -39,7 +41,9 @@ export function LinkBubbleMenu() {
       },
     }) ?? DEFAULT_LINK_BUBBLE_STATE;
 
-  if (!editor) return null;
+  if (!editor) {
+    return null;
+  }
 
   const handleEdit = () => {
     setUrl(bubbleMenuState.href);
@@ -181,50 +185,48 @@ const EditView = React.forwardRef<
     onSave: () => void;
     onCancel: () => void;
   }
->(({ url, onUrlChange, onSave, onCancel }, ref) => {
-  return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        onSave();
+>(({ url, onUrlChange, onSave, onCancel }, ref) => (
+  <form
+    onSubmit={(e) => {
+      e.preventDefault();
+      onSave();
+    }}
+    className="flex items-center gap-1"
+  >
+    <Input
+      ref={ref}
+      aria-label="Edit link URL"
+      value={url}
+      onChange={(e) => onUrlChange(e.target.value)}
+      placeholder="https://example.com"
+      className="h-7 w-50 rounded-md border-border bg-muted/30 text-sm px-2"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          onCancel();
+        }
       }}
-      className="flex items-center gap-1"
+    />
+    <Button
+      aria-label="Save link"
+      type="submit"
+      variant="ghost"
+      size="icon-xs"
+      className="size-6 text-primary hover:text-primary"
     >
-      <Input
-        ref={ref}
-        aria-label="Edit link URL"
-        value={url}
-        onChange={(e) => onUrlChange(e.target.value)}
-        placeholder="https://example.com"
-        className="h-7 w-50 rounded-md border-border bg-muted/30 text-sm px-2"
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.preventDefault();
-            onCancel();
-          }
-        }}
-      />
-      <Button
-        aria-label="Save link"
-        type="submit"
-        variant="ghost"
-        size="icon-xs"
-        className="size-6 text-primary hover:text-primary"
-      >
-        <Check className="size-3.5" />
-      </Button>
-      <Button
-        aria-label="Cancel link edit"
-        type="button"
-        variant="ghost"
-        size="icon-xs"
-        onClick={onCancel}
-        className="size-6 text-muted-foreground hover:text-foreground"
-      >
-        <X className="size-3.5" />
-      </Button>
-    </form>
-  );
-});
+      <Check className="size-3.5" />
+    </Button>
+    <Button
+      aria-label="Cancel link edit"
+      type="button"
+      variant="ghost"
+      size="icon-xs"
+      onClick={onCancel}
+      className="size-6 text-muted-foreground hover:text-foreground"
+    >
+      <X className="size-3.5" />
+    </Button>
+  </form>
+));
 
 EditView.displayName = "EditView";

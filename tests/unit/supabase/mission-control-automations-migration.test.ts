@@ -7,7 +7,7 @@ const migrationSql = readFileSync(
     "../../../supabase/migrations/20260526200500_mission_control_automations.sql",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 const automationTables = [

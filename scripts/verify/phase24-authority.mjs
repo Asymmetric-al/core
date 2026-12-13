@@ -201,14 +201,18 @@ export function validatePhase24(root) {
     if (
       path.isAbsolute(relative) ||
       relative.split("/").some((p) => p === ".." || p === "")
-    )
+    ) {
       throw new Error("path");
+    }
+
     let current = root;
 
     for (const segment of relative.split("/")) {
       current = path.join(current, segment);
 
-      if (lstatSync(current).isSymbolicLink()) throw new Error("symlink");
+      if (lstatSync(current).isSymbolicLink()) {
+        throw new Error("symlink");
+      }
     }
 
     return current;
@@ -224,20 +228,24 @@ export function validatePhase24(root) {
       const before = fstatSync(fd);
       const selected = lstatSync(confined(relative));
 
-      if (selected.dev !== before.dev || selected.ino !== before.ino)
+      if (selected.dev !== before.dev || selected.ino !== before.ino) {
         throw new Error("changed");
+      }
 
-      if (!before.isFile() || before.size > 4 * 1024 * 1024)
+      if (!before.isFile() || before.size > 4 * 1024 * 1024) {
         throw new Error("type-or-size");
-      const text = readFileSync(fd, "utf8");
+      }
+
+      const text = readFileSync(fd, "utf-8");
       const after = fstatSync(fd);
 
       if (
         before.size !== after.size ||
         before.mtimeNs !== after.mtimeNs ||
         before.mtimeMs !== after.mtimeMs
-      )
+      ) {
         throw new Error("changed");
+      }
 
       return text;
     } finally {
@@ -252,7 +260,9 @@ export function validatePhase24(root) {
     file = relative,
     line = 1,
   ) {
-    if (inputs.has(relative)) return inputs.get(relative);
+    if (inputs.has(relative)) {
+      return inputs.get(relative);
+    }
 
     try {
       const text = bytes(relative);
@@ -279,11 +289,11 @@ export function validatePhase24(root) {
     }
   }
 
-  const source = read(matrix),
-    prdText = read(prd),
-    logText = read(log),
-    design = read(`${change}design.md`),
-    tasksText = read(`${change}tasks.md`);
+  const source = read(matrix);
+  const prdText = read(prd);
+  const logText = read(log);
+  const design = read(`${change}design.md`);
+  const tasksText = read(`${change}tasks.md`);
 
   read(`${change}proposal.md`);
   read("docs/ai/document-authority.md");
@@ -309,10 +319,10 @@ export function validatePhase24(root) {
         const keys = new Set();
 
         while (tokens[cursor]?.[0] !== "}") {
-          const keyToken = tokens[cursor++],
-            key = JSON.parse(keyToken[0]);
+          const keyToken = tokens[cursor++];
+          const key = JSON.parse(keyToken[0]);
 
-          if (keys.has(key))
+          if (keys.has(key)) {
             add(
               catalogPath,
               catalogText.slice(0, keyToken.index).split("\n").length,
@@ -320,11 +330,16 @@ export function validatePhase24(root) {
               key,
               "duplicate-json-key",
             );
+          }
+
           keys.add(key);
           cursor++;
           value();
 
-          if (tokens[cursor]?.[0] !== ",") break;
+          if (tokens[cursor]?.[0] !== ",") {
+            break;
+          }
+
           cursor++;
         }
 
@@ -333,7 +348,10 @@ export function validatePhase24(root) {
         while (tokens[cursor]?.[0] !== "]") {
           value();
 
-          if (tokens[cursor]?.[0] !== ",") break;
+          if (tokens[cursor]?.[0] !== ",") {
+            break;
+          }
+
           cursor++;
         }
 
@@ -344,16 +362,21 @@ export function validatePhase24(root) {
     value();
 
     function fields(object, allowed, owner) {
-      if (!object || typeof object !== "object" || Array.isArray(object))
+      if (!object || typeof object !== "object" || Array.isArray(object)) {
         throw new Error("schema");
+      }
 
-      for (const key of Object.keys(object))
-        if (!allowed.includes(key))
+      for (const key of Object.keys(object)) {
+        if (!allowed.includes(key)) {
           add(catalogPath, 1, owner, key, "catalog-unknown-field");
+        }
+      }
 
-      for (const key of allowed)
-        if (!(key in object))
+      for (const key of allowed) {
+        if (!(key in object)) {
           add(catalogPath, 1, owner, key, "catalog-missing-field");
+        }
+      }
     }
 
     fields(
@@ -369,7 +392,7 @@ export function validatePhase24(root) {
       "phase24-authority-v1",
     );
 
-    if (catalog.schemaVersion !== 1)
+    if (catalog.schemaVersion !== 1) {
       add(
         catalogPath,
         1,
@@ -377,20 +400,26 @@ export function validatePhase24(root) {
         String(catalog.schemaVersion),
         "catalog-version",
       );
+    }
 
     function catalogOwners(entries) {
       const ids = new Set();
 
       for (const entry of entries) {
-        if (ids.has(entry.id))
+        if (ids.has(entry.id)) {
           add(catalogPath, 1, entry.id, entry.id, "duplicate-catalog-id");
+        }
+
         ids.add(entry.id);
 
-        if (!Array.isArray(entry.owners)) continue;
+        if (!Array.isArray(entry.owners)) {
+          continue;
+        }
+
         const owners = new Set();
 
         for (const owner of entry.owners) {
-          if (![...decisions, ...stories].includes(owner))
+          if (![...decisions, ...stories].includes(owner)) {
             add(
               catalogPath,
               1,
@@ -398,8 +427,9 @@ export function validatePhase24(root) {
               String(owner),
               "catalog-owner-unknown",
             );
+          }
 
-          if (owners.has(owner))
+          if (owners.has(owner)) {
             add(
               catalogPath,
               1,
@@ -407,6 +437,8 @@ export function validatePhase24(root) {
               String(owner),
               "catalog-owner-duplicate",
             );
+          }
+
           owners.add(owner);
         }
       }
@@ -418,20 +450,27 @@ export function validatePhase24(root) {
     for (const proof of catalog.proofs) {
       fields(proof, ["id", "owners", "validationKinds"], proof.id);
 
-      if (!Array.isArray(proof.owners) || !Array.isArray(proof.validationKinds))
+      if (
+        !Array.isArray(proof.owners) ||
+        !Array.isArray(proof.validationKinds)
+      ) {
         throw new Error("schema");
+      }
 
-      for (const kind of proof.validationKinds)
-        if (!["deterministic", "manual", "provider"].includes(kind))
+      for (const kind of proof.validationKinds) {
+        if (!["deterministic", "manual", "provider"].includes(kind)) {
           add(catalogPath, 1, proof.id, kind, "validation-kind");
+        }
+      }
     }
 
-    for (const release of catalog.releases)
+    for (const release of catalog.releases) {
       fields(release, ["id", "owners"], release.id);
+    }
 
     for (const predecessor of catalog.predecessors) {
-      for (const key of Object.keys(predecessor))
-        if (!["issue", "excludedClauses", "allowedClauses"].includes(key))
+      for (const key of Object.keys(predecessor)) {
+        if (!["issue", "excludedClauses", "allowedClauses"].includes(key)) {
           add(
             catalogPath,
             1,
@@ -439,9 +478,11 @@ export function validatePhase24(root) {
             key,
             "catalog-unknown-field",
           );
+        }
+      }
     }
 
-    if (digest(JSON.stringify(catalog)) !== approvedCatalog)
+    if (digest(JSON.stringify(catalog)) !== approvedCatalog) {
       add(
         catalogPath,
         1,
@@ -449,6 +490,7 @@ export function validatePhase24(root) {
         catalogPath,
         "catalog-unapproved",
       );
+    }
   } catch {
     add(catalogPath, 1, "phase24-authority-v1", catalogPath, "catalog-invalid");
     catalog = { proofs: [], releases: [], authorities: {} };
@@ -463,8 +505,9 @@ export function validatePhase24(root) {
       entries.length !== 1 ||
       (issue !== 480 && !entries[0]?.excludedClauses?.length) ||
       ([480, 482].includes(issue) && !entries[0]?.allowedClauses?.length)
-    )
+    ) {
       add(catalogPath, 1, `#${issue}`, `#${issue}`, "predecessor-declaration");
+    }
   }
 
   for (const approved of approvedPredecessors) {
@@ -473,8 +516,8 @@ export function validatePhase24(root) {
     );
 
     for (const field of ["excludedClauses", "allowedClauses"]) {
-      for (const clause of approved[field] ?? [])
-        if (!declared?.[field]?.includes(clause))
+      for (const clause of approved[field] ?? []) {
+        if (!declared?.[field]?.includes(clause)) {
           add(
             catalogPath,
             1,
@@ -483,6 +526,8 @@ export function validatePhase24(root) {
             "predecessor-clause-missing",
             field,
           );
+        }
+      }
     }
   }
 
@@ -514,7 +559,7 @@ export function validatePhase24(root) {
       match.index > historyStart &&
       match.index < historyEnd;
 
-    if (!decisions.includes(match[1]) && !historical)
+    if (!decisions.includes(match[1]) && !historical) {
       add(
         log,
         logText.slice(0, match.index).split("\n").length,
@@ -522,11 +567,15 @@ export function validatePhase24(root) {
         match[1],
         "decision-log-out-of-scope",
       );
+    }
   }
 
-  for (const id of decisions)
-    if (logIds.filter((x) => x === id).length !== 1)
+  for (const id of decisions) {
+    if (logIds.filter((x) => x === id).length !== 1) {
       add(log, 1, id, id, "decision-log-completeness");
+    }
+  }
+
   const proofs = new Map((catalog.proofs ?? []).map((p) => [p.id, p]));
   const releases = new Map((catalog.releases ?? []).map((p) => [p.id, p]));
   const tasks = new Set();
@@ -534,17 +583,19 @@ export function validatePhase24(root) {
     const m = l.match(/^\s*- \[[ x]\] (\d+\.\d+)\b/);
 
     if (m) {
-      if (tasks.has(m[1]))
+      if (tasks.has(m[1])) {
         add(`${change}tasks.md`, i + 1, m[1], m[1], "duplicate-task");
+      }
+
       tasks.add(m[1]);
     }
   });
   const specs = new Map();
 
   for (const cap of list(`${change}specs`.replace(/\/$/, ""))) {
-    const file = `${change}specs/${cap}/spec.md`,
-      text = read(file),
-      requirements = new Map();
+    const file = `${change}specs/${cap}/spec.md`;
+    const text = read(file);
+    const requirements = new Map();
 
     let requirement;
     text.split("\n").forEach((l, i) => {
@@ -553,8 +604,10 @@ export function validatePhase24(root) {
       if (m) {
         requirement = m[1];
 
-        if (requirements.has(requirement))
+        if (requirements.has(requirement)) {
           add(file, i + 1, requirement, requirement, "duplicate-requirement");
+        }
+
         requirements.set(requirement, {
           file,
           line: i + 1,
@@ -573,25 +626,29 @@ export function validatePhase24(root) {
           return;
         }
 
-        if (r.scenarios.has(m[1]))
+        if (r.scenarios.has(m[1])) {
           add(file, i + 1, requirement, m[1], "duplicate-scenario");
+        }
+
         r.scenarios.set(m[1], i + 1);
       }
     });
     specs.set(cap, requirements);
   }
 
-  const seen = new Set(),
-    coveredReq = new Set(),
-    coveredScenarios = new Set();
+  const seen = new Set();
+  const coveredReq = new Set();
+  const coveredScenarios = new Set();
 
   function members(value, separator, file, line, owner, field) {
     const parts = value.split(separator).map((s) => s.trim());
     const seenTokens = new Set();
 
     for (const p of parts) {
-      if (!p || seenTokens.has(p))
+      if (!p || seenTokens.has(p)) {
         add(file, line, owner, p || owner, "invalid-list", field);
+      }
+
       seenTokens.add(p);
     }
 
@@ -602,35 +659,48 @@ export function validatePhase24(root) {
   const headingStack = [];
 
   for (const match of design.matchAll(/^(#{1,6}) (.+)$/gm)) {
-    while (headingStack.length && headingStack.at(-1).level >= match[1].length)
+    while (
+      headingStack.length &&
+      headingStack.at(-1).level >= match[1].length
+    ) {
       headingStack.pop();
+    }
+
     headingStack.push({ level: match[1].length, name: match[2] });
 
-    for (let n = 0; n < headingStack.length; n++)
+    for (let n = 0; n < headingStack.length; n++) {
       designPaths.add(
         headingStack
           .slice(n)
           .map((h) => h.name)
           .join(" / "),
       );
+    }
   }
 
   const prdStories = [...prdText.matchAll(/^(\d+)\. As /gm)].map((m) =>
     Number(m[1]),
   );
 
-  for (let n = 1; n <= 120; n++)
-    if (prdStories.filter((x) => x === n).length !== 1)
+  for (let n = 1; n <= 120; n++) {
+    if (prdStories.filter((x) => x === n).length !== 1) {
       add(prd, 1, String(n), String(n), "story-completeness");
+    }
+  }
 
-  for (const n of prdStories)
-    if (n < 1 || n > 120)
+  for (const n of prdStories) {
+    if (n < 1 || n > 120) {
       add(prd, 1, String(n), String(n), "story-out-of-scope");
+    }
+  }
+
   let matrixSection;
   source.split("\n").forEach((line, index) => {
     const heading = /^## (.+)\r?$/.exec(line);
 
-    if (heading) matrixSection = heading[1].trimEnd();
+    if (heading) {
+      matrixSection = heading[1].trimEnd();
+    }
 
     const normativeTable = [
       "Founder Decision Matrix",
@@ -640,9 +710,9 @@ export function validatePhase24(root) {
     if (!/^\|\s*(?:D\d|US24-)/.test(line)) {
       if (
         normativeTable &&
-        /^\|/.test(line) &&
+        line.startsWith("|") &&
         !/^\|\s*(?:Decision ID|Story ID|[- ]+\|)/.test(line)
-      )
+      ) {
         add(
           matrix,
           index + 1,
@@ -650,16 +720,18 @@ export function validatePhase24(root) {
           line.split("|")[1].trim(),
           "orphan-row",
         );
+      }
 
       return;
     }
 
     const cells = line
-        .split("|")
-        .slice(1, -1)
-        .map((s) => s.trim()),
-      owner = cells[0],
-      loc = index + 1;
+      .split("|")
+      .slice(1, -1)
+      .map((s) => s.trim());
+
+    const owner = cells[0];
+    const loc = index + 1;
 
     const fail = (token, code, field) =>
       add(matrix, loc, owner, token, code, field);
@@ -680,13 +752,19 @@ export function validatePhase24(root) {
       return;
     }
 
-    if (![...decisions, ...stories].includes(owner))
+    if (![...decisions, ...stories].includes(owner)) {
       fail(owner, "owner-out-of-scope");
+    }
 
-    if (seen.has(owner)) fail(owner, "duplicate-owner");
+    if (seen.has(owner)) {
+      fail(owner, "duplicate-owner");
+    }
+
     seen.add(owner);
     cells.forEach((c, i) => {
-      if (!c) fail(owner, "missing-cell", String(i));
+      if (!c) {
+        fail(owner, "missing-cell", String(i));
+      }
     });
 
     if (owner.startsWith("US24-")) {
@@ -705,46 +783,53 @@ export function validatePhase24(root) {
           let expanded = [token];
 
           if (range) {
-            const first = range[1],
-              last = range[2].startsWith("D") ? range[2] : `D${range[2]}`;
+            const first = range[1];
+            const last = range[2].startsWith("D") ? range[2] : `D${range[2]}`;
 
             if (
               !decisions.includes(first) ||
               !decisions.includes(last) ||
               Number(last.slice(1)) < Number(first.slice(1))
-            )
+            ) {
               expanded = [];
-            else
+            } else {
               expanded = Array.from(
                 { length: Number(last.slice(1)) - Number(first.slice(1)) + 1 },
                 (_, i) => `D${Number(first.slice(1)) + i}`,
               );
+            }
           }
 
           if (
             !expanded.length ||
             expanded.some((id) => !decisions.includes(id))
-          )
+          ) {
             fail(token, "decision-reference");
+          }
 
           for (const id of expanded) {
-            if (expandedMembers.has(id))
+            if (expandedMembers.has(id)) {
               fail(token, "decision-member-duplicate", "decisions");
+            }
+
             expandedMembers.add(id);
           }
         }
       }
 
-      if (cells[2] !== `User Stories #${Number(owner.slice(5))}`)
+      if (cells[2] !== `User Stories #${Number(owner.slice(5))}`) {
         fail(cells[2], "prd-locus");
+      }
     } else {
       if (
         cells[2] !==
           "Decision traceability and applicable implementation section" ||
         !/^### Decision traceability$/m.test(prdText) ||
         !/^## Implementation Decisions$/m.test(prdText)
-      )
+      ) {
         fail(cells[2], "prd-locus");
+      }
+
       const expected = approvedDecisionAuthorities[owner] ?? [];
       const declared = new Set();
       let predecessor;
@@ -766,8 +851,10 @@ export function validatePhase24(root) {
             approvedPredecessors.find((p) => p.issue === predecessor)
               ?.allowedClauses ?? [];
 
-          if (!allowed.includes(issue[2]))
+          if (!allowed.includes(issue[2])) {
             fail(`#${issue[1]}`, "predecessor-excluded");
+          }
+
           continue;
         }
 
@@ -776,24 +863,30 @@ export function validatePhase24(root) {
           approvedPredecessors
             .find((p) => p.issue === predecessor)
             ?.allowedClauses?.includes(clause)
-        )
+        ) {
           continue;
+        }
+
         predecessor = undefined;
         const adr = clause.match(/^ADR-(\d{4})((?:\/\d{4})*)$/);
         const logRef = clause.match(/^decision log (D\d+)$/);
 
         if (adr) {
           for (const id of [adr[1], ...adr[2].split("/").filter(Boolean)]) {
-            const key = `ADR-${id}`,
-              target = catalog.authorities?.[key];
+            const key = `ADR-${id}`;
+            const target = catalog.authorities?.[key];
 
-            if (declared.has(key)) fail(key, "authority-duplicate");
+            if (declared.has(key)) {
+              fail(key, "authority-duplicate");
+            }
+
             declared.add(key);
 
-            if (!expected.includes(key)) fail(key, "authority-owner");
+            if (!expected.includes(key)) {
+              fail(key, "authority-owner");
+            }
 
-            if (!target) fail(key, "authority-unknown");
-            else {
+            if (target) {
               const authority = read(target, owner, key, matrix, loc);
 
               if (
@@ -803,8 +896,9 @@ export function validatePhase24(root) {
                       "# Local-currency-first, proof-gated multicurrency accounting",
                     )
                   : authority.startsWith(`# ${key}:`))
-              )
+              ) {
                 fail(key, "authority-content");
+              }
 
               if (
                 key === "ADR-0030" &&
@@ -812,8 +906,11 @@ export function validatePhase24(root) {
                 !authority.startsWith(
                   "# ADR-0030: Canonical message document and immutable presentation dependencies",
                 )
-              )
+              ) {
                 fail(key, "message-authority-content");
+              }
+            } else {
+              fail(key, "authority-unknown");
             }
           }
         } else if (logRef) {
@@ -824,35 +921,49 @@ export function validatePhase24(root) {
             logRef[1] !== owner ||
             !decisions.includes(logRef[1]) ||
             !new RegExp(`^## ${logRef[1]} [—-]`, "m").test(logText)
-          )
+          ) {
             fail(logRef[1], "decision-authority");
+          }
         } else if (/^[a-z0-9-]+\.md$/.test(clause)) {
           declared.add(clause);
 
-          if (!expected.includes(clause)) fail(clause, "authority-owner");
-          else read(base + clause, owner, clause, matrix, loc);
-        } else fail(clause, "authority-unknown");
+          if (expected.includes(clause)) {
+            read(base + clause, owner, clause, matrix, loc);
+          } else {
+            fail(clause, "authority-owner");
+          }
+        } else {
+          fail(clause, "authority-unknown");
+        }
       }
 
-      for (const required of expected)
-        if (!declared.has(required)) fail(required, "authority-required");
+      for (const required of expected) {
+        if (!declared.has(required)) {
+          fail(required, "authority-required");
+        }
+      }
     }
 
-    const caps = members(cells[3], ";", matrix, loc, owner, "capabilities"),
-      reqs = members(cells[4], ";", matrix, loc, owner, "requirements");
+    const caps = members(cells[3], ";", matrix, loc, owner, "capabilities");
+    const reqs = members(cells[4], ";", matrix, loc, owner, "requirements");
 
-    for (const cap of caps)
-      if (!specs.has(cap)) fail(cap, "capability-unknown");
+    for (const cap of caps) {
+      if (!specs.has(cap)) {
+        fail(cap, "capability-unknown");
+      }
+    }
+
     const resolved = [];
 
     for (const req of reqs) {
       const owners = caps.filter((cap) => specs.get(cap)?.has(req));
 
-      if (owners.length !== 1) fail(req, "requirement-owner");
-      else {
+      if (owners.length === 1) {
         const cap = owners[0];
         resolved.push([cap, req, specs.get(cap).get(req)]);
         coveredReq.add(`${cap}/${req}`);
+      } else {
+        fail(req, "requirement-owner");
       }
     }
 
@@ -866,23 +977,33 @@ export function validatePhase24(root) {
     )) {
       const matches = resolved.filter(([, , r]) => r.scenarios.has(scenario));
 
-      if (matches.length !== 1) fail(scenario, "scenario-owner");
-      else
+      if (matches.length === 1) {
         coveredScenarios.add(`${matches[0][0]}/${matches[0][1]}/${scenario}`);
+      } else {
+        fail(scenario, "scenario-owner");
+      }
     }
 
-    for (const locus of members(cells[6], ";", matrix, loc, owner, "design"))
-      if (!designPaths.has(locus)) fail(locus, "design-locus");
+    for (const locus of members(cells[6], ";", matrix, loc, owner, "design")) {
+      if (!designPaths.has(locus)) {
+        fail(locus, "design-locus");
+      }
+    }
 
-    for (const task of members(cells[7], /,\s*/, matrix, loc, owner, "tasks"))
-      if (!tasks.has(task)) fail(task, "task-unknown");
+    for (const task of members(cells[7], /,\s*/, matrix, loc, owner, "tasks")) {
+      if (!tasks.has(task)) {
+        fail(task, "task-unknown");
+      }
+    }
+
     const ids = members(cells[8], ";", matrix, loc, owner, "proofs");
 
     for (const id of ids) {
       const proof = proofs.get(id);
 
-      if (!proof || !proof.owners.includes(owner))
+      if (!proof || !proof.owners.includes(owner)) {
         fail(id, "proof-unknown-or-remapped");
+      }
     }
 
     if (
@@ -890,44 +1011,62 @@ export function validatePhase24(root) {
       !ids.some((id) =>
         proofs.get(id)?.validationKinds.includes("deterministic"),
       )
-    )
+    ) {
       fail(cells[8] || owner, "deterministic-proof-required");
-
-    for (const proof of proofs.values())
-      if (proof.owners.includes(owner) && !ids.includes(proof.id))
-        fail(proof.id, "proof-obligation-missing");
-    const releaseIds = members(cells[9], ";", matrix, loc, owner, "releases");
-
-    for (const id of releaseIds)
-      if (!releases.get(id)?.owners.includes(owner))
-        fail(id, "release-unknown-or-remapped");
-
-    for (const release of releases.values())
-      if (release.owners.includes(owner) && !releaseIds.includes(release.id))
-        fail(release.id, "release-obligation-missing");
-  });
-
-  for (const owner of [...decisions, ...stories])
-    if (!seen.has(owner)) add(matrix, 1, owner, owner, "missing-owner");
-
-  for (const [cap, reqs] of specs)
-    for (const [name, r] of reqs) {
-      if (!coveredReq.has(`${cap}/${name}`))
-        add(r.file, r.line, name, name, "requirement-uncovered");
-
-      for (const [scenario, line] of r.scenarios)
-        if (!coveredScenarios.has(`${cap}/${name}/${scenario}`))
-          add(r.file, line, name, scenario, "scenario-uncovered");
     }
 
+    for (const proof of proofs.values()) {
+      if (proof.owners.includes(owner) && !ids.includes(proof.id)) {
+        fail(proof.id, "proof-obligation-missing");
+      }
+    }
+
+    const releaseIds = members(cells[9], ";", matrix, loc, owner, "releases");
+
+    for (const id of releaseIds) {
+      if (!releases.get(id)?.owners.includes(owner)) {
+        fail(id, "release-unknown-or-remapped");
+      }
+    }
+
+    for (const release of releases.values()) {
+      if (release.owners.includes(owner) && !releaseIds.includes(release.id)) {
+        fail(release.id, "release-obligation-missing");
+      }
+    }
+  });
+
+  for (const owner of [...decisions, ...stories]) {
+    if (!seen.has(owner)) {
+      add(matrix, 1, owner, owner, "missing-owner");
+    }
+  }
+
+  for (const [cap, reqs] of specs) {
+    for (const [name, r] of reqs) {
+      if (!coveredReq.has(`${cap}/${name}`)) {
+        add(r.file, r.line, name, name, "requirement-uncovered");
+      }
+
+      for (const [scenario, line] of r.scenarios) {
+        if (!coveredScenarios.has(`${cap}/${name}/${scenario}`)) {
+          add(r.file, line, name, scenario, "scenario-uncovered");
+        }
+      }
+    }
+  }
+
   // Published tickets have a distinct canonical namespace. Historical issue numbers are not tickets.
-  for (const [file, text] of inputs)
-    if (file !== catalogPath)
+  for (const [file, text] of inputs) {
+    if (file !== catalogPath) {
       text.split("\n").forEach((l, i) => {
         for (const token of l.matchAll(
           /\bP24-[A-Za-z0-9-]+(?:[–—](?:P24-)?[A-Za-z0-9-]+)?/g,
         )) {
-          if (!/^P24-\d/.test(token[0])) continue;
+          if (!/^P24-\d/.test(token[0])) {
+            continue;
+          }
+
           const match = token[0].match(/^P24-(\d+)(?:[–-](?:P24-)?(\d+))?$/);
 
           const canonical = (n) =>
@@ -940,7 +1079,7 @@ export function validatePhase24(root) {
             !canonical(match[1]) ||
             (match[2] &&
               (!canonical(match[2]) || Number(match[2]) < Number(match[1])))
-          )
+          ) {
             add(
               file,
               i + 1,
@@ -948,26 +1087,34 @@ export function validatePhase24(root) {
               token[0],
               "ticket-invalid",
             );
+          }
         }
       });
+    }
+  }
 
-  for (const [file, text] of inputs)
+  for (const [file, text] of inputs) {
     try {
-      if (bytes(file) !== text) add(file, 1, file, file, "source-changed");
+      if (bytes(file) !== text) {
+        add(file, 1, file, file, "source-changed");
+      }
     } catch {
       add(file, 1, file, file, "source-changed");
     }
+  }
 
-  for (const [dir, names] of directories)
+  for (const [dir, names] of directories) {
     try {
       if (
         JSON.stringify(readdirSync(confined(dir)).sort(compare)) !==
         JSON.stringify(names)
-      )
+      ) {
         add(dir, 1, dir, dir, "source-changed");
+      }
     } catch {
       add(dir, 1, dir, dir, "source-changed");
     }
+  }
 
   diagnostics.sort(
     (a, b) =>
@@ -998,13 +1145,15 @@ export function validatePhase24(root) {
 function main() {
   const args = process.argv.slice(2);
 
-  let root = fileURLToPath(new URL("../../", import.meta.url)),
-    json = false;
+  let root = fileURLToPath(new URL("../../", import.meta.url));
+  let json = false;
 
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--json") json = true;
-    else if (args[i] === "--root" && args[i + 1]) root = args[++i];
-    else {
+    if (args[i] === "--json") {
+      json = true;
+    } else if (args[i] === "--root" && args[i + 1]) {
+      root = args[++i];
+    } else {
       console.log(
         JSON.stringify({
           schemaVersion: 1,
@@ -1062,8 +1211,6 @@ function main() {
   return result.outcome === "valid" ? 0 : 1;
 }
 
-if (
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-)
+if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
   process.exitCode = main();
+}

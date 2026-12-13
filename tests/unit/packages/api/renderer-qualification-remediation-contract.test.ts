@@ -11,8 +11,10 @@ import {
   recordRemediationCycle,
   sealCandidateSubmission,
   validateRendererQualificationCharterInput,
-  type FrozenRendererQualificationCharter,
-  type RecordRemediationCycleInput,
+} from "../../../../packages/api/src/generated-documents/renderer-qualification";
+import type {
+  FrozenRendererQualificationCharter,
+  RecordRemediationCycleInput,
 } from "../../../../packages/api/src/generated-documents/renderer-qualification";
 
 type IdempotentRemediationInput = RecordRemediationCycleInput & {
@@ -106,7 +108,7 @@ describe("renderer qualification remediation contract", () => {
           store,
         }),
       ).rejects.toMatchObject({ code: "remediation_incomplete" });
-      expect(await store.listRemediationCycles()).toHaveLength(0);
+      await expect(store.listRemediationCycles()).resolves.toHaveLength(0);
     }
   });
 
@@ -138,7 +140,7 @@ describe("renderer qualification remediation contract", () => {
     });
 
     expect(replay).toEqual(first);
-    expect(await store.listRemediationCycles()).toEqual([first]);
+    await expect(store.listRemediationCycles()).resolves.toEqual([first]);
   });
 
   it("rejects reuse of an operation key for different remediation evidence", async () => {
@@ -165,7 +167,7 @@ describe("renderer qualification remediation contract", () => {
         changes: ["change bidirectional ordering instead"],
       }),
     ).rejects.toMatchObject({ code: "evidence_append_conflict" });
-    expect(await store.listRemediationCycles()).toHaveLength(1);
+    await expect(store.listRemediationCycles()).resolves.toHaveLength(1);
   });
 
   it("rejects non-string remediation operation keys at the runtime seam", async () => {
@@ -193,7 +195,7 @@ describe("renderer qualification remediation contract", () => {
           store,
         }),
       ).rejects.toMatchObject({ code: "remediation_incomplete" });
-      expect(await store.listRemediationCycles()).toHaveLength(0);
+      await expect(store.listRemediationCycles()).resolves.toHaveLength(0);
     }
   });
 
@@ -220,7 +222,7 @@ describe("renderer qualification remediation contract", () => {
     ]);
 
     expect(second).toEqual(first);
-    expect(await store.listRemediationCycles()).toEqual([first]);
+    await expect(store.listRemediationCycles()).resolves.toEqual([first]);
   });
 
   it("orders each cycle after its prerequisite submission and each rerun seal after its cycle", async () => {
@@ -269,6 +271,6 @@ describe("renderer qualification remediation contract", () => {
     await expect(
       sealSubmission(charter, earlySealStore, 1, "2026-07-22T14:00:00.000Z"),
     ).rejects.toMatchObject({ code: "submission_invalid" });
-    expect(await earlySealStore.listSubmissions()).toHaveLength(1);
+    await expect(earlySealStore.listSubmissions()).resolves.toHaveLength(1);
   });
 });

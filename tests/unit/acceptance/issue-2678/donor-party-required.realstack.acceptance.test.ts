@@ -64,6 +64,7 @@ describe.skipIf(!ADMIN_URL)(
     const keep = keepAs(db, id);
 
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     it("1. after r5b, donors.party_id is NOT NULL, the temporary fill trigger and its function are absent, and no role or path can commit a donor without a Party (D-18, AL-2678 WP5 claim A: the provenance trigger zy_donor_email_provenance, which writes only private.donor_email_provenance, is the one other trigger on donors)", () =>
@@ -92,63 +93,57 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(fn.rows[0].oid).toBeNull();
 
-        expect(
-          await failure(
+        await expect(
+          failure(
             db,
             "insert into public.donors (tenant_id, name, email) values ($1, 'Missing Party', $2)",
             [id.TA, `r5b-omit-${randomUUID()}@example.test`],
           ),
-          "postgres insert omitting party_id",
-        ).toBe("23502");
+        ).resolves.toBe("23502");
 
-        expect(
-          await failure(
+        await expect(
+          failure(
             db,
             "insert into public.donors (tenant_id, party_id, name, email) values ($1, null, 'Null Party', $2)",
             [id.TA, `r5b-null-${randomUUID()}@example.test`],
           ),
-          "postgres insert with explicit NULL party_id",
-        ).toBe("23502");
+        ).resolves.toBe("23502");
 
-        expect(
-          await failure(
+        await expect(
+          failure(
             db,
             "insert into public.donors (name, email) values ('No Tenant', $1)",
             [`r5b-notenant-${randomUUID()}@example.test`],
           ),
-          "postgres insert with NULL tenant_id and NULL party_id",
-        ).toBe("23502");
+        ).resolves.toBe("23502");
 
-        expect(
-          await failure(
+        await expect(
+          failure(
             db,
             "update public.donors set party_id = null where id = $1",
             [id.dA],
           ),
-          "postgres update clearing party_id",
-        ).toBe("23502");
+        ).resolves.toBe("23502");
 
-        expect(
-          await failure(
+        await expect(
+          failure(
             db,
             "update public.donors set tenant_id = null where id = $1",
             [id.dA],
           ),
-          "postgres update clearing tenant_id while party_id is NOT NULL",
-        ).toBe("23514");
+        ).resolves.toBe("23514");
 
         await db.query("savepoint replica_probe");
 
         try {
           await db.query("set local session_replication_role = replica");
-          expect(
-            await failure(
+          await expect(
+            failure(
               db,
               "insert into public.donors (tenant_id, name, email) values ($1, 'Replica Missing Party', $2)",
               [id.TA, `r5b-replica-${randomUUID()}@example.test`],
             ),
-            "replica-mode insert bypassing triggers still hits NOT NULL",
-          ).toBe("23502");
+          ).resolves.toBe("23502");
         } finally {
           await db.query("rollback to savepoint replica_probe");
         }
@@ -160,30 +155,27 @@ describe.skipIf(!ADMIN_URL)(
             "grant insert, update on table public.donors to service_role",
           );
           await db.query("set local role service_role");
-          expect(
-            await failure(
+          await expect(
+            failure(
               db,
               "insert into public.donors (tenant_id, name, email) values ($1, 'Service Missing Party', $2)",
               [id.TA, `r5b-svc-${randomUUID()}@example.test`],
             ),
-            "service_role insert omitting party_id",
-          ).toBe("23502");
-          expect(
-            await failure(
+          ).resolves.toBe("23502");
+          await expect(
+            failure(
               db,
               "insert into public.donors (tenant_id, party_id, name, email) values ($1, null, 'Service Null Party', $2)",
               [id.TA, `r5b-svc-null-${randomUUID()}@example.test`],
             ),
-            "service_role insert with NULL party_id",
-          ).toBe("23502");
-          expect(
-            await failure(
+          ).resolves.toBe("23502");
+          await expect(
+            failure(
               db,
               "update public.donors set party_id = null where id = $1",
               [id.dA],
             ),
-            "service_role update clearing party_id",
-          ).toBe("23502");
+          ).resolves.toBe("23502");
         } finally {
           await db.query("rollback to savepoint service_probe");
         }
@@ -196,22 +188,20 @@ describe.skipIf(!ADMIN_URL)(
             [id.TA],
           );
           await db.query("set local role tenant_guard");
-          expect(
-            await failure(
+          await expect(
+            failure(
               db,
               "insert into public.donors (tenant_id, name) values ($1, 'Guard Missing Party')",
               [id.TA],
             ),
-            "tenant_guard insert omitting party_id",
-          ).toBe("23502");
-          expect(
-            await failure(
+          ).resolves.toBe("23502");
+          await expect(
+            failure(
               db,
               "insert into public.donors (tenant_id, party_id, name) values ($1, null, 'Guard Null Party')",
               [id.TA],
             ),
-            "tenant_guard insert with NULL party_id",
-          ).toBe("23502");
+          ).resolves.toBe("23502");
         } finally {
           await db.query("rollback to savepoint guard_probe");
         }
@@ -248,7 +238,7 @@ describe.skipIf(!ADMIN_URL)(
     it("2. when any donor has no Party, the r5b migration gate refuses with 23502 naming the count and leaves the trigger, function, column and every row unchanged", () =>
       tx(db, async () => {
         const r5b = migration("_wp5_r5b_donor_party_required");
-        const upBody = transactionBody(readFileSync(r5b, "utf8"));
+        const upBody = transactionBody(readFileSync(r5b, "utf-8"));
         const downBody = transactionBody(downSql(r5b));
         const committedQuery = checkSql(r5b);
 
@@ -326,7 +316,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(caught.message).not.toContain(nullInTenant);
         expect(caught.message).not.toContain(nullNoTenant);
 
-        expect(await readState()).toEqual(before);
+        await expect(readState()).resolves.toEqual(before);
       }));
 
     it("3. after r5b, no pg_proc function inserts into donors without party_id, add_partner and private.insert_giver_donor succeed directly (D-18, AL-2681 WP8b: begin_donation_saga and atomic_create_donation_with_audit, which this case also ran at the base, are dropped) without the fill trigger, and wp8a-rest2a-guest.realstack executes the first paid-gift payment writer path on the migrated schema in the migrate job", () =>
@@ -387,9 +377,11 @@ describe.skipIf(!ADMIN_URL)(
           expect(r.rows).toHaveLength(1);
           expect(r.rows[0].tenant_id).toBe(id.TA);
           expect(r.rows[0].party_tenant).toBe(id.TA);
-          expect(typeof r.rows[0].party_id).toBe("string");
+          expect(r.rows[0].party_id).toBeTypeOf("string");
 
-          if (expectedParty) expect(r.rows[0].party_id).toBe(expectedParty);
+          if (expectedParty) {
+            expect(r.rows[0].party_id).toBe(expectedParty);
+          }
         };
 
         const partner = await keep(

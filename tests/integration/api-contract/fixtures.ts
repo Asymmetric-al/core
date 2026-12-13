@@ -81,7 +81,10 @@ export async function createTenantFixture(
   } catch (error) {
     const problems = await removeTenantFixture(db, fixture);
 
-    if (problems.length === 0) throw error;
+    if (problems.length === 0) {
+      throw error;
+    }
+
     throw new Error(
       `creating tenant fixture ${label} failed (${error instanceof Error ? error.message : String(error)}), and removing what it wrote left: ${problems.join("; ")}`,
       { cause: error },
@@ -320,11 +323,17 @@ export async function membershipIdForRole(
 
 /** Every string anywhere in a value, for asserting on returned ids. */
 export function collectStrings(value: unknown, into = new Set<string>()) {
-  if (typeof value === "string") into.add(value);
-  else if (Array.isArray(value))
-    for (const item of value) collectStrings(item, into);
-  else if (value && typeof value === "object")
-    for (const item of Object.values(value)) collectStrings(item, into);
+  if (typeof value === "string") {
+    into.add(value);
+  } else if (Array.isArray(value)) {
+    for (const item of value) {
+      collectStrings(item, into);
+    }
+  } else if (value && typeof value === "object") {
+    for (const item of Object.values(value)) {
+      collectStrings(item, into);
+    }
+  }
 
   return into;
 }

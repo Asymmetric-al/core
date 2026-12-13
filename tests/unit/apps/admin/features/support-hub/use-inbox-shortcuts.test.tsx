@@ -6,10 +6,8 @@ import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { InboxShortcutHints } from "../../../../../../apps/admin/features/support-hub/components/command/InboxShortcutHints";
-import {
-  useInboxShortcuts,
-  type SupportShortcutHandlers,
-} from "../../../../../../apps/admin/features/support-hub/components/command/use-inbox-shortcuts";
+import { useInboxShortcuts } from "../../../../../../apps/admin/features/support-hub/components/command/use-inbox-shortcuts";
+import type { SupportShortcutHandlers } from "../../../../../../apps/admin/features/support-hub/components/command/use-inbox-shortcuts";
 import { SUPPORT_INBOX_KEYMAP } from "../../../../../../apps/admin/features/support-hub/lib/keymap";
 import { useShortcut } from "../../../../../../packages/ui/components/primitives/shortcut";
 
@@ -74,7 +72,7 @@ describe("useInboxShortcuts", () => {
       ["s", "openSnoozeMenu"],
     ] as const) {
       expect(press("Conversation card", { key })).toBe(false);
-      expect(actions[action]).toHaveBeenCalledTimes(1);
+      expect(actions[action]).toHaveBeenCalledOnce();
     }
   });
 
@@ -83,12 +81,12 @@ describe("useInboxShortcuts", () => {
     const onGlobalSearch = vi.fn();
     render(<Inbox handlers={actions} onGlobalSearch={onGlobalSearch} />);
     press("Conversation card", { key: "k", ctrlKey: true });
-    expect(actions.openCommandPalette).toHaveBeenCalledTimes(1);
+    expect(actions.openCommandPalette).toHaveBeenCalledOnce();
     expect(onGlobalSearch).not.toHaveBeenCalled();
 
     press("Shell control", { key: "k", ctrlKey: true });
-    expect(onGlobalSearch).toHaveBeenCalledTimes(1);
-    expect(actions.openCommandPalette).toHaveBeenCalledTimes(1);
+    expect(onGlobalSearch).toHaveBeenCalledOnce();
+    expect(actions.openCommandPalette).toHaveBeenCalledOnce();
   });
 
   it("never treats typing, focus outside the inbox, or a disabled inbox as a shortcut", () => {
@@ -153,12 +151,12 @@ describe("useInboxShortcuts", () => {
       ["s", "openSnoozeMenu"],
     ] as const) {
       expect(press("Assign", { key })).toBe(false);
-      expect(actions[action]).toHaveBeenCalledTimes(1);
+      expect(actions[action]).toHaveBeenCalledOnce();
     }
 
     expect(press("Reply message", { key: "j" }, "textbox")).toBe(true);
     expect(press("Another control", { key: "j" })).toBe(true);
-    expect(actions.nextConversation).toHaveBeenCalledTimes(1);
+    expect(actions.nextConversation).toHaveBeenCalledOnce();
   });
 
   it("leaves a key alone when the inbox gives it no handler", () => {
@@ -176,7 +174,9 @@ describe("InboxShortcutHints", () => {
   it("lets a screen reader hear each action's keys", () => {
     render(<InboxShortcutHints />);
     const items = screen.getAllByRole("listitem");
-    expect(items.map((item) => item.textContent?.replace(/[⁦⁩]/g, ""))).toEqual(
+    expect(
+      items.map((item) => item.textContent?.replaceAll(/[⁦⁩]/g, "")),
+    ).toEqual(
       expect.arrayContaining([expect.stringContaining("Open command palette")]),
     );
 
@@ -195,7 +195,7 @@ describe("InboxShortcutHints", () => {
 
   it("writes each chord the way the platform writes it", () => {
     const plain = (text: string | null) =>
-      (text ?? "").replace(/[\u2066\u2069]/g, "");
+      (text ?? "").replaceAll(/[\u2066\u2069]/g, "");
 
     const chords = () =>
       [...document.querySelectorAll("kbd")].map((kbd) =>

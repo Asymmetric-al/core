@@ -14,7 +14,10 @@ export function realPath(file) {
     } catch {
       const parent = path.dirname(current);
 
-      if (parent === current) return path.resolve(file);
+      if (parent === current) {
+        return path.resolve(file);
+      }
+
       missing.push(path.basename(current));
       current = parent;
     }
@@ -44,7 +47,7 @@ const NEVER_PREFIXES = [
 const NEVER_FILES = new Set(["apps/admin/payload-types.ts"]);
 const SUMMARY_PROBLEMS = 8;
 export const HOOK_BUDGET_MS = 100_000;
-const MIN_TOOL_MS = 5_000;
+const MIN_TOOL_MS = 5000;
 
 function parseJson(text) {
   try {
@@ -57,7 +60,9 @@ function parseJson(text) {
 }
 
 function resolveFrom(base, file) {
-  if (typeof file !== "string" || file.trim() === "") return null;
+  if (typeof file !== "string" || file.trim() === "") {
+    return null;
+  }
 
   return path.resolve(typeof base === "string" ? base : process.cwd(), file);
 }
@@ -73,11 +78,17 @@ function patchedFiles(command) {
 
   for (const line of text.split(/\r?\n/)) {
     if (state === "before") {
-      if (line.trim() === "*** Begin Patch") state = "patch";
+      if (line.trim() === "*** Begin Patch") {
+        state = "patch";
+      }
+
       continue;
     }
 
-    if (state === "ended") break;
+    if (state === "ended") {
+      break;
+    }
+
     const header = state === "update" ? line.trimEnd() : line.trim();
 
     if (header === "*** End Patch") {
@@ -90,16 +101,25 @@ function patchedFiles(command) {
     if (match) {
       const [, kind, file] = match;
 
-      if (kind !== "Delete File") files.push(file);
+      if (kind !== "Delete File") {
+        files.push(file);
+      }
+
       movable = kind === "Update File" ? files.length - 1 : null;
       state = kind === "Update File" ? "update" : "patch";
       continue;
     }
 
-    if (state !== "update") continue;
+    if (state !== "update") {
+      continue;
+    }
+
     const move = movable === null ? null : MOVE_HEADER.exec(header);
 
-    if (move) files[movable] = move[1];
+    if (move) {
+      files[movable] = move[1];
+    }
+
     movable = null;
   }
 
@@ -109,23 +129,35 @@ function patchedFiles(command) {
 export function parsePayload(harness, text) {
   const payload = parseJson(text);
 
-  if (!payload) return [];
+  if (!payload) {
+    return [];
+  }
+
   let files = [];
   let base = payload.cwd;
 
-  if (harness === "claude") files = [payload.tool_input?.file_path];
-  else if (harness === "codex") {
-    if (payload.tool_name !== "apply_patch") return [];
+  if (harness === "claude") {
+    files = [payload.tool_input?.file_path];
+  } else if (harness === "codex") {
+    if (payload.tool_name !== "apply_patch") {
+      return [];
+    }
+
     const command = payload.tool_input?.command;
 
-    if (command === undefined || command === null) return [];
+    if (command === undefined || command === null) {
+      return [];
+    }
+
     files = patchedFiles(command);
   } else if (harness === "cursor") {
     files = [payload.file_path];
     base = Array.isArray(payload.workspace_roots)
       ? payload.workspace_roots[0]
       : undefined;
-  } else return [];
+  } else {
+    return [];
+  }
 
   return [
     ...new Set(
@@ -149,10 +181,15 @@ function relativeName(root, file) {
 }
 
 function normalizedReportPath(root, filename) {
-  if (!filename) return "";
+  if (!filename) {
+    return "";
+  }
+
   const cleaned = filename.replace(/^\.\//, "");
 
-  if (path.isAbsolute(cleaned)) return relativeName(root, cleaned);
+  if (path.isAbsolute(cleaned)) {
+    return relativeName(root, cleaned);
+  }
 
   return cleaned.split(path.sep).join("/");
 }
@@ -165,17 +202,21 @@ export function classifyEdit(root, file, exists = isFile, real = realPath) {
     relative === ".." ||
     relative.startsWith("../") ||
     path.isAbsolute(relative)
-  )
+  ) {
     return { action: "skip", reason: "outside the checkout" };
+  }
 
   if (
     relative.split("/").some((segment) => NEVER_SEGMENTS.has(segment)) ||
     NEVER_PREFIXES.some((prefix) => relative.startsWith(prefix)) ||
     NEVER_FILES.has(relative)
-  )
+  ) {
     return { action: "skip", reason: "generated, mirrored or vendored" };
+  }
 
-  if (!exists(file)) return { action: "skip", reason: "deleted" };
+  if (!exists(file)) {
+    return { action: "skip", reason: "deleted" };
+  }
 
   return { action: LINTED.test(relative) ? "lint-and-format" : "format" };
 }
@@ -205,7 +246,7 @@ export function buildCommands({ root, edits, node, tools, lint = true }) {
     .filter((edit) => edit.action === "lint-and-format")
     .map((edit) => edit.file);
 
-  if (lint && tools.oxlint && linted.length > 0)
+  if (lint && tools.oxlint && linted.length > 0) {
     commands.push({
       tool: "oxlint",
       files: linted,
@@ -218,6 +259,7 @@ export function buildCommands({ root, edits, node, tools, lint = true }) {
       ],
       cwd: root,
     });
+  }
 
   return commands;
 }
@@ -245,8 +287,10 @@ export function summarizeOxlint(output, root) {
       !diagnostic ||
       typeof diagnostic !== "object" ||
       (diagnostic.severity !== "error" && diagnostic.severity !== "warning")
-    )
+    ) {
       continue;
+    }
+
     const file = normalizedReportPath(root, diagnostic.filename ?? "");
     const list = byFile.get(file) ?? [];
     list.push(diagnostic);
@@ -270,8 +314,9 @@ export function summarizeOxlint(output, root) {
       lines.push(`  ${line}:${column} ${code}${message}`);
     }
 
-    if (count > SUMMARY_PROBLEMS)
+    if (count > SUMMARY_PROBLEMS) {
       lines.push(`  …and ${count - SUMMARY_PROBLEMS} more`);
+    }
   }
 
   return lines;
@@ -323,17 +368,21 @@ function oxlintReport(result, command, root) {
 
   const diagnostics = oxlintResults(result.stdout);
 
-  if (diagnostics === null)
+  if (diagnostics === null) {
     return notChecked(root, command, "Oxlint printed no readable results");
+  }
 
   return summarizeOxlint(result.stdout, root);
 }
 
 export function hookResponse(harness, lines) {
-  if (lines.length === 0) return { exit: 0, stdout: "", stderr: "" };
+  if (lines.length === 0) {
+    return { exit: 0, stdout: "", stderr: "" };
+  }
+
   const text = lines.join("\n");
 
-  if (harness === "claude" || harness === "codex")
+  if (harness === "claude" || harness === "codex") {
     return {
       exit: 0,
       stdout: JSON.stringify({
@@ -344,6 +393,7 @@ export function hookResponse(harness, lines) {
       }),
       stderr: "",
     };
+  }
 
   return { exit: 0, stdout: "", stderr: `${text}\n` };
 }
@@ -362,7 +412,7 @@ function installedTools(root) {
 function runTool(command, timeout) {
   return spawnSync(command.command, command.args, {
     cwd: command.cwd,
-    encoding: "utf8",
+    encoding: "utf-8",
     shell: false,
     timeout,
     maxBuffer: 16 * 1024 * 1024,
@@ -395,7 +445,9 @@ export function afterEdit({
   const deadline = clock() + budgetMs;
   const mode = env.ASYM_EDIT_HOOK ?? "";
 
-  if (mode === "off") return hookResponse(harness, []);
+  if (mode === "off") {
+    return hookResponse(harness, []);
+  }
 
   const edits = parsePayload(harness, input)
     .map((file) => ({
@@ -404,7 +456,10 @@ export function afterEdit({
     }))
     .filter((edit) => edit.action !== "skip");
 
-  if (edits.length === 0) return hookResponse(harness, []);
+  if (edits.length === 0) {
+    return hookResponse(harness, []);
+  }
+
   const lines = [];
   const unreadable = new Set();
 
@@ -478,9 +533,9 @@ export function afterEdit({
       continue;
     }
 
-    if (command.tool === "oxlint")
+    if (command.tool === "oxlint") {
       lines.push(...oxlintReport(result, command, root));
-    else if (result.status !== 0) {
+    } else if (result.status !== 0) {
       lines.push(...formatErrors(result));
     }
   }
@@ -494,30 +549,35 @@ function main() {
   try {
     response = afterEdit({
       harness: process.argv[2],
-      input: readFileSync(0, "utf8"),
+      input: readFileSync(0, "utf-8"),
     });
   } catch {
     response = { exit: 0, stdout: "", stderr: "" };
   }
 
-  if (response.stdout) process.stdout.write(response.stdout);
+  if (response.stdout) {
+    process.stdout.write(response.stdout);
+  }
 
-  if (response.stderr) process.stderr.write(response.stderr);
+  if (response.stderr) {
+    process.stderr.write(response.stderr);
+  }
 
   return response.exit;
 }
 
 function invokedDirectly() {
-  if (!process.argv[1]) return false;
+  if (!process.argv[1]) {
+    return false;
+  }
 
   try {
-    return (
-      realpathSync(path.resolve(process.argv[1])) ===
-      fileURLToPath(import.meta.url)
-    );
+    return realpathSync(path.resolve(process.argv[1])) === import.meta.filename;
   } catch {
     return false;
   }
 }
 
-if (invokedDirectly()) process.exitCode = main();
+if (invokedDirectly()) {
+  process.exitCode = main();
+}

@@ -47,6 +47,7 @@ describe.skipIf(!ADMIN_URL)(
     } = f;
 
     beforeAll(() => f.setup());
+
     afterAll(() => f.teardown());
 
     it("forces row security on its tables and gives PUBLIC, anon and authenticated nothing; service_role reads two columns of the link table and nothing of the epochs or leases", async () => {
@@ -140,7 +141,7 @@ describe.skipIf(!ADMIN_URL)(
           order by 1`,
       );
 
-      expect(calls.rows.length).toBe(25);
+      expect(calls.rows).toHaveLength(25);
       expect(
         calls.rows
           .map((row) => row.signature)
@@ -216,11 +217,13 @@ describe.skipIf(!ADMIN_URL)(
         "an organization whose own names are not active",
       ).toMatchObject({ issued: true, host: core.staff });
 
-      for (const surface of ["missionary", "donor_account"] as const)
+      for (const surface of ["missionary", "donor_account"] as const) {
         expect(
           (await issue(inC, { tenant: tenantC, surface })).answer,
           `a recovery link for ${surface} opens on that surface's Core host`,
         ).toMatchObject({ issued: true, host: core[surface] });
+      }
+
       expect(Object.keys(sites)).toContain(tenantC);
     });
 
@@ -241,17 +244,19 @@ describe.skipIf(!ADMIN_URL)(
         ["a revoked member", revoked],
         ["a login with no membership", stranger],
       ] as const) {
-        expect(await admit(tenantA, who.email), label).toBe(false);
+        await expect(admit(tenantA, who.email)).resolves.toBe(false);
         expect((await issue(who)).answer, label).toEqual({ issued: false });
       }
 
-      expect(
-        await admit(tenantA, `n4-2a-nobody-${randomUUID()}@example.test`),
-      ).toBe(false);
-      expect(await admit(tenantB, kept.email)).toBe(false);
+      await expect(
+        admit(tenantA, `n4-2a-nobody-${randomUUID()}@example.test`),
+      ).resolves.toBe(false);
+      await expect(admit(tenantB, kept.email)).resolves.toBe(false);
 
-      expect(await admit(tenantA, kept.email)).toBe(true);
-      expect(await admit(tenantA, ` ${kept.email.toUpperCase()} `)).toBe(true);
+      await expect(admit(tenantA, kept.email)).resolves.toBe(true);
+      await expect(
+        admit(tenantA, ` ${kept.email.toUpperCase()} `),
+      ).resolves.toBe(true);
       expect(
         (await issue(kept, { email: outsider.email })).answer,
         "a recipient whose address names another login",
@@ -270,24 +275,25 @@ describe.skipIf(!ADMIN_URL)(
       const who = await staff();
       const first = await issue(who);
       const refused = { status: "refused" };
-      expect(
-        await redeem(first, CORE, landing(), {
+      await expect(
+        redeem(first, CORE, landing(), {
           verifier: randomBytes(32),
         }),
-      ).toEqual(refused);
-      expect(await redeem(first, g.B, landing())).toEqual(refused);
+      ).resolves.toEqual(refused);
+      await expect(redeem(first, g.B, landing())).resolves.toEqual(refused);
 
-      for (const surface of ["missionary", "donor_account"])
-        expect(
-          await redeem(first, CORE, landing(), { surface }),
-          surface,
-        ).toEqual(refused);
+      for (const surface of ["missionary", "donor_account"]) {
+        await expect(
+          redeem(first, CORE, landing(), { surface }),
+        ).resolves.toEqual(refused);
+      }
+
       expect((await stored(first)).status).toBe("issued");
 
       const newer = await issue(who);
       expect(newer.answer).toMatchObject({ issued: true });
-      expect(await redeem(first, CORE, landing())).toEqual(refused);
-      expect(await stored(first)).toMatchObject({
+      await expect(redeem(first, CORE, landing())).resolves.toEqual(refused);
+      await expect(stored(first)).resolves.toMatchObject({
         status: "replaced",
         sealed_credential: null,
       });
@@ -296,14 +302,14 @@ describe.skipIf(!ADMIN_URL)(
         "update public.protected_action_links set created_at = now() - interval '40 minutes', expires_at = now() - interval '1 second' where selector = $1",
         [newer.selector],
       );
-      expect(await redeem(newer, CORE, landing())).toEqual(refused);
+      await expect(redeem(newer, CORE, landing())).resolves.toEqual(refused);
     });
 
     it("redeems a link only under Core's link generation, whatever its organization's own names do, and only on its own surface (N5 part 2, amending fix round F3)", async () => {
       const inC = await staff(tenantC);
       const link = await issue(inC, { tenant: tenantC });
       expect(link.answer).toMatchObject({ issued: true });
-      expect(await redeem(link, g.C, landing())).toEqual({
+      await expect(redeem(link, g.C, landing())).resolves.toEqual({
         status: "refused",
       });
       await admin.query(
@@ -312,10 +318,10 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       try {
-        expect(
-          await redeem(link, CORE, landing(), { surface: "missionary" }),
-        ).toEqual({ status: "refused" });
-        expect(await redeem(link, CORE, landing())).toMatchObject({
+        await expect(
+          redeem(link, CORE, landing(), { surface: "missionary" }),
+        ).resolves.toEqual({ status: "refused" });
+        await expect(redeem(link, CORE, landing())).resolves.toMatchObject({
           status: "redeemed",
         });
       } finally {
@@ -331,25 +337,27 @@ describe.skipIf(!ADMIN_URL)(
       const link = await issue(who);
       const planted = landing();
       const fresh = landing();
-      expect(
-        await redeem(link, CORE, fresh, { existing: planted }),
-      ).toMatchObject({ status: "redeemed" });
+      await expect(
+        redeem(link, CORE, fresh, { existing: planted }),
+      ).resolves.toMatchObject({ status: "redeemed" });
       const row = await stored(link);
       expect(row.landing_digest?.equals(fresh)).toBe(true);
       expect(row.landing_digest?.equals(planted)).toBe(false);
 
       const refused = { status: "refused" };
-      expect(await seal(link, planted, CORE, [randomBytes(70)])).toEqual(
+      await expect(
+        seal(link, planted, CORE, [randomBytes(70)]),
+      ).resolves.toEqual(refused);
+      await expect(read(link, planted, CORE)).resolves.toEqual(refused);
+      await expect(open(link, planted, CORE, ["recovery"])).resolves.toEqual(
         refused,
       );
-      expect(await read(link, planted, CORE)).toEqual(refused);
-      expect(await open(link, planted, CORE, ["recovery"])).toEqual(refused);
-      expect(
-        await redeem(link, CORE, landing(), { existing: planted }),
-      ).toEqual({ status: "replayed" });
-      expect(
-        await redeem(link, CORE, landing(), { existing: fresh }),
-      ).toMatchObject({
+      await expect(
+        redeem(link, CORE, landing(), { existing: planted }),
+      ).resolves.toEqual({ status: "replayed" });
+      await expect(
+        redeem(link, CORE, landing(), { existing: fresh }),
+      ).resolves.toMatchObject({
         status: "resumed",
         kind: "recovery",
         surface: "staff",
@@ -368,28 +376,24 @@ describe.skipIf(!ADMIN_URL)(
         { surface: "donor_account" },
       ]) {
         const label = JSON.stringify(options);
-        expect(await read(link, mine, CORE, [], options), label).toEqual(
+        await expect(read(link, mine, CORE, [], options)).resolves.toEqual(
           refused,
         );
-        expect(
-          await open(link, mine, CORE, ["recovery"], options),
-          label,
-        ).toEqual(refused);
-        expect(
-          await confirm(link, mine, CORE, ["recovery", who.user], options),
-          label,
-        ).toEqual(refused);
-        expect(
-          await consume(link, mine, CORE, ["recovery", who.user], options),
-          label,
-        ).toEqual(refused);
-        expect(
-          await seal(link, mine, CORE, [randomBytes(70)], options),
-          label,
-        ).toEqual(refused);
+        await expect(
+          open(link, mine, CORE, ["recovery"], options),
+        ).resolves.toEqual(refused);
+        await expect(
+          confirm(link, mine, CORE, ["recovery", who.user], options),
+        ).resolves.toEqual(refused);
+        await expect(
+          consume(link, mine, CORE, ["recovery", who.user], options),
+        ).resolves.toEqual(refused);
+        await expect(
+          seal(link, mine, CORE, [randomBytes(70)], options),
+        ).resolves.toEqual(refused);
       }
 
-      expect(await read(link, mine, CORE)).toEqual({
+      await expect(read(link, mine, CORE)).resolves.toEqual({
         status: "live",
         state: "redeemed",
         kind: "recovery",
@@ -407,7 +411,7 @@ describe.skipIf(!ADMIN_URL)(
         kind: "recovery",
         surface: "staff",
       });
-      expect(typeof first.sealed_credential).toBe("string");
+      expect(first.sealed_credential).toBeTypeOf("string");
       expect(first.landing_seconds).toBeGreaterThan(890);
       expect(first.landing_seconds).toBeLessThanOrEqual(900);
 
@@ -424,7 +428,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(again.landing_seconds).toBeLessThanOrEqual(
         first.landing_seconds as number,
       );
-      expect(await redeem(link, CORE, landing())).toEqual({
+      await expect(redeem(link, CORE, landing())).resolves.toEqual({
         status: "replayed",
       });
     });
@@ -445,23 +449,25 @@ describe.skipIf(!ADMIN_URL)(
         "update public.protected_action_links set expires_at = now() + interval '400 milliseconds' where selector = $1",
         [late.selector],
       );
-      expect(await redeem(late, CORE, landing())).toEqual({
+      await expect(redeem(late, CORE, landing())).resolves.toEqual({
         status: "refused",
       });
 
       const link = await issue(who);
       const mine = landing();
-      expect(await redeem(link, CORE, mine)).toMatchObject({
+      await expect(redeem(link, CORE, mine)).resolves.toMatchObject({
         status: "redeemed",
       });
       await admin.query(
         "update public.protected_action_links set landing_expires_at = now() + interval '400 milliseconds' where selector = $1",
         [link.selector],
       );
-      expect(await redeem(link, CORE, landing(), { existing: mine })).toEqual({
+      await expect(
+        redeem(link, CORE, landing(), { existing: mine }),
+      ).resolves.toEqual({
         status: "refused",
       });
-      expect(await read(link, mine, CORE)).toEqual({
+      await expect(read(link, mine, CORE)).resolves.toEqual({
         status: "refused",
       });
 
@@ -479,7 +485,7 @@ describe.skipIf(!ADMIN_URL)(
           movedOwner.rows[0].recipient_user_id,
         ]),
       );
-      expect(await redeem(moved, CORE, landing())).toEqual({
+      await expect(redeem(moved, CORE, landing())).resolves.toEqual({
         status: "refused",
       });
     });
@@ -528,13 +534,13 @@ describe.skipIf(!ADMIN_URL)(
         const after = await name(hostM, tenantM, ["staff"], "active", true);
         expect(after).not.toBe(before);
         expect(after).not.toBe(before);
-        expect(await redeem(link, after, landing())).toEqual({
+        await expect(redeem(link, after, landing())).resolves.toEqual({
           status: "refused",
         });
-        expect(await redeem(link, before, landing())).toEqual({
+        await expect(redeem(link, before, landing())).resolves.toEqual({
           status: "refused",
         });
-        expect(await redeem(link, CORE, landing())).toMatchObject({
+        await expect(redeem(link, CORE, landing())).resolves.toMatchObject({
           status: "redeemed",
         });
       } finally {
@@ -577,7 +583,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(Number(advanced)).toBe(1);
-      expect(await redeem(link, CORE, landing())).toEqual({
+      await expect(redeem(link, CORE, landing())).resolves.toEqual({
         status: "refused",
       });
     });
@@ -599,30 +605,34 @@ describe.skipIf(!ADMIN_URL)(
         ).toBe(true);
       }
 
-      expect(await stored(link)).toMatchObject({
+      await expect(stored(link)).resolves.toMatchObject({
         status: "redeemed",
         seal_version: 2,
       });
       const stranger = await login();
-      expect(
-        await confirm(link, mine, CORE, ["recovery", stranger.user]),
-      ).toEqual({ status: "refused" });
-      expect(
-        await confirm(link, mine, CORE, ["registration", who.user]),
-      ).toEqual({ status: "refused" });
-      expect(await confirm(link, mine, CORE, ["recovery", who.user])).toEqual({
+      await expect(
+        confirm(link, mine, CORE, ["recovery", stranger.user]),
+      ).resolves.toEqual({ status: "refused" });
+      await expect(
+        confirm(link, mine, CORE, ["registration", who.user]),
+      ).resolves.toEqual({ status: "refused" });
+      await expect(
+        confirm(link, mine, CORE, ["recovery", who.user]),
+      ).resolves.toEqual({
         status: "opened",
       });
-      expect(await stored(link)).toMatchObject({
+      await expect(stored(link)).resolves.toMatchObject({
         status: "opened",
         sealed_credential: null,
         seal_version: null,
       });
-      expect(await open(link, mine, CORE, ["recovery"])).toEqual({
+      await expect(open(link, mine, CORE, ["recovery"])).resolves.toEqual({
         status: "open",
         recipient_user_id: who.user,
       });
-      expect(await confirm(link, mine, CORE, ["recovery", who.user])).toEqual({
+      await expect(
+        confirm(link, mine, CORE, ["recovery", who.user]),
+      ).resolves.toEqual({
         status: "refused",
       });
     });
@@ -630,32 +640,35 @@ describe.skipIf(!ADMIN_URL)(
     it("carries a landing session from the sealed credential to one opening and one use, which advances the epoch; nothing passes after it", async () => {
       const who = await staff();
       const { link, mine } = await redeemedAndSealed(who);
-      expect(await read(link, mine, CORE)).toEqual({
+      await expect(read(link, mine, CORE)).resolves.toEqual({
         status: "live",
         state: "redeemed",
         kind: "recovery",
         surface: "staff",
       });
-      expect(await read(link, mine, g.B)).toEqual({
+      await expect(read(link, mine, g.B)).resolves.toEqual({
         status: "refused",
       });
-      expect(
-        await consume(link, mine, CORE, ["recovery", who.user]),
-        "nothing is used before it is opened",
-      ).toEqual({ status: "refused" });
-      expect(await open(link, mine, CORE, ["registration"])).toEqual({
+      await expect(
+        consume(link, mine, CORE, ["recovery", who.user]),
+      ).resolves.toEqual({ status: "refused" });
+      await expect(open(link, mine, CORE, ["registration"])).resolves.toEqual({
         status: "refused",
       });
       await open(link, mine, CORE, ["recovery"]);
-      expect(await confirm(link, mine, CORE, ["recovery", who.user])).toEqual({
+      await expect(
+        confirm(link, mine, CORE, ["recovery", who.user]),
+      ).resolves.toEqual({
         status: "opened",
       });
 
       const stranger = await login();
-      expect(
-        await consume(link, mine, CORE, ["recovery", stranger.user]),
-      ).toEqual({ status: "refused" });
-      expect(await consume(link, mine, CORE, ["recovery", who.user])).toEqual({
+      await expect(
+        consume(link, mine, CORE, ["recovery", stranger.user]),
+      ).resolves.toEqual({ status: "refused" });
+      await expect(
+        consume(link, mine, CORE, ["recovery", who.user]),
+      ).resolves.toEqual({
         status: "landed",
       });
 
@@ -665,16 +678,20 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(Number(epoch.rows[0].epoch)).toBe(1);
-      expect(await consume(link, mine, CORE, ["recovery", who.user])).toEqual({
+      await expect(
+        consume(link, mine, CORE, ["recovery", who.user]),
+      ).resolves.toEqual({
         status: "refused",
       });
-      expect(await read(link, mine, CORE)).toEqual({
+      await expect(read(link, mine, CORE)).resolves.toEqual({
         status: "refused",
       });
-      expect(await redeem(link, CORE, landing(), { existing: mine })).toEqual({
+      await expect(
+        redeem(link, CORE, landing(), { existing: mine }),
+      ).resolves.toEqual({
         status: "replayed",
       });
-      expect(await stored(link)).toMatchObject({
+      await expect(stored(link)).resolves.toMatchObject({
         status: "landed",
         sealed_credential: null,
       });
@@ -691,16 +708,16 @@ describe.skipIf(!ADMIN_URL)(
         await redeemedAndSealed(opener);
 
       await open(opened, openedMine, CORE, ["recovery"]);
-      expect(
-        await confirm(opened, openedMine, CORE, ["recovery", opener.user]),
-        "opened before the move",
-      ).toEqual({ status: "opened" });
+      await expect(
+        confirm(opened, openedMine, CORE, ["recovery", opener.user]),
+      ).resolves.toEqual({ status: "opened" });
       const refused = { status: "refused" };
 
-      for (const link of [fresh, pressed])
+      for (const link of [fresh, pressed]) {
         expect((await stored(link)).status, "live before the move").toBe(
           "issued",
         );
+      }
 
       const origin = (selector: string) =>
         asService(
@@ -713,7 +730,7 @@ describe.skipIf(!ADMIN_URL)(
             ).rows,
         );
 
-      expect(await origin(fresh.selector)).toEqual([
+      await expect(origin(fresh.selector)).resolves.toEqual([
         { tenant_id: tenantA, host: core.staff, surface: "staff" },
       ]);
       const moved = `n4-2a-moved-${randomUUID().slice(0, 8)}.example.test`;
@@ -723,25 +740,28 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       try {
-        for (const link of [fresh, pressed, landed, opened])
-          expect(await origin(link.selector), "no name answers it").toEqual([]);
-        expect(await redeem(fresh, CORE, landing())).toEqual(refused);
-        expect(await press(pressed, landing())).toEqual(refused);
-        expect(await read(landed, mine, CORE)).toEqual(refused);
-        expect(await open(landed, mine, CORE, ["recovery"])).toEqual(refused);
-        expect(
-          await confirm(landed, mine, CORE, ["recovery", who.user]),
-        ).toEqual(refused);
-        expect(await seal(landed, mine, CORE, [randomBytes(70)])).toEqual(
+        for (const link of [fresh, pressed, landed, opened]) {
+          await expect(origin(link.selector)).resolves.toEqual([]);
+        }
+
+        await expect(redeem(fresh, CORE, landing())).resolves.toEqual(refused);
+        await expect(press(pressed, landing())).resolves.toEqual(refused);
+        await expect(read(landed, mine, CORE)).resolves.toEqual(refused);
+        await expect(open(landed, mine, CORE, ["recovery"])).resolves.toEqual(
           refused,
         );
-        expect(
-          await consume(landed, mine, CORE, ["recovery", who.user]),
-        ).toEqual(refused);
-        expect(
-          await consume(opened, openedMine, CORE, ["recovery", opener.user]),
-          "a landing opened before the move is not used during it",
-        ).toEqual(refused);
+        await expect(
+          confirm(landed, mine, CORE, ["recovery", who.user]),
+        ).resolves.toEqual(refused);
+        await expect(
+          seal(landed, mine, CORE, [randomBytes(70)]),
+        ).resolves.toEqual(refused);
+        await expect(
+          consume(landed, mine, CORE, ["recovery", who.user]),
+        ).resolves.toEqual(refused);
+        await expect(
+          consume(opened, openedMine, CORE, ["recovery", opener.user]),
+        ).resolves.toEqual(refused);
       } finally {
         await admin.query(
           "update private.core_surface_hosts set host = $1 where surface = 'staff'",
@@ -749,20 +769,21 @@ describe.skipIf(!ADMIN_URL)(
         );
       }
 
-      for (const link of [fresh, pressed, landed, opened])
-        expect(await origin(link.selector)).toHaveLength(1);
-      expect(
-        await consume(opened, openedMine, CORE, ["recovery", opener.user]),
-        "the landing opened before the move is used once the name is back",
-      ).toEqual({ status: "landed" });
-      expect(await read(landed, mine, CORE)).toMatchObject({
+      for (const link of [fresh, pressed, landed, opened]) {
+        await expect(origin(link.selector)).resolves.toHaveLength(1);
+      }
+
+      await expect(
+        consume(opened, openedMine, CORE, ["recovery", opener.user]),
+      ).resolves.toEqual({ status: "landed" });
+      await expect(read(landed, mine, CORE)).resolves.toMatchObject({
         status: "live",
         state: "redeemed",
       });
-      expect(await redeem(fresh, CORE, landing())).toMatchObject({
+      await expect(redeem(fresh, CORE, landing())).resolves.toMatchObject({
         status: "redeemed",
       });
-      expect(await press(pressed, landing())).not.toEqual(refused);
+      await expect(press(pressed, landing())).resolves.not.toEqual(refused);
     });
 
     it("refuses a landing whose login's epoch moved after it was redeemed", async () => {
@@ -771,7 +792,7 @@ describe.skipIf(!ADMIN_URL)(
       await asService((c) =>
         c.query("select public.advance_login_link_epoch($1)", [who.user]),
       );
-      expect(await open(link, mine, CORE, ["recovery"])).toEqual({
+      await expect(open(link, mine, CORE, ["recovery"])).resolves.toEqual({
         status: "refused",
       });
     });
@@ -791,14 +812,14 @@ describe.skipIf(!ADMIN_URL)(
             ).rows[0].r as boolean,
         );
 
-      expect(await unused(began)).toBe(true);
+      await expect(unused(began)).resolves.toBe(true);
       await asService((c) =>
         c.query("select public.advance_login_link_epoch($1)", [who.user]),
       );
-      expect(await unused(began)).toBe(false);
-      expect(await unused(new Date(Date.now() + 60_000).toISOString())).toBe(
-        true,
-      );
+      await expect(unused(began)).resolves.toBe(false);
+      await expect(
+        unused(new Date(Date.now() + 60_000).toISOString()),
+      ).resolves.toBe(true);
     });
 
     it("limits link issuance per account and per address in a fifteen-minute window", async () => {
@@ -821,22 +842,26 @@ describe.skipIf(!ADMIN_URL)(
 
       const answers = [];
 
-      for (let i = 0; i < 4; i += 1)
+      for (let i = 0; i < 4; i += 1) {
         answers.push(await take(account, `198.51.100.${i + 1}`));
+      }
+
       expect(answers).toEqual([true, true, true, false]);
 
       const address = `203.0.113.${Math.floor(Math.random() * 200) + 1}`;
       const byAddress = [];
 
-      for (let i = 0; i < 11; i += 1)
+      for (let i = 0; i < 11; i += 1) {
         byAddress.push(
           await take(`n4-2a-addr-${randomUUID()}@example.test`, address),
         );
+      }
+
       expect(byAddress.filter(Boolean)).toHaveLength(10);
       expect(byAddress[10]).toBe(false);
-      expect(
-        await callCode("select public.take_link_issuance('', '')", []),
-      ).toBe("22023");
+      await expect(
+        callCode("select public.take_link_issuance('', '')", []),
+      ).resolves.toBe("22023");
     });
 
     it("lets one issuance at a time hold a login's lease, releases it only to its holder, and frees it when it lapses (fix round F6)", async () => {
@@ -864,10 +889,10 @@ describe.skipIf(!ADMIN_URL)(
       const [first, second] = await Promise.all([take(), take()]);
       expect([first, second].filter(Boolean)).toHaveLength(1);
       const held = (first ?? second)!;
-      expect(await take()).toBeNull();
-      expect(await take(` ${account.toUpperCase()} `)).toBeNull();
+      await expect(take()).resolves.toBeNull();
+      await expect(take(` ${account.toUpperCase()} `)).resolves.toBeNull();
       await release(randomUUID());
-      expect(await take()).toBeNull();
+      await expect(take()).resolves.toBeNull();
       await release(held);
       const next = await take();
       expect(next).toMatch(/^[0-9a-f-]{36}$/);
@@ -886,9 +911,9 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(stored.rows[0].n).toBe(0);
-      expect(
-        await callCode("select public.take_link_issuance_lease('')", []),
-      ).toBe("22023");
+      await expect(
+        callCode("select public.take_link_issuance_lease('')", []),
+      ).resolves.toBe("22023");
     });
   },
 );

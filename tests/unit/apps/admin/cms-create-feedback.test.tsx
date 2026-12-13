@@ -116,7 +116,9 @@ function renderFlow() {
   const form = () => {
     const element = view.container.querySelector("form");
 
-    if (!element) throw new Error("Draft form missing");
+    if (!element) {
+      throw new Error("Draft form missing");
+    }
 
     return element;
   };
@@ -163,7 +165,7 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
     await act(async () => {
       fireEvent.submit(form());
     });
-    expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledOnce();
     const [url, init] = create.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("/api/cms/web-studio/create-from-template");
     expect(init.credentials).toBe("include");
@@ -338,7 +340,7 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
       vi.fn(async (url: string) => directoryResponse(url, [])),
     );
     const { client } = renderFlow();
-    expect(await screen.findByText(NO_SITE_NOTE)).toBeTruthy();
+    await expect(screen.findByText(NO_SITE_NOTE)).resolves.toBeTruthy();
     expect(
       screen
         .getByRole("button", { name: "Create draft" })

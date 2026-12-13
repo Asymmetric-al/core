@@ -69,9 +69,12 @@ function containsPaymentCardNumber(value: string): boolean {
   const candidates = value.match(/(?:\d[ -]?){13,19}/g) ?? [];
 
   return candidates.some((candidate) => {
-    const digits = candidate.replace(/\D/g, "");
+    const digits = candidate.replaceAll(/\D/g, "");
 
-    if (digits.length < 13 || digits.length > 19) return false;
+    if (digits.length < 13 || digits.length > 19) {
+      return false;
+    }
+
     let sum = 0;
     let doubleDigit = false;
 
@@ -81,7 +84,9 @@ function containsPaymentCardNumber(value: string): boolean {
       if (doubleDigit) {
         digit *= 2;
 
-        if (digit > 9) digit -= 9;
+        if (digit > 9) {
+          digit -= 9;
+        }
       }
 
       sum += digit;
@@ -98,10 +103,14 @@ export function classifyEveAdminMemoryExclusions(
   const exclusions = new Set<EveAdminMemoryExclusionCode>();
 
   for (const rule of EXCLUSION_RULES) {
-    if (rule.pattern.test(input)) exclusions.add(rule.code);
+    if (rule.pattern.test(input)) {
+      exclusions.add(rule.code);
+    }
   }
 
-  if (containsPaymentCardNumber(input)) exclusions.add("payment_data");
+  if (containsPaymentCardNumber(input)) {
+    exclusions.add("payment_data");
+  }
 
   return [...exclusions].sort();
 }

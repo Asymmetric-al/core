@@ -52,8 +52,10 @@ describe("#2400 criteria 1-2: parallel real-stack isolation", () => {
   it("#2400 criterion 1: every multi-file migrate step replays DDL only on private template0 databases (D-18, AL-2678: the person-anchor suite proves the dropped anchor absent and replays no migration now, so it is listed with the suites that do not; AL-2677 WP4b PR 9: the #2269 donations-embed suite reads no database once the spec 1.1 selects are deleted, so it takes a static name and leaves this step)", () => {
     expect(runs().length, "tenant-isolation step found").toBeGreaterThan(0);
 
-    for (const run of runs())
+    for (const run of runs()) {
       expect(H.guard(run, withHarness).problems).toEqual([]);
+    }
+
     const g = H.guard(TENANT_RUN(), withHarness);
     const listed = H.realstackFiles(TENANT_RUN());
     expect(listed).toEqual(
@@ -104,7 +106,9 @@ describe("#2400 criteria 1-2: parallel real-stack isolation", () => {
     const titles = [...t.matchAll(/"(\d{1,2}): [^"\n]+"/g)].map((m) => +m[1]!);
     expect(titles).toEqual([...Array(16).keys()].map((i) => i + 1));
     expect(t.match(/expect\(/g)?.length).toBeGreaterThanOrEqual(38);
-    expect(t.match(/await rerun\(\)/g)?.length).toBe(4);
+    expect(
+      t.match(/await rerun\(\)|expect\(rerun\(\)\)\.resolves/g)?.length,
+    ).toBe(4);
   });
 });
 
@@ -163,6 +167,7 @@ describe("#2400 criteria 3-4: migration and rollback text", () => {
     ));
 
   const lock = "SET LOCAL lock_timeout = '5s';";
+
   // prettier-ignore
   it.each([
     ["compliant fixture", (s: string) => s, false],

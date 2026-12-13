@@ -32,20 +32,26 @@ import { TASK_TYPE_CONFIG, PRIORITY_CONFIG } from "./task-config";
 import type { Task } from "../../types";
 
 const taskTableGetDueDateLabel = (date?: string | null) => {
-  if (!date) return { label: "No date", color: "text-muted-foreground" };
+  if (!date) {
+    return { label: "No date", color: "text-muted-foreground" };
+  }
+
   const d = new Date(date);
 
-  if (isToday(d))
+  if (isToday(d)) {
     return { label: "Today", color: "text-amber-600 font-semibold" };
+  }
 
-  if (isTomorrow(d))
+  if (isTomorrow(d)) {
     return { label: "Tomorrow", color: "text-foreground font-medium" };
+  }
 
-  if (isPast(d))
+  if (isPast(d)) {
     return {
       label: format(d, "MMM d"),
       color: "text-destructive font-semibold",
     };
+  }
 
   return { label: format(d, "MMM d"), color: "text-muted-foreground" };
 };
@@ -98,8 +104,11 @@ export function TaskTable({
                   checked={allSelected}
                   indeterminate={!allSelected && someSelected}
                   onCheckedChange={(checked) => {
-                    if (checked) onSelectAll(tasks.map((t) => t.id));
-                    else onSelectAll([]);
+                    if (checked) {
+                      onSelectAll(tasks.map((t) => t.id));
+                    } else {
+                      onSelectAll([]);
+                    }
                   }}
                   aria-label="Select all tasks"
                 />

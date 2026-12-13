@@ -108,7 +108,7 @@ function isHardSuppressionType(type: string): boolean {
  * case-insensitive `ilike` filter (email local parts may contain `_`).
  */
 function escapeLikePattern(value: string): string {
-  return value.replace(/[\\%_]/g, (character) => `\\${character}`);
+  return value.replaceAll(/[\\%_]/g, (character) => `\\${character}`);
 }
 
 const SUPPRESSION_CANDIDATES = 50;
@@ -200,7 +200,10 @@ async function loadEveryDonorAtAddress(
 ): Promise<DonorConsentFlags | null> {
   const key = await addressKey(input, typed);
 
-  if (!key) return null;
+  if (!key) {
+    return null;
+  }
+
   const loginIds = await loginIdsAt(input, key);
 
   const donorsOfTenant = () =>
@@ -216,7 +219,9 @@ async function loadEveryDonorAtAddress(
 
   const rows = reads.flat();
 
-  if (rows.length === 0) return null;
+  if (rows.length === 0) {
+    return null;
+  }
 
   return {
     doNotEmail: rows.some((row) => asBooleanFlag(row.do_not_email)),
@@ -229,7 +234,7 @@ async function loadDonorConsentFlags(
   normalizedEmail: string,
 ): Promise<DonorConsentFlags | null> {
   if (!input.donorId && input.everyDonorAtAddress === true) {
-    return loadEveryDonorAtAddress(input, normalizedEmail);
+    return await loadEveryDonorAtAddress(input, normalizedEmail);
   }
 
   const baseQuery = input.supabaseAdmin
@@ -294,7 +299,7 @@ async function loadSuppressions(input: {
   supabaseAdmin: SupabaseAdminClient;
   tenantId: string;
   email: string;
-}): Promise<Array<{ id: string | null; type: string }>> {
+}): Promise<{ id: string | null; type: string }[]> {
   const key = await suppressionKey(input.supabaseAdmin, input.email);
 
   const { data, error } = await input.supabaseAdmin
@@ -354,7 +359,7 @@ export interface EmailConsentRecord {
     do_not_contact: boolean;
     do_not_email: boolean;
   };
-  suppressions: Array<{ id: string | null; type: string }>;
+  suppressions: { id: string | null; type: string }[];
   message_type: EmailMessageType;
   rule_version: string;
 }

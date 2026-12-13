@@ -26,9 +26,8 @@ import {
   storeEvent,
   twoSessions,
   work,
-  type Side,
-  type Staff,
 } from "./wp8a-rest2a-harness";
+import type { Side, Staff } from "./wp8a-rest2a-harness";
 import { deferredFixtures } from "./wp8c2-deferred-harness";
 import { listContributionNeedsAttention } from "../../../../packages/api/src/admin/mission-control-tasks/store";
 
@@ -50,7 +49,7 @@ async function read(who: Staff) {
         expect(Object.fromEntries(url.searchParams)).toEqual({
           select:
             "id,task_id,issue_type,urgency,status,summary,dedupe_key,first_seen_at,last_seen_at,details",
-          tenant_id: "eq." + who.tenant,
+          tenant_id: `eq.${who.tenant}`,
           status: "eq.open",
           issue_type: "not.in.(crm_post_failed)",
           order: "last_seen_at.desc",
@@ -78,7 +77,7 @@ async function read(who: Staff) {
     },
   });
 
-  return listContributionNeedsAttention({
+  return await listContributionNeedsAttention({
     sessionClient,
     tenantId: who.tenant,
   });
@@ -135,18 +134,20 @@ async function defer(
 
   expect(answer.outcome).toBe("deferred");
 
-  if (typeof answer.task_id !== "string" || !answer.task_id)
+  if (typeof answer.task_id !== "string" || !answer.task_id) {
     throw new Error("Missing task ID after payment deferral");
+  }
 
   return { id, kind, task: answer.task_id, objectId };
 }
 
 async function reduce(event: Awaited<ReturnType<typeof defer>>, last = false) {
-  if (last)
+  if (last) {
     await db.query(
       "update public.stripe_connect_events set process_attempts=max_attempts-1 where id=$1",
       [event.id],
     );
+  }
 
   const claim = await service(
     `select public.claim_deferred_${event.kind}($1) r`,
@@ -155,7 +156,7 @@ async function reduce(event: Awaited<ReturnType<typeof defer>>, last = false) {
 
   expect(claim.claimed).toBe(true);
 
-  return service(`select public.reduce_deferred_${event.kind}($1,$2) r`, [
+  return await service(`select public.reduce_deferred_${event.kind}($1,$2) r`, [
     event.id,
     claim.attempt,
   ]);
@@ -166,11 +167,11 @@ async function intake(side: Side) {
     "update public.legal_entities set tax_id='99-0011223' where id=$1",
     [side.entity],
   );
-  const email = randomUUID() + "@example.test";
+  const email = `${randomUUID()}@example.test`;
   await existingDonor(db, side, { name: "Ada Giver", email });
 
-  return giftIntake(db, side, {
-    lines: [{ amount: 10000 }],
+  return await giftIntake(db, side, {
+    lines: [{ amount: 10_000 }],
     contact: { email, first: "Ada", last: "Giver" },
   });
 }
@@ -179,14 +180,15 @@ describe.skipIf(!ADMIN_URL)(
   "staff follow-up for deferred payment events",
   () => {
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     it("keeps the surviving task visible when older open work is grouped after a reopening", () =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
 
-        const who = await staff(db, A, "finance"),
-          pi = paymentIntent();
+        const who = await staff(db, A, "finance");
+        const pi = paymentIntent();
 
         const first = await defer(A, pi, "refund", "succeeded");
         const original = (await read(who)).items[0]!;
@@ -283,8 +285,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("removes a closed dispute deadline from the previous refund task after reopening", () =>
       inTx(db, async () => {
-        const { A } = await seedTwoTenants(db),
-          who = await staff(db, A, "finance");
+        const { A } = await seedTwoTenants(db);
+        const who = await staff(db, A, "finance");
 
         const { pi } = await pay(db, await intake(A));
         const first = await defer(A, pi, "dispute", "warning_needs_response");
@@ -341,8 +343,9 @@ describe.skipIf(!ADMIN_URL)(
           summary: expect.stringMatching(/^confirmed refund/i),
         });
 
-        for (const row of items)
+        for (const row of items) {
           expect(row.summary).not.toMatch(/deadline|reserved/i);
+        }
       }));
 
     it("reconciles previous keys by task, leaving suppression and unrelated work intact", () =>
@@ -384,11 +387,11 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const { A, B } = await seedTwoTenants(db);
 
-        const finance = await staff(db, A, "finance"),
-          admin = await staff(db, A, "admin");
+        const finance = await staff(db, A, "finance");
+        const admin = await staff(db, A, "admin");
 
-        const pi = paymentIntent(),
-          refund = await defer(A, pi, "refund", "succeeded");
+        const pi = paymentIntent();
+        const refund = await defer(A, pi, "refund", "succeeded");
 
         const initial = await read(finance);
         expect(initial.items).toMatchObject([
@@ -470,11 +473,11 @@ describe.skipIf(!ADMIN_URL)(
       "keeps one finance instruction through an open dispute and a win when the %s settles first",
       (first) =>
         inTx(db, async () => {
-          const { A } = await seedTwoTenants(db),
-            who = await staff(db, A, "finance");
+          const { A } = await seedTwoTenants(db);
+          const who = await staff(db, A, "finance");
 
-          const gift = await intake(A),
-            { pi } = await pay(db, gift);
+          const gift = await intake(A);
+          const { pi } = await pay(db, gift);
 
           const refund = () =>
             defer(A, pi, "refund", "succeeded", undefined, 1000);
@@ -555,11 +558,11 @@ describe.skipIf(!ADMIN_URL)(
       "keeps the $label dispute deadline when a refund settles between claim and late attachment",
       ({ status, label }) =>
         inTx(db, async () => {
-          const { A } = await seedTwoTenants(db),
-            who = await staff(db, A, "finance");
+          const { A } = await seedTwoTenants(db);
+          const who = await staff(db, A, "finance");
 
-          const gift = await intake(A),
-            pi = paymentIntent();
+          const gift = await intake(A);
+          const pi = paymentIntent();
 
           const dispute = await defer(A, pi, "dispute", status);
 
@@ -591,10 +594,7 @@ describe.skipIf(!ADMIN_URL)(
               contributionId: gift.donationId,
               issueLabel: "Payment dispute",
               summary: expect.stringMatching(
-                new RegExp(
-                  "dispute " + label + ".*deadline.*confirmed refund",
-                  "i",
-                ),
+                new RegExp(`dispute ${label}.*deadline.*confirmed refund`, "i"),
               ),
             },
           ]);
@@ -603,8 +603,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("keeps a dispute warning through refund reinstatement and retires its deadline on closure", () =>
       inTx(db, async () => {
-        const { A } = await seedTwoTenants(db),
-          who = await staff(db, A, "finance");
+        const { A } = await seedTwoTenants(db);
+        const who = await staff(db, A, "finance");
 
         const { pi } = await pay(db, await intake(A));
         const warning = await defer(A, pi, "dispute", "warning_needs_response");
@@ -643,14 +643,14 @@ describe.skipIf(!ADMIN_URL)(
       "does not infer a credit from an older charge snapshot (legacy %s)",
       (legacy) =>
         inTx(db, async () => {
-          const { A } = await seedTwoTenants(db),
-            who = await staff(db, A, "finance");
+          const { A } = await seedTwoTenants(db);
+          const who = await staff(db, A, "finance");
 
           const { pi } = await pay(db, await intake(A));
           const a = await defer(A, pi, "refund", "pending", undefined, 4000);
           await reduce(a);
-          const b = "re_" + randomUUID().replaceAll("-", "");
-          const chargeId = "ch_" + randomUUID().replaceAll("-", "");
+          const b = `re_${randomUUID().replaceAll("-", "")}`;
+          const chargeId = `ch_${randomUUID().replaceAll("-", "")}`;
 
           const observe = async (truncated: boolean) => {
             const charge = await deferCharge(
@@ -664,7 +664,7 @@ describe.skipIf(!ADMIN_URL)(
                   ],
               {
                 chargeId,
-                created: truncated ? 1800000100 : 1800000000,
+                created: truncated ? 1_800_000_100 : 1_800_000_000,
                 more: truncated,
                 total: truncated ? 4000 : 8000,
               },
@@ -678,11 +678,13 @@ describe.skipIf(!ADMIN_URL)(
 
           const failed = await observe(true);
 
-          if (legacy)
+          if (legacy) {
             await db.query(
               "update public.stripe_connect_events set processing_outcome=processing_outcome-'reinstated_refund_ids' where id=$1",
               [failed],
             );
+          }
+
           await observe(false);
           expect(
             (
@@ -710,7 +712,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(items[0]!.summary).toMatch(/confirmed refund/i);
           expect(items[0]!.summary).not.toMatch(/reinstated/i);
 
-          if (!legacy)
+          if (!legacy) {
             expect(
               (
                 await db.query(
@@ -719,6 +721,7 @@ describe.skipIf(!ADMIN_URL)(
                 )
               ).rows,
             ).toEqual([{ credits: [] }]);
+          }
         }),
     );
 
@@ -726,8 +729,8 @@ describe.skipIf(!ADMIN_URL)(
       "keeps both refund effects when a %s confirmation is reversed in a zero-net charge during a dispute",
       (origin) =>
         inTx(db, async () => {
-          const { A } = await seedTwoTenants(db),
-            who = await staff(db, A, "finance");
+          const { A } = await seedTwoTenants(db);
+          const who = await staff(db, A, "finance");
 
           const { pi } = await pay(db, await intake(A));
 
@@ -736,7 +739,9 @@ describe.skipIf(!ADMIN_URL)(
               ? await defer(A, pi, "refund", "pending", undefined, 4000)
               : null;
 
-          if (pending) await reduce(pending);
+          if (pending) {
+            await reduce(pending);
+          }
 
           const first =
             origin === "refund"
@@ -745,7 +750,7 @@ describe.skipIf(!ADMIN_URL)(
                   {
                     id:
                       pending?.objectId ??
-                      "re_" + randomUUID().replaceAll("-", ""),
+                      `re_${randomUUID().replaceAll("-", "")}`,
                     status: "succeeded",
                   },
                 ]);
@@ -756,7 +761,7 @@ describe.skipIf(!ADMIN_URL)(
           const replacement = await deferCharge(A, pi, [
             { id: first.objectId, status: "failed" },
             {
-              id: "re_" + randomUUID().replaceAll("-", ""),
+              id: `re_${randomUUID().replaceAll("-", "")}`,
               status: "succeeded",
             },
           ]);
@@ -787,8 +792,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("does not treat a failed first refund as a reinstatement or another dispute as this task's case", () =>
       inTx(db, async () => {
-        const { A } = await seedTwoTenants(db),
-          who = await staff(db, A, "finance");
+        const { A } = await seedTwoTenants(db);
+        const who = await staff(db, A, "finance");
 
         const { pi } = await pay(db, await intake(A));
         const failed = await defer(A, pi, "refund", "failed");
@@ -811,11 +816,11 @@ describe.skipIf(!ADMIN_URL)(
 
     it("links a pending dispute on payment success without another task or event edit", () =>
       inTx(db, async () => {
-        const { A } = await seedTwoTenants(db),
-          who = await staff(db, A, "finance");
+        const { A } = await seedTwoTenants(db);
+        const who = await staff(db, A, "finance");
 
-        const gift = await intake(A),
-          pi = paymentIntent();
+        const gift = await intake(A);
+        const pi = paymentIntent();
 
         await recordReference(db, gift.donationId, pi);
         const event = await defer(A, pi, "dispute", "needs_response");
@@ -842,8 +847,8 @@ describe.skipIf(!ADMIN_URL)(
 
         const prior = await versions();
         expect(prior).toHaveLength(1);
-        await work(db, (await storeEvent(db, A, { pi, amount: 10000 })).id);
-        expect(await versions()).toEqual(prior);
+        await work(db, (await storeEvent(db, A, { pi, amount: 10_000 })).id);
+        await expect(versions()).resolves.toEqual(prior);
         expect((await read(who)).items).toMatchObject([
           {
             id: before.items[0]!.id,
@@ -856,11 +861,11 @@ describe.skipIf(!ADMIN_URL)(
 
     it("leaves dismissed, suppressed and completed work untouched when the gift becomes readable", () =>
       inTx(db, async () => {
-        const { A } = await seedTwoTenants(db),
-          who = await staff(db, A, "finance");
+        const { A } = await seedTwoTenants(db);
+        const who = await staff(db, A, "finance");
 
-        const gift = await intake(A),
-          pi = paymentIntent();
+        const gift = await intake(A);
+        const pi = paymentIntent();
 
         await recordReference(db, gift.donationId, pi);
 
@@ -891,18 +896,18 @@ describe.skipIf(!ADMIN_URL)(
 
         const before = await history();
         expect(before).toHaveLength(3);
-        await work(db, (await storeEvent(db, A, { pi, amount: 10000 })).id);
-        expect(await history()).toEqual(before);
+        await work(db, (await storeEvent(db, A, { pi, amount: 10_000 })).id);
+        await expect(history()).resolves.toEqual(before);
         expect((await read(who)).items).toEqual([]);
       }));
 
     it("shows a known intake timeout without linking to a missing contribution and refreshes on recovery", () =>
       inTx(db, async () => {
-        const { A } = await seedTwoTenants(db),
-          who = await staff(db, A, "finance");
+        const { A } = await seedTwoTenants(db);
+        const who = await staff(db, A, "finance");
 
-        const gift = await intake(A),
-          pi = paymentIntent();
+        const gift = await intake(A);
+        const pi = paymentIntent();
 
         await recordReference(db, gift.donationId, pi);
         const event = await defer(A, pi, "refund", "succeeded");
@@ -916,7 +921,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
           },
         ]);
-        await work(db, (await storeEvent(db, A, { pi, amount: 10000 })).id);
+        await work(db, (await storeEvent(db, A, { pi, amount: 10_000 })).id);
         await reduce(event);
         expect((await read(who)).items).toMatchObject([
           {
@@ -929,8 +934,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("follows both new dispute tasks when a shared parked task splits on attachment", () =>
       inTx(db, async () => {
-        const { A } = await seedTwoTenants(db),
-          who = await staff(db, A, "finance");
+        const { A } = await seedTwoTenants(db);
+        const who = await staff(db, A, "finance");
 
         const pi = paymentIntent();
         const a = await defer(A, pi, "dispute", "needs_response");
@@ -961,11 +966,11 @@ describe.skipIf(!ADMIN_URL)(
 
     it("keeps distinct dispute tasks for one gift, updates in place and retires grouped work", () =>
       inTx(db, async () => {
-        const { A } = await seedTwoTenants(db),
-          who = await staff(db, A, "finance");
+        const { A } = await seedTwoTenants(db);
+        const who = await staff(db, A, "finance");
 
-        const gift = await intake(A),
-          { pi } = await pay(db, gift);
+        const gift = await intake(A);
+        const { pi } = await pay(db, gift);
 
         const a = await defer(A, pi, "dispute", "needs_response");
         await reduce(a);
@@ -1003,13 +1008,13 @@ describe.skipIf(!ADMIN_URL)(
           "update public.mission_control_tasks set description=description where id=$1",
           [a.task],
         );
-        expect(await read(who)).toEqual(result);
+        await expect(read(who)).resolves.toEqual(result);
       }));
 
     it("preserves staff dismissals, urgency and unrelated staff work across repeated changes", () =>
       inTx(db, async () => {
-        const { A } = await seedTwoTenants(db),
-          who = await staff(db, A, "finance");
+        const { A } = await seedTwoTenants(db);
+        const who = await staff(db, A, "finance");
 
         const event = await defer(A, paymentIntent(), "refund", "succeeded");
         await db.query(
@@ -1061,7 +1066,7 @@ describe.skipIf(!ADMIN_URL)(
             MIGRATIONS,
             "20270170020000_wp8c2_reconcile_deferred_followups.sql",
           ),
-          "utf8",
+          "utf-8",
         );
 
         await db.query("begin");
@@ -1107,7 +1112,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows;
 
-        expect(await snapshot()).toEqual([]);
+        await expect(snapshot()).resolves.toEqual([]);
 
         const runInTransaction = async () => {
           await runner.query("begin");
@@ -1151,7 +1156,7 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const row of reconciled) {
           expect(row).toMatchObject({
-            dedupe_key: "deferred-payment:" + String(row.task_id),
+            dedupe_key: `deferred-payment:${String(row.task_id)}`,
             issue_type: "payment_event_deferred",
             urgency: "high",
             status: "open",
@@ -1161,7 +1166,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await runInTransaction();
-        expect(await snapshot()).toEqual(reconciled);
+        await expect(snapshot()).resolves.toEqual(reconciled);
       }));
   },
 );

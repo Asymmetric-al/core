@@ -190,8 +190,9 @@ describe("Eve runtime admin session auth", () => {
         "sec-fetch-site": "same-origin",
       });
 
-      if (method === "POST")
+      if (method === "POST") {
         headers.set("content-type", "application/json; charset=utf-8");
+      }
 
       const request = new Request("https://admin.example.test/eve/v1/session", {
         method,
@@ -297,7 +298,7 @@ describe("Eve session writes through the front's /admin stamp", () => {
       expect(
         sessionOwnership.authorizeEveAdminRouteRequest,
       ).not.toHaveBeenCalled();
-      expect(await request.text()).toBe(WRITE_BODY);
+      await expect(request.text()).resolves.toBe(WRITE_BODY);
     },
   );
 
@@ -492,7 +493,7 @@ describe("Human Eve sessions require the direct operations host and retain only 
     await expect(adminEveRouteAuth(request)).resolves.toBe(snapshot);
     expect(
       sessionOwnership.authorizeEveAdminRouteRequest,
-    ).toHaveBeenCalledTimes(1);
+    ).toHaveBeenCalledOnce();
 
     const forwarded = sessionOwnership.authorizeEveAdminRouteRequest.mock
       .calls[0]![0] as Request;
@@ -512,6 +513,6 @@ describe("Human Eve sessions require the direct operations host and retain only 
     expect(forwarded.headers.get("x-asym-scope-generation")).toBe("3");
     expect(forwarded.headers.has("x-asym-background")).toBe(false);
     expect(request.bodyUsed).toBe(false);
-    expect(await request.text()).toBe(WRITE_BODY);
+    await expect(request.text()).resolves.toBe(WRITE_BODY);
   });
 });

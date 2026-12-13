@@ -8,7 +8,7 @@ const migration = readFileSync(
     process.cwd(),
     "supabase/migrations/20260718000904_eve_audit_tracer.sql",
   ),
-  "utf8",
+  "utf-8",
 );
 
 describe("Eve audit tracer migration", () => {

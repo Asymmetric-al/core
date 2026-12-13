@@ -20,7 +20,7 @@ const GRANT_DOC_PATH =
   "docs/security/function-execute-grants/al-2677-audit-c1-portals.md";
 
 const readRepoFile = (rel: string) =>
-  readFileSync(path.join(ROOT, rel), "utf8");
+  readFileSync(path.join(ROOT, rel), "utf-8");
 
 function stripSqlComments(sql: string): string {
   return sql
@@ -209,16 +209,16 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(`RELEASE SAVEPOINT ${sp}`);
 
         return { ok: true, rows: res.rows };
-      } catch (err) {
+      } catch (error) {
         await db.query(`ROLLBACK TO SAVEPOINT ${sp}`);
         await db.query(`RELEASE SAVEPOINT ${sp}`);
-        const e = err as { code?: string; hint?: string; message?: string };
+        const e = error as { code?: string; hint?: string; message?: string };
 
         return {
           ok: false,
           code: e.code,
           hint: e.hint,
-          message: e.message ?? String(err),
+          message: e.message ?? String(error),
         };
       }
     }
@@ -737,7 +737,7 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
 
-      expect(mixed.ok, !mixed.ok ? mixed.message : "").toBe(true);
+      expect(mixed.ok, mixed.ok ? "" : mixed.message).toBe(true);
 
       if (mixed.ok) {
         expect(mixed.rows[0]?.id).toBe(ids.donorA);
@@ -787,7 +787,7 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
 
-      expect(clearing.ok, !clearing.ok ? clearing.message : "").toBe(true);
+      expect(clearing.ok, clearing.ok ? "" : clearing.message).toBe(true);
 
       const afterClearing = await db.query<Record<string, unknown>>(
         "SELECT mobile, type, status, title, notes, address, tags, frequency FROM public.donors WHERE id = $1",
@@ -828,7 +828,7 @@ describe.skipIf(!ADMIN_URL)(
           [ids.tenantA, ids.donorA, JSON.stringify(eleven)],
         );
 
-        expect(allowed.ok, !allowed.ok ? allowed.message : "").toBe(true);
+        expect(allowed.ok, allowed.ok ? "" : allowed.message).toBe(true);
 
         const afterAllowed = await db.query<Record<string, unknown>>(
           `SELECT name, phone, mobile, work_phone, preferred_contact, location,
@@ -896,7 +896,7 @@ describe.skipIf(!ADMIN_URL)(
         [ids.tenantA],
       );
 
-      expect(started.ok, !started.ok ? started.message : "").toBe(true);
+      expect(started.ok, started.ok ? "" : started.message).toBe(true);
       const assetId = started.ok ? started.rows[0]!.r.asset_id : "";
       await markAssetReady(ids.tenantA, assetId, "c".repeat(64));
 
@@ -916,7 +916,7 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
 
-      expect(committed.ok, !committed.ok ? committed.message : "").toBe(true);
+      expect(committed.ok, committed.ok ? "" : committed.message).toBe(true);
 
       const profileAfterCommit = await db.query<{ first_name: string }>(
         "SELECT first_name FROM public.profiles WHERE user_id = $1",
@@ -946,7 +946,7 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
 
-      expect(cleared.ok, !cleared.ok ? cleared.message : "").toBe(true);
+      expect(cleared.ok, cleared.ok ? "" : cleared.message).toBe(true);
 
       const donorAfterClear = await db.query<{ avatar_url: string | null }>(
         "SELECT avatar_url FROM public.donors WHERE id = $1",
@@ -1016,7 +1016,7 @@ describe.skipIf(!ADMIN_URL)(
             [ids.tenantA],
           );
 
-          expect(started.ok, !started.ok ? started.message : "").toBe(true);
+          expect(started.ok, started.ok ? "" : started.message).toBe(true);
 
           return started.ok ? started.rows[0]!.r.asset_id : "";
         };
@@ -1083,7 +1083,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(refused.hint, assetId).toBe("invalid_avatar_asset");
           }
 
-          expect(await current(), assetId).toEqual(before);
+          await expect(current()).resolves.toEqual(before);
         }
       } finally {
         await db.query("ROLLBACK TO SAVEPOINT sp_audit_c1_f7");
@@ -1095,12 +1095,12 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("SAVEPOINT sp_audit_c1_g4");
 
       try {
-        const cases: Array<{
+        const cases: {
           label: string;
           before: [string | null, string | null, string | null];
           patch: Record<string, unknown>;
           after: [string | null, string | null, string | null];
-        }> = [
+        }[] = [
           {
             label: "a personal full name only, last name changed",
             before: [null, null, "Mary Ann Lee"],
@@ -1157,7 +1157,7 @@ describe.skipIf(!ADMIN_URL)(
             [ids.tenantA, JSON.stringify(patch), JSON.stringify({})],
           );
 
-          expect(saved.ok, !saved.ok ? saved.message : label).toBe(true);
+          expect(saved.ok, saved.ok ? label : saved.message).toBe(true);
 
           const row = await db.query<{
             first_name: string | null;
@@ -1223,7 +1223,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT id, has_active_pledge FROM public.missionary_own_partners(NULL, 50, 0)",
       );
 
-      expect(allPartners.ok, !allPartners.ok ? allPartners.message : "").toBe(
+      expect(allPartners.ok, allPartners.ok ? "" : allPartners.message).toBe(
         true,
       );
 
@@ -1241,7 +1241,7 @@ describe.skipIf(!ADMIN_URL)(
         [[ids.donorA]],
       );
 
-      expect(denied.ok, !denied.ok ? denied.message : "").toBe(true);
+      expect(denied.ok, denied.ok ? "" : denied.message).toBe(true);
 
       if (denied.ok) {
         expect(denied.rows).toHaveLength(1);
@@ -1293,7 +1293,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT id, created_at, updated_at FROM public.missionary_own_partners(NULL, NULL, 0)",
         );
 
-        expect(listed.ok, !listed.ok ? listed.message : "").toBe(true);
+        expect(listed.ok, listed.ok ? "" : listed.message).toBe(true);
 
         if (listed.ok) {
           const stored = await db.query<{ id: string; created_at: Date }>(
@@ -1337,7 +1337,7 @@ describe.skipIf(!ADMIN_URL)(
         [[ids.donorA, ids.donorA2]],
       );
 
-      expect(byIds.ok, !byIds.ok ? byIds.message : "").toBe(true);
+      expect(byIds.ok, byIds.ok ? "" : byIds.message).toBe(true);
 
       if (byIds.ok) {
         const map = new Map(byIds.rows.map((r) => [r.id, r]));
@@ -1354,13 +1354,13 @@ describe.skipIf(!ADMIN_URL)(
         effective_values: {
           amountCents?: number;
           paymentStatus?: string;
-          designationLines?: Array<{
+          designationLines?: {
             id?: string;
             fundId?: string;
             missionaryId?: string;
             amountCents?: number;
             memo?: string;
-          }>;
+          }[];
         };
       }>(
         missACtx,
@@ -1368,7 +1368,7 @@ describe.skipIf(!ADMIN_URL)(
         [[ids.donLegacyA, ids.donOtherWorkerA, ids.donTenantB]],
       );
 
-      expect(own.ok, !own.ok ? own.message : "").toBe(true);
+      expect(own.ok, own.ok ? "" : own.message).toBe(true);
 
       if (own.ok) {
         expect(own.rows).toHaveLength(1);
@@ -1448,7 +1448,7 @@ describe.skipIf(!ADMIN_URL)(
           [[giftId]],
         );
 
-        expect(own.ok, !own.ok ? own.message : "").toBe(true);
+        expect(own.ok, own.ok ? "" : own.message).toBe(true);
 
         if (own.ok) {
           expect(own.rows).toEqual([
@@ -1539,9 +1539,12 @@ describe.skipIf(!ADMIN_URL)(
           [gifts],
         );
 
-        expect(own.ok, !own.ok ? own.message : "").toBe(true);
+        expect(own.ok, own.ok ? "" : own.message).toBe(true);
 
-        if (!own.ok) return;
+        if (!own.ok) {
+          return;
+        }
+
         expect(own.rows.map((row) => [row.id, row.effective_values])).toEqual([
           [
             splitAdj,
@@ -1617,9 +1620,12 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT id, amount::text AS amount, refund_amount::text AS refund_amount FROM public.missionary_own_legacy_gifts()",
         );
 
-        expect(ownGifts.ok, !ownGifts.ok ? ownGifts.message : "").toBe(true);
+        expect(ownGifts.ok, ownGifts.ok ? "" : ownGifts.message).toBe(true);
 
-        if (!ownGifts.ok) return;
+        if (!ownGifts.ok) {
+          return;
+        }
+
         expect(
           gifts.map((giftId) => {
             const row = ownGifts.rows.find((gift) => gift.id === giftId);
@@ -1689,9 +1695,12 @@ describe.skipIf(!ADMIN_URL)(
           [[gift]],
         );
 
-        expect(own.ok, !own.ok ? own.message : "").toBe(true);
+        expect(own.ok, own.ok ? "" : own.message).toBe(true);
 
-        if (!own.ok) return;
+        if (!own.ok) {
+          return;
+        }
+
         expect(own.rows.map((row) => [row.id, row.effective_values])).toEqual([
           [objectAdj, { missionaryId: null, amountCents: 9000 }],
           [stringAdj, { amountCents: 8000 }],
@@ -1723,7 +1732,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT giving_year FROM public.donor_own_giving_years()",
       );
 
-      expect(years.ok, !years.ok ? years.message : "").toBe(true);
+      expect(years.ok, years.ok ? "" : years.message).toBe(true);
 
       if (years.ok) {
         expect(years.rows.map((r) => r.giving_year)).toEqual([

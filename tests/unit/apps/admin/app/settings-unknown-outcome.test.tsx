@@ -87,7 +87,9 @@ function serving(path: string, replies: Record<string, Reply[]>) {
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : String(input);
 
-      if (!url.endsWith(path)) return new Promise<Response>(() => {});
+      if (!url.endsWith(path)) {
+        return await new Promise<Response>(() => {});
+      }
 
       const method =
         input instanceof Request ? input.method : (init?.method ?? "GET");
@@ -96,9 +98,11 @@ function serving(path: string, replies: Record<string, Reply[]>) {
       const queue = replies[method] ?? [];
       const reply = queue.length > 1 ? queue.shift() : queue[0];
 
-      if (!reply) return new Promise<Response>(() => {});
+      if (!reply) {
+        return await new Promise<Response>(() => {});
+      }
 
-      return answerWith(reply);
+      return await answerWith(reply);
     }),
   );
 
@@ -106,7 +110,10 @@ function serving(path: string, replies: Record<string, Reply[]>) {
 }
 
 function answerWith(reply: Reply): Promise<Response> {
-  if ("held" in reply) return reply.held.then((response) => response.clone());
+  if ("held" in reply) {
+    return reply.held.then((response) => response.clone());
+  }
+
   const status = reply.status ?? 200;
 
   return Promise.resolve(
@@ -201,7 +208,7 @@ describe("a budget grant whose answer cannot be read is never offered again unti
     });
 
     show(EveApprovalBudgetPanel);
-    expect(await screen.findByText(/2 \/ 10\s+requests/)).toBeTruthy();
+    await expect(screen.findByText(/2 \/ 10\s+requests/)).resolves.toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: GRANT }));
 
@@ -209,14 +216,14 @@ describe("a budget grant whose answer cannot be read is never offered again unti
       expect(calls.filter((method) => method === "GET")).toHaveLength(2),
     );
     expect(unavailable(screen.getByRole("button", { name: GRANT }))).toBe(true);
-    expect(
-      await screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
-    ).not.toHaveLength(0);
+    await expect(
+      screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
+    ).resolves.not.toHaveLength(0);
     expect(screen.queryAllByText(/failed/i)).toHaveLength(0);
 
     reread.answer(budgetView(1));
 
-    expect(await screen.findByText(/2 \/ 11\s+requests/)).toBeTruthy();
+    await expect(screen.findByText(/2 \/ 11\s+requests/)).resolves.toBeTruthy();
     await waitFor(() =>
       expect(unavailable(screen.getByRole("button", { name: GRANT }))).toBe(
         false,
@@ -238,7 +245,7 @@ describe("a budget grant whose answer cannot be read is never offered again unti
         throw new TypeError("Failed to fetch");
       }
 
-      return answer!(input, init);
+      return await answer!(input, init);
     });
     show(EveApprovalBudgetPanel);
     fireEvent.click(await screen.findByRole("button", { name: GRANT }));
@@ -247,9 +254,9 @@ describe("a budget grant whose answer cannot be read is never offered again unti
       expect(calls.filter((method) => method === "GET")).toHaveLength(2),
     );
     expect(unavailable(screen.getByRole("button", { name: GRANT }))).toBe(true);
-    expect(
-      await screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
-    ).not.toHaveLength(0);
+    await expect(
+      screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
+    ).resolves.not.toHaveLength(0);
     expect(screen.queryAllByText("Failed to fetch")).toHaveLength(0);
   });
 
@@ -266,9 +273,9 @@ describe("a budget grant whose answer cannot be read is never offered again unti
       expect(calls.filter((method) => method === "GET")).toHaveLength(2),
     );
     expect(unavailable(screen.getByRole("button", { name: GRANT }))).toBe(true);
-    expect(
-      await screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
-    ).not.toHaveLength(0);
+    await expect(
+      screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
+    ).resolves.not.toHaveLength(0);
     expect(screen.queryAllByText("Internal error")).toHaveLength(0);
   });
 
@@ -286,9 +293,9 @@ describe("a budget grant whose answer cannot be read is never offered again unti
     show(EveApprovalBudgetPanel);
     fireEvent.click(await screen.findByRole("button", { name: GRANT }));
 
-    expect(
-      await screen.findByText("Override limit reached for this scope."),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("Override limit reached for this scope."),
+    ).resolves.toBeTruthy();
     expect(unavailable(screen.getByRole("button", { name: GRANT }))).toBe(
       false,
     );
@@ -336,7 +343,7 @@ async function reviewOverride() {
   fireEvent.click(
     screen.getByRole("button", { name: "Review emergency override" }),
   );
-  expect(await screen.findByRole("alertdialog")).toBeTruthy();
+  await expect(screen.findByRole("alertdialog")).resolves.toBeTruthy();
   fireEvent.click(
     screen.getByRole("button", { name: "Confirm bounded override" }),
   );
@@ -364,9 +371,9 @@ describe("a model-policy override whose answer cannot be read is never offered a
         screen.getByRole("button", { name: "Review emergency override" }),
       ),
     ).toBe(true);
-    expect(
-      await screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
-    ).not.toHaveLength(0);
+    await expect(
+      screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
+    ).resolves.not.toHaveLength(0);
     expect(screen.queryAllByText(/failed/i)).toHaveLength(0);
 
     reread.answer(policyView([storedOverride]));
@@ -390,9 +397,9 @@ describe("a model-policy override whose answer cannot be read is never offered a
     show(EveModelPolicyPanel);
     await reviewOverride();
 
-    expect(
-      await screen.findByText("Override permission required."),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("Override permission required."),
+    ).resolves.toBeTruthy();
     expect(
       unavailable(
         screen.getByRole("button", { name: "Review emergency override" }),
@@ -421,14 +428,18 @@ function grantRoute(
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : String(input);
 
-      if (!url.endsWith(path)) return new Promise<Response>(() => {});
+      if (!url.endsWith(path)) {
+        return await new Promise<Response>(() => {});
+      }
 
-      if ((init?.method ?? "GET") === "GET")
-        return answerWith({ body: read(sent) });
+      if ((init?.method ?? "GET") === "GET") {
+        return await answerWith({ body: read(sent) });
+      }
+
       const body = JSON.parse(String(init?.body)) as Sent;
       sent.push(body);
 
-      return answerWith(write(body, sent));
+      return await answerWith(write(body, sent));
     }),
   );
 
@@ -487,11 +498,11 @@ describe("a grant asked for once is applied at most once: until a read shows it 
       const first = show(EveApprovalBudgetPanel);
       await pressWhenOffered();
       await waitFor(() => expect(sent).toHaveLength(1));
-      expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+      await expect(screen.findByText(NOT_CONFIRMED)).resolves.toBeTruthy();
 
       first.unmount();
       show(EveApprovalBudgetPanel);
-      expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+      await expect(screen.findByText(NOT_CONFIRMED)).resolves.toBeTruthy();
       await pressWhenOffered();
 
       await waitFor(() => expect(sent).toHaveLength(2));
@@ -506,7 +517,9 @@ describe("a grant asked for once is applied at most once: until a read shows it 
 
       show(EveApprovalBudgetPanel);
       await pressWhenOffered();
-      expect(await screen.findByText(/2 \/ 11\s+requests/)).toBeTruthy();
+      await expect(
+        screen.findByText(/2 \/ 11\s+requests/),
+      ).resolves.toBeTruthy();
       await waitFor(() => expect(screen.queryByText(NOT_CONFIRMED)).toBeNull());
 
       await pressWhenOffered();
@@ -553,7 +566,7 @@ describe("a grant asked for once is applied at most once: until a read shows it 
 
       show(EveApprovalBudgetPanel);
       await pressWhenOffered();
-      expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+      await expect(screen.findByText(NOT_CONFIRMED)).resolves.toBeTruthy();
 
       await waitFor(() =>
         expect(
@@ -582,9 +595,9 @@ describe("a grant asked for once is applied at most once: until a read shows it 
 
       show(EveApprovalBudgetPanel);
       await pressWhenOffered();
-      expect(
-        await screen.findByText("Override permission required."),
-      ).toBeTruthy();
+      await expect(
+        screen.findByText("Override permission required."),
+      ).resolves.toBeTruthy();
       expect(screen.queryByText(NOT_CONFIRMED)).toBeNull();
 
       await pressWhenOffered();
@@ -609,7 +622,7 @@ describe("a grant asked for once is applied at most once: until a read shows it 
         const first = show(EveApprovalBudgetPanel);
         await pressWhenOffered();
         await waitFor(() => expect(sent).toHaveLength(1));
-        expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+        await expect(screen.findByText(NOT_CONFIRMED)).resolves.toBeTruthy();
         first.unmount();
 
         signIn(userId, tenantId);
@@ -648,7 +661,7 @@ describe("a grant asked for once is applied at most once: until a read shows it 
         window.dispatchEvent(new StorageEvent("storage", { key }));
       }
 
-      expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+      await expect(screen.findByText(NOT_CONFIRMED)).resolves.toBeTruthy();
       await pressWhenOffered();
 
       await waitFor(() => expect(sent).toHaveLength(2));
@@ -689,11 +702,11 @@ describe("a grant asked for once is applied at most once: until a read shows it 
       await screen.findByLabelText("Reason");
       await confirmWhenOffered();
       await waitFor(() => expect(sent).toHaveLength(1));
-      expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+      await expect(screen.findByText(NOT_CONFIRMED)).resolves.toBeTruthy();
 
       first.unmount();
       show(EveModelPolicyPanel);
-      expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+      await expect(screen.findByText(NOT_CONFIRMED)).resolves.toBeTruthy();
       await confirmWhenOffered();
 
       await waitFor(() => expect(sent).toHaveLength(2));
@@ -715,7 +728,7 @@ describe("a grant asked for once is applied at most once: until a read shows it 
       first.unmount();
 
       show(EveModelPolicyPanel);
-      expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+      await expect(screen.findByText(NOT_CONFIRMED)).resolves.toBeTruthy();
       expect((screen.getByLabelText("Reason") as HTMLInputElement).value).toBe(
         "",
       );
@@ -731,7 +744,7 @@ describe("a grant asked for once is applied at most once: until a read shows it 
       );
 
       expect(screen.queryByText("Enter a reason.")).toBeNull();
-      expect(await screen.findByRole("alertdialog")).toBeTruthy();
+      await expect(screen.findByRole("alertdialog")).resolves.toBeTruthy();
       fireEvent.click(
         screen.getByRole("button", { name: "Confirm bounded override" }),
       );
@@ -750,7 +763,7 @@ describe("a grant asked for once is applied at most once: until a read shows it 
       show(EveModelPolicyPanel);
       await screen.findByLabelText("Reason");
       await confirmWhenOffered();
-      expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+      await expect(screen.findByText(NOT_CONFIRMED)).resolves.toBeTruthy();
 
       await waitFor(() =>
         expect(
@@ -793,7 +806,10 @@ describe("a grant asked for once is applied at most once: until a read shows it 
       await waitFor(() => expect(sent).toHaveLength(3));
       const identities = sent.map((body) => body.overrideId);
 
-      for (const identity of identities) expect(identity).toMatch(IDENTITY);
+      for (const identity of identities) {
+        expect(identity).toMatch(IDENTITY);
+      }
+
       expect(new Set(identities).size).toBe(3);
     });
 
@@ -816,16 +832,16 @@ describe("a grant asked for once is applied at most once: until a read shows it 
             additionalInputTokens: 0,
             additionalOutputTokens: 0,
             additionalRequests: 10,
-            expiresAt: new Date(Date.now() + 1_500).toISOString(),
+            expiresAt: new Date(Date.now() + 1500).toISOString(),
             reason: "Outage cover",
           }),
         ).overrideId;
       });
-      expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+      await expect(screen.findByText(NOT_CONFIRMED)).resolves.toBeTruthy();
 
       await waitFor(
         () => expect(screen.queryByText(NOT_CONFIRMED)).toBeNull(),
-        { timeout: 4_000 },
+        { timeout: 4000 },
       );
       expect(
         storedNow().filter(([key]) =>
@@ -835,7 +851,7 @@ describe("a grant asked for once is applied at most once: until a read shows it 
       fireEvent.click(
         screen.getByRole("button", { name: "Review emergency override" }),
       );
-      expect(await screen.findByText("Enter a reason.")).toBeTruthy();
+      await expect(screen.findByText("Enter a reason.")).resolves.toBeTruthy();
       expect(screen.queryByRole("alertdialog")).toBeNull();
 
       await confirmWhenOffered();
@@ -884,21 +900,21 @@ describe("the model-policy allowance form acts on what it showed, and the allowa
 
     show(EveModelPolicyPanel);
     await screen.findByLabelText("Reason");
-    seedAllowance(1_500);
-    expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+    seedAllowance(1500);
+    await expect(screen.findByText(NOT_CONFIRMED)).resolves.toBeTruthy();
     fireEvent.click(
       screen.getByRole("button", { name: "Review emergency override" }),
     );
-    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+    await expect(screen.findByRole("alertdialog")).resolves.toBeTruthy();
 
     await waitFor(() => expect(screen.queryByText(NOT_CONFIRMED)).toBeNull(), {
-      timeout: 4_000,
+      timeout: 4000,
     });
     fireEvent.click(
       screen.getByRole("button", { name: "Confirm bounded override" }),
     );
 
-    expect(await screen.findByText("Enter a reason.")).toBeTruthy();
+    await expect(screen.findByText("Enter a reason.")).resolves.toBeTruthy();
     expect(sent).toHaveLength(0);
   });
 
@@ -912,14 +928,14 @@ describe("the model-policy allowance form acts on what it showed, and the allowa
     show(EveModelPolicyPanel);
     await screen.findByLabelText("Reason");
     const earlier = seedAllowance(60_000);
-    expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+    await expect(screen.findByText(NOT_CONFIRMED)).resolves.toBeTruthy();
     fireEvent.change(screen.getByLabelText("Reason"), {
       target: { value: "Bounded review allowance" },
     });
     fireEvent.click(
       screen.getByRole("button", { name: "Review emergency override" }),
     );
-    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+    await expect(screen.findByRole("alertdialog")).resolves.toBeTruthy();
 
     const now = Date.now.bind(Date);
 
@@ -958,14 +974,14 @@ describe("the model-policy allowance form acts on what it showed, and the allowa
 
     const earlier = seedAllowance(3_600_000);
     show(EveModelPolicyPanel);
-    expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+    await expect(screen.findByText(NOT_CONFIRMED)).resolves.toBeTruthy();
     fireEvent.change(screen.getByLabelText("Scope identifier"), {
       target: { value: " agent " },
     });
     fireEvent.click(
       screen.getByRole("button", { name: "Review emergency override" }),
     );
-    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+    await expect(screen.findByRole("alertdialog")).resolves.toBeTruthy();
     fireEvent.click(
       screen.getByRole("button", { name: "Confirm bounded override" }),
     );
@@ -977,7 +993,7 @@ describe("the model-policy allowance form acts on what it showed, and the allowa
   it("shows an allowance under one cent as what it is, never as 0.00 USD", async () => {
     grantRoute(
       path,
-      () => policyView([{ ...storedOverride, additionalUsdMicros: 1_000 }]),
+      () => policyView([{ ...storedOverride, additionalUsdMicros: 1000 }]),
       () => ({ body: policyView([]) }),
     );
     show(EveModelPolicyPanel);
@@ -1000,9 +1016,9 @@ describe("the model-policy allowance form acts on what it showed, and the allowa
     );
     show(EveModelPolicyPanel);
 
-    expect(
-      await screen.findByText("No emergency allowance is in force."),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("No emergency allowance is in force."),
+    ).resolves.toBeTruthy();
     await waitFor(() => expect(screen.queryByText(NOT_CONFIRMED)).toBeNull());
   });
 });
@@ -1053,11 +1069,11 @@ describe("a kill switch whose answer cannot be read is never offered again until
     await waitFor(() =>
       expect(calls.filter((method) => method === "GET")).toHaveLength(2),
     );
-    expect(await screen.findByText(NOT_CONFIRMED_STATE)).toBeTruthy();
+    await expect(screen.findByText(NOT_CONFIRMED_STATE)).resolves.toBeTruthy();
     expect(screen.queryByRole("button", { name: FORCE_APPROVAL })).toBeNull();
-    expect(
-      await screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
-    ).not.toHaveLength(0);
+    await expect(
+      screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
+    ).resolves.not.toHaveLength(0);
     expect(screen.queryAllByText(/update failed/i)).toHaveLength(0);
 
     reread.answer(governanceView(true, 2));
@@ -1109,7 +1125,9 @@ describe("a kill switch whose answer cannot be read is never offered again until
       await waitFor(() =>
         expect(calls.filter((method) => method === "GET")).toHaveLength(2),
       );
-      expect(await screen.findByText(NOT_CONFIRMED_STATE)).toBeTruthy();
+      await expect(
+        screen.findByText(NOT_CONFIRMED_STATE),
+      ).resolves.toBeTruthy();
     },
   );
 
@@ -1128,12 +1146,12 @@ describe("a kill switch whose answer cannot be read is never offered again until
     fireEvent.click(
       await screen.findByRole("button", { name: "Confirm engage" }),
     );
-    expect(await screen.findByText(NOT_CONFIRMED_STATE)).toBeTruthy();
+    await expect(screen.findByText(NOT_CONFIRMED_STATE)).resolves.toBeTruthy();
     first.unmount();
 
     show(EveGovernancePage);
 
-    expect(await screen.findByText(NOT_CONFIRMED_STATE)).toBeTruthy();
+    await expect(screen.findByText(NOT_CONFIRMED_STATE)).resolves.toBeTruthy();
     expect(screen.queryByRole("button", { name: FORCE_APPROVAL })).toBeNull();
     await waitFor(() =>
       expect(calls.filter((method) => method === "GET")).toHaveLength(3),
@@ -1154,12 +1172,12 @@ describe("a kill switch whose answer cannot be read is never offered again until
     });
     show(EveGovernancePage);
 
-    expect(
-      await screen.findAllByText(
+    await expect(
+      screen.findAllByText(
         "This page can’t show whether Eve is switched on until they load.",
         { exact: false },
       ),
-    ).not.toHaveLength(0);
+    ).resolves.not.toHaveLength(0);
     expect(
       screen.queryAllByText(/stays switched off/i, { exact: false }),
     ).toHaveLength(0);
@@ -1219,7 +1237,7 @@ const memoryView = (stored: boolean) => ({
   requestId: "request-1",
 });
 
-const panelWrites: Array<{
+const panelWrites: {
   name: string;
   Screen: ComponentType;
   path: string;
@@ -1229,7 +1247,7 @@ const panelWrites: Array<{
   act: () => Promise<void>;
   button: string;
   afterButton: string;
-}> = [
+}[] = [
   {
     name: "launch evidence",
     Screen: EveLaunchReadinessPanel,
@@ -1307,9 +1325,9 @@ describe("launch, notifications and memory never offer a write again until what 
         );
         const heldAct = screen.queryByRole("button", { name: button });
         expect(heldAct === null || unavailable(heldAct)).toBe(true);
-        expect(
-          await screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
-        ).not.toHaveLength(0);
+        await expect(
+          screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
+        ).resolves.not.toHaveLength(0);
         expect(screen.queryAllByText(/was not changed/i)).toHaveLength(0);
 
         reread.answer(after);
@@ -1346,9 +1364,9 @@ describe("an unconfirmed launch write holds what it wrote, not Emergency off (it
     await waitFor(() =>
       expect(calls.filter((call) => call === "GET")).toHaveLength(2),
     );
-    expect(
-      await screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
-    ).not.toHaveLength(0);
+    await expect(
+      screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
+    ).resolves.not.toHaveLength(0);
     fireEvent.change(
       screen.getByRole("textbox", { name: "Reason for this change" }),
       { target: { value: "Stop Eve now" } },
@@ -1407,12 +1425,12 @@ function throwingOn(method: string) {
       throw new TypeError("Failed to fetch");
     }
 
-    return answer!(input, init);
+    return await answer!(input, init);
   });
 }
 
 describe("a retention write whose outcome is unknown is never offered again until what is stored has been read (rule A, item 8)", () => {
-  const unknownAnswers: Array<[string, Reply | "throws"]> = [
+  const unknownAnswers: [string, Reply | "throws"][] = [
     ["an answer cut off", { raw: '{"result":' }],
     [
       "a 2xx that is not the clear's receipt",
@@ -1432,7 +1450,10 @@ describe("a retention write whose outcome is unknown is never offered again unti
         ...(answer === "throws" ? {} : { POST: [answer] }),
       });
 
-      if (answer === "throws") throwingOn("POST");
+      if (answer === "throws") {
+        throwingOn("POST");
+      }
+
       show(EveRetentionPanel);
       fireEvent.click(await screen.findByRole("button", { name: CLEAR }));
 
@@ -1445,7 +1466,7 @@ describe("a retention write whose outcome is unknown is never offered again unti
       expect(
         unavailable(screen.getByRole("button", { name: "Run expiry" })),
       ).toBe(true);
-      expect(await screen.findByText(UNKNOWN_CHANGE)).toBeTruthy();
+      await expect(screen.findByText(UNKNOWN_CHANGE)).resolves.toBeTruthy();
       expect(
         screen.queryAllByText(/Failed to fetch|Internal error/),
       ).toHaveLength(0);
@@ -1472,9 +1493,9 @@ describe("a retention write whose outcome is unknown is never offered again unti
     show(EveRetentionPanel);
     fireEvent.click(await screen.findByRole("button", { name: CLEAR }));
 
-    expect(
-      await screen.findByText("Could not apply the retention action."),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("Could not apply the retention action."),
+    ).resolves.toBeTruthy();
     expect(unavailable(screen.getByRole("button", { name: CLEAR }))).toBe(
       false,
     );
@@ -1512,7 +1533,7 @@ describe("a retention run that ended with failed steps is said as that, with wha
     show(EveRetentionPanel);
     fireEvent.click(await screen.findByRole("button", { name: RUN }));
 
-    expect(await screen.findByText(UNFINISHED)).toBeTruthy();
+    await expect(screen.findByText(UNFINISHED)).resolves.toBeTruthy();
     expect(
       screen.getByText(
         /^The retention run did not finish every step: notification records\./,
@@ -1553,7 +1574,7 @@ describe("a retention run that ended with failed steps is said as that, with wha
       show(EveRetentionPanel);
       fireEvent.click(await screen.findByRole("button", { name: RUN }));
 
-      expect(await screen.findByText(UNFINISHED)).toBeTruthy();
+      await expect(screen.findByText(UNFINISHED)).resolves.toBeTruthy();
       expect(
         screen.getByText(
           `The retention run did not finish every step: ${words}.`,
@@ -1572,7 +1593,7 @@ describe("a retention run that ended with failed steps is said as that, with wha
     show(EveRetentionPanel);
     fireEvent.click(await screen.findByRole("button", { name: RUN }));
 
-    expect(await screen.findByText(UNKNOWN_CHANGE)).toBeTruthy();
+    await expect(screen.findByText(UNKNOWN_CHANGE)).resolves.toBeTruthy();
     expect(screen.queryByText(UNFINISHED)).toBeNull();
   });
 
@@ -1591,7 +1612,7 @@ describe("a retention run that ended with failed steps is said as that, with wha
     show(EveRetentionPanel);
     fireEvent.click(await screen.findByRole("button", { name: RUN }));
 
-    expect(await screen.findByText(UNKNOWN_CHANGE)).toBeTruthy();
+    await expect(screen.findByText(UNKNOWN_CHANGE)).resolves.toBeTruthy();
   });
 
   it("reads a run with no failed step as finished, says nothing went wrong and reads again", async () => {
@@ -1636,7 +1657,7 @@ describe("a read whose request threw shows the panel's words, never the exceptio
     throwingOn("GET");
     show(Screen);
 
-    expect(await screen.findByText(sentence)).toBeTruthy();
+    await expect(screen.findByText(sentence)).resolves.toBeTruthy();
     expect(screen.queryAllByText("Failed to fetch")).toHaveLength(0);
   });
 });
@@ -1663,7 +1684,7 @@ describe("while a write's outcome is unknown the screen never shows the old stat
       screen.getByRole("button", { name: "Validate and import" }),
     );
 
-    expect(await screen.findByText(READ_FAILED_TOO)).toBeTruthy();
+    await expect(screen.findByText(READ_FAILED_TOO)).resolves.toBeTruthy();
     expect(
       screen.getAllByText(UNKNOWN_CHANGE, { exact: false }),
     ).not.toHaveLength(0);
@@ -1701,7 +1722,7 @@ describe("while a write's outcome is unknown the screen never shows the old stat
       await screen.findByRole("button", { name: "Disable: Email" }),
     );
 
-    expect(await screen.findByText(READ_FAILED_TOO)).toBeTruthy();
+    await expect(screen.findByText(READ_FAILED_TOO)).resolves.toBeTruthy();
     expect(
       screen.getAllByText(UNKNOWN_CHANGE, { exact: false }),
     ).not.toHaveLength(0);
@@ -1710,7 +1731,7 @@ describe("while a write's outcome is unknown the screen never shows the old stat
 
     fireEvent.click(screen.getByRole("button", { name: "Read again" }));
 
-    expect(await screen.findByText("Disabled")).toBeTruthy();
+    await expect(screen.findByText("Disabled")).resolves.toBeTruthy();
     await waitFor(() =>
       expect(
         unavailable(screen.getByRole("button", { name: "Enable: Email" })),
@@ -1730,7 +1751,7 @@ describe("while a write's outcome is unknown the screen never shows the old stat
     show(EveRetentionPanel);
     fireEvent.click(await screen.findByRole("button", { name: CLEAR }));
 
-    expect(await screen.findByText(READ_FAILED_TOO)).toBeTruthy();
+    await expect(screen.findByText(READ_FAILED_TOO)).resolves.toBeTruthy();
     expect(screen.getByText(UNKNOWN_CHANGE)).toBeTruthy();
     expect(unavailable(screen.getByRole("button", { name: RUN }))).toBe(true);
 
@@ -1800,7 +1821,7 @@ async function addStoredMemory() {
   fireEvent.submit(title);
 }
 
-const otherReceipts: Array<{
+const otherReceipts: {
   name: string;
   Screen: ComponentType;
   path: string;
@@ -1809,7 +1830,7 @@ const otherReceipts: Array<{
   answer: { status: number; body: unknown };
   act: () => Promise<void>;
   claims: string[];
-}> = [
+}[] = [
   {
     name: "a memory added, answered with the list and no receipt",
     Screen: EveAdminMemoryPanel,
@@ -2035,9 +2056,9 @@ describe("a write counts as made only on its own method's receipt, never on anot
       await waitFor(() =>
         expect(calls.filter((call) => call === "GET")).toHaveLength(2),
       );
-      expect(
-        await screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
-      ).not.toHaveLength(0);
+      await expect(
+        screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
+      ).resolves.not.toHaveLength(0);
 
       for (const claim of claims) {
         expect(screen.queryAllByText(claim, { exact: false })).toHaveLength(0);
@@ -2053,9 +2074,9 @@ describe("a write counts as made only on its own method's receipt, never on anot
     show(EveAdminMemoryPanel);
     await addStoredMemory();
 
-    expect(
-      await screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
-    ).not.toHaveLength(0);
+    await expect(
+      screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
+    ).resolves.not.toHaveLength(0);
     expect(
       (screen.getByRole("textbox", { name: "Title" }) as HTMLInputElement)
         .value,
@@ -2175,8 +2196,8 @@ describe("a write counts as made only on its own method's receipt, never on anot
     serving(MODEL, { GET: [{ body: policyView([]) }] });
     show(EveModelPolicyPanel);
 
-    expect(
-      await screen.findByText("No emergency allowance is in force."),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("No emergency allowance is in force."),
+    ).resolves.toBeTruthy();
   });
 });

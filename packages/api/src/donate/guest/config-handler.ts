@@ -1,7 +1,8 @@
 import { isOrganizationNameRequest } from "@asym/auth/organization-name";
 import { z } from "zod";
 
-import { noDonorAccount, type GuestActor } from "./intake-handler";
+import { noDonorAccount } from "./intake-handler";
+import type { GuestActor } from "./intake-handler";
 
 export type GivingConfigCommand =
   | "checkout_giving_config"
@@ -118,12 +119,17 @@ export function openGiving(deps: GivingConfigDeps): OpenGiving | null {
     return null;
   }
 
-  if (!enabled) return null;
-
-  if (!publishableKey || !/^pk_test_[A-Za-z0-9]+$/.test(publishableKey))
+  if (!enabled) {
     return null;
+  }
 
-  if (!rpc) return null;
+  if (!publishableKey || !/^pk_test_[A-Za-z0-9]+$/.test(publishableKey)) {
+    return null;
+  }
+
+  if (!rpc) {
+    return null;
+  }
 
   return { publishableKey, rpc };
 }
@@ -155,10 +161,15 @@ export async function askGivingConfig(
     return null;
   }
 
-  if (answer.error) return null;
+  if (answer.error) {
+    return null;
+  }
+
   const rows = rowsSchema.safeParse(answer.data);
 
-  if (!rows.success) return null;
+  if (!rows.success) {
+    return null;
+  }
 
   return configOf(open.publishableKey, rows.data[0]);
 }
@@ -167,10 +178,15 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
   return async function POST(request: Request): Promise<Response> {
     const open = openGiving(deps);
 
-    if (!open) return unavailable();
+    if (!open) {
+      return unavailable();
+    }
+
     const host = request.headers.get("host")?.trim();
 
-    if (!host) return unavailable();
+    if (!host) {
+      return unavailable();
+    }
 
     let raw: unknown;
 
@@ -182,7 +198,9 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
 
     const parsed = bodySchema.safeParse(raw);
 
-    if (!parsed.success) return unavailable();
+    if (!parsed.success) {
+      return unavailable();
+    }
 
     const targets = parsed.data.targets.map((target): GivingTarget =>
       target.fundId
@@ -196,7 +214,9 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
         : null;
 
     if (isOrganizationNameRequest(request)) {
-      if (parsed.data.surface === "donor_account") return unavailable();
+      if (parsed.data.surface === "donor_account") {
+        return unavailable();
+      }
 
       const config = await askGivingConfig(open, {
         host,
@@ -208,7 +228,9 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
       return config ? Response.json(config) : unavailable();
     }
 
-    if (parsed.data.surface !== "donor_account") return unavailable();
+    if (parsed.data.surface !== "donor_account") {
+      return unavailable();
+    }
 
     let actor: GuestActor | null;
 
@@ -218,8 +240,9 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
       return unavailable();
     }
 
-    if (!actor)
+    if (!actor) {
       return Response.json({ error: "sign_in_required" }, { status: 401 });
+    }
 
     const first = parsed.data.targets[0]!;
 
@@ -260,10 +283,14 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
     if (
       answer.error?.code === "42501" &&
       answer.error.message === "donor_assignment_required"
-    )
+    ) {
       return noDonorAccount(await step("guest_way"));
+    }
 
-    if (answer.error) return unavailable();
+    if (answer.error) {
+      return unavailable();
+    }
+
     const row = configRowSchema.safeParse(answer.data);
 
     return row.success
@@ -275,9 +302,9 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
                 actorUserId: actor.user_id,
               }
             : {}),
-          ...(row.data.needs_legal_name !== undefined
-            ? { needsLegalName: row.data.needs_legal_name }
-            : {}),
+          ...(row.data.needs_legal_name === undefined
+            ? {}
+            : { needsLegalName: row.data.needs_legal_name }),
         })
       : unavailable();
   };

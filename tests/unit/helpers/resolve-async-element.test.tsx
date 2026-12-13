@@ -1,4 +1,5 @@
-import { Fragment, isValidElement, Suspense, type ReactNode } from "react";
+import { Fragment, isValidElement, Suspense } from "react";
+import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { resolveAsyncElement } from "./resolve-async-element";
@@ -25,11 +26,17 @@ async function Refuses(): Promise<never> {
 }
 
 function textOf(node: ReactNode): string {
-  if (Array.isArray(node)) return node.map(textOf).join("");
+  if (Array.isArray(node)) {
+    return node.map(textOf).join("");
+  }
 
-  if (typeof node === "string" || typeof node === "number") return `${node}`;
+  if (typeof node === "string" || typeof node === "number") {
+    return `${node}`;
+  }
 
-  if (!isValidElement<{ children?: ReactNode }>(node)) return "";
+  if (!isValidElement<{ children?: ReactNode }>(node)) {
+    return "";
+  }
 
   return textOf(node.props.children);
 }
@@ -75,10 +82,10 @@ describe("resolveAsyncElement", () => {
   it("leaves synchronous components and plain values for render to handle", async () => {
     const Sync = vi.fn(() => <p>sync</p>);
     const element = <Sync />;
-    expect(await resolveAsyncElement(element)).toBe(element);
+    await expect(resolveAsyncElement(element)).resolves.toBe(element);
     expect(Sync).not.toHaveBeenCalled();
-    expect(await resolveAsyncElement(null)).toBeNull();
-    expect(await resolveAsyncElement("text")).toBe("text");
+    await expect(resolveAsyncElement(null)).resolves.toBeNull();
+    await expect(resolveAsyncElement("text")).resolves.toBe("text");
   });
 
   it("rejects with what an async component throws", async () => {

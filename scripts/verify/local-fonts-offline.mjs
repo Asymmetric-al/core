@@ -15,13 +15,13 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const scriptPath = fileURLToPath(import.meta.url);
-const root = path.resolve(path.dirname(scriptPath), "../..");
+const scriptPath = import.meta.filename;
+const root = path.resolve(import.meta.dirname, "../..");
 const require = createRequire(path.join(root, "package.json"));
 const fontRoot = path.join(root, "packages/ui/fonts");
 
 const manifest = JSON.parse(
-  readFileSync(path.join(fontRoot, "manifest.json"), "utf8"),
+  readFileSync(path.join(fontRoot, "manifest.json"), "utf-8"),
 );
 
 if (!process.argv.includes("--network-isolated")) {
@@ -44,22 +44,25 @@ if (!process.argv.includes("--network-isolated")) {
     { stdio: "inherit" },
   );
 
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw result.error;
+  }
+
   process.exit(result.status ?? 1);
 }
 
 const loopback = spawnSync("ip", ["link", "set", "lo", "up"], {
-  encoding: "utf8",
+  encoding: "utf-8",
 });
 
 assert.equal(loopback.status, 0, loopback.stderr);
 
 assert.equal(
-  readFileSync("/proc/net/route", "utf8").trim().split("\n").length,
+  readFileSync("/proc/net/route", "utf-8").trim().split("\n").length,
   1,
 );
 
-const namespaceInterfaces = readFileSync("/proc/net/dev", "utf8")
+const namespaceInterfaces = readFileSync("/proc/net/dev", "utf-8")
   .split("\n")
   .filter((line) => line.includes(":"))
   .map((line) => line.split(":")[0].trim());
@@ -122,19 +125,21 @@ function build(directory) {
   const result = spawnSync(process.execPath, [nextCli, "build"], {
     cwd: directory,
     env: environment,
-    encoding: "utf8",
+    encoding: "utf-8",
     timeout: 120_000,
     maxBuffer: 5 * 1024 * 1024,
   });
 
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw result.error;
+  }
 
   return { status: result.status, output: result.stdout + result.stderr };
 }
 
 const normalizeRange = (value) =>
   value
-    .replace(/\s+/g, "")
+    .replaceAll(/\s+/g, "")
     .split(",")
     .map((part) =>
       part
@@ -173,7 +178,9 @@ async function verifyBrowser(directory) {
     await expect
       .poll(
         async () => {
-          if (server.exitCode !== null) throw new Error(serverLog);
+          if (server.exitCode !== null) {
+            throw new Error(serverLog);
+          }
 
           try {
             return (await fetch(origin)).status;
@@ -203,10 +210,14 @@ async function verifyBrowser(directory) {
       errors.push(request.failure()?.errorText),
     );
     page.on("console", (message) => {
-      if (message.type() === "error") errors.push(message.text());
+      if (message.type() === "error") {
+        errors.push(message.text());
+      }
     });
     page.on("response", (response) => {
-      if (response.url().includes(".woff2")) fontRequests.add(response.url());
+      if (response.url().includes(".woff2")) {
+        fontRequests.add(response.url());
+      }
     });
     assert.equal(
       (await page.goto(origin, { waitUntil: "networkidle" })).status(),
@@ -220,8 +231,8 @@ async function verifyBrowser(directory) {
         family.variable,
       );
 
-      assert(variable.includes(family.cssFamily));
-      assert(variable.includes(family.fallback.family));
+      assert.ok(variable.includes(family.cssFamily));
+      assert.ok(variable.includes(family.fallback.family));
 
       for (const subset of family.subsets) {
         for (const weight of family.weights) {
@@ -241,7 +252,7 @@ async function verifyBrowser(directory) {
             { name: family.cssFamily, weight, text: subset.sampleText },
           );
 
-          assert(
+          assert.ok(
             faces.some(
               (face) =>
                 face.status === "loaded" &&
@@ -311,7 +322,7 @@ try {
   const positive = fixture("positive", path.join(fontRoot, "index.ts"));
   const result = build(positive);
   assert.equal(result.status, 0, result.output);
-  assert(!result.output.includes("Using fallback font"), result.output);
+  assert.ok(!result.output.includes("Using fallback font"), result.output);
   console.log(
     `PASS: Next ${nextVersion} compiles the actual shared font export with no external network`,
   );
@@ -326,8 +337,8 @@ try {
     manifest.families[0].subsets[0].file,
   );
 
-  assert(missing.startsWith(path.join(negative, "fonts") + path.sep));
-  assert(existsSync(missing));
+  assert.ok(missing.startsWith(path.join(negative, "fonts") + path.sep));
+  assert.ok(existsSync(missing));
   rmSync(missing);
   const failure = build(negative);
   assert.notEqual(
@@ -335,7 +346,7 @@ try {
     0,
     "Missing font assets must fail compilation.",
   );
-  assert(
+  assert.ok(
     /(?:Font file not found|Can't resolve|Missing content when trying to generate the content hash for static asset)/.test(
       failure.output,
     ),
@@ -343,7 +354,7 @@ try {
   );
   console.log("PASS: deleting one required font file fails compilation");
 } finally {
-  assert(
+  assert.ok(
     path.dirname(temporary) === cacheRoot &&
       path.basename(temporary).startsWith("core-local-fonts-"),
   );

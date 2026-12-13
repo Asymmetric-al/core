@@ -21,10 +21,8 @@ import {
   isContributionGiftParam,
   useContributionDetail,
 } from "./contribution-detail-query";
-import {
-  ContributionDetailSheet,
-  type ContributionDetailPendingAction,
-} from "./contribution-detail-sheet";
+import { ContributionDetailSheet } from "./contribution-detail-sheet";
+import type { ContributionDetailPendingAction } from "./contribution-detail-sheet";
 import { ContributionOperationShell } from "./operation-shell";
 import { unknownOutcomeTitle } from "./unknown-outcome-title";
 
@@ -57,7 +55,7 @@ async function postContributionOperation(input: {
   expectedRevision?: string | null;
   expectedStagedGiftUpdatedAt?: string | null;
 }) {
-  return writeRouteWithRefusal(
+  return await writeRouteWithRefusal(
     () =>
       ownApiFetch("/api/admin/contribution-operations/actions", {
         body: JSON.stringify({
@@ -92,17 +90,25 @@ function paymentMethodFromDetail(
 ): Contribution["paymentMethod"] {
   const method = detail.payment.method.toLowerCase();
 
-  if (method.includes("card")) return "Credit Card";
+  if (method.includes("card")) {
+    return "Credit Card";
+  }
 
   if (method.includes("bank") || method.includes("ach")) {
     return "Bank Transfer";
   }
 
-  if (method.includes("check")) return "Check";
+  if (method.includes("check")) {
+    return "Check";
+  }
 
-  if (method.includes("cash")) return "Cash";
+  if (method.includes("cash")) {
+    return "Cash";
+  }
 
-  if (method.includes("paypal")) return "PayPal";
+  if (method.includes("paypal")) {
+    return "PayPal";
+  }
 
   return "Other";
 }
@@ -110,23 +116,34 @@ function paymentMethodFromDetail(
 function sourceFromDetail(detail: ContributionDetail): Contribution["source"] {
   switch (detail.gift.source) {
     case "mobile":
-    case "Mobile":
+    case "Mobile": {
       return "Mobile";
+    }
+
     case "in_person":
     case "in-person":
-    case "In-person":
+    case "In-person": {
       return "In-person";
+    }
+
     case "mail":
-    case "Mail":
+    case "Mail": {
       return "Mail";
+    }
+
     case "phone":
-    case "Phone":
+    case "Phone": {
       return "Phone";
+    }
+
     case "import":
-    case "Import":
+    case "Import": {
       return "Import";
-    default:
+    }
+
+    default: {
       return "Online";
+    }
   }
 }
 
@@ -313,8 +330,12 @@ function useContributionDetailOverlayActions({
     async onSuccess(answer) {
       const result = answer.result.receiptOutcome;
 
-      if (result?.reason) toast.info(result.reason);
-      else toast.success("Receipt send recorded.");
+      if (result?.reason) {
+        toast.info(result.reason);
+      } else {
+        toast.success("Receipt send recorded.");
+      }
+
       await invalidateContributionOperationQueries(queryClient);
       onActionSuccess?.();
     },

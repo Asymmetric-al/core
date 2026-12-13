@@ -55,16 +55,24 @@ interface MissionaryDashboardView {
 function localDay(value: string): Date | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
 
-  if (!match) return null;
+  if (!match) {
+    return null;
+  }
 
   return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
 }
 
 function isOverdue(dueDate: string | null, now: Date): boolean {
-  if (!dueDate) return false;
+  if (!dueDate) {
+    return false;
+  }
+
   const due = localDay(dueDate);
 
-  if (!due) return false;
+  if (!due) {
+    return false;
+  }
+
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
   return due.getTime() < today.getTime();

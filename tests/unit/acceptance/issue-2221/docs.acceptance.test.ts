@@ -15,11 +15,14 @@ const lines = () => H.text(H.DOC).split("\n");
 function section(re: RegExp, level: number, within = lines()): string[] {
   const start = within.findIndex((l) => re.test(l));
 
-  if (start < 0) return [];
+  if (start === -1) {
+    return [];
+  }
+
   const stop = new RegExp(`^#{1,${level}} `);
   const end = within.findIndex((l, i) => i > start && stop.test(l));
 
-  return within.slice(start, end < 0 ? within.length : end);
+  return within.slice(start, end === -1 ? within.length : end);
 }
 
 const HEADING = /^### `?ci-gate-comment`?\s*$/;
@@ -44,9 +47,11 @@ const bullets = (body: string[]) => {
   const out: string[] = [];
 
   for (const l of body) {
-    if (/^- /.test(l)) out.push(l);
-    else if (/^\s+\S/.test(l) && out.length)
+    if (l.startsWith("- ")) {
+      out.push(l);
+    } else if (/^\s+\S/.test(l) && out.length) {
       out[out.length - 1] += ` ${l.trim()}`;
+    }
   }
 
   return out;
@@ -84,7 +89,9 @@ describe("#2221 criterion 12: `### ci-gate-comment` subsection under Fast-checks
   ] as const)("covers %s", (_label, patterns) => {
     const body = jobSection();
 
-    for (const re of patterns) expect(body).toMatch(re);
+    for (const re of patterns) {
+      expect(body).toMatch(re);
+    }
   });
 
   it("negative: does not describe editing the comment in place (ruling 1)", () => {
@@ -135,16 +142,18 @@ describe("#2221 criterion 12 negatives: overview table and ci-gate bullet unchan
         (l.trim() === "" || !l.includes("|") || /^\s*#{1,6}\s/.test(l)),
     );
 
-    const table = all.slice(start, end < 0 ? undefined : end);
+    const table = all.slice(start, end === -1 ? undefined : end);
 
     for (const row of [
       /^\|?\s*Fast checks\s*\|/,
       /^\|?\s*Integration \+ E2E\s*\|/,
-    ])
+    ]) {
       expect(
         table.some((l) => row.test(l)),
         `overview row ${row}`,
       ).toBe(true);
+    }
+
     expect(table.join("\n")).not.toContain("ci-gate-comment");
   });
 

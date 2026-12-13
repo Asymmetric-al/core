@@ -15,7 +15,9 @@ const D18 = "D-18, AL-2678: each fixture missionary names a Party";
 describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
+
   it("keeps a primary key on the permanent lock and no unused guard policies", async () => {
     const result =
       await db.query(`select exists(select from pg_constraint where conrelid='public.giving_target_entity_locks'::regclass and contype='p') as keyed,
@@ -24,6 +26,7 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
 
     expect(result.rows).toEqual([{ keyed: true, unused: 0, checks: 2 }]);
   });
+
   it("every reference to tenants restricts deletion", async () => {
     const { rows } = await db.query(
       "select count(*)::int as total, count(*) filter(where confdeltype<>'r')::int as invalid from pg_constraint where contype='f' and confrelid='public.tenants'::regclass",
@@ -32,6 +35,7 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
     expect(rows[0].total).toBeGreaterThan(100);
     expect(rows[0].invalid).toBe(0);
   });
+
   it("the seed owns, for each tenant, a legal entity with its fee-cover fund and an explicit approval policy", async () => {
     const result =
       await db.query(`select t.id, e.name as entity, a.ownership_mode, f.name
@@ -73,6 +77,7 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
       await db.query("rollback");
     }
   });
+
   it("grants clients no table or column writes on tenant or entity records", async () => {
     const violations = await db.query(
       `select relation, principal from unnest(array['tenants','legal_entities','payment_account_bindings','giving_target_entity_locks']) relation cross join unnest(array['anon','authenticated']) principal where has_any_column_privilege(principal,'public.'||relation,'insert,update,references') or has_table_privilege(principal,'public.'||relation,'delete,truncate,trigger')`,
@@ -80,13 +85,14 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
 
     expect(violations.rows).toEqual([]);
   });
+
   it("permits a fee fund per entity and enforces the binding tenant key for service writers", async () => {
     await db.query("begin");
 
     try {
-      const tenant = randomUUID(),
-        other = randomUUID(),
-        second = randomUUID();
+      const tenant = randomUUID();
+      const other = randomUUID();
+      const second = randomUUID();
 
       await db.query(
         "insert into public.tenants(id,name,slug) values ($1,'First',$1::uuid::text),($2,'Other',$2::uuid::text)",
@@ -123,6 +129,7 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
       await db.query("rollback");
     }
   });
+
   it.each([
     ["funds", "fund_id"],
     ["missionaries", "missionary_id"],
@@ -130,12 +137,12 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
     await db.query("begin");
 
     try {
-      const tenant = randomUUID(),
-        other = randomUUID(),
-        target = randomUUID(),
-        first = randomUUID(),
-        second = randomUUID(),
-        foreign = randomUUID();
+      const tenant = randomUUID();
+      const other = randomUUID();
+      const target = randomUUID();
+      const first = randomUUID();
+      const second = randomUUID();
+      const foreign = randomUUID();
 
       await db.query(
         `insert into public.tenants(id,name,slug) values ($1,'test',$1::uuid::text),($2,'other',$2::uuid::text)`,
@@ -146,11 +153,13 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
         [first, tenant, second, foreign, other],
       );
 
-      if (table === "missionaries")
+      if (table === "missionaries") {
         await db.query(
           "insert into public.parties(id,tenant_id,display_name) values ($1,$2,'Fixture')",
           [target, tenant],
         );
+      }
+
       await db.query(
         `insert into public.${table}(id,tenant_id,legal_entity_id${table === "funds" ? ",name" : ",party_id"}) values ($1,$2,$3${table === "funds" ? ",'Target'" : ",$1"})`,
         [target, tenant, first],
@@ -195,6 +204,7 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
       await db.query("rollback");
     }
   });
+
   it.each([
     "donations",
     "donor_pledges",
@@ -204,20 +214,20 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
   ])(
     "locks both entities permanently from %s, including existing rows at upgrade",
     async (source) => {
-      const tenant = randomUUID(),
-        entity = randomUUID(),
-        fund = randomUUID(),
-        missionary = randomUUID(),
-        gift = randomUUID(),
-        donor = randomUUID(),
-        staged = randomUUID();
+      const tenant = randomUUID();
+      const entity = randomUUID();
+      const fund = randomUUID();
+      const missionary = randomUUID();
+      const gift = randomUUID();
+      const donor = randomUUID();
+      const staged = randomUUID();
 
       const migration = readFileSync(
         new URL(
           "../../../../supabase/migrations/20261120130004_giving_target_entities.sql",
           import.meta.url,
         ),
-        "utf8",
+        "utf-8",
       );
 
       await db.query("begin");
@@ -248,11 +258,12 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
           [gift, tenant],
         );
 
-        if (source === "staged_gift_allocations")
+        if (source === "staged_gift_allocations") {
           await db.query(
             `insert into public.staged_gifts(id,tenant_id,donation_id,amount) values ($1,$2,$3,100)`,
             [staged, tenant, gift],
           );
+        }
 
         const extras: Record<string, [string, string[]]> = {
           donations: ["", []],
@@ -289,7 +300,7 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
           },
         ];
 
-        expect(await locks()).toEqual(expected);
+        await expect(locks()).resolves.toEqual(expected);
         await db.query(
           `delete from public.giving_target_entity_locks where tenant_id=$1`,
           [tenant],
@@ -301,16 +312,17 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
           ) ?? [];
 
         await db.query(backfill.join("\n"));
-        expect(await locks()).toEqual(expected);
+        await expect(locks()).resolves.toEqual(expected);
         await db.query(`delete from public.${source} where id=$1`, [
           inserted.rows[0].id,
         ]);
-        expect(await locks()).toEqual(expected);
+        await expect(locks()).resolves.toEqual(expected);
       } finally {
         await db.query("rollback");
       }
     },
   );
+
   it("refuses to delete a fund or missionary that money named, after the money row is gone, and still deletes an unnamed one", async () => {
     const [tenant, entity, fund, missionary, spareFund, spareMissionary, gift] =
       Array.from({ length: 7 }, () => randomUUID());
@@ -378,6 +390,7 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
       await db.query("rollback");
     }
   });
+
   it("donations.tenant_id has no default and is NOT NULL: a gift with no tenant is refused (23502); with the column nullable again it is stored with none if it names nothing, and refused (23514) if it names a donor, fund or missionary (D-18, AL-2681 PR 2a, W8-R16: the column is NOT NULL behind its count gate)", async () => {
     const { rows } = await db.query(
       "select column_default from information_schema.columns where table_schema='public' and table_name='donations' and column_name='tenant_id'",
@@ -450,6 +463,7 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
       await db.query("rollback");
     }
   });
+
   it("all ten gift target keys are composite, validated and replace their predecessors; with R2a's two line keys on staged_gift_allocations, twelve rows (D-18, AL-2681 WP8a part 2 R2a: an allocation of a line-based gift is also keyed to its fund with the fee flag and to its missionary with the entity)", async () => {
     const sources = [
       "donation_saga_outbox",
@@ -530,9 +544,10 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
     expect(expected).toHaveLength(12);
     expect(rows).toEqual(expected);
   });
+
   it("130004 stops on unconvertible targets before any change and names the operator's query", async () => {
     const read = (path: string) =>
-      readFileSync(new URL(`../../../../${path}`, import.meta.url), "utf8");
+      readFileSync(new URL(`../../../../${path}`, import.meta.url), "utf-8");
 
     const migration = read(
       "supabase/migrations/20261120130004_giving_target_entities.sql",
@@ -544,7 +559,7 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
 
     const opening = migration
       .slice(0, start)
-      .replace(/--.*$/gm, "")
+      .replaceAll(/--.*$/gm, "")
       .split(";")
       .map((statement) => statement.trim().split(/\s+/).slice(0, 2).join(" "))
       .filter(Boolean);
@@ -553,7 +568,7 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
 
     const lock = migration
       .slice(0, start)
-      .replace(/--.*$/gm, "")
+      .replaceAll(/--.*$/gm, "")
       .match(/LOCK TABLE ([^;]+) IN SHARE ROW EXCLUSIVE MODE;/);
 
     expect(
@@ -614,11 +629,13 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
          insert into ${schema}.missionaries values ('${missionaryA}','${a}'),('${missionaryB}','${b}')`,
       );
 
-      for (const gift of gifts)
+      for (const gift of gifts) {
         await db.query(
           `insert into ${schema}.${gift}(tenant_id,fund_id,missionary_id) values ($1,$2,$3)`,
           [a, fundA, missionaryA],
         );
+      }
+
       await db.query(preflight);
       expect((await results(operatorQuery)).map((r) => r.rowCount)).toEqual([
         0, 0,
@@ -631,11 +648,13 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
          insert into ${schema}.missionaries values ('${randomUUID()}',null)`,
       );
 
-      for (const gift of gifts)
+      for (const gift of gifts) {
         await db.query(
           `insert into ${schema}.${gift}(tenant_id,fund_id,missionary_id) values ($1,$2,null),($1,null,$3)`,
           [a, fundB, missionaryB],
         );
+      }
+
       await db.query(
         `insert into ${schema}.donations(tenant_id,fund_id) values (null,$1)`,
         [fundA],

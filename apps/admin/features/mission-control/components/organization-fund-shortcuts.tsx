@@ -2,14 +2,12 @@
 
 import { formatMoney } from "@asym/api/money";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
-import {
-  useOrganizationFundsSummary,
-  type CrmReportPeriod,
-} from "@asym/database/hooks";
-import {
-  ORGANIZATION_FUND_SHORTCUT_LIMIT,
-  type OrganizationFundRestrictionClass,
-  type OrganizationFundSummary,
+import { useOrganizationFundsSummary } from "@asym/database/hooks";
+import type { CrmReportPeriod } from "@asym/database/hooks";
+import { ORGANIZATION_FUND_SHORTCUT_LIMIT } from "@asym/database/types";
+import type {
+  OrganizationFundRestrictionClass,
+  OrganizationFundSummary,
 } from "@asym/database/types";
 import {
   MetricCard,
@@ -74,7 +72,9 @@ function currencyNotice(currencies: readonly string[]) {
 function awaitingReviewText(fund: OrganizationFundSummary) {
   const { giftCount, amountCents, currencies } = fund.awaitingReview;
 
-  if (giftCount === 0) return null;
+  if (giftCount === 0) {
+    return null;
+  }
 
   return amountCents === null
     ? `Awaiting review: ${giftWord(giftCount)} in more than one currency`
@@ -133,7 +133,9 @@ export function OrganizationFundShortcutsView({
   const headingId = useId();
   const pinned = pinnedOrganizationFunds(funds);
 
-  if (pinned.length === 0) return null;
+  if (pinned.length === 0) {
+    return null;
+  }
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
@@ -168,7 +170,9 @@ export function OrganizationFundShortcuts({
     enabled,
   });
 
-  if (!enabled) return null;
+  if (!enabled) {
+    return null;
+  }
 
   if (isError) {
     return (

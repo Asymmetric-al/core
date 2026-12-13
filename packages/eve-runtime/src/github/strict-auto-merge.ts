@@ -41,7 +41,7 @@ interface BranchProtectionResponse {
     required_approving_review_count?: number;
   } | null;
   required_status_checks?: {
-    checks?: Array<{ app_id?: number; context?: string }>;
+    checks?: { app_id?: number; context?: string }[];
     contexts?: string[];
     strict?: boolean;
   } | null;
@@ -54,7 +54,10 @@ function root(input: EveStrictAutoMergeInput): string {
 function parseIssueNumber(headRef: string): number | undefined {
   const match = /^eve\/issue-(\d+)-[A-Za-z0-9._/-]+$/u.exec(headRef);
 
-  if (!match) return undefined;
+  if (!match) {
+    return undefined;
+  }
+
   const issueNumber = Number(match[1]);
 
   return Number.isSafeInteger(issueNumber) && issueNumber > 0
@@ -66,7 +69,9 @@ function bodyClosesIssue(
   body: string,
   issueNumber: number | undefined,
 ): boolean {
-  if (!issueNumber) return false;
+  if (!issueNumber) {
+    return false;
+  }
 
   return new RegExp(`Closes #${issueNumber}(?!\\d)`, "u").test(body);
 }
@@ -75,7 +80,9 @@ async function issueExists(
   input: EveStrictAutoMergeInput,
   issueNumber: number | undefined,
 ): Promise<boolean> {
-  if (!issueNumber) return false;
+  if (!issueNumber) {
+    return false;
+  }
 
   const issue = await eveGithubRequest<{ pull_request?: unknown }>({
     installationId: input.installationId,
@@ -99,14 +106,16 @@ async function changedPaths(input: EveStrictAutoMergeInput): Promise<{
   const paths: string[] = [];
 
   for (let page = 1; page <= 30; page += 1) {
-    const response = await eveGithubRequest<Array<{ filename?: string }>>({
+    const response = await eveGithubRequest<{ filename?: string }[]>({
       installationId: input.installationId,
       method: "GET",
       path: `${root(input)}/pulls/${input.pullRequestNumber}/files?per_page=100&page=${page}`,
     });
 
     for (const file of response.body) {
-      if (typeof file.filename === "string") paths.push(file.filename);
+      if (typeof file.filename === "string") {
+        paths.push(file.filename);
+      }
     }
 
     if (response.body.length < 100) {
@@ -198,12 +207,12 @@ async function observedChecks(
 
   for (let page = 1; page <= 30; page += 1) {
     const response = await eveGithubRequest<{
-      check_runs?: Array<{
+      check_runs?: {
         app?: { id?: number };
         conclusion?: string | null;
         name?: string;
         status?: string;
-      }>;
+      }[];
     }>({
       installationId: input.installationId,
       method: "GET",
@@ -213,7 +222,10 @@ async function observedChecks(
     const runs = response.body.check_runs ?? [];
 
     for (const run of runs) {
-      if (typeof run.name !== "string") continue;
+      if (typeof run.name !== "string") {
+        continue;
+      }
+
       checks.push({
         appId: run.app?.id,
         conclusion: run.conclusion,
@@ -222,11 +234,13 @@ async function observedChecks(
       });
     }
 
-    if (runs.length < 100) break;
+    if (runs.length < 100) {
+      break;
+    }
   }
 
   const statuses = await eveGithubRequest<{
-    statuses?: Array<{ context?: string; state?: string }>;
+    statuses?: { context?: string; state?: string }[];
   }>({
     installationId: input.installationId,
     method: "GET",
@@ -234,7 +248,10 @@ async function observedChecks(
   });
 
   for (const status of statuses.body.statuses ?? []) {
-    if (typeof status.context !== "string") continue;
+    if (typeof status.context !== "string") {
+      continue;
+    }
+
     checks.push({ context: status.context, state: status.state });
   }
 
@@ -248,12 +265,12 @@ async function observedReviews(
 
   for (let page = 1; page <= 30; page += 1) {
     const response = await eveGithubRequest<
-      Array<{
+      {
         commit_id?: string | null;
         state?: string;
         submitted_at?: string | null;
         user?: { login?: string; type?: string } | null;
-      }>
+      }[]
     >({
       installationId: input.installationId,
       method: "GET",
@@ -277,7 +294,9 @@ async function observedReviews(
       });
     }
 
-    if (response.body.length < 100) break;
+    if (response.body.length < 100) {
+      break;
+    }
   }
 
   return reviews;
@@ -349,15 +368,19 @@ export async function escalateEveStrictAutoMerge(input: {
   const repositoryRoot = `/repos/${githubPathPart(input.owner)}/${githubPathPart(input.repo)}`;
 
   for (let page = 1; page <= 30; page += 1) {
-    const comments = await eveGithubRequest<Array<{ body?: string }>>({
+    const comments = await eveGithubRequest<{ body?: string }[]>({
       installationId: input.installationId,
       method: "GET",
       path: `${repositoryRoot}/issues/${input.evidence.pullRequestNumber}/comments?per_page=100&page=${page}`,
     });
 
-    if (comments.body.some((comment) => comment.body?.includes(marker))) return;
+    if (comments.body.some((comment) => comment.body?.includes(marker))) {
+      return;
+    }
 
-    if (comments.body.length < 100) break;
+    if (comments.body.length < 100) {
+      break;
+    }
   }
 
   const protectedPaths = input.evidence.protectedAreas
@@ -379,7 +402,7 @@ export async function escalateEveStrictAutoMerge(input: {
       ? ["", "### Protected areas", "", ...protectedPaths]
       : []),
     "",
-    `Verified trigger: @${input.accountableLogin.replace(/[^A-Za-z0-9-]/gu, "") || "github-sender"}.`,
+    `Verified trigger: @${input.accountableLogin.replaceAll(/[^A-Za-z0-9-]/gu, "") || "github-sender"}.`,
     "Resolve the blocking evidence, obtain the required human review, and mention Eve to request a fresh head-SHA evaluation.",
     "",
     marker,

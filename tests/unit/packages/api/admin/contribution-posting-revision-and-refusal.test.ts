@@ -224,12 +224,12 @@ function makeAdminStub(options: {
   } as unknown as AdminSupabaseClient;
 }
 
-const ALL_REFUSAL_CASES: Array<{
+const ALL_REFUSAL_CASES: {
   pgCode: string;
   rawMessage: string;
   expectedStatus: number;
   isStale: boolean;
-}> = [
+}[] = [
   {
     pgCode: "40001",
     rawMessage: "staged_gift_stale_revision",

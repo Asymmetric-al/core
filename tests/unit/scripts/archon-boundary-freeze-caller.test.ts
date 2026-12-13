@@ -64,16 +64,17 @@ const roots: string[] = [];
 
 const gitExecutable =
   process.platform === "win32"
-    ? execFileSync("where.exe", ["git.exe"], { encoding: "utf8" })
+    ? execFileSync("where.exe", ["git.exe"], { encoding: "utf-8" })
         .trim()
         .split(/\r?\n/)[0]
-    : execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+    : execFileSync("which", ["git"], { encoding: "utf-8" }).trim();
 
 afterEach(() => {
   vi.restoreAllMocks();
 
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function fixture(route = "review") {
@@ -85,7 +86,7 @@ function fixture(route = "review") {
 
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-freeze-caller-")),
-  ).replace(/\\/g, "/");
+  ).replaceAll("\\", "/");
 
   roots.push(root);
   const repo = `${root}/issue/repo`;
@@ -103,7 +104,7 @@ function fixture(route = "review") {
       ["-c", "core.hooksPath=", "-c", "core.autocrlf=false", ...args],
       {
         cwd: repo,
-        encoding: "utf8",
+        encoding: "utf-8",
         env: {
           ...process.env,
           GIT_AUTHOR_NAME: "Fixture",
@@ -129,7 +130,7 @@ function fixture(route = "review") {
     where.trust,
     JSON.stringify({
       v: 1,
-      repoConfig: readFileSync(`${repo}/.git/config`, "utf8"),
+      repoConfig: readFileSync(`${repo}/.git/config`, "utf-8"),
       alternates: "",
       outboxConfig: "",
     }),
@@ -253,8 +254,9 @@ describe("freeze caller cleanup boundary", () => {
     async (failure) => {
       const { head, receipt, entries } = fixture();
       state.execute.mockImplementation(async () => {
-        if (failure === "executor cleanup error")
+        if (failure === "executor cleanup error") {
           throw new CheckCleanupError(receipt);
+        }
 
         return receipt;
       });
@@ -283,7 +285,7 @@ describe("freeze caller cleanup boundary", () => {
         micaiah_assignment: "",
         luke_assignment: "",
       });
-      expect(state.execute).toHaveBeenCalledTimes(1);
+      expect(state.execute).toHaveBeenCalledOnce();
     },
   );
 
@@ -312,7 +314,9 @@ describe("freeze caller cleanup boundary", () => {
         if (operation === step) {
           receipt.command = input.command;
 
-          if (failure === "thrown") throw new CheckCleanupError(receipt);
+          if (failure === "thrown") {
+            throw new CheckCleanupError(receipt);
+          }
 
           return receipt;
         }
@@ -384,8 +388,9 @@ describe("freeze caller cleanup boundary", () => {
           ) => {
             const document = documents.get(name);
 
-            if (document.revision !== options.ifRevision)
+            if (document.revision !== options.ifRevision) {
               throw new StateConflict("conflict", null);
+            }
 
             const lease =
               options.lease === "release"
@@ -470,7 +475,7 @@ describe("freeze install receipt contract", () => {
       });
 
       expect(existsSync(`${root}/issue/install.json`)).toBe(false);
-      expect(state.execute).toHaveBeenCalledTimes(1);
+      expect(state.execute).toHaveBeenCalledOnce();
     },
   );
 });
@@ -510,7 +515,7 @@ describe("freeze caller hook dependencies", () => {
           ),
         );
         expect(input.command).toContain(`core.hooksPath=${repo}/.husky/_`);
-        expect(readFileSync(`${repo}/.husky/_/pre-commit`, "utf8")).toContain(
+        expect(readFileSync(`${repo}/.husky/_/pre-commit`, "utf-8")).toContain(
           'sh -e "$s" "$@"',
         );
       }

@@ -70,14 +70,15 @@ describe("hosted Git-source preview delivery", () => {
     expect(body).not.toHaveProperty("env");
     expect(body).not.toHaveProperty("withLatestCommit");
     expect(JSON.stringify(body)).not.toContain(env.VERCEL_TOKEN);
-    expect(fx.request.mock.calls).toHaveLength(2);
+    expect(fx.request).toHaveBeenCalledTimes(2);
   });
+
   it("validates an immediate READY Preview with a complete identity readback", async () => {
     const fx = fixture([deployment("READY"), deployment("READY")]);
     await expect(
       deployHostedPreview({ app: "admin", env, ...fx }),
     ).resolves.toBe("https://admin-fixture.vercel.app");
-    expect(fx.request.mock.calls).toHaveLength(2);
+    expect(fx.request).toHaveBeenCalledTimes(2);
     expect(fx.request.mock.calls[0][1].method).toBe("POST");
     expect(fx.request.mock.calls[1][0]).toBe(
       "https://api.vercel.com/v13/deployments/dpl_fixture123?teamId=team_YrLB8jJARcRH0jnF1HPpPGTB&withGitRepoInfo=true",
@@ -85,6 +86,7 @@ describe("hosted Git-source preview delivery", () => {
     expect(fx.request.mock.calls[1][1].method).toBe("GET");
     expect(fx.sleep).not.toHaveBeenCalled();
   });
+
   it.each([
     [
       "wrong-head POST",
@@ -110,12 +112,13 @@ describe("hosted Git-source preview delivery", () => {
         deployHostedPreview({ app: "admin", env, ...fx }),
       ).rejects.toThrow();
       expect(fx.sleep).not.toHaveBeenCalled();
-      expect(fx.request.mock.calls).toHaveLength(2);
+      expect(fx.request).toHaveBeenCalledTimes(2);
       expect(
         fx.request.mock.calls.some(([, options]) => options.method === "PATCH"),
       ).toBe(false);
     },
   );
+
   it.each([
     ["donor", "prj_dZG3XkklLVZyqm85FW5Vvv7ph3kL"],
     ["missionary", "prj_6tXSJKsdv2JpK70GKkg9HIg5hiYN"],
@@ -134,6 +137,7 @@ describe("hosted Git-source preview delivery", () => {
       "buildMachine",
     );
   });
+
   it.each([
     { GITHUB_ACTIONS: "false" },
     { GITHUB_REPOSITORY: "elsewhere/core" },
@@ -153,6 +157,7 @@ describe("hosted Git-source preview delivery", () => {
       expect(fx.request).not.toHaveBeenCalled();
     },
   );
+
   it.each([
     { projectId: "other" },
     { target: "production" },
@@ -168,6 +173,7 @@ describe("hosted Git-source preview delivery", () => {
       ).rejects.toThrow();
     },
   );
+
   it("deploys a migration preview into the preview-database custom environment and confirms it", async () => {
     const custom = {
       ...env,
@@ -188,6 +194,7 @@ describe("hosted Git-source preview delivery", () => {
     expect(body.customEnvironmentSlugOrId).toBe("preview-database");
     expect(body).not.toHaveProperty("target");
   });
+
   it("fails closed when a migration preview does not read back in its custom environment", async () => {
     const custom = {
       ...env,
@@ -206,6 +213,7 @@ describe("hosted Git-source preview delivery", () => {
       }),
     ).rejects.toThrow(/custom environment/);
   });
+
   it("withholds provider response text and arbitrary error messages", async () => {
     const request = vi.fn(async () => ({
       ok: false,
@@ -225,6 +233,7 @@ describe("hosted Git-source preview delivery", () => {
       deployHostedPreview({ app: "admin", env, request: network }),
     ).rejects.not.toThrow("private-network-text");
   });
+
   it("waits through queued builds and rejects terminal failure without provider text", async () => {
     const fx = fixture([
       deployment("QUEUED"),
@@ -235,19 +244,21 @@ describe("hosted Git-source preview delivery", () => {
     await expect(
       deployHostedPreview({ app: "admin", env, ...fx }),
     ).rejects.toThrow("ERROR");
-    expect(fx.request.mock.calls).toHaveLength(3);
+    expect(fx.request).toHaveBeenCalledTimes(3);
   });
+
   it("rejects a CANCELED canary instead of treating an ignored build as qualified", async () => {
     const fx = fixture([deployment("CANCELED"), deployment("CANCELED")]);
     await expect(
       deployHostedPreview({ app: "admin", env, ...fx }),
     ).rejects.toThrow("Hosted preview ended in CANCELED");
-    expect(fx.request.mock.calls).toHaveLength(2);
+    expect(fx.request).toHaveBeenCalledTimes(2);
     expect(fx.sleep).not.toHaveBeenCalled();
     expect(
       fx.request.mock.calls.some(([, options]) => options.method === "PATCH"),
     ).toBe(false);
   });
+
   it("cancels only the created owned deployment when its bounded wait expires", async () => {
     const fx = fixture([deployment(), deployment()]);
     let ticks = 0;
@@ -288,6 +299,7 @@ describe("hosted build ownership before first poll", () => {
     expect(request.mock.calls[2][0]).toContain("/dpl_fixture123/cancel");
     expect(request.mock.calls[2][1].method).toBe("PATCH");
   });
+
   it("recovers complete identity before canceling an initially incomplete creation", async () => {
     const request = vi
       .fn()
@@ -310,6 +322,7 @@ describe("hosted build ownership before first poll", () => {
     expect(request.mock.calls[2][0]).toContain("withGitRepoInfo=true");
     expect(request.mock.calls[3][0]).toContain("/dpl_fixture123/cancel");
   });
+
   it("does not cancel an incomplete creation whose ownership cannot be recovered", async () => {
     const request = vi
       .fn()

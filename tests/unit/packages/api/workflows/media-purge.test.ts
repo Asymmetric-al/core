@@ -29,7 +29,7 @@ describe("media-purge Inngest function (AL-2679)", () => {
     const runner = vi.fn().mockResolvedValue(summary);
 
     await expect(mediaPurgeHandler(runner)).resolves.toEqual(summary);
-    expect(runner).toHaveBeenCalledTimes(1);
+    expect(runner).toHaveBeenCalledOnce();
     expect(runner).toHaveBeenCalledWith();
 
     const failingRunner = vi

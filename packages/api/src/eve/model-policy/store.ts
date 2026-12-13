@@ -117,7 +117,10 @@ export async function loadEveModelPolicyCatalog(input: {
     { p_tenant_id: input.tenantId, p_limit: input.limit ?? 30 },
   );
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
+
   const parsed = modelPolicyCatalogSchema.parse(data);
   const policies = parsed.policies.map(toPolicyRecord);
 
@@ -165,7 +168,9 @@ export async function loadEveModelPolicies(input: {
     .order("version", { ascending: false })
     .limit(input.limit ?? 30);
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 
   return (data ?? []).map(toPolicyRecord);
 }
@@ -186,7 +191,9 @@ export async function loadEveModelPolicyById(input: {
       { p_tenant_id: input.tenantId, p_policy_id: input.policyId },
     );
 
-    if (error) throw new Error(error.message);
+    if (error) {
+      throw new Error(error.message);
+    }
 
     return data ? toPolicyRecord(data) : null;
   }
@@ -201,7 +208,9 @@ export async function loadEveModelPolicyById(input: {
     .eq("id", input.policyId)
     .maybeSingle();
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 
   return data ? toPolicyRecord(data) : null;
 }
@@ -237,7 +246,9 @@ export async function loadActiveEveModelBudgetOverrides(input: {
     .gt("expires_at", new Date().toISOString())
     .order("expires_at", { ascending: true });
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 
   return (data ?? []).map(toBudgetOverride);
 }
@@ -250,7 +261,9 @@ export async function hasEveAiSettingsGrant(input: {
 }): Promise<boolean> {
   const client = input.sessionClient ?? input.supabaseAdmin;
 
-  if (!client) throw new Error("Eve model policy store client is unavailable.");
+  if (!client) {
+    throw new Error("Eve model policy store client is unavailable.");
+  }
 
   const { data, error } = await client
     .from("eve_ai_settings_grants")
@@ -261,7 +274,9 @@ export async function hasEveAiSettingsGrant(input: {
     .eq("is_active", true)
     .maybeSingle();
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 
   return data !== null;
 }

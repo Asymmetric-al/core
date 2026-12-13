@@ -27,7 +27,9 @@ const sha256 = /^[a-f0-9]{64}$/;
 const version = /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/;
 
 function requireCondition(condition, message) {
-  if (!condition) throw new Error(message);
+  if (!condition) {
+    throw new Error(message);
+  }
 }
 
 function safeRelativePath(relative) {
@@ -116,10 +118,13 @@ function inventory(root, relative) {
 }
 
 function exportTargets(value) {
-  if (typeof value === "string") return [value];
+  if (typeof value === "string") {
+    return [value];
+  }
 
-  if (value && typeof value === "object")
+  if (value && typeof value === "object") {
     return Object.values(value).flatMap(exportTargets);
+  }
 
   return [];
 }
@@ -233,7 +238,7 @@ function verify() {
     requireCondition(
       expectedFiles.has(`${directory}/LICENSE.md`) &&
         license
-          .toString("utf8")
+          .toString("utf-8")
           .includes("Permission is hereby granted, free of charge"),
       `MIT license missing: ${pkg.name}`,
     );
@@ -246,11 +251,12 @@ function verify() {
     for (const [name, selected] of Object.entries(
       manifest.dependencies ?? {},
     )) {
-      if (name.startsWith("@asym/"))
+      if (name.startsWith("@asym/")) {
         requireCondition(
           approvedPackages.has(name) && selected === receipt.version,
           `internal package version mismatch: ${pkg.name} -> ${name}`,
         );
+      }
     }
 
     const targets = exportTargets(manifest.exports);
@@ -259,7 +265,7 @@ function verify() {
       `missing package exports: ${pkg.name}`,
     );
 
-    for (const target of targets)
+    for (const target of targets) {
       requireCondition(
         target.startsWith("./") &&
           expectedFiles.has(
@@ -267,6 +273,8 @@ function verify() {
           ),
         `missing package export target: ${pkg.name}`,
       );
+    }
+
     rootEntries.push(directoryName, path.posix.basename(archive));
     fileCount += actualFiles.length;
   }

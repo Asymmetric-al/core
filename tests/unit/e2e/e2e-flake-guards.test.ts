@@ -30,7 +30,7 @@ describe("e2e flake guards", () => {
     const offenders: string[] = [];
 
     for (const filePath of listE2eTypeScriptFiles(E2E_ROOT)) {
-      const contents = readFileSync(filePath, "utf8");
+      const contents = readFileSync(filePath, "utf-8");
 
       if (contents.includes("waitForTimeout(")) {
         offenders.push(path.relative(process.cwd(), filePath));
@@ -43,7 +43,7 @@ describe("e2e flake guards", () => {
   it("waits for the worker dialog to finish opening before its scoped axe reading", () => {
     const source = readFileSync(
       path.join(E2E_ROOT, "auth-worker-record.spec.ts"),
-      "utf8",
+      "utf-8",
     );
 
     const dialogReads = [
@@ -69,7 +69,7 @@ describe("e2e flake guards", () => {
   it("keeps CI Playwright retries enabled for transient navigation flakes", () => {
     const config = readFileSync(
       path.join(process.cwd(), "playwright.config.ts"),
-      "utf8",
+      "utf-8",
     );
 
     expect(config).toContain("retries: process.env.CI ? 2 : 0");

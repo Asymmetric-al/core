@@ -9,6 +9,6 @@ it("returns 9,999 non-empty pages followed by an empty one, but refuses 10,000 n
       1,
     );
 
-  await expect(read(9_999)).resolves.toHaveLength(9_999);
+  await expect(read(9999)).resolves.toHaveLength(9999);
   await expect(read(10_000)).rejects.toThrow(/10000 pages/);
 });

@@ -124,15 +124,18 @@ export function run(
   const r = spawnSync(process.execPath, [argv1, ...(opts.args ?? [])], {
     cwd,
     env: { PATH: bin, FAKE_BUN_DIR: fake, ...opts.env },
-    encoding: "utf8",
+    encoding: "utf-8",
     timeout: 60_000,
   });
 
   const calls = (kind: string) => {
     const f = path.join(fake, `${kind}.jsonl`);
 
-    if (!fs.existsSync(f)) return [];
-    const lines = fs.readFileSync(f, "utf8").trim().split("\n");
+    if (!fs.existsSync(f)) {
+      return [];
+    }
+
+    const lines = fs.readFileSync(f, "utf-8").trim().split("\n");
 
     return lines.map((l) => JSON.parse(l) as string[]);
   };

@@ -32,19 +32,30 @@ export function savedViewHref(filter: SupportSavedViewFilter): string {
   const defaults = DEFAULT_SUPPORT_INBOX_ROUTE_STATE;
   const params = new URLSearchParams();
 
-  if (filter.view !== defaults.view) params.set(keys.view, filter.view);
+  if (filter.view !== defaults.view) {
+    params.set(keys.view, filter.view);
+  }
 
-  if (filter.layout !== defaults.layout) params.set(keys.layout, filter.layout);
+  if (filter.layout !== defaults.layout) {
+    params.set(keys.layout, filter.layout);
+  }
 
-  if (filter.status !== defaults.status) params.set(keys.status, filter.status);
+  if (filter.status !== defaults.status) {
+    params.set(keys.status, filter.status);
+  }
 
-  if (filter.q) params.set(keys.q, filter.q);
+  if (filter.q) {
+    params.set(keys.q, filter.q);
+  }
 
   if (filter.labelSlugs.length > 0) {
     params.set(keys.label, filter.labelSlugs.join(","));
   }
 
-  if (filter.assignee) params.set(keys.assignee, filter.assignee);
+  if (filter.assignee) {
+    params.set(keys.assignee, filter.assignee);
+  }
+
   const query = params.toString();
 
   return query ? `${INBOX_PATH}?${query}` : INBOX_PATH;
@@ -82,7 +93,10 @@ export function describeSavedViewFilter(
 
   const search = filter.q.trim();
 
-  if (search) parts.push(`“${search}”`);
+  if (search) {
+    parts.push(`“${search}”`);
+  }
+
   parts.push(LAYOUT_LABELS[filter.layout]);
 
   return parts.join(" · ");

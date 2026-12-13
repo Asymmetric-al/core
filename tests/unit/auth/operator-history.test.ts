@@ -3,8 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import {
   PLATFORM_HISTORY_COLUMNS,
   readPlatformHistory,
-  type OperatorMfaClient,
-  type PlatformHistoryRow,
+} from "../../../packages/auth/operator-mfa";
+import type {
+  OperatorMfaClient,
+  PlatformHistoryRow,
 } from "../../../packages/auth/operator-mfa";
 
 const ROW = {
@@ -69,7 +71,7 @@ describe("AL-2675 WP2c rest: the operator area's history with no organization", 
     }));
 
     const read = await readPlatformHistory(c);
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledOnce();
     expect(rpc).toHaveBeenCalledWith("platform_eve_history", { p_limit: 50 });
     expect(read).toEqual({
       kind: "rows",
@@ -108,7 +110,10 @@ describe("AL-2675 WP2c rest: the operator area's history with no organization", 
 
   it("answers an empty history as rows, and only then", async () => {
     const { client: c } = client(async () => ({ data: [], error: null }));
-    expect(await readPlatformHistory(c)).toEqual({ kind: "rows", rows: [] });
+    await expect(readPlatformHistory(c)).resolves.toEqual({
+      kind: "rows",
+      rows: [],
+    });
   });
 
   it("answers refused, never an empty history, when the database refuses (42501)", async () => {
@@ -120,11 +125,11 @@ describe("AL-2675 WP2c rest: the operator area's history with no organization", 
       },
     }));
 
-    expect(await readPlatformHistory(c)).toEqual({ kind: "refused" });
+    await expect(readPlatformHistory(c)).resolves.toEqual({ kind: "refused" });
   });
 
   it("answers failed, never an empty history, for any other error, a throw or a shape it does not know", async () => {
-    const answers: Array<() => Promise<RpcAnswer>> = [
+    const answers: (() => Promise<RpcAnswer>)[] = [
       async () => ({ data: null, error: { code: "PGRST202", message: "x" } }),
       async () => ({ data: null, error: { message: "network" } }),
       async () => {
@@ -138,7 +143,7 @@ describe("AL-2675 WP2c rest: the operator area's history with no organization", 
 
     for (const answer of answers) {
       const { client: c } = client(answer);
-      expect(await readPlatformHistory(c)).toEqual({ kind: "failed" });
+      await expect(readPlatformHistory(c)).resolves.toEqual({ kind: "failed" });
     }
   });
 
@@ -151,7 +156,7 @@ describe("AL-2675 WP2c rest: the operator area's history with no organization", 
       error: null,
     }));
 
-    expect(await readPlatformHistory(c)).toEqual({ kind: "failed" });
+    await expect(readPlatformHistory(c)).resolves.toEqual({ kind: "failed" });
   });
 
   it("F8 (review of #2855): reads each field of a history row from one column table that names every field of the row", () => {
@@ -182,7 +187,8 @@ describe("AL-2675 WP2c rest: the operator area's history with no organization", 
       decisionSummary: "decision_summary",
     });
 
-    for (const column of Object.values(PLATFORM_HISTORY_COLUMNS))
+    for (const column of Object.values(PLATFORM_HISTORY_COLUMNS)) {
       expect(ROW).toHaveProperty(column);
+    }
   });
 });

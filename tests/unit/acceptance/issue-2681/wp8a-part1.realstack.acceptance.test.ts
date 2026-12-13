@@ -29,7 +29,7 @@ const DEMO_TENANT_A = "00000000-0000-0000-0000-000000000001";
 const DEMO_TENANT_B = "00000000-0000-0000-0000-000000000002";
 
 const readJson = (relativePath: string) =>
-  JSON.parse(readFileSync(path.join(REPO_ROOT, relativePath), "utf8"));
+  JSON.parse(readFileSync(path.join(REPO_ROOT, relativePath), "utf-8"));
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const account = () => `acct_${randomUUID().replaceAll("-", "").slice(0, 16)}`;
@@ -56,8 +56,12 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     beforeAll(() => db.connect());
+
     afterAll(async () => {
-      for (const client of sessions) await client.end().catch(() => {});
+      for (const client of sessions) {
+        await client.end().catch(() => {});
+      }
+
       await db.end();
     });
 
@@ -224,11 +228,13 @@ describe.skipIf(!ADMIN_URL)(
           ])
         ).rows[0].present as boolean;
 
-      if (await present("public.stripe_connect_events"))
+      if (await present("public.stripe_connect_events")) {
         await db.query(
           "DELETE FROM public.stripe_connect_events WHERE id = ANY($1::uuid[])",
           [created.tenantlessConnectEvents],
         );
+      }
+
       await db.query("SET session_replication_role = replica");
 
       try {
@@ -240,12 +246,15 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("SET session_replication_role = origin");
       }
 
-      for (const table of byTenant)
-        if (await present(table))
+      for (const table of byTenant) {
+        if (await present(table)) {
           await db.query(
             `DELETE FROM ${table} WHERE tenant_id = ANY($1::uuid[])`,
             [tenants],
           );
+        }
+      }
+
       await db.query("DELETE FROM public.tenants WHERE id = ANY($1::uuid[])", [
         tenants,
       ]);
@@ -390,8 +399,9 @@ describe.skipIf(!ADMIN_URL)(
         )
       )[0];
 
-      if (!opts.tenantId)
+      if (!opts.tenantId) {
         created.tenantlessConnectEvents.push(row.id as string);
+      }
 
       return { id: row.id as string, stripeEventId: id };
     }
@@ -432,7 +442,7 @@ describe.skipIf(!ADMIN_URL)(
       const claimed = await claim(event.id);
       expect(claimed).toMatchObject({ claimed: true, attempt: 1 });
 
-      return applyEvent(event.id, 1, snap);
+      return await applyEvent(event.id, 1, snap);
     }
 
     const bindingFor = async (accountId: string) =>
@@ -464,7 +474,10 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0];
 
-        if (row?.expired) return;
+        if (row?.expired) {
+          return;
+        }
+
         await sleep(100);
       }
 
@@ -535,7 +548,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     it("R35 / W8-R1: the preflight identifies demonstration issuers by their own identity and stops on anything else, with counts only", async () => {
-      const sql = readFileSync(LEGAL_ENTITIES_MIGRATION, "utf8");
+      const sql = readFileSync(LEGAL_ENTITIES_MIGRATION, "utf-8");
       const start = sql.indexOf("DO $$");
       const end = sql.indexOf("END $$;", start) + "END $$;".length;
       expect(start).toBeGreaterThan(-1);
@@ -554,12 +567,12 @@ describe.skipIf(!ADMIN_URL)(
         createHash("md5").update(`${tenant}:legal`).digest("hex");
 
       const scenario = async (
-        entities: Array<{
+        entities: {
           id?: string;
           tenant: string;
           name?: string;
           created?: string;
-        }>,
+        }[],
         bindings = 0,
       ) => {
         await db.query("BEGIN");
@@ -573,13 +586,14 @@ describe.skipIf(!ADMIN_URL)(
           );
           const tenants = new Set(entities.map((e) => e.tenant));
 
-          for (const tenant of tenants)
+          for (const tenant of tenants) {
             await db.query(
               `INSERT INTO ${schema}.tenants(id, name) VALUES ($1, $2)`,
               [tenant, tenantName[tenant] ?? "Other"],
             );
+          }
 
-          for (const e of entities)
+          for (const e of entities) {
             await db.query(
               `INSERT INTO ${schema}.legal_entities(id, tenant_id, name, created_at) VALUES (COALESCE($1::uuid, gen_random_uuid()), $2, $3, COALESCE($4::timestamptz, now()))`,
               [
@@ -589,11 +603,13 @@ describe.skipIf(!ADMIN_URL)(
                 e.created ?? null,
               ],
             );
+          }
 
-          for (let i = 0; i < bindings; i += 1)
+          for (let i = 0; i < bindings; i += 1) {
             await db.query(
               `INSERT INTO ${schema}.payment_account_bindings DEFAULT VALUES`,
             );
+          }
 
           return await db.query(preflight).then(
             () => null,
@@ -605,19 +621,19 @@ describe.skipIf(!ADMIN_URL)(
       };
 
       const batch = "2026-11-20T13:00:00Z";
-      expect(
-        await scenario([
+      await expect(
+        scenario([
           { id: seedId(DEMO_TENANT_A), tenant: DEMO_TENANT_A },
           { id: seedId(DEMO_TENANT_B), tenant: DEMO_TENANT_B },
         ]),
-      ).toBeNull();
-      expect(
-        await scenario([
+      ).resolves.toBeNull();
+      await expect(
+        scenario([
           { tenant: DEMO_TENANT_A, created: batch },
           { tenant: DEMO_TENANT_B, created: batch },
         ]),
-      ).toBeNull();
-      expect(await scenario([])).toBeNull();
+      ).resolves.toBeNull();
+      await expect(scenario([])).resolves.toBeNull();
 
       const outsider = randomUUID();
 
@@ -904,12 +920,9 @@ describe.skipIf(!ADMIN_URL)(
 
         const intentId = intent.intent_id as string;
 
-        expect(
-          await confirm(
-            snapshot(acct, intentId, null, { livemode: true }),
-            true,
-          ),
-        ).toMatchObject({ outcome: "mode_mismatch" });
+        await expect(
+          confirm(snapshot(acct, intentId, null, { livemode: true }), true),
+        ).resolves.toMatchObject({ outcome: "mode_mismatch" });
         await expect(
           confirm({ ...snapshot(acct, intentId, null), metadata: {} }),
         ).resolves.toMatchObject({ outcome: "no_intent_reference" });
@@ -924,12 +937,16 @@ describe.skipIf(!ADMIN_URL)(
           version: 1,
           tenant_id: fx.tenantA,
         });
-        expect(await confirm(snapshot(acct, intentId, null))).toMatchObject({
+        await expect(
+          confirm(snapshot(acct, intentId, null)),
+        ).resolves.toMatchObject({
           outcome: "already_confirmed",
         });
-        expect(
-          await confirm(snapshot(account(), intentId, "active")),
-        ).toMatchObject({ outcome: "intent_confirmed_for_another_account" });
+        await expect(
+          confirm(snapshot(account(), intentId, "active")),
+        ).resolves.toMatchObject({
+          outcome: "intent_confirmed_for_another_account",
+        });
 
         const counts = (
           await db.query(
@@ -962,9 +979,9 @@ describe.skipIf(!ADMIN_URL)(
           fx.entityB,
         );
 
-        expect(
-          await confirm(snapshot(acct, intentB.intent_id as string, null)),
-        ).toMatchObject({ outcome: "account_already_mapped" });
+        await expect(
+          confirm(snapshot(acct, intentB.intent_id as string, null)),
+        ).resolves.toMatchObject({ outcome: "account_already_mapped" });
 
         const retryB = await beginOnboarding(
           adminB,
@@ -1037,7 +1054,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].res as Outcome;
 
-          const commands: Array<[string, string, unknown[]]> = [
+          const commands: [string, string, unknown[]][] = [
             [
               "begin_payment_account_onboarding",
               "SELECT public.begin_payment_account_onboarding($1, $2, false, 'Under contention')",
@@ -1056,7 +1073,7 @@ describe.skipIf(!ADMIN_URL)(
           ];
 
           const target = holderArg === "tenant" ? fx.tenantA : fx.adminAssignA;
-          const results: Array<[string, boolean, string | undefined]> = [];
+          const results: [string, boolean, string | undefined][] = [];
 
           for (const [name, sql, params] of commands) {
             const { blocked, result } = await underContention({
@@ -1151,19 +1168,19 @@ describe.skipIf(!ADMIN_URL)(
     it("R30 (finding 2): the deployed legacy insert carrying a provider account and a resolved tenant is refused, mapped or not, and stores nothing (D-18, AL-2681 WP8b: stripe_raw_events is sealed read-only, 42501 for service_role; at the base it succeeded)", () =>
       withTwoTenants(async (fx) => {
         const acct = account();
-        expect(
-          await svcCode(
+        await expect(
+          svcCode(
             legacyInsertSql,
             legacyParams(fx.tenantA, account(), stripeEventId()),
           ),
-        ).toBe("42501");
+        ).resolves.toBe("42501");
         await onboard(fx, "A", acct);
-        expect(
-          await svcCode(
+        await expect(
+          svcCode(
             legacyInsertSql,
             legacyParams(fx.tenantB, acct, stripeEventId()),
           ),
-        ).toBe("42501");
+        ).resolves.toBe("42501");
         expect(
           (
             await db.query(
@@ -1180,14 +1197,14 @@ describe.skipIf(!ADMIN_URL)(
           await plantLegacy(fx.tenantA, null, stripeEventId())
         )[0]!;
 
-        expect(
-          await svcCode("SELECT public.claim_stripe_raw_event($1, $2) AS res", [
+        await expect(
+          svcCode("SELECT public.claim_stripe_raw_event($1, $2) AS res", [
             legacy.id,
             randomUUID(),
           ]),
-        ).toBe("42883");
-        expect(
-          await svcCode(
+        ).resolves.toBe("42883");
+        await expect(
+          svcCode(
             `UPDATE public.stripe_raw_events
                 SET processing_status = 'received', process_attempts = 0, next_attempt_at = $2,
                     lock_id = NULL, locked_at = NULL, processed_at = NULL, failed_at = NULL,
@@ -1196,7 +1213,7 @@ describe.skipIf(!ADMIN_URL)(
               WHERE id = $1`,
             [legacy.id, new Date().toISOString()],
           ),
-        ).toBe("42501");
+        ).resolves.toBe("42501");
         expect(
           (
             await db.query(
@@ -1268,8 +1285,10 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.stripe_raw_events SET processing_status = 'failed', next_attempt_at = now() - interval '1 minute' WHERE id = ANY($1::uuid[])",
           [[legacyFirst.id, legacySecond.id]],
         );
-        expect(await claim(connectSecond.id)).toMatchObject({ claimed: true });
-        expect(await failEvent(connectSecond.id, 1)).toMatchObject({
+        await expect(claim(connectSecond.id)).resolves.toMatchObject({
+          claimed: true,
+        });
+        await expect(failEvent(connectSecond.id, 1)).resolves.toMatchObject({
           outcome: "failed",
         });
 
@@ -1287,12 +1306,12 @@ describe.skipIf(!ADMIN_URL)(
         expect(dueIds).not.toContain(connectSecond.id);
         expect(dueIds).not.toContain(connectFirst.id);
 
-        expect(
-          await svcCode("SELECT public.claim_stripe_raw_event($1, $2) AS res", [
+        await expect(
+          svcCode("SELECT public.claim_stripe_raw_event($1, $2) AS res", [
             connectFirst.id,
             randomUUID(),
           ]),
-        ).toBe("42883");
+        ).resolves.toBe("42883");
 
         const legacyLookup = await svc(
           "SELECT id FROM public.stripe_raw_events WHERE stripe_event_id = $1",
@@ -1323,12 +1342,12 @@ describe.skipIf(!ADMIN_URL)(
           )
         )[0].id as string;
 
-        expect(
-          await svcValue(
+        await expect(
+          svcValue(
             "SELECT public.claim_workflow_dispatch_request($1, 60) AS res",
             [dispatchId],
           ),
-        ).toMatchObject({ claimed: true, attempt: 1 });
+        ).resolves.toMatchObject({ claimed: true, attempt: 1 });
 
         const scan = await svc(
           "SELECT id FROM public.workflow_dispatch_requests WHERE tenant_id = $1 AND status IN ('pending', 'failed')",
@@ -1340,12 +1359,12 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.record_workflow_dispatch_failure($1, 1, 'e', 'm', true, 0) AS res",
           [dispatchId],
         );
-        expect(
-          await svcValue(
+        await expect(
+          svcValue(
             "SELECT public.claim_workflow_dispatch_request($1, 60) AS res",
             [dispatchId],
           ),
-        ).toMatchObject({ claimed: true, attempt: 2 });
+        ).resolves.toMatchObject({ claimed: true, attempt: 2 });
         await svcValue(
           "SELECT public.record_workflow_dispatch_failure($1, 2, 'e', 'm', true, 0) AS res",
           [dispatchId],
@@ -1414,26 +1433,26 @@ describe.skipIf(!ADMIN_URL)(
           accountId: account(),
         });
 
-        expect(await claim(unknown.id)).toMatchObject({
+        await expect(claim(unknown.id)).resolves.toMatchObject({
           outcome: "unknown_anchor",
           terminal: true,
         });
 
-        expect(
-          await cycle(fx.tenantA, acctA, snapshot(acctA, null, "active")),
-        ).toMatchObject({
+        await expect(
+          cycle(fx.tenantA, acctA, snapshot(acctA, null, "active")),
+        ).resolves.toMatchObject({
           outcome: "applied",
           previous_status: "pending",
           status: "active",
         });
-        expect(await tasksOf(fx.tenantA)).toEqual([]);
+        await expect(tasksOf(fx.tenantA)).resolves.toEqual([]);
 
-        expect(
-          await cycle(fx.tenantA, acctA, snapshot(acctA, null, "restricted")),
-        ).toMatchObject({ status: "restricted" });
-        expect(
-          await cycle(fx.tenantA, acctA, snapshot(acctA, null, "active")),
-        ).toMatchObject({ status: "active" });
+        await expect(
+          cycle(fx.tenantA, acctA, snapshot(acctA, null, "restricted")),
+        ).resolves.toMatchObject({ status: "restricted" });
+        await expect(
+          cycle(fx.tenantA, acctA, snapshot(acctA, null, "active")),
+        ).resolves.toMatchObject({ status: "active" });
 
         const foreign = await cycle(
           fx.tenantB,
@@ -1445,29 +1464,38 @@ describe.skipIf(!ADMIN_URL)(
           status: "pending",
           tenant_id: fx.tenantB,
         });
-        expect(await bindingFor(acctA)).toMatchObject({ status: "active" });
+        await expect(bindingFor(acctA)).resolves.toMatchObject({
+          status: "active",
+        });
 
         const mismatched = await storeConnectEvent({
           tenantId: fx.tenantA,
           accountId: acctA,
         });
 
-        expect(await claim(mismatched.id)).toMatchObject({ claimed: true });
+        await expect(claim(mismatched.id)).resolves.toMatchObject({
+          claimed: true,
+        });
         await expect(
           applyEvent(mismatched.id, 1, snapshot(acctB, null, "active")),
         ).rejects.toMatchObject({ code: "22023" });
-        expect(await failEvent(mismatched.id, 1)).toMatchObject({
+        await expect(failEvent(mismatched.id, 1)).resolves.toMatchObject({
           outcome: "failed",
         });
-        expect(await bindingFor(acctA)).toMatchObject({ status: "active" });
+        await expect(bindingFor(acctA)).resolves.toMatchObject({
+          status: "active",
+        });
 
-        expect(
-          await cycle(fx.tenantA, acctA, null, "v2.core.account.closed"),
-        ).toMatchObject({ status: "disconnected" });
-        expect(
-          await cycle(fx.tenantA, acctA, snapshot(acctA, null, "active")),
-        ).toMatchObject({ outcome: "unchanged", status: "disconnected" });
-        expect(await tasksOf(fx.tenantA)).toEqual([
+        await expect(
+          cycle(fx.tenantA, acctA, null, "v2.core.account.closed"),
+        ).resolves.toMatchObject({ status: "disconnected" });
+        await expect(
+          cycle(fx.tenantA, acctA, snapshot(acctA, null, "active")),
+        ).resolves.toMatchObject({
+          outcome: "unchanged",
+          status: "disconnected",
+        });
+        await expect(tasksOf(fx.tenantA)).resolves.toEqual([
           {
             issue_type: "payment_account_restricted",
             urgency: "high",
@@ -1489,21 +1517,21 @@ describe.skipIf(!ADMIN_URL)(
           replayed: false,
         });
         const acctA2 = account();
-        expect(
-          await confirm(snapshot(acctA2, next.intent_id as string, null)),
-        ).toMatchObject({
+        await expect(
+          confirm(snapshot(acctA2, next.intent_id as string, null)),
+        ).resolves.toMatchObject({
           outcome: "confirmed",
           version: 2,
           status: "pending",
         });
-        expect(
-          await cycle(fx.tenantA, acctA2, snapshot(acctA2, null, "active")),
-        ).toMatchObject({ status: "active" });
-        expect(await bindingFor(acctA2)).toMatchObject({
+        await expect(
+          cycle(fx.tenantA, acctA2, snapshot(acctA2, null, "active")),
+        ).resolves.toMatchObject({ status: "active" });
+        await expect(bindingFor(acctA2)).resolves.toMatchObject({
           status: "active",
           version: 2,
         });
-        expect(await bindingFor(acctA)).toMatchObject({
+        await expect(bindingFor(acctA)).resolves.toMatchObject({
           status: "disconnected",
           version: 1,
         });
@@ -1524,16 +1552,16 @@ describe.skipIf(!ADMIN_URL)(
           accountId: acct,
         });
 
-        expect(await claim(first.id, 60)).toMatchObject({
+        await expect(claim(first.id, 60)).resolves.toMatchObject({
           claimed: true,
           attempt: 1,
         });
-        expect(await claim(second.id, 60)).toMatchObject({
+        await expect(claim(second.id, 60)).resolves.toMatchObject({
           claimed: false,
           terminal: false,
           outcome: "account_busy",
         });
-        expect(await claim(first.id, 60)).toMatchObject({
+        await expect(claim(first.id, 60)).resolves.toMatchObject({
           claimed: false,
           terminal: false,
           outcome: "lease_active",
@@ -1546,20 +1574,22 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(won).toMatchObject({ status: "active", replayed: false });
-        expect(
-          await applyEvent(first.id, 1, snapshot(acct, null, "active")),
-        ).toMatchObject({ status: "active", replayed: true });
+        await expect(
+          applyEvent(first.id, 1, snapshot(acct, null, "active")),
+        ).resolves.toMatchObject({ status: "active", replayed: true });
         await expect(
           applyEvent(first.id, 0, snapshot(acct, null, "active")),
         ).rejects.toMatchObject({ code: "55000" });
-        expect(await claim(first.id)).toMatchObject({
+        await expect(claim(first.id)).resolves.toMatchObject({
           terminal: true,
           outcome: "processed",
         });
-        expect(await claim(second.id, 60)).toMatchObject({ claimed: true });
-        expect(
-          await applyEvent(second.id, 1, snapshot(acct, null, "restricted")),
-        ).toMatchObject({ status: "restricted" });
+        await expect(claim(second.id, 60)).resolves.toMatchObject({
+          claimed: true,
+        });
+        await expect(
+          applyEvent(second.id, 1, snapshot(acct, null, "restricted")),
+        ).resolves.toMatchObject({ status: "restricted" });
 
         const sameSecond = new Date().toISOString();
         const stripeSays = "restricted";
@@ -1577,7 +1607,9 @@ describe.skipIf(!ADMIN_URL)(
               eventId: `${stripeEventId()}_${label}`,
             });
 
-            expect(await claim(event.id)).toMatchObject({ claimed: true });
+            await expect(claim(event.id)).resolves.toMatchObject({
+              claimed: true,
+            });
             await applyEvent(event.id, 1, snapshot(acct, null, stripeSays));
           }
 
@@ -1585,9 +1617,12 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         expect(finalStatuses).toEqual(["restricted", "restricted"]);
-        expect(
-          await cycle(fx.tenantA, acct, snapshot(acct, null, "active")),
-        ).toMatchObject({ previous_status: "restricted", status: "active" });
+        await expect(
+          cycle(fx.tenantA, acct, snapshot(acct, null, "active")),
+        ).resolves.toMatchObject({
+          previous_status: "restricted",
+          status: "active",
+        });
       }));
 
     it("R36: leases expire on the database clock; a killed claimant is reclaimed with no edit, a late stale report is refused in both orders, and the last killed claimant exhausts into a dead letter with its task", () =>
@@ -1600,16 +1635,15 @@ describe.skipIf(!ADMIN_URL)(
           accountId: acct,
         });
 
-        expect(
-          await claimThenKill(
-            "SELECT public.claim_provider_event($1, 1) AS res",
-            [event.id],
-          ),
-        ).toMatchObject({ claimed: true, attempt: 1 });
+        await expect(
+          claimThenKill("SELECT public.claim_provider_event($1, 1) AS res", [
+            event.id,
+          ]),
+        ).resolves.toMatchObject({ claimed: true, attempt: 1 });
         await waitForExpiry("public.stripe_connect_events", event.id);
         const winner = await openSession();
         const late = await openSession();
-        expect(await claim(event.id, 60, winner)).toMatchObject({
+        await expect(claim(event.id, 60, winner)).resolves.toMatchObject({
           claimed: true,
           attempt: 2,
         });
@@ -1627,13 +1661,15 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0],
         ).toEqual({ processing_status: "processing", process_attempts: 2 });
-        expect(
-          await applyEvent(event.id, 2, snapshot(acct, null, "active"), winner),
-        ).toMatchObject({ status: "active" });
+        await expect(
+          applyEvent(event.id, 2, snapshot(acct, null, "active"), winner),
+        ).resolves.toMatchObject({ status: "active" });
         await expect(
           applyEvent(event.id, 1, snapshot(acct, null, "restricted"), late),
         ).rejects.toMatchObject({ code: "55000" });
-        expect(await bindingFor(acct)).toMatchObject({ status: "active" });
+        await expect(bindingFor(acct)).resolves.toMatchObject({
+          status: "active",
+        });
 
         const doomed = await storeConnectEvent({
           tenantId: fx.tenantA,
@@ -1642,16 +1678,15 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         for (const attempt of [1, 2]) {
-          expect(
-            await claimThenKill(
-              "SELECT public.claim_provider_event($1, 1) AS res",
-              [doomed.id],
-            ),
-          ).toMatchObject({ claimed: true, attempt });
+          await expect(
+            claimThenKill("SELECT public.claim_provider_event($1, 1) AS res", [
+              doomed.id,
+            ]),
+          ).resolves.toMatchObject({ claimed: true, attempt });
           await waitForExpiry("public.stripe_connect_events", doomed.id);
         }
 
-        expect(await claim(doomed.id)).toMatchObject({
+        await expect(claim(doomed.id)).resolves.toMatchObject({
           terminal: true,
           outcome: "dead_letter",
         });
@@ -1681,20 +1716,20 @@ describe.skipIf(!ADMIN_URL)(
           )
         )[0].id as string;
 
-        expect(
-          await claimThenKill(
+        await expect(
+          claimThenKill(
             "SELECT public.claim_workflow_dispatch_request($1, 1) AS res",
             [dispatchId],
           ),
-        ).toMatchObject({ claimed: true, attempt: 1 });
+        ).resolves.toMatchObject({ claimed: true, attempt: 1 });
         await waitForExpiry("public.workflow_dispatch_requests", dispatchId);
-        expect(
-          await svcValue(
+        await expect(
+          svcValue(
             "SELECT public.claim_workflow_dispatch_request($1, 60) AS res",
             [dispatchId],
             winner,
           ),
-        ).toMatchObject({ claimed: true, attempt: 2 });
+        ).resolves.toMatchObject({ claimed: true, attempt: 2 });
         await expect(
           svcValue(
             "SELECT public.complete_workflow_dispatch_request($1, 1) AS res",
@@ -1702,13 +1737,13 @@ describe.skipIf(!ADMIN_URL)(
             late,
           ),
         ).rejects.toMatchObject({ code: "55000" });
-        expect(
-          await svcValue(
+        await expect(
+          svcValue(
             "SELECT public.complete_workflow_dispatch_request($1, 2) AS res",
             [dispatchId],
             winner,
           ),
-        ).toMatchObject({ outcome: "dispatched" });
+        ).resolves.toMatchObject({ outcome: "dispatched" });
         await expect(
           svcValue(
             "SELECT public.record_workflow_dispatch_failure($1, 1, 'e', 'm', true, 0) AS res",
@@ -1728,26 +1763,26 @@ describe.skipIf(!ADMIN_URL)(
         )[0].id as string;
 
         for (const attempt of [1, 2]) {
-          expect(
-            await claimThenKill(
+          await expect(
+            claimThenKill(
               "SELECT public.claim_workflow_dispatch_request($1, 1) AS res",
               [doomedDispatch],
             ),
-          ).toMatchObject({ claimed: true, attempt });
+          ).resolves.toMatchObject({ claimed: true, attempt });
           await waitForExpiry(
             "public.workflow_dispatch_requests",
             doomedDispatch,
           );
         }
 
-        expect(
-          await svcValue(
+        await expect(
+          svcValue(
             "SELECT public.claim_workflow_dispatch_request($1, 60) AS res",
             [doomedDispatch],
           ),
-        ).toMatchObject({ claimed: false, outcome: "dead_letter" });
+        ).resolves.toMatchObject({ claimed: false, outcome: "dead_letter" });
 
-        expect(await tasksOf(fx.tenantA)).toEqual([
+        await expect(tasksOf(fx.tenantA)).resolves.toEqual([
           {
             issue_type: "provider_event_dead_letter",
             urgency: "high",

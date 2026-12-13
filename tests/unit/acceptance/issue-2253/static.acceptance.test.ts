@@ -32,8 +32,8 @@ describe("#2253 static (1, 12)", () => {
     )) as Record<string, unknown>;
 
     expect(String(m.TENANT_RLS_CATALOG_SQL)).toContain(MARKER);
-    expect(typeof m.evaluateTenantRlsCatalog).toBe("function");
-    expect(typeof m.runTenantRlsCatalogGate).toBe("function");
+    expect(m.evaluateTenantRlsCatalog).toBeTypeOf("function");
+    expect(m.runTenantRlsCatalogGate).toBeTypeOf("function");
   });
 
   it(`1: ${VERIFIER} runs the gate after the census and before the success line`, () => {
@@ -68,8 +68,10 @@ describe("#2253 static (1, 12)", () => {
       "verify:service-role-clients",
       "#516",
       ...KINDS,
-    ])
+    ]) {
       expect(sec, s).toContain(s);
+    }
+
     expect(sec).toMatch(/shrink[- ]only/i);
     expect(sec).toMatch(/re-?export/i);
   });
@@ -92,7 +94,7 @@ describe("#2253 CI step (lead's ruling: own explicit-path migrate step, relative
     const r = spawnSync(
       process.execPath,
       ["node_modules/vitest/vitest.mjs", "run", REALSTACK],
-      { env, encoding: "utf8" },
+      { env, encoding: "utf-8" },
     );
 
     expect(r.status).toBe(1);

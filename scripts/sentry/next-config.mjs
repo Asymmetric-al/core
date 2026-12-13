@@ -16,7 +16,7 @@ function firstNonEmpty(...values) {
 function readGitSha() {
   try {
     return execFileSync("git", ["rev-parse", "HEAD"], {
-      encoding: "utf8",
+      encoding: "utf-8",
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
   } catch {
@@ -35,7 +35,9 @@ export function resolveSentryReleaseName(env = process.env) {
   ]) {
     const value = firstNonEmpty(env[key]);
 
-    if (value && value !== key) return value;
+    if (value && value !== key) {
+      return value;
+    }
   }
 
   return readGitSha();

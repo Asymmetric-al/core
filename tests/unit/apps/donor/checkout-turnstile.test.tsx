@@ -19,7 +19,7 @@ type Fake = {
   remove: ReturnType<typeof vi.fn>;
 };
 
-const RETRY_MS = 2_000;
+const RETRY_MS = 2000;
 
 const fakeTurnstile = (): Fake => ({
   render: vi.fn(() => "widget-1"),
@@ -84,7 +84,7 @@ describe("AL-2681 B fix round X2: the challenge recovers by itself", () => {
     await act(async () => {
       retried[0]!.dispatchEvent(new Event("load"));
     });
-    expect(turnstile.render).toHaveBeenCalledTimes(1);
+    expect(turnstile.render).toHaveBeenCalledOnce();
   });
 
   it("a widget in its error state gives up its token and is reset", async () => {
@@ -153,7 +153,7 @@ describe("AL-2681 part C item 53: a security check that could not load offers a 
     await act(async () => {
       again[0]!.dispatchEvent(new Event("load"));
     });
-    expect(turnstile.render).toHaveBeenCalledTimes(1);
+    expect(turnstile.render).toHaveBeenCalledOnce();
     expect(
       screen.queryByText("We couldn't load our quick security check."),
     ).toBeNull();
@@ -185,7 +185,10 @@ describe("AL-2681 part C fix round F5: 'Try the security check again' really tri
   it("after three such loads, the button requests the script again, and the widget renders once it defines the API", async () => {
     await mount();
 
-    for (let attempt = 1; attempt <= 3; attempt += 1) await loadWithoutTheApi();
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      await loadWithoutTheApi();
+    }
+
     await act(async () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Try the security check again" }),
@@ -197,7 +200,7 @@ describe("AL-2681 part C fix round F5: 'Try the security check again' really tri
     await act(async () => {
       scripts()[0]!.dispatchEvent(new Event("load"));
     });
-    expect(turnstile.render).toHaveBeenCalledTimes(1);
+    expect(turnstile.render).toHaveBeenCalledOnce();
   });
 
   it("the status region is there, empty, before the message appears in it", async () => {

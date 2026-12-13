@@ -43,7 +43,7 @@ const replayFixture = vi.hoisted(() => ({
   gift: "80000000-0000-4000-8000-000000000003",
   parent: "80000000-0000-4000-8000-000000000004",
   audit: vi.fn(),
-  auditFilters: [] as Array<Record<string, unknown>>,
+  auditFilters: [] as Record<string, unknown>[],
 }));
 
 const recordedDelivery = vi.hoisted(() => ({
@@ -69,7 +69,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({
     client: {
       from: (table: string) => {
-        if (table === "posted_gifts")
+        if (table === "posted_gifts") {
           return strictTableClient({
             posted_gifts: [
               {
@@ -84,8 +84,9 @@ vi.mock("@asym/database/supabase/admin", () => ({
               },
             ],
           }).from(table);
+        }
 
-        if (table === "gift_receipt_facts")
+        if (table === "gift_receipt_facts") {
           return strictTableClient({
             gift_receipt_facts: [
               {
@@ -100,6 +101,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
               },
             ],
           }).from(table);
+        }
 
         if (table === "contribution_receipt_snapshots") {
           throw new Error(
@@ -371,7 +373,7 @@ async function contributionOf(input: Parameters<typeof detail>[0]) {
     contribution: {
       receiptDelivery: Record<string, unknown> | null;
       receiptFileVisible?: boolean;
-      correctionRequests: Array<{ id: string; viewerCanDecide: boolean }>;
+      correctionRequests: { id: string; viewerCanDecide: boolean }[];
     };
   };
 
@@ -430,10 +432,13 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
         staffRole: "communications",
       })),
     });
-    expect(await contributionOf({ receiptStatus: "pending" })).toMatchObject({
+    await expect(
+      contributionOf({ receiptStatus: "pending" }),
+    ).resolves.toMatchObject({
       receiptAttempt: null,
     });
   });
+
   it.each([
     { stagedStatus: "refunded", paymentStatus: "completed" },
     { stagedStatus: "posted", paymentStatus: "refunded" },
@@ -456,6 +461,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       expect(receiptAttempt?.reconciliation).toBeUndefined();
     },
   );
+
   it("retires corrected snapshot reconciliation while preserving read-only attempt state and holding unlinked posted corrections", async () => {
     Object.assign(recordedDelivery, {
       status: "unknown",
@@ -467,7 +473,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       id: CURRENT_ADJUSTMENT_ID,
       adjustmentType: "amount_correction",
       status: "applied",
-      effectiveValues: { amountCents: 25000 },
+      effectiveValues: { amountCents: 25_000 },
       reason: "Correct amount",
       actorProfileId: "profile-1",
       sourceSurface: "contribution_hub",
@@ -510,6 +516,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       }).contribution.receiptAttempt?.reconciliation,
     ).toBeUndefined();
   });
+
   it.each([
     ["40001", 409, "The delivery changed."],
     ["42501", 403, "Your active assignment"],
@@ -526,8 +533,8 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
         assignment: { tenantId: "tenant-1", assignmentId: "active" },
       });
 
-      const giftId = "80000000-0000-4000-8000-000000000003",
-        parentId = "80000000-0000-4000-8000-000000000004";
+      const giftId = "80000000-0000-4000-8000-000000000003";
+      const parentId = "80000000-0000-4000-8000-000000000004";
 
       const current = detail({ receiptStatus: "pending" });
       loadContributionDetailMock.mockResolvedValue({
@@ -572,7 +579,10 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       expect(response.status, body).toBe(status);
       expect(body).toContain(message);
 
-      if (hint) expect(JSON.parse(body).code).toBe(hint);
+      if (hint) {
+        expect(JSON.parse(body).code).toBe(hint);
+      }
+
       expect(body).not.toContain("case-private-123");
       expect(command.authorize).toHaveBeenCalledWith(
         "authorize_receipt_resend",
@@ -587,6 +597,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       expect(command.mail).not.toHaveBeenCalled();
     },
   );
+
   it.each(["other_role", "other_organization"])(
     "refuses %s before authorizing or sending",
     async (which) => {
@@ -687,7 +698,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     expect(command.send).not.toHaveBeenCalled();
     const response = await send(replayFixture.key);
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       result: { idempotentReplay: true, auditEventId: "original-audit" },
     });
     expect(command.authorize).not.toHaveBeenCalled();
@@ -765,7 +776,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     );
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       result: { idempotentReplay: true, auditEventId: "original-audit" },
     });
     expect(replayFixture.auditFilters.at(-1)).toEqual({
@@ -810,8 +821,9 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       },
       { ...body, receiptEvidence: { ...body.receiptEvidence, reference: "" } },
       { ...body, receiptEvidence: { ...body.receiptEvidence, identifier: "" } },
-    ])
+    ]) {
       expect(actionRequestSchema.safeParse(input).success).toBe(false);
+    }
   });
 
   it("passes the recorded corrected-PDF refusal through the detail parser only for receipt managers", async () => {
@@ -837,7 +849,9 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
         staffRole: "communications",
       })),
     });
-    expect(await contributionOf({ receiptStatus: "sent" })).toMatchObject({
+    await expect(
+      contributionOf({ receiptStatus: "sent" }),
+    ).resolves.toMatchObject({
       receiptAttempt: null,
     });
   });
@@ -941,7 +955,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
   ])(
     "GET returns null receiptDelivery for every receipt status after snapshot retirement: %o",
     async (input) => {
-      expect(await receiptDeliveryOf(input)).toBeNull();
+      await expect(receiptDeliveryOf(input)).resolves.toBeNull();
     },
   );
 
@@ -960,7 +974,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
         viewerCanDecide,
       ]);
 
-    expect(await decidable()).toEqual([
+    await expect(decidable()).resolves.toEqual([
       ["request-own", false],
       ["request-other", false],
     ]);
@@ -982,7 +996,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       profileId: "profile-1",
       isAuthenticated: true,
     });
-    expect(await decidable()).toEqual([
+    await expect(decidable()).resolves.toEqual([
       ["request-own", false],
       ["request-other", true],
     ]);

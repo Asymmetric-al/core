@@ -16,7 +16,7 @@ const transport = vi.hoisted(() => ({
   getStatus: 200,
   getBody: {} as unknown,
   getCalls: 0,
-  patchBodies: [] as Array<Record<string, unknown>>,
+  patchBodies: [] as Record<string, unknown>[],
   patchResponse: {
     saved: true,
     portal: null,
@@ -95,8 +95,8 @@ function makeSnapshot(): DonorPortalSnapshot {
       stripeCustomerConfigured: false,
     },
     summary: {
-      yearToDateCents: 10000,
-      lifetimeGivenCents: 10000,
+      yearToDateCents: 10_000,
+      lifetimeGivenCents: 10_000,
       giftCount: 1,
       activeRecurringGiftCount: 0,
       supportedDesignationCount: 1,

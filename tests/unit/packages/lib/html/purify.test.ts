@@ -55,7 +55,7 @@ describe("AL-2671 issue 2874 item 32, point 6: no toolchain is led from the brow
   it("bundles the sanitizer with both the browser and the node conditions without jsdom", () => {
     const run = spawnSync("bun", ["-e", BUNDLE_WITH_BOTH_CONDITIONS], {
       cwd: ROOT,
-      encoding: "utf8",
+      encoding: "utf-8",
       maxBuffer: 64 * 1024 * 1024,
       env: {
         ...process.env,

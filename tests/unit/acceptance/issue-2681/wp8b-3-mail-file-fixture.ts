@@ -9,8 +9,8 @@ import {
   role,
   seedTwoTenants,
   staff,
-  type Side,
 } from "./wp8a-rest2a-harness";
+import type { Side } from "./wp8a-rest2a-harness";
 
 export const sha = (bytes: Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");
@@ -23,7 +23,7 @@ export function receiptFiles(db: pg.Client) {
   const storage = {
     from: (bucket: string) => ({
       info: async (key: string) =>
-        objects.has(bucket + "/" + key)
+        objects.has(`${bucket}/${key}`)
           ? {
               data: {
                 metadata: {
@@ -35,7 +35,7 @@ export function receiptFiles(db: pg.Client) {
             }
           : { data: null, error: { statusCode: "404" } },
       download: (key: string) => {
-        const bytes = objects.get(bucket + "/" + key);
+        const bytes = objects.get(`${bucket}/${key}`);
         const data = bytes ? new Blob([bytes]) : null;
 
         return Object.assign(Promise.resolve({ data, error: null }), {
@@ -60,8 +60,8 @@ export function receiptFiles(db: pg.Client) {
     ).rows[0];
 
     expect(file).toBeDefined();
-    const bytes = new TextEncoder().encode("%PDF-1.7\n" + file.id + "\n%%EOF");
-    objects.set("gift-files/" + file.storage_key, bytes);
+    const bytes = new TextEncoder().encode(`%PDF-1.7\n${file.id}\n%%EOF`);
+    objects.set(`gift-files/${file.storage_key}`, bytes);
     expect(
       (
         await db.query(
@@ -127,9 +127,9 @@ export function receiptFiles(db: pg.Client) {
         fileId: file.id as string,
         key: file.storage_key as string,
       };
-    } catch (err) {
+    } catch (error) {
       await db.query("ROLLBACK");
-      throw err;
+      throw error;
     }
   }
 
@@ -147,8 +147,7 @@ export function receiptFiles(db: pg.Client) {
 
     organizations.set(org.tenant, org);
 
-    const email =
-      "p5b-" + label.toLowerCase() + "-" + randomUUID() + "@example.test";
+    const email = `p5b-${label.toLowerCase()}-${randomUUID()}@example.test`;
 
     const result = await posted(org, email);
 
@@ -168,7 +167,10 @@ export function receiptFiles(db: pg.Client) {
   }) {
     const org = organizations.get(first.tenant);
 
-    if (!org) throw new Error("Missing receipt fixture organization.");
+    if (!org) {
+      throw new Error("Missing receipt fixture organization.");
+    }
+
     const result = await posted(org, first.email);
     expect(result.donorId).toBe(first.donor);
 

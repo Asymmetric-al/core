@@ -49,11 +49,17 @@ function baseDeriveFundType(fund: {
   end_date: string | null;
   goal_amount: number | null;
 }): "missionary" | "campaign" | "project" | "general" {
-  if (fund.missionary_id) return "missionary";
+  if (fund.missionary_id) {
+    return "missionary";
+  }
 
-  if (fund.start_date || fund.end_date) return "campaign";
+  if (fund.start_date || fund.end_date) {
+    return "campaign";
+  }
 
-  if ((fund.goal_amount ?? 0) > 0) return "project";
+  if ((fund.goal_amount ?? 0) > 0) {
+    return "project";
+  }
 
   return "general";
 }
@@ -68,6 +74,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     it("adds the five organization-fund columns, constraints, and column-level privileges on public.funds", () =>
@@ -191,7 +198,7 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0].id as string;
 
-        const invalidStatements: Array<[string, string, unknown[]]> = [
+        const invalidStatements: [string, string, unknown[]][] = [
           [
             "organization fund with missionary_id",
             `INSERT INTO public.funds (tenant_id, legal_entity_id, name, fund_kind, missionary_id)
@@ -564,14 +571,14 @@ describe.skipIf(!ADMIN_URL)(
               ],
             ],
           )
-        ).rows as Array<{
+        ).rows as {
           field_key: string;
           surface: string;
           visible: boolean;
           editable: boolean;
           exportable: boolean;
           category: string;
-        }>;
+        }[];
 
         const byKey = (key: string) =>
           Object.fromEntries(
@@ -637,8 +644,8 @@ describe.skipIf(!ADMIN_URL)(
     it("backfill is idempotent and seeded stack matches backfilled stack row for row, with zero existing rows turned into organization-level funds", () =>
       inTx(db, async () => {
         await role(db, null);
-        const seedSql = readFileSync(SEED_PATH, "utf8");
-        const m1Sql = readFileSync(M1_PATH, "utf8");
+        const seedSql = readFileSync(SEED_PATH, "utf-8");
+        const m1Sql = readFileSync(M1_PATH, "utf-8");
         expect(seedSql).toContain(":starter_org_fund");
         expect(m1Sql).toContain(":starter_org_fund");
 
@@ -654,7 +661,7 @@ describe.skipIf(!ADMIN_URL)(
               )
               ORDER BY tenant_id, fund_kind, id`,
           )
-        ).rows as Array<Record<string, unknown>>;
+        ).rows as Record<string, unknown>[];
 
         const fx = await seedTwoTenants(db);
 
@@ -814,7 +821,10 @@ describe.skipIf(!ADMIN_URL)(
       files: string[],
       singleTransaction = false,
     ) => {
-      if (files.length === 0) return;
+      if (files.length === 0) {
+        return;
+      }
+
       const { connection, env } = psqlConnection(targetUrl);
 
       const args = [
@@ -831,7 +841,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       const res = spawnSync(psqlBin, args, {
-        encoding: "utf8",
+        encoding: "utf-8",
         env,
         timeout: 180_000,
       });
@@ -848,7 +858,7 @@ describe.skipIf(!ADMIN_URL)(
         f.endsWith("/20260214090000_foundation_1_schema.sql"),
       );
 
-      if (foundationIdx < 0) {
+      if (foundationIdx === -1) {
         runBatch(targetUrl, files);
 
         return;
@@ -860,6 +870,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     beforeAll(() => admin.connect());
+
     afterAll(async () => {
       const cleanupErrors: Error[] = [];
 
@@ -1003,7 +1014,7 @@ describe.skipIf(!ADMIN_URL)(
                FROM public.funds
               ORDER BY id`,
           )
-        ).rows as Array<{
+        ).rows as {
           id: string;
           name: string;
           missionary_id: string | null;
@@ -1011,7 +1022,7 @@ describe.skipIf(!ADMIN_URL)(
           start_date: string | null;
           end_date: string | null;
           system_purpose: string | null;
-        }>;
+        }[];
 
         const baseLabels = Object.fromEntries(
           baseRows.map((row) => [row.id, baseDeriveFundType(row)]),
@@ -1076,7 +1087,9 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows;
 
-          if (rows.length === 1) acceptedBefore.push(fundId);
+          if (rows.length === 1) {
+            acceptedBefore.push(fundId);
+          }
         }
 
         expect(acceptedBefore).toHaveLength(10);
@@ -1129,7 +1142,9 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows;
 
-          if (rows.length === 1) acceptedAfter.push(fundId);
+          if (rows.length === 1) {
+            acceptedAfter.push(fundId);
+          }
         }
 
         expect(acceptedAfter).toEqual(acceptedBefore);
@@ -1144,7 +1159,7 @@ describe.skipIf(!ADMIN_URL)(
               ORDER BY id`,
             [baseRows.map((r) => r.id)],
           )
-        ).rows as Array<{
+        ).rows as {
           id: string;
           name: string;
           missionary_id: string | null;
@@ -1155,7 +1170,7 @@ describe.skipIf(!ADMIN_URL)(
           fund_kind: string;
           public_visibility: string;
           restriction_class: string;
-        }>;
+        }[];
 
         for (const row of afterRows) {
           expect(row.fund_kind, row.name).not.toBe("organization");
@@ -1245,7 +1260,7 @@ describe.skipIf(!ADMIN_URL)(
 describe("AL-2681 WP8d PR 1 (A7 + A5 + D1 + D2 + D3): standalone rollback script and migrations have NOWAIT locks, ON_ERROR_STOP, ledger deletion, and valid CMS residue query columns", () => {
   it("ships rollback_20261203010100_wp8d_1_org_funds.sql with ON_ERROR_STOP, NOWAIT locks, no \\lines placeholder, single BEGIN/COMMIT, and Web Studio query columns matching the pinned CMS baseline migration", () => {
     expect(existsSync(ROLLBACK_PATH)).toBe(true);
-    const rollbackSql = readFileSync(ROLLBACK_PATH, "utf8");
+    const rollbackSql = readFileSync(ROLLBACK_PATH, "utf-8");
     expect(rollbackSql).toMatch(/^\\set\s+ON_ERROR_STOP\s+on\b/m);
     expect(rollbackSql).not.toMatch(/\\lines\b/);
     expect(rollbackSql.match(/^\s*BEGIN;\s*$/gim) ?? []).toHaveLength(1);
@@ -1257,7 +1272,7 @@ describe("AL-2681 WP8d PR 1 (A7 + A5 + D1 + D2 + D3): standalone rollback script
     expect(rollbackSql).toContain("cms._pages_v");
     expect(rollbackSql).toContain("schema_migrations");
 
-    const cmsSql = readFileSync(CMS_BASELINE_PATH, "utf8");
+    const cmsSql = readFileSync(CMS_BASELINE_PATH, "utf-8");
 
     const extractCmsTableCols = (table: string) => {
       const m = new RegExp(
@@ -1307,8 +1322,8 @@ describe("AL-2681 WP8d PR 1 (A7 + A5 + D1 + D2 + D3): standalone rollback script
       }
     };
 
-    const m1Sql = readFileSync(M1_PATH, "utf8");
-    const m2Sql = readFileSync(M2_PATH, "utf8");
+    const m1Sql = readFileSync(M1_PATH, "utf-8");
+    const m2Sql = readFileSync(M2_PATH, "utf-8");
 
     const cmsSectionOf = (src: string) => {
       const idx = src.indexOf("SELECT 'cms.pages'");
@@ -1432,7 +1447,10 @@ describe.skipIf(!ADMIN_URL)(
       files: string[],
       singleTransaction = false,
     ) => {
-      if (files.length === 0) return;
+      if (files.length === 0) {
+        return;
+      }
+
       const { connection, env } = psqlConnection(targetUrl);
 
       const args = [
@@ -1449,7 +1467,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       const res = spawnSync(psqlBin, args, {
-        encoding: "utf8",
+        encoding: "utf-8",
         env,
         timeout: 180_000,
       });
@@ -1466,7 +1484,7 @@ describe.skipIf(!ADMIN_URL)(
         f.endsWith("/20260214090000_foundation_1_schema.sql"),
       );
 
-      if (foundationIdx < 0) {
+      if (foundationIdx === -1) {
         runBatch(targetUrl, files);
 
         return;
@@ -1478,6 +1496,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     beforeAll(() => admin.connect());
+
     afterAll(async () => {
       let cleanupError: Error | null = null;
 
@@ -1596,7 +1615,7 @@ describe.skipIf(!ADMIN_URL)(
                   AND a.attnum > 0 AND NOT a.attisdropped AND a.attacl IS NOT NULL
                 ORDER BY a.attname`,
             )
-          ).rows as Array<{ attname: string; acl: string[] }>;
+          ).rows as { attname: string; acl: string[] }[];
 
           return { tableAcl, colAcls };
         };
@@ -1664,7 +1683,7 @@ describe.skipIf(!ADMIN_URL)(
                 "-f",
                 ROLLBACK_PATH,
               ],
-              { encoding: "utf8", env, timeout: 120_000 },
+              { encoding: "utf-8", env, timeout: 120_000 },
             );
 
             const output = res.stderr || res.stdout;
@@ -1825,12 +1844,12 @@ describe.skipIf(!ADMIN_URL)(
                    repeat('a', 64), gen_random_uuid(), gen_random_uuid(), ${fundValues})
            RETURNING id`;
 
-        const publishProbes: Array<{
+        const publishProbes: {
           label: string;
           intentSql: string;
           intentNamesStarter: boolean;
           releaseSql?: string;
-        }> = [
+        }[] = [
           {
             label:
               "publish intent naming the untouched starter fund only in its page references",
@@ -2090,7 +2109,7 @@ describe.skipIf(!ADMIN_URL)(
           );
         }
 
-        expect(await snapshotFundsAcl()).toEqual(beforeFundsAcl);
+        await expect(snapshotFundsAcl()).resolves.toEqual(beforeFundsAcl);
 
         const correctionFundLock = async () =>
           (
@@ -2105,10 +2124,10 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0] as { fn: boolean; trg: boolean };
 
-        expect(
-          await correctionFundLock(),
-          "the Down drops the correction's fund lock trigger and its function",
-        ).toEqual({ fn: false, trg: false });
+        await expect(correctionFundLock()).resolves.toEqual({
+          fn: false,
+          trg: false,
+        });
 
         const actorId = randomUUID();
         const clientKey = randomUUID();
@@ -2167,10 +2186,10 @@ describe.skipIf(!ADMIN_URL)(
         ).rows[0].n as number;
 
         expect(reappliedStarter).toBe(2);
-        expect(
-          await correctionFundLock(),
-          "Up re-applied installs the correction's fund lock again",
-        ).toEqual({ fn: true, trg: true });
+        await expect(correctionFundLock()).resolves.toEqual({
+          fn: true,
+          trg: true,
+        });
       } finally {
         await client.end();
       }
@@ -2204,7 +2223,10 @@ describe.skipIf(!ADMIN_URL)(
       files: string[],
       singleTransaction = false,
     ) => {
-      if (files.length === 0) return;
+      if (files.length === 0) {
+        return;
+      }
+
       const { connection, env } = psqlConnection(targetUrl);
 
       const args = [
@@ -2221,7 +2243,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       const res = spawnSync(psqlBin, args, {
-        encoding: "utf8",
+        encoding: "utf-8",
         env,
         timeout: 180_000,
       });
@@ -2238,7 +2260,7 @@ describe.skipIf(!ADMIN_URL)(
         f.endsWith("/20260214090000_foundation_1_schema.sql"),
       );
 
-      if (foundationIdx < 0) {
+      if (foundationIdx === -1) {
         runBatch(targetUrl, files);
 
         return;
@@ -2283,7 +2305,10 @@ describe.skipIf(!ADMIN_URL)(
       let startError: Error | null = null;
 
       const killByPid = () => {
-        if (closed) return;
+        if (closed) {
+          return;
+        }
+
         const pid = child.pid;
 
         if (pid) {
@@ -2298,10 +2323,10 @@ describe.skipIf(!ADMIN_URL)(
       };
 
       child.stdout.on("data", (d: Buffer) => {
-        stdout += d.toString("utf8");
+        stdout += d.toString("utf-8");
       });
       child.stderr.on("data", (d: Buffer) => {
-        stderr += d.toString("utf8");
+        stderr += d.toString("utf-8");
       });
 
       const done = new Promise<{
@@ -2340,7 +2365,10 @@ describe.skipIf(!ADMIN_URL)(
         getStartError: () => startError,
         isClosed: () => closed,
         terminate: async () => {
-          if (closed) return;
+          if (closed) {
+            return;
+          }
+
           killByPid();
           await done.catch(() => {});
         },
@@ -2377,11 +2405,11 @@ describe.skipIf(!ADMIN_URL)(
               WHERE datname = $1 AND application_name = $2`,
             [dbName, appName],
           )
-        ).rows as Array<{
+        ).rows as {
           pid: number;
           state: string;
           wait_event_type: string | null;
-        }>;
+        }[];
 
         if (
           activeRows.length > 0 &&
@@ -2399,6 +2427,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     beforeAll(() => admin.connect());
+
     afterAll(async () => {
       let cleanupError: Error | null = null;
 
@@ -2429,7 +2458,7 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         await expect(
-          waitForContention(admin, d1DbName, app, proc, "T8 psql", 5_000),
+          waitForContention(admin, d1DbName, app, proc, "T8 psql", 5000),
         ).rejects.toThrow(/ENOENT/);
         await expect(proc.done).rejects.toThrow(/ENOENT/);
       } finally {
@@ -2458,7 +2487,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const live = new pg.Client({ connectionString: d1Url });
       await live.connect();
-      const activeProcs: Array<ReturnType<typeof spawnPsqlFile>> = [];
+      const activeProcs: ReturnType<typeof spawnPsqlFile>[] = [];
 
       try {
         const tenantId = randomUUID();

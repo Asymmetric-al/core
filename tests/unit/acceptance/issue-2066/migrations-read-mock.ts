@@ -85,7 +85,9 @@ export function readOnlySupabaseClient(
             resolve(readResult(state, options));
         }
 
-        if (typeof prop === "symbol") return undefined;
+        if (typeof prop === "symbol") {
+          return undefined;
+        }
 
         if (SUPABASE_WRITE_METHODS.has(prop)) {
           return (..._args: unknown[]) => {

@@ -49,7 +49,7 @@ function readSkillFile(
 ) {
   return readFileSync(
     path.join(repoRoot, runtimeRoot, skillName, relativePath),
-    "utf8",
+    "utf-8",
   );
 }
 
@@ -87,7 +87,7 @@ describe("emilkowalski skill pack", () => {
 
   it("keeps discovery metadata, lock provenance, and shared routing valid", () => {
     const lock = JSON.parse(
-      readFileSync(path.join(repoRoot, "skills-lock.json"), "utf8"),
+      readFileSync(path.join(repoRoot, "skills-lock.json"), "utf-8"),
     ) as {
       skills: Record<
         string,
@@ -97,7 +97,7 @@ describe("emilkowalski skill pack", () => {
 
     const skillRouting = readFileSync(
       path.join(repoRoot, "docs/ai/rules/agent-skill-routing.md"),
-      "utf8",
+      "utf-8",
     );
 
     for (const skillName of Object.keys(upstreamFiles)) {
@@ -122,7 +122,7 @@ describe("emilkowalski skill pack", () => {
       });
     }
 
-    expect(readFileSync(path.join(repoRoot, "CLAUDE.md"), "utf8")).toBe(
+    expect(readFileSync(path.join(repoRoot, "CLAUDE.md"), "utf-8")).toBe(
       "@AGENTS.md\n",
     );
     expect(
@@ -220,12 +220,12 @@ describe("emilkowalski skill pack", () => {
         repoRoot,
         "docs/ai/skills/emil-design-engineering/component-design.md",
       ),
-      "utf8",
+      "utf-8",
     );
 
     const askSonner = readFileSync(
       path.join(repoRoot, "docs/ai/skills/ask-sonner/SKILL.md"),
-      "utf8",
+      "utf-8",
     );
 
     expect(componentDesign).not.toContain("asChild");
@@ -259,7 +259,7 @@ describe("emilkowalski skill pack", () => {
 
     const refreshScript = readFileSync(
       path.join(repoRoot, "scripts/refresh-upstream-skills.mjs"),
-      "utf8",
+      "utf-8",
     );
 
     expect(animate).toContain("Do not invoke `pick-ui-library`");

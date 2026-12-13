@@ -23,13 +23,13 @@ import {
 describe("the staff idle limit runner", () => {
   it("builds, serves and tests Mission Control against the stub on ports below 49152", () => {
     const ports = runnerPorts({});
-    expect(ports).toEqual({ stub: 24397, admin: 24452 });
+    expect(ports).toEqual({ stub: 24_397, admin: 24_452 });
     expect(
       runnerPorts({
         STAFF_IDLE_E2E_STUB_PORT: "34400",
         STAFF_IDLE_E2E_ADMIN_PORT: "34410",
       }),
-    ).toEqual({ stub: 34400, admin: 34410 });
+    ).toEqual({ stub: 34_400, admin: 34_410 });
     expect(runnerEnv(ports, {})).toMatchObject({
       NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:24397",
       E2E_SUPABASE_STUB_URL: "http://127.0.0.1:24397",
@@ -61,7 +61,7 @@ describe("the staff idle limit runner", () => {
   });
 
   it("runs in the instant-nav job on its own scope decision, by its package script", () => {
-    const scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts;
+    const scripts = JSON.parse(readFileSync("package.json", "utf-8")).scripts;
     expect(scripts["test:e2e:staff-idle-limit:production"]).toBe(
       "node scripts/e2e/run-staff-idle-limit.mjs",
     );
@@ -97,7 +97,7 @@ describe("stopping the runner's children", () => {
     expect(runSync).toHaveBeenCalledWith(
       "taskkill",
       ["/pid", "4242", "/T", "/F"],
-      expect.objectContaining({ encoding: "utf8" }),
+      expect.objectContaining({ encoding: "utf-8" }),
     );
   });
 

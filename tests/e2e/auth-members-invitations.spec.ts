@@ -2,7 +2,8 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import {
   deleteUser,
@@ -10,8 +11,8 @@ import {
   uniqueTestEmail,
   waitForHydratedForm,
   warmUpRoutes,
-  type AuthMailEnv,
 } from "./helpers/auth-mail";
+import type { AuthMailEnv } from "./helpers/auth-mail";
 import { coreMailFor, pressCoreLink } from "./helpers/auth-mail-core";
 import {
   dispatchedLink,
@@ -94,7 +95,9 @@ async function signInOnOrigin(
 
       return;
     } catch {
-      if (away(new URL(page.url()))) return;
+      if (away(new URL(page.url()))) {
+        return;
+      }
     }
   }
 
@@ -158,7 +161,7 @@ async function createInviteFromMembersScreen(
 async function linkStatus(stack: AuthMailEnv, path: string) {
   const selector = path.slice(path.lastIndexOf("/") + 1);
 
-  return withOwner(stack, async (db) => {
+  return await withOwner(stack, async (db) => {
     const { rows } = await db.query<{ status: string }>(
       "select status from public.protected_action_links where selector = $1",
       [selector],
@@ -183,7 +186,9 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
   let recorder: Awaited<ReturnType<typeof invitationRecorder>> | undefined;
 
   test.beforeAll(async () => {
-    if (!env?.dbUrl || test.info().project.name !== "auth-mail-admin") return;
+    if (!env?.dbUrl || test.info().project.name !== "auth-mail-admin") {
+      return;
+    }
 
     adminUser = await createConfirmedLogin(env, "admin");
     regularStaff = await createConfirmedLogin(env, "staff");
@@ -224,7 +229,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
         regularStaff!.membershipId = insertedStaff.rows[0]!.id;
         await db.query(
           "insert into public.tenants(id,name,slug,status) values($1,'Original organization',$2,'active')",
-          [originalTenant, "origin-" + originalTenant],
+          [originalTenant, `origin-${originalTenant}`],
         );
         await db.query(
           "insert into authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin) values($1,$2,'staff','hr',true)",
@@ -302,7 +307,9 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
   }
 
   async function removeProofRecords() {
-    if (!env?.dbUrl || test.info().project.name !== "auth-mail-admin") return;
+    if (!env?.dbUrl || test.info().project.name !== "auth-mail-admin") {
+      return;
+    }
 
     const people = [
       adminUser,
@@ -362,7 +369,9 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       ]);
     });
 
-    for (const id of newLogins) await deleteUser(env, id);
+    for (const id of newLogins) {
+      await deleteUser(env, id);
+    }
 
     for (const person of people) {
       await deleteUser(env, person.userId);
@@ -409,7 +418,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     );
 
     expect(oldRouteResponse.status()).toBe(404);
-    expect(oldRouteResponse.headers()["location"]).toBeUndefined();
+    expect(oldRouteResponse.headers().location).toBeUndefined();
     await page.goto(`${ADMIN_ORIGIN}/${tenantId}/admin/teams`);
     await expect(
       page.getByRole("heading", { level: 1, name: "Page not found" }),
@@ -477,7 +486,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     expect(mailpitRes.status).toBe(200);
 
     const mailpitBody = (await mailpitRes.json()) as {
-      messages?: Array<{ To?: Array<{ Address?: string }> }>;
+      messages?: { To?: { Address?: string }[] }[];
     };
 
     const inviteeEmails = new Set(
@@ -573,8 +582,9 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
           "CDN-Cache-Control": "no-store",
           "Vercel-CDN-Cache-Control": "no-store",
           "Referrer-Policy": "no-referrer",
-        }))
+        })) {
           expect(res.headers.get(name), `${method} ${name}`).toBe(value);
+        }
       }
 
       expect(
@@ -699,7 +709,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
           );
 
           const session = await fetch(
-            stack.supabaseUrl + "/auth/v1/token?grant_type=password",
+            `${stack.supabaseUrl}/auth/v1/token?grant_type=password`,
             {
               method: "POST",
               headers: {
@@ -752,7 +762,10 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
 
         await expect(button.or(refused).first()).toBeVisible();
 
-        if (await refused.isVisible()) break;
+        if (await refused.isVisible()) {
+          break;
+        }
+
         await button.click();
       }
 
@@ -1109,8 +1122,9 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     for (const row of records.rows) {
       expect(row.recipient_kind).toBe("typed");
 
-      for (const address of [noContact, bounced, spam, uncertain, failing])
+      for (const address of [noContact, bounced, spam, uncertain, failing]) {
         expect(row.text).not.toContain(address);
+      }
     }
 
     await withOwner(stack, (db) =>
@@ -1263,7 +1277,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     await proveStaffPassword(page, enrollmentAdmin.password);
 
     for (const role of ["staff", "missionary"] as const) {
-      const email = uniqueTestEmail("enroll-" + role);
+      const email = uniqueTestEmail(`enroll-${role}`);
 
       const invitationId = await createInviteFromMembersScreen(page, {
         role,
@@ -1284,7 +1298,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
             sent.path.replace("/invite/", "/auth/link/"),
           ),
         ).toBe(200);
-        await join.getByLabel("Password").fill(randomUUID() + "aA1!");
+        await join.getByLabel("Password").fill(`${randomUUID()}aA1!`);
         await join.getByRole("button", { name: "Accept invitation" }).click();
         await expect
           .poll(() =>

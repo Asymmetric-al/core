@@ -107,7 +107,9 @@ export async function claimEveSessionOwnership(input: {
       },
     );
 
-    if (!error) return;
+    if (!error) {
+      return;
+    }
 
     if (error.code === "42501") {
       throw new ApiHttpError(403, OWNERSHIP_DENIED_MESSAGE);
@@ -164,7 +166,9 @@ export async function assertEveSessionOwnership(input: {
       },
     );
 
-    if (!error) return;
+    if (!error) {
+      return;
+    }
 
     if (error.code === "42501") {
       throw new ApiHttpError(403, OWNERSHIP_DENIED_MESSAGE);

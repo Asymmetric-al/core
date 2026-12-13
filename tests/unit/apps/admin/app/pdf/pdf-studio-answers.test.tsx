@@ -94,12 +94,15 @@ function templateRow(fields: Record<string, unknown> = {}) {
   };
 }
 
-function answering(...answers: Array<Response | Error>) {
+function answering(...answers: (Response | Error)[]) {
   const fetchMock = vi.fn();
 
   for (const answer of answers) {
-    if (answer instanceof Error) fetchMock.mockRejectedValueOnce(answer);
-    else fetchMock.mockResolvedValueOnce(answer);
+    if (answer instanceof Error) {
+      fetchMock.mockRejectedValueOnce(answer);
+    } else {
+      fetchMock.mockResolvedValueOnce(answer);
+    }
   }
 
   vi.stubGlobal("fetch", fetchMock);
@@ -364,7 +367,7 @@ describe("The PDF studio reads each answer through its route's schema, and an un
       fetchMock.mockResolvedValueOnce(readFailed());
       render(<studio.default />);
 
-      expect(await screen.findByText(READ_FAILED_TOO)).toBeTruthy();
+      await expect(screen.findByText(READ_FAILED_TOO)).resolves.toBeTruthy();
       expect(screen.getByText(title)).toBeTruthy();
       expect(screen.getByText(message)).toBeTruthy();
 

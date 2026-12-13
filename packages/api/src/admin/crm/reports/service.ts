@@ -17,10 +17,8 @@ import {
   loadPostedEffectiveLinesForStaff,
   loadPostedGiftAnonymityForStaff,
 } from "../../../shared/line-based-gifts";
-import {
-  mapContributionAdjustmentRow,
-  type ContributionAdjustmentRecord,
-} from "../../contribution-shared/effective-values";
+import { mapContributionAdjustmentRow } from "../../contribution-shared/effective-values";
+import type { ContributionAdjustmentRecord } from "../../contribution-shared/effective-values";
 
 import type { CrmReportAudience } from "./export-projection";
 import type { AdminCrmReportParams } from "./query";
@@ -111,7 +109,7 @@ function assertNoError(
   }
 }
 
-function uniq(values: Array<string | null | undefined>) {
+function uniq(values: (string | null | undefined)[]) {
   return Array.from(
     new Set(values.filter((value): value is string => !!value)),
   );
@@ -142,7 +140,10 @@ export function giftDatePeriodFilter(
   dateFrom: string | null,
   dateTo: string | null,
 ): string | null {
-  if (!dateFrom && !dateTo) return null;
+  if (!dateFrom && !dateTo) {
+    return null;
+  }
+
   const giftTerms: string[] = [];
   const createdTerms: string[] = [];
 
@@ -246,7 +247,7 @@ async function fetchAppliedAdjustments(
 
       assertNoError(error, "Failed to load contribution corrections.");
 
-      const page = (data ?? []) as Array<Record<string, unknown>>;
+      const page = (data ?? []) as Record<string, unknown>[];
 
       for (const row of page) {
         const donationId =
@@ -275,8 +276,9 @@ async function loadReportLabels<T>(
   for (let start = 0; start < ids.length; start += CRM_LOOKUP_CHUNK_SIZE) {
     for (const [id, row] of await read(
       ids.slice(start, start + CRM_LOOKUP_CHUNK_SIZE),
-    ))
+    )) {
       labels.set(id, row);
+    }
   }
 
   return labels;
@@ -417,7 +419,7 @@ function aggregateGifts(input: {
     gift: ReportGift,
     rawGroupId: string | null,
     cents: number,
-    lineCurrencies: Array<string | null>,
+    lineCurrencies: (string | null)[],
   ) => {
     const groupId = rawGroupId ?? "unassigned";
     const id = groupId === "unassigned" ? null : groupId;
@@ -473,9 +475,14 @@ function aggregateGifts(input: {
   for (const gift of input.gifts) {
     if (input.getLineGroupId) {
       for (const line of gift.lines) {
-        if (line.amountCents <= 0) continue;
+        if (line.amountCents <= 0) {
+          continue;
+        }
 
-        if (input.includeLine && !input.includeLine(line)) continue;
+        if (input.includeLine && !input.includeLine(line)) {
+          continue;
+        }
+
         add(gift, input.getLineGroupId(line), line.amountCents, [
           line.currency,
         ]);
@@ -543,11 +550,11 @@ async function buildSyncFailureRows(
   assertNoError(linksResult.error, "Failed to load leftover CRM gift links.");
 
   const linkRows = (
-    (linksResult.data ?? []) as Array<{
+    (linksResult.data ?? []) as {
       id: string;
       link_status: string | null;
       updated_at: string | null;
-    }>
+    }[]
   ).map((row) => ({
     amountCents: 0,
     donorCount: 0,
@@ -739,7 +746,10 @@ async function buildReport(
   const remainingLimit = Math.max(0, donationLimit - donations.length);
   const postedGifts = allPostedGifts.slice(0, remainingLimit);
 
-  for (const gift of postedGifts) giftSets?.posted.add(gift.id);
+  for (const gift of postedGifts) {
+    giftSets?.posted.add(gift.id);
+  }
+
   const complete = legacyComplete && allPostedGifts.length <= remainingLimit;
   const gifts = [...toReportGifts(donations, adjustments), ...postedGifts];
 
@@ -767,13 +777,17 @@ async function buildReport(
     ids: string[],
     labels: ReadonlyMap<string, unknown>,
   ) {
-    if (ids.every((id) => labels.has(id))) return;
+    if (ids.every((id) => labels.has(id))) {
+      return;
+    }
 
-    if (anonymousDonors)
+    if (anonymousDonors) {
       throw new ApiHttpError(
         500,
         "A report reference could not be resolved for export.",
       );
+    }
+
     completeness.complete = false;
   }
 
@@ -878,7 +892,10 @@ async function buildReport(
     );
 
     visibleGifts = gifts.map((gift) => {
-      if (!gift.donorId) return gift;
+      if (!gift.donorId) {
+        return gift;
+      }
+
       const isPosted = postedGiftIdSet.has(gift.id);
 
       const isHidden = isPosted

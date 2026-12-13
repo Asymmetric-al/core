@@ -8,8 +8,8 @@ import {
   readReceiptFile,
   receiptFileSha256,
   storeReceiptFileIfAbsent,
-  type ReceiptFileStoreClient,
 } from "../../../../../packages/api/src/storage/receipt-file-store";
+import type { ReceiptFileStoreClient } from "../../../../../packages/api/src/storage/receipt-file-store";
 
 const KEY =
   "11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222.pdf";
@@ -109,14 +109,14 @@ describe("AL-2681 WP8b P4a: the receipt file store", () => {
   });
 
   it("reads the stored bytes back, null when no object is stored, and throws on any other failure", async () => {
-    expect(
-      await readReceiptFile(
+    await expect(
+      readReceiptFile(
         client({ download: { data: new Blob([BYTES]), error: null } }).client,
         KEY,
       ),
-    ).toEqual(BYTES);
-    expect(
-      await readReceiptFile(
+    ).resolves.toEqual(BYTES);
+    await expect(
+      readReceiptFile(
         client({
           download: {
             data: null,
@@ -125,7 +125,7 @@ describe("AL-2681 WP8b P4a: the receipt file store", () => {
         }).client,
         KEY,
       ),
-    ).toBeNull();
+    ).resolves.toBeNull();
     await expect(
       readReceiptFile(
         client({
@@ -141,20 +141,20 @@ describe("AL-2681 WP8b P4a: the receipt file store", () => {
 
   it("opens a stream of the stored object, or null when none is stored", async () => {
     const stream = new Blob([BYTES]).stream();
-    expect(
-      await openReceiptFileStream(
+    await expect(
+      openReceiptFileStream(
         client({ stream: { data: stream, error: null } }).client,
         KEY,
       ),
-    ).toBe(stream);
-    expect(
-      await openReceiptFileStream(
+    ).resolves.toBe(stream);
+    await expect(
+      openReceiptFileStream(
         client({
           stream: { data: null, error: { status: 404, message: "missing" } },
         }).client,
         KEY,
       ),
-    ).toBeNull();
+    ).resolves.toBeNull();
   });
 
   it("hashes bytes as lower-case hex SHA-256", () => {

@@ -11,7 +11,9 @@ function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const full = path.join(dir, name);
 
-    if (statSync(full).isDirectory()) return sourceFiles(full);
+    if (statSync(full).isDirectory()) {
+      return sourceFiles(full);
+    }
 
     return /\.tsx?$/.test(name) ? [full] : [];
   });
@@ -37,7 +39,7 @@ describe("Web Studio breadcrumb section labels", () => {
   it("are sentence case wherever a screen writes one out", () => {
     const literals = sourceFiles(studioDir).flatMap((file) =>
       [
-        ...readFileSync(file, "utf8").matchAll(
+        ...readFileSync(file, "utf-8").matchAll(
           /sectionLabel=["']([^"']+)["']/g,
         ),
       ].map((match) => ({

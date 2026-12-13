@@ -11,9 +11,9 @@ const change = "openspec/changes/add-six-agent-codex-factory";
 const spec = `${change}/specs/agent-instruction-system/spec.md`;
 
 const read = (relative: string) =>
-  readFileSync(path.join(root, relative), "utf8");
+  readFileSync(path.join(root, relative), "utf-8");
 
-const normalized = (text: string) => text.replace(/\s+/g, " ");
+const normalized = (text: string) => text.replaceAll(/\s+/g, " ");
 
 it.each([canonical, protocol, guide, spec])(
   "%s binds reviewed role validation to the instructions actually consumed",
@@ -55,8 +55,10 @@ it("documents the validator's consumed-path and exact instruction outputs", () =
     "roleInstructions",
     "developer_instructions",
     "requestedRoleSettings",
-  ])
+  ]) {
     expect(text).toContain(name);
+  }
+
   expect(text).toMatch(/sourceRoot/);
   expect(text).toMatch(
     /(?:exact|unchanged).{0,100}(?:parsed|instructions)|(?:parsed|instructions).{0,100}(?:exact|unchanged)/i,

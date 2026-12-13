@@ -31,12 +31,12 @@ import {
   code,
   evaluate,
   read,
-  type FkRow,
 } from "./harness";
+import type { FkRow } from "./harness";
 import { expectRealstackStep } from "../shared/realstack-step";
 
 const MIG = "supabase/migrations";
-const ws = (s: string) => s.replace(/\s+/g, " ").trim();
+const ws = (s: string) => s.replaceAll(/\s+/g, " ").trim();
 
 /** Executable statements, whitespace-normalized (dollar-quoted bodies kept inline). */
 const stmts = (sql: string) => ws(code(sql));
@@ -78,12 +78,14 @@ const between = (s: string, re: RegExp) => {
 describe("#2252 C9 + 12.1: forward migration discipline", () => {
   it(`${MIGRATION} exists`, () =>
     expect(existsSync(MIGRATION), "spec §2 In 1 file name").toBe(true));
+
   it("BEGIN; is the first and COMMIT; the last statement, each exactly once; SET LOCAL lock_timeout = '5s' comes first", () => {
-    const s = fwd().replace(/;/g, " ;");
+    const s = fwd().replaceAll(";", " ;");
     expect(() => body(MIGRATION)).not.toThrow();
     expect(s).toMatch(/^BEGIN ; SET LOCAL lock_timeout = '5s' ;/i);
     expect(s).toMatch(/\bCOMMIT ;$/i);
   });
+
   it("the preflight DO block comes before the first ALTER TABLE and raises 23503", () => {
     const s = fwd();
     const [d, a] = [at(s, /\bDO\s+\$/i), at(s, /\bALTER TABLE\b/i)];
@@ -92,6 +94,7 @@ describe("#2252 C9 + 12.1: forward migration discipline", () => {
     expect(s.slice(d, a)).toMatch(/ERRCODE\s*=\s*'23503'/i);
     expect(s.slice(d, a)).toContain(PREFLIGHT_PHRASE);
   });
+
   it("both ADD CONSTRAINTs are NOT VALID and guarded by pg_constraint scoped to conrelid", () => {
     const s = fwd();
 
@@ -105,10 +108,11 @@ describe("#2252 C9 + 12.1: forward migration discipline", () => {
     expect(at(s, addRe(NEW_CHECK)), "CHECK first, then the FK").toBeLessThan(
       at(s, addRe(NEW_FK)),
     );
-    expect((s.match(/ADD CONSTRAINT/gi) ?? []).length).toBe(2);
+    expect(s.match(/ADD CONSTRAINT/gi) ?? []).toHaveLength(2);
   });
+
   it("12.1: ADD, both VALIDATEs, then DROP CONSTRAINT IF EXISTS donations_donor_id_fkey, all inside the single BEGIN/COMMIT", () => {
-    const s = fwd().replace(/;/g, " ;");
+    const s = fwd().replaceAll(";", " ;");
     const drop = at(s, DROP_OLD);
     expect(drop, "drops the old FK").toBeGreaterThan(0);
 
@@ -117,27 +121,33 @@ describe("#2252 C9 + 12.1: forward migration discipline", () => {
       expect(at(s, valRe(n))).toBeLessThan(drop);
     }
 
-    for (const re of [addRe(NEW_FK), valRe(NEW_FK), DROP_OLD])
+    for (const re of [addRe(NEW_FK), valRe(NEW_FK), DROP_OLD]) {
       expect(between(s, re), String(re)).toBe(true);
+    }
   });
+
   it("12.1: no other forward migration adds or drops a donations -> donors FK (all forward, rollback_* excluded)", () => {
     const own = MIGRATION.split("/").pop();
     const bad: string[] = [];
 
     for (const f of readdirSync(MIG).filter(
       (x) => /^\d{14}_.*\.sql$/.test(x) && x !== own,
-    ))
+    )) {
       for (const st of code(read(`${MIG}/${f}`))
         .split(";")
-        .map(ws))
+        .map(ws)) {
         if (
           /^ALTER TABLE (IF EXISTS )?(ONLY )?("?public"?\.)?"?donations"? /i.test(
             st,
           ) &&
           (/REFERENCES ("?public"?\.)?"?donors"?\b/i.test(st) ||
             /CONSTRAINT (IF EXISTS )?"?donations_donor_\w*/i.test(st))
-        )
+        ) {
           bad.push(`${f}: ${st.slice(0, 120)}`);
+        }
+      }
+    }
+
     expect(bad).toEqual([]);
   });
 });
@@ -146,10 +156,11 @@ describe("#2252 C9 + 12.1: rollback discipline", () => {
   it(`${ROLLBACK} exists with one BEGIN; first and one COMMIT; last`, () => {
     expect(existsSync(ROLLBACK)).toBe(true);
     expect(() => body(ROLLBACK)).not.toThrow();
-    expect(back().replace(/;/g, " ;")).toMatch(/^BEGIN ;[\s\S]*\bCOMMIT ;$/i);
+    expect(back().replaceAll(";", " ;")).toMatch(/^BEGIN ;[\s\S]*\bCOMMIT ;$/i);
   });
+
   it("re-adds donations_donor_id_fkey NOT VALID (guarded), validates it, then drops the composite FK and the CHECK", () => {
-    const s = back().replace(/;/g, " ;");
+    const s = back().replaceAll(";", " ;");
     const add = at(s, addRe(OLD_FK));
     expect(add, `ADD ${OLD_FK}`).toBeGreaterThan(0);
     expect(s.slice(add).split(";")[0]).toMatch(
@@ -171,7 +182,7 @@ describe("#2252 C9 + 12.1: rollback discipline", () => {
 });
 
 describe("#2252 C10: no new objects or grants", () => {
-  for (const f of [MIGRATION, ROLLBACK])
+  for (const f of [MIGRATION, ROLLBACK]) {
     it(`${f.split("/").pop()}: no CREATE <object>, GRANT, ALTER DEFAULT PRIVILEGES or OWNER TO`, () => {
       const s = code(read(f));
       expect(s.trim(), "file exists").not.toBe("");
@@ -182,6 +193,7 @@ describe("#2252 C10: no new objects or grants", () => {
       expect(s).not.toMatch(/ALTER\s+DEFAULT\s+PRIVILEGES/i);
       expect(s).not.toMatch(/\bOWNER\s+TO\b/i);
     });
+  }
 });
 
 /** The dedented lines from the one holding "SELECT d.id AS donation_id" to the one ending "ORDER BY d.id;". */
@@ -189,7 +201,10 @@ function queryBlock(lines: string[]) {
   const a = lines.findIndex((l) => l.includes("SELECT d.id AS donation_id"));
   const b = lines.findIndex((l, i) => i >= a && /ORDER BY d\.id;\s*$/.test(l));
 
-  if (a < 0 || b < 0) return "";
+  if (a === -1 || b === -1) {
+    return "";
+  }
+
   const block = lines.slice(a, b + 1);
   const pad = Math.min(...block.map((l) => l.match(/^ */)![0].length));
 
@@ -201,20 +216,25 @@ describe("#2252 C7: docs/security/tenant-guard.md `## Composite tenant FKs`", ()
     const doc = read(DOC);
     const i = doc.split("\n").findIndex((l) => l.trim() === SECTION);
 
-    if (i < 0) return "";
-    const rest = doc.split("\n").slice(i + 1);
-    const end = rest.findIndex((l) => /^## /.test(l));
+    if (i === -1) {
+      return "";
+    }
 
-    return rest.slice(0, end < 0 ? undefined : end).join("\n");
+    const rest = doc.split("\n").slice(i + 1);
+    const end = rest.findIndex((l) => l.startsWith("## "));
+
+    return rest.slice(0, end === -1 ? undefined : end).join("\n");
   };
 
   it(`has the section, naming the 7 spine FKs and the 8 follow-ups; ${AL2678_D18}; ${AL2681_WP8B}; ${AL2671_BATCH_KEYS}`, () => {
     const s = section();
     expect(s, SECTION).not.toBe("");
 
-    for (const n of [...SPINE.map(([, x]) => x), ...FOLLOW_UPS])
+    for (const n of [...SPINE.map(([, x]) => x), ...FOLLOW_UPS]) {
       expect(s, n).toContain(n);
+    }
   });
+
   it("states the composite + CHECK rule and the deploy step", () => {
     const s = ws(section());
     expect(s).toMatch(
@@ -224,6 +244,7 @@ describe("#2252 C7: docs/security/tenant-guard.md `## Composite tenant FKs`", ()
     expect(s).toMatch(/CHECK \(<?\w+>? IS NULL OR tenant_id IS NOT NULL\)/);
     expect(s).toMatch(/deploy/i);
   });
+
   it("the preflight query is byte-identical in a ```sql fence in the doc and in the migration header, and equals spec In 3", () => {
     const fence = /```sql\n([\s\S]*?)```/g;
 
@@ -289,8 +310,7 @@ describe("#2252 C5/C6/12: pure evaluator cases", () => {
   });
 
   const colOf = (n: string) =>
-    (/existing|incoming|merged|surviving/.exec(n)?.[0] ?? "donor") +
-    "_donor_id";
+    `${/existing|incoming|merged|surviving/.exec(n)?.[0] ?? "donor"}_donor_id`;
 
   const good = (): FkRow[] => [
     ...SPINE.map(([t, n]) =>
@@ -308,6 +328,7 @@ describe("#2252 C5/C6/12: pure evaluator cases", () => {
 
   it("a well-formed catalog has no problems", () =>
     expect(evaluate(good())).toEqual([]));
+
   it.each(SPINE.map(([, n]) => n))(
     "%s: missing / single-column / NOT VALID / wrong target are each named",
     (n) => {
@@ -315,19 +336,20 @@ describe("#2252 C5/C6/12: pure evaluator cases", () => {
       expect(
         evaluate(
           swap(n, (r) => ({ ...r, cols: [r.cols[1]!], refCols: ["id"] })),
-        ).join(),
+        ).join(","),
       ).toContain(`${n}: not composite`);
       expect(evaluate(swap(n, (r) => ({ ...r, validated: false })))).toContain(
         `${n}: NOT VALID`,
       );
       expect(
-        evaluate(swap(n, (r) => ({ ...r, refTable: "profiles" }))).join(),
+        evaluate(swap(n, (r) => ({ ...r, refTable: "profiles" }))).join(","),
       ).toContain(`${n}: does not reference donors(tenant_id, id)`);
     },
   );
+
   it("donations FK without the CHECK and with a nullable tenant_id is not tenant-complete", () => {
     expect(
-      evaluate(swap(NEW_FK, (r) => ({ ...r, checks: [] }))).join(),
+      evaluate(swap(NEW_FK, (r) => ({ ...r, checks: [] }))).join(","),
     ).toContain(`${NEW_FK}: not tenant-complete`);
     expect(
       evaluate(
@@ -335,6 +357,7 @@ describe("#2252 C5/C6/12: pure evaluator cases", () => {
       ),
     ).toEqual([]);
   });
+
   it("ratchet: new single-column reference; stale follow-up (composite or gone); new composite reference is allowed", () => {
     expect(
       evaluate([
@@ -362,6 +385,7 @@ describe("#2252 C5/C6/12: pure evaluator cases", () => {
       `${s}: stale entry: remove it from the follow-up list`,
     ]);
   });
+
   it("12.3: a second donations -> donors FK is an ambiguous embed naming both", () => {
     const p = evaluate([
       ...good(),

@@ -14,11 +14,7 @@ import { runPsqlQuery } from "../lib/psql.mjs";
 export const EXPECTATIONS_PATH = "supabase/seed-expectations.json";
 const TABLE = /^[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*$/;
 
-const repoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-);
+const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
 /** The validated `{ "schema.table": count }` map from the expectation file. */
 export function readSeedExpectations(root = repoRoot) {
@@ -26,7 +22,7 @@ export function readSeedExpectations(root = repoRoot) {
   let parsed;
 
   try {
-    parsed = JSON.parse(readFileSync(file, "utf8"));
+    parsed = JSON.parse(readFileSync(file, "utf-8"));
   } catch (error) {
     throw new Error(
       `${EXPECTATIONS_PATH} could not be read: ${error instanceof Error ? error.message : error}`,
@@ -37,36 +33,44 @@ export function readSeedExpectations(root = repoRoot) {
 }
 
 export function validateSeedExpectations(parsed) {
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error(`${EXPECTATIONS_PATH} must be a JSON object.`);
+  }
 
   const unknown = Object.keys(parsed).filter(
     (key) => !["description", "counts"].includes(key),
   );
 
-  if (unknown.length > 0)
+  if (unknown.length > 0) {
     throw new Error(
       `${EXPECTATIONS_PATH} has unknown keys: ${unknown.join(", ")}.`,
     );
+  }
+
   const { counts } = parsed;
 
-  if (!counts || typeof counts !== "object" || Array.isArray(counts))
+  if (!counts || typeof counts !== "object" || Array.isArray(counts)) {
     throw new Error(`${EXPECTATIONS_PATH} needs a "counts" object.`);
+  }
+
   const entries = Object.entries(counts);
 
-  if (entries.length === 0)
+  if (entries.length === 0) {
     throw new Error(`${EXPECTATIONS_PATH} lists no table.`);
+  }
 
   for (const [table, count] of entries) {
-    if (!TABLE.test(table))
+    if (!TABLE.test(table)) {
       throw new Error(
         `${EXPECTATIONS_PATH}: ${JSON.stringify(table)} is not a schema-qualified table name.`,
       );
+    }
 
-    if (!Number.isSafeInteger(count) || count < 0)
+    if (!Number.isSafeInteger(count) || count < 0) {
       throw new Error(
         `${EXPECTATIONS_PATH}: the count for ${table} must be a whole number of rows.`,
       );
+    }
   }
 
   return Object.fromEntries(entries);
@@ -74,7 +78,10 @@ export function validateSeedExpectations(parsed) {
 
 /** `SELECT count(*)` for one validated `schema.table`, quoted. */
 export function countSql(table) {
-  if (!TABLE.test(table)) throw new Error(`not a table name: ${table}`);
+  if (!TABLE.test(table)) {
+    throw new Error(`not a table name: ${table}`);
+  }
+
   const [schema, name] = table.split(".");
 
   return `SELECT count(*) FROM "${schema}"."${name}";`;
@@ -93,7 +100,7 @@ export function psqlCount({
   const sql = countSql(table);
 
   try {
-    return runPsqlQuery({ databaseUrl, sql, psqlBin }).replace(/\s/g, "");
+    return runPsqlQuery({ databaseUrl, sql, psqlBin }).replaceAll(/\s/g, "");
   } catch (error) {
     throw new Error(
       `psql could not count ${table}: ${error instanceof Error ? error.message : error}`,
@@ -136,15 +143,18 @@ export function main({
     const expectations = readSeedExpectations(root);
     const databaseUrl = env.DATABASE_URL?.trim();
 
-    if (!count && !databaseUrl)
+    if (!count && !databaseUrl) {
       throw new Error("Set DATABASE_URL to the seeded database.");
+    }
 
     const result = checkSeedCounts({
       expectations,
       count: count ?? ((table) => psqlCount({ databaseUrl, table })),
     });
 
-    for (const line of result.lines) (result.ok ? print : printError)(line);
+    for (const line of result.lines) {
+      (result.ok ? print : printError)(line);
+    }
 
     return result.ok ? 0 : 1;
   } catch (error) {
@@ -154,9 +164,6 @@ export function main({
   }
 }
 
-if (
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-) {
+if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
   process.exitCode = main();
 }

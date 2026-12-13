@@ -96,8 +96,10 @@ function finalizedOutcome(
   decisionRecorded = false,
   createdByHolder = false,
 ): ContributionRefundExecution {
-  if (!attempt.providerOutcome)
+  if (!attempt.providerOutcome) {
     throw new Error("Finalized refund has no provider outcome.");
+  }
+
   const auditEventId = attempt.recoveryContext?.executionAuditId;
 
   return {
@@ -126,8 +128,9 @@ export async function refundContributionThroughStripe(
     requestedAmount: input.amount,
   });
 
-  if (existing?.state === "claimed")
+  if (existing?.state === "claimed") {
     throw refundInProgress(existing.recoveryContext);
+  }
 
   if (existing?.state === "finalized" && !input.correctionRequestApproval) {
     return finalizedOutcome(existing);
@@ -189,7 +192,9 @@ export async function refundContributionThroughStripe(
     );
   }
 
-  if (!input.createStripe) refuseRefundWithoutConnectedAccount();
+  if (!input.createStripe) {
+    refuseRefundWithoutConnectedAccount();
+  }
 
   const claimed = await claimContributionRefundAttempt({
     supabaseAdmin: input.supabaseAdmin,
@@ -235,8 +240,9 @@ export async function refundContributionThroughStripe(
       throw new ApiHttpError(502, AMBIGUOUS_PROVIDER_ERROR_MESSAGE);
     }
 
-    if (finalized.attempt.recoveryContext?.executionAuditId)
+    if (finalized.attempt.recoveryContext?.executionAuditId) {
       return finalizedOutcome(finalized.attempt, decisionRecorded, true);
+    }
 
     return {
       ...providerOutcome,
@@ -271,8 +277,10 @@ export async function refundContributionThroughStripe(
   } catch (error) {
     await releaseUnaskedClaim();
 
-    if (describeStripeRefundError(error)?.ambiguous)
+    if (describeStripeRefundError(error)?.ambiguous) {
       throw new ApiHttpError(502, AMBIGUOUS_PROVIDER_ERROR_MESSAGE);
+    }
+
     throw error;
   }
 
@@ -312,7 +320,10 @@ export async function refundContributionThroughStripe(
       : null,
   });
 
-  if (!dispatch) throw refundInProgress();
+  if (!dispatch) {
+    throw refundInProgress();
+  }
+
   activeRefundAttempt = dispatch;
   let refundResult: Awaited<ReturnType<typeof submitRefundParameters>>;
 
@@ -335,7 +346,7 @@ export async function refundContributionThroughStripe(
 
     // Provider-outcome honesty: return the failure so the executor records
     // the failed correction and audit event instead of losing the attempt.
-    return finalizeAttempt({
+    return await finalizeAttempt({
       provider: "stripe",
       status: "failed",
       errorCode: described.errorCode,
@@ -366,7 +377,7 @@ export async function refundContributionThroughStripe(
     } catch (error) {
       // The provider refund succeeded but the local record did not converge.
       // Keep the reference id so staff can reconcile against Stripe.
-      return finalizeAttempt({
+      return await finalizeAttempt({
         provider: "stripe",
         status: "local_update_failed",
         referenceId: refund.id,
@@ -383,7 +394,7 @@ export async function refundContributionThroughStripe(
     // throwing. Those are local-update failures, not successes: money moved
     // at Stripe while refund_amount stayed untouched.
     if (NON_CONVERGING_LOCAL_UPDATE_ACTIONS.has(localOutcome.action)) {
-      return finalizeAttempt({
+      return await finalizeAttempt({
         provider: "stripe",
         status: "local_update_failed",
         referenceId: refund.id,
@@ -392,7 +403,7 @@ export async function refundContributionThroughStripe(
       });
     }
 
-    return finalizeAttempt({
+    return await finalizeAttempt({
       provider: "stripe",
       status: "succeeded",
       referenceId: refund.id,
@@ -402,7 +413,7 @@ export async function refundContributionThroughStripe(
   const providerStatus = refund.status ?? "pending";
 
   if (providerStatus === "pending") {
-    return finalizeAttempt({
+    return await finalizeAttempt({
       provider: "stripe",
       status: "pending",
       referenceId: refund.id,
@@ -411,7 +422,7 @@ export async function refundContributionThroughStripe(
 
   // failed / canceled / requires_action — surface the provider status
   // honestly with no local write.
-  return finalizeAttempt({
+  return await finalizeAttempt({
     provider: "stripe",
     status: providerStatus,
     referenceId: refund.id,

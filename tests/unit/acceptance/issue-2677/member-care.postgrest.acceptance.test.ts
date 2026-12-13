@@ -137,9 +137,13 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         "sec-fetch-site": "same-origin",
       };
 
-      if (opts.tenantId) headers["x-asym-tenant"] = opts.tenantId;
+      if (opts.tenantId) {
+        headers["x-asym-tenant"] = opts.tenantId;
+      }
 
-      if (opts.assignmentId) headers["x-asym-assignment"] = opts.assignmentId;
+      if (opts.assignmentId) {
+        headers["x-asym-assignment"] = opts.assignmentId;
+      }
 
       if (opts.contentType !== undefined && opts.contentType !== null) {
         headers["content-type"] = opts.contentType;
@@ -665,7 +669,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
     it("serves all 9 Member Care handlers on caller token with zero service-key use, zero cache directive, exact item-6 contracts, and zero audit or log leaks (D-18, AL-2678 WP5 rest part B: a worker with no profile is named by its Party's display name, no longer Name not set)", async () => {
       const readsSource = readFileSync(
         "packages/api/src/reads/member-care.ts",
-        "utf8",
+        "utf-8",
       );
 
       expect(readsSource).not.toContain('"use cache"');
@@ -686,7 +690,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
 
       const dash = (await dashRes.json()) as {
         personnelTotal: number;
-        personnel: Array<{ id: string; nameMissing: boolean; name: string }>;
+        personnel: { id: string; nameMissing: boolean; name: string }[];
         lastContacts: Record<string, Record<string, string>>;
       };
 
@@ -721,7 +725,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         dash.personnelTotal,
       );
       expect(dirRes.headers.get("X-Directory-Limit")).toBe("250");
-      const dirList = (await dirRes.json()) as Array<{ id: string }>;
+      const dirList = (await dirRes.json()) as { id: string }[];
       expect(dirList.map((p) => p.id)).toContain(mANoProfile);
       expect(dirList.map((p) => p.id)).not.toContain(mB1);
 
@@ -754,14 +758,14 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         await db.query<{ ts: string }>("select now()::text as ts")
       ).rows[0]!.ts;
 
-      expect(await scopedAuditCounts(auditMarker)).toEqual({
+      await expect(scopedAuditCounts(auditMarker)).resolves.toEqual({
         audit: 0,
         crm: 0,
       });
 
       const consoleErrorSpy = vi
         .spyOn(console, "error")
-        .mockImplementation(() => undefined);
+        .mockReturnValue(undefined);
 
       try {
         const sentinelThread = `SENTINEL_THREAD_${runTag}`;
@@ -778,7 +782,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           sentinelReq,
         ];
 
-        const writeSpecs: Array<{
+        const writeSpecs: {
           name: string;
           path: string;
           method: "POST" | "PATCH";
@@ -788,7 +792,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           missingError: string;
           validBody: (personnelId: string) => Record<string, unknown>;
           invalidBody: Record<string, unknown>;
-        }> = [
+        }[] = [
           {
             name: "thread",
             path: "/api/admin/member-care/thread",
@@ -910,7 +914,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           );
 
           expect(nonJsonRes.status, `${spec.name} 415`).toBe(415);
-          expect(await nonJsonRes.json()).toMatchObject({
+          await expect(nonJsonRes.json()).resolves.toMatchObject({
             error: expect.any(String),
             requestId: expect.any(String),
           });
@@ -927,7 +931,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           expect(malformedRes.status, `${spec.name} malformed`).toBe(
             spec.malformedStatus,
           );
-          expect(await malformedRes.json()).toMatchObject({
+          await expect(malformedRes.json()).resolves.toMatchObject({
             error: expect.any(String),
             requestId: expect.any(String),
           });
@@ -942,7 +946,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           );
 
           expect(invalidRes.status, `${spec.name} 422`).toBe(422);
-          expect(await invalidRes.json()).toMatchObject({
+          await expect(invalidRes.json()).resolves.toMatchObject({
             error: "Invalid request payload.",
             details: expect.any(Object),
             requestId: expect.any(String),
@@ -974,7 +978,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           );
 
           expect(foreignRes.status, `${spec.name} foreign 404`).toBe(404);
-          expect(await foreignRes.json()).toEqual({
+          await expect(foreignRes.json()).resolves.toEqual({
             error: "Not found",
             requestId: expect.any(String),
           });
@@ -995,7 +999,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         );
 
         expect(foreignGoalRes.status).toBe(404);
-        expect(await foreignGoalRes.json()).toEqual({
+        await expect(foreignGoalRes.json()).resolves.toEqual({
           error: "Not found",
           requestId: expect.any(String),
         });
@@ -1015,7 +1019,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         );
 
         expect(foreignReqRes.status).toBe(404);
-        expect(await foreignReqRes.json()).toEqual({
+        await expect(foreignReqRes.json()).resolves.toEqual({
           error: "Not found",
           requestId: expect.any(String),
         });
@@ -1030,7 +1034,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         consoleErrorSpy.mockRestore();
       }
 
-      expect(await scopedAuditCounts(auditMarker)).toEqual({
+      await expect(scopedAuditCounts(auditMarker)).resolves.toEqual({
         audit: 0,
         crm: 0,
       });
@@ -1135,7 +1139,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
       expect(dashBRes.status).toBe(200);
 
       const dashB = (await dashBRes.json()) as {
-        personnel: Array<{ id: string }>;
+        personnel: { id: string }[];
       };
 
       expect(dashB.personnel.map((p) => p.id)).toContain(mB1);
@@ -1231,7 +1235,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
 
       const dualNotes = (
         (await dualCareDetail.json()) as {
-          privateNotes: Array<{ id: string }>;
+          privateNotes: { id: string }[];
         }
       ).privateNotes;
 
@@ -1249,7 +1253,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
       expect(
         (
           (await secondCareDetail.json()) as {
-            privateNotes: Array<{ id: string }>;
+            privateNotes: { id: string }[];
           }
         ).privateNotes.map((n) => n.id),
       ).not.toContain(createdNoteId);
@@ -1270,11 +1274,11 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
       expect(careA2DirectNotes.error).toBeNull();
       expect(careA2DirectNotes.data).toEqual([]);
 
-      const deniedCallers: Array<{
+      const deniedCallers: {
         label: string;
         actor: SignedInActor;
         assignmentId: string;
-      }> = [
+      }[] = [
         {
           label: "dualRole-finance",
           actor: dualRole,
@@ -1685,9 +1689,9 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           recentActivityCount: number;
           domainCounts: { activity: number; pledges: number };
         };
-        rows: Array<{
+        rows: {
           domain: string;
-        }>;
+        }[];
       };
 
       expect(nonCare.report.excludedCareActivityCount).toBe(0);
@@ -1738,7 +1742,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         expect(dirRes.status).toBe(200);
 
         const dirBody = (await dirRes.json()) as {
-          missionaries: Array<Record<string, unknown>>;
+          missionaries: Record<string, unknown>[];
         };
 
         expect(dirBody.missionaries.length).toBeGreaterThanOrEqual(2);
@@ -1882,7 +1886,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
     });
 
     it("all nine apps/admin Member Care route files are thin re-exports of @asym/api/admin/member-care/*", () => {
-      const expected: Array<[string, string]> = [
+      const expected: [string, string][] = [
         [
           "apps/admin/app/api/admin/member-care/dashboard/route.ts",
           'export { GET } from "@asym/api/admin/member-care/dashboard";',
@@ -1922,7 +1926,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
       ];
 
       for (const [filePath, exportLine] of expected) {
-        expect(readFileSync(filePath, "utf8").trim()).toBe(exportLine);
+        expect(readFileSync(filePath, "utf-8").trim()).toBe(exportLine);
       }
     });
   },

@@ -16,8 +16,8 @@ import {
   seedTwoTenants,
   staff,
   worker,
-  type Staff,
 } from "./wp8a-rest2a-harness";
+import type { Staff } from "./wp8a-rest2a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -26,7 +26,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 
 type Refusal = {
   ok: boolean;
-  rows: Array<Record<string, unknown>>;
+  rows: Record<string, unknown>[];
   code?: string;
   message?: string;
   hint?: string;
@@ -38,6 +38,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function asOwner(sql: string, params: unknown[]): Promise<Refusal> {
@@ -50,7 +51,7 @@ describe.skipIf(!ADMIN_URL)(
 
         return {
           ok: true,
-          rows: result.rows as Array<Record<string, unknown>>,
+          rows: result.rows as Record<string, unknown>[],
         };
       } catch (error) {
         await db.query("ROLLBACK TO SAVEPOINT wp8d_2_studio");
@@ -171,8 +172,9 @@ describe.skipIf(!ADMIN_URL)(
         [tenant, fund],
       );
 
-      if (!answer.ok)
+      if (!answer.ok) {
         throw new Error(`refused: ${answer.code} ${answer.message}`);
+      }
 
       return answer.rows;
     }
@@ -210,10 +212,10 @@ describe.skipIf(!ADMIN_URL)(
         const { fx, adminA, adminB, fee, hidden, closed, listed } =
           await world();
 
-        expect(await subject(adminA, fx.A.tenant, hidden)).toEqual([]);
-        expect(await subject(adminA, fx.A.tenant, closed)).toEqual([]);
-        expect(await subject(adminA, fx.A.tenant, fee)).toEqual([]);
-        expect(await subject(adminB, fx.B.tenant, listed)).toEqual([]);
+        await expect(subject(adminA, fx.A.tenant, hidden)).resolves.toEqual([]);
+        await expect(subject(adminA, fx.A.tenant, closed)).resolves.toEqual([]);
+        await expect(subject(adminA, fx.A.tenant, fee)).resolves.toEqual([]);
+        await expect(subject(adminB, fx.B.tenant, listed)).resolves.toEqual([]);
       }));
 
     it("web_studio_fund_subject leaves a missionary's fund as it was: its own description, whatever its visibility", () =>
@@ -250,7 +252,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const { fx, fee } = await world();
 
-        expect(await publishCheck(fx.A.tenant, [fee])).toMatchObject({
+        await expect(publishCheck(fx.A.tenant, [fee])).resolves.toMatchObject({
           ok: false,
           code: "42501",
           hint: "fund_unavailable",
@@ -288,15 +290,15 @@ describe.skipIf(!ADMIN_URL)(
       return client.query(sql, params).then(
         (res) => ({
           ok: true,
-          rows: res.rows as Array<Record<string, unknown>>,
+          rows: res.rows as Record<string, unknown>[],
         }),
-        (e: Refusal) => ({
+        (error: Refusal) => ({
           ok: false,
           rows: [],
-          code: e.code,
-          message: e.message,
-          hint: e.hint,
-          detail: e.detail,
+          code: error.code,
+          message: error.message,
+          hint: error.hint,
+          detail: error.detail,
         }),
       );
     }
@@ -304,7 +306,10 @@ describe.skipIf(!ADMIN_URL)(
     async function beginAs(client: pg.Client, who: Staff | null) {
       await client.query("BEGIN");
 
-      if (!who) return;
+      if (!who) {
+        return;
+      }
+
       await client.query(
         `SELECT set_config('request.jwt.claims', $1, true),
                 set_config('request.jwt.claim.sub', '', true),
@@ -377,7 +382,7 @@ describe.skipIf(!ADMIN_URL)(
           await beginAs(waiter, null);
           const waiterPid = await pidOf(waiter);
           const pending = send(waiter, PUBLISH, [fx.A.tenant, [fund]]);
-          expect(await blockedBy(db, waiterPid)).toBe(true);
+          await expect(blockedBy(db, waiterPid)).resolves.toBe(true);
 
           await blocker.query("COMMIT");
           const published = await pending;
@@ -389,7 +394,7 @@ describe.skipIf(!ADMIN_URL)(
             hint: "fund_closed_or_hidden",
             detail: `fund_id=${fund}`,
           });
-          expect(await fundState(fund)).toEqual(
+          await expect(fundState(fund)).resolves.toEqual(
             change === "close"
               ? { is_active: false, public_visibility: "listed" }
               : { is_active: true, public_visibility: "hidden" },
@@ -416,8 +421,8 @@ describe.skipIf(!ADMIN_URL)(
           await beginAs(waiter, adminA);
           const waiterPid = await pidOf(waiter);
           const pending = send(waiter, CHANGES[change], [fx.A.tenant, fund]);
-          expect(await blockedBy(db, waiterPid)).toBe(true);
-          expect(await fundState(fund)).toEqual({
+          await expect(blockedBy(db, waiterPid)).resolves.toBe(true);
+          await expect(fundState(fund)).resolves.toEqual({
             is_active: true,
             public_visibility: "listed",
           });
@@ -427,7 +432,7 @@ describe.skipIf(!ADMIN_URL)(
           await waiter.query(changed.ok ? "COMMIT" : "ROLLBACK");
 
           expect(changed.ok).toBe(true);
-          expect(await fundState(fund)).toEqual(
+          await expect(fundState(fund)).resolves.toEqual(
             change === "close"
               ? { is_active: false, public_visibility: "listed" }
               : { is_active: true, public_visibility: "hidden" },

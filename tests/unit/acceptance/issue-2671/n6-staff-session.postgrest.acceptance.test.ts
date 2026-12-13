@@ -54,11 +54,14 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
       password,
     });
 
-    if (error || !data.session) throw new Error("Fixture sign-in failed");
+    if (error || !data.session) {
+      throw new Error("Fixture sign-in failed");
+    }
+
     const token = data.session.access_token;
 
     const { session_id: id } = JSON.parse(
-      Buffer.from(token.split(".")[1]!, "base64url").toString("utf8"),
+      Buffer.from(token.split(".")[1]!, "base64url").toString("utf-8"),
     ) as { session_id: string };
 
     return { id, token };
@@ -74,7 +77,10 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
       email_confirm: true,
     });
 
-    if (error || !data.user) throw new Error("Fixture account creation failed");
+    if (error || !data.user) {
+      throw new Error("Fixture account creation failed");
+    }
+
     people.push(data.user.id);
 
     for (const org of role === "staff" ? tenants : [tenant]) {
@@ -130,8 +136,10 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
     if (
       !["localhost", "127.0.0.1", "[::1]"].includes(new URL(api).hostname) ||
       !isLoopbackDatabaseUrl(database)
-    )
+    ) {
       throw new Error("This fixture requires a loopback stack");
+    }
+
     await db.connect();
     connected = true;
 
@@ -194,7 +202,9 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
   });
 
   afterAll(async () => {
-    if (!connected) return;
+    if (!connected) {
+      return;
+    }
 
     try {
       await db.query("begin");
@@ -231,7 +241,7 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
   });
 
   it("does not use a proof from another organization, another session, or more than ten minutes ago", async () => {
-    expect(await reads(first)).toEqual([1, 1, 1]);
+    await expect(reads(first)).resolves.toEqual([1, 1, 1]);
 
     const record = await db.query(
       "select public.record_staff_proof($1,$2,$3,'password') proved",
@@ -268,7 +278,7 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
       code: "42501",
       hint: "FRESH_PROOF_REQUIRED",
     });
-    expect(await writes()).toEqual(before);
+    await expect(writes()).resolves.toEqual(before);
   });
 
   it.each(["absolute", "idle", "unseen", "ended", "signed out"])(
@@ -283,17 +293,19 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
         [first.id],
       );
 
-      if (ending === "absolute")
+      if (ending === "absolute") {
         await db.query(
           "update auth.sessions set created_at=clock_timestamp()-interval '12 hours 1 minute' where id=$1",
           [first.id],
         );
+      }
 
-      if (ending === "idle")
+      if (ending === "idle") {
         await db.query(
           "update private.staff_sessions set last_seen_at=clock_timestamp()-interval '61 minutes' where session_id=$1",
           [first.id],
         );
+      }
 
       if (ending === "unseen") {
         await db.query(
@@ -306,11 +318,12 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
         );
       }
 
-      if (ending === "ended")
+      if (ending === "ended") {
         await db.query(
           "update private.staff_sessions set ended_at=clock_timestamp() where session_id=$1",
           [first.id],
         );
+      }
 
       if (ending === "signed out") {
         const { error } = await createClient(
@@ -368,8 +381,8 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
         });
       }
 
-      expect(await reads(first)).toEqual([0, 0, 0]);
-      expect(await writes()).toEqual(before);
+      await expect(reads(first)).resolves.toEqual([0, 0, 0]);
+      await expect(writes()).resolves.toEqual(before);
     },
   );
 
@@ -416,7 +429,7 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
         hint: null,
         message: "Member care writes require an active tenant assignment.",
       });
-      expect(await state(), name).toEqual(before);
+      await expect(state()).resolves.toEqual(before);
     }
   });
 

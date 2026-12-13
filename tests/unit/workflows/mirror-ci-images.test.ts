@@ -8,7 +8,7 @@ import {
 } from "../helpers/workflow-yaml";
 
 const FILE = ".github/workflows/mirror-ci-images.yml";
-const source = readFileSync(FILE, "utf8");
+const source = readFileSync(FILE, "utf-8");
 
 const doc = parseWorkflowSource(source) as unknown as {
   on: Record<string, unknown>;
@@ -22,7 +22,7 @@ type Step = Record<string, unknown> & { env?: Record<string, string> };
 const jobs = Object.entries(doc.jobs);
 const steps = (jobs[0]?.[1].steps ?? []) as Step[];
 
-const list = JSON.parse(readFileSync(".github/ci-images.json", "utf8")) as {
+const list = JSON.parse(readFileSync(".github/ci-images.json", "utf-8")) as {
   images: { source: string; digest: string; mirror: string }[];
 };
 
@@ -52,9 +52,13 @@ describe("the list of mirrored CI images (.github/ci-images.json)", () => {
 });
 
 const grantsPackageWrite = (permissions: unknown) => {
-  if (typeof permissions === "string") return /write/.test(permissions);
+  if (typeof permissions === "string") {
+    return /write/.test(permissions);
+  }
 
-  if (!permissions || typeof permissions !== "object") return false;
+  if (!permissions || typeof permissions !== "object") {
+    return false;
+  }
 
   return /write/.test(
     String((permissions as Record<string, unknown>).packages ?? ""),
@@ -74,8 +78,9 @@ function mayWritePackages(text: string): boolean {
   if (
     parsed.permissions === undefined &&
     jobPermissions.some((permissions) => permissions === undefined)
-  )
+  ) {
     return true;
+  }
 
   return [parsed.permissions, ...jobPermissions].some(grantsPackageWrite);
 }
@@ -119,8 +124,9 @@ describe("Mirror CI images workflow: the only writer of the organization's packa
         "    runs-on: ubuntu-latest",
         "    permissions:\n      packages: write\n    runs-on: ubuntu-latest",
       ),
-    ])
+    ]) {
       expect(mayWritePackages(writer), writer).toBe(true);
+    }
   });
 
   it("holds packages: write at the workflow level, with nothing else to write and no job override", () => {
@@ -129,14 +135,16 @@ describe("Mirror CI images workflow: the only writer of the organization's packa
       packages: "write",
     });
 
-    for (const [, job] of jobs) expect(job.permissions).toBeUndefined();
+    for (const [, job] of jobs) {
+      expect(job.permissions).toBeUndefined();
+    }
   });
 
   it("is the only workflow that may write packages", () => {
     const writers = readdirSync(".github/workflows")
       .filter((file) => /\.ya?ml$/.test(file))
       .filter((file) =>
-        mayWritePackages(readFileSync(`.github/workflows/${file}`, "utf8")),
+        mayWritePackages(readFileSync(`.github/workflows/${file}`, "utf-8")),
       );
 
     expect(writers).toEqual(["mirror-ci-images.yml"]);

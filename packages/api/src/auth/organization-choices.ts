@@ -51,9 +51,14 @@ function chooserRetryHref(input: {
 }): string {
   const query = new URLSearchParams();
 
-  if (input.tenantId) query.set("tenant", input.tenantId);
+  if (input.tenantId) {
+    query.set("tenant", input.tenantId);
+  }
 
-  if (input.next) query.set("next", input.next);
+  if (input.next) {
+    query.set("next", input.next);
+  }
+
   const search = query.toString();
 
   return search ? `${CHOOSER_PATH}?${search}` : CHOOSER_PATH;
@@ -70,7 +75,10 @@ function choicePath(
 ): string {
   const safe = safeNextParam(next ?? null);
 
-  if (!safe) return "/";
+  if (!safe) {
+    return "/";
+  }
+
   const url = new URL(safe, "http://localhost");
   const pathname = stripTenantAddress(url.pathname);
 
@@ -81,7 +89,9 @@ function choicePath(
     return "/";
   }
 
-  if (isOutsideTenantSegment(pathname)) return "/";
+  if (isOutsideTenantSegment(pathname)) {
+    return "/";
+  }
 
   // What is left once the prefix is gone is an address of its own, so it
   // passes the same check again before any href is built from it (council
@@ -110,7 +120,7 @@ export interface WebStudioOrganizationChoice {
   tenantId: string;
   name: string;
   /** The staff rows there; `subRole` only where the person holds several. */
-  options: Array<{ subRole: StaffSubrole | null; assignmentId: string }>;
+  options: { subRole: StaffSubrole | null; assignmentId: string }[];
 }
 
 export type WebStudioOrganizationChoices =
@@ -135,10 +145,15 @@ async function readNameTenant(): Promise<string | null | "refused"> {
 export async function loadWebStudioOrganizationChoices(): Promise<WebStudioOrganizationChoices> {
   const nameTenantId = await readNameTenant();
 
-  if (nameTenantId === "refused") return { kind: "ok", organizations: [] };
+  if (nameTenantId === "refused") {
+    return { kind: "ok", organizations: [] };
+  }
+
   const signedIn = await getSignedInAssignments();
 
-  if (signedIn.kind !== "signed_in") return { kind: signedIn.kind };
+  if (signedIn.kind !== "signed_in") {
+    return { kind: signedIn.kind };
+  }
 
   const choices = listAddressChoices({
     assignments: signedIn.assignments,
@@ -173,7 +188,10 @@ export async function loadOrganizationChoices(input: {
 }): Promise<OrganizationChoices> {
   const nameTenantId = await readNameTenant();
 
-  if (nameTenantId === "refused") return { kind: "ok", organizations: [] };
+  if (nameTenantId === "refused") {
+    return { kind: "ok", organizations: [] };
+  }
+
   const signedIn = await getSignedInAssignments();
 
   if (signedIn.kind === "unavailable") {
@@ -183,7 +201,9 @@ export async function loadOrganizationChoices(input: {
     };
   }
 
-  if (signedIn.kind !== "signed_in") return { kind: signedIn.kind };
+  if (signedIn.kind !== "signed_in") {
+    return { kind: signedIn.kind };
+  }
 
   const tenantId = nameTenantId ?? input.tenantId;
 

@@ -68,7 +68,7 @@ function summary(funds: OrganizationFundSummary[]): {
     summary: {
       completeness: {
         complete: true,
-        donationLimit: 50000,
+        donationLimit: 50_000,
         includedGiftCount: 3,
       },
       filters: { dateFrom: null, dateTo: null },
@@ -84,7 +84,7 @@ const FUNDS = [
   fund("building", "Building Fund", {
     shortcutRank: 1,
     restrictionClass: "purpose_restricted",
-    netGivingCents: 1000000,
+    netGivingCents: 1_000_000,
   }),
   fund("general", "General Fund"),
 ];

@@ -909,7 +909,7 @@ describe("trusted pinned native reader", () => {
       preserveOwnership: true,
     });
     expect(JSON.stringify(report)).not.toContain("private transport text");
-    expect(archon.raw).toHaveBeenCalledTimes(1);
+    expect(archon.raw).toHaveBeenCalledOnce();
     expect(archon.put).not.toHaveBeenCalled();
     expect(archon.fire).not.toHaveBeenCalled();
     expect(archon.resume).not.toHaveBeenCalled();

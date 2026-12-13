@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-const workflow = readFileSync(".github/workflows/release.yml", "utf8");
+const workflow = readFileSync(".github/workflows/release.yml", "utf-8");
 
 const job = (name: string) =>
   workflow.split(`\n  ${name}:\n`)[1]!.split(/\n  [a-z-]+:\n/)[0]!;
@@ -36,7 +36,7 @@ describe("release workflow (plan 7.4)", () => {
 
     const preview = readFileSync(
       ".github/workflows/qa-smoke-preview-deploy.yml",
-      "utf8",
+      "utf-8",
     );
 
     expect(preview).toContain(
@@ -220,7 +220,7 @@ describe("release workflow (plan 7.4)", () => {
     const holders = readdirSync(".github/workflows")
       .filter((file) => /\.ya?ml$/.test(file))
       .filter((file) =>
-        readFileSync(`.github/workflows/${file}`, "utf8").includes(
+        readFileSync(`.github/workflows/${file}`, "utf-8").includes(
           "secrets.RELEASE_DATABASE_URL",
         ),
       );
@@ -232,7 +232,7 @@ describe("release workflow (plan 7.4)", () => {
 
     const preview = readFileSync(
       ".github/workflows/qa-smoke-preview-deploy.yml",
-      "utf8",
+      "utf-8",
     );
 
     expect(preview.split("\n  preview-database:")[0]).not.toContain(
@@ -240,7 +240,7 @@ describe("release workflow (plan 7.4)", () => {
     );
 
     for (const file of readdirSync(".github/workflows")) {
-      expect(readFileSync(`.github/workflows/${file}`, "utf8")).not.toContain(
+      expect(readFileSync(`.github/workflows/${file}`, "utf-8")).not.toContain(
         "secrets.SUPABASE_DB_URL",
       );
     }
@@ -347,7 +347,7 @@ describe("release workflow (plan 7.4)", () => {
  */
 function supabaseCliInstall(jobText: string) {
   const sed = String.raw`sed -n 's/^const PINNED_SUPABASE_CLI_VERSION = "\([0-9.]*\)";$/\1/p' scripts/supabase-cli.mjs`;
-  const wrapper = readFileSync("scripts/supabase-cli.mjs", "utf8");
+  const wrapper = readFileSync("scripts/supabase-cli.mjs", "utf-8");
 
   const pinned = /^const PINNED_SUPABASE_CLI_VERSION = "([0-9.]*)";$/m.exec(
     wrapper,
@@ -368,7 +368,7 @@ function supabaseCliInstall(jobText: string) {
 // project's CA, so every step that runs the release script holds it.
 describe("the project's CA in release.yml", () => {
   it("goes to every step that runs the release script", () => {
-    const text = readFileSync(".github/workflows/release.yml", "utf8");
+    const text = readFileSync(".github/workflows/release.yml", "utf-8");
 
     const steps = text
       .split("\n      - ")
@@ -376,9 +376,10 @@ describe("the project's CA in release.yml", () => {
 
     expect(steps.length).toBeGreaterThan(0);
 
-    for (const step of steps)
+    for (const step of steps) {
       expect(step, step.split("\n")[0]).toContain(
         "RELEASE_DATABASE_SSL_CA: ${{ secrets.RELEASE_DATABASE_SSL_CA }}",
       );
+    }
   });
 });

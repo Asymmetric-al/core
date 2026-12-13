@@ -17,7 +17,7 @@ describe("STDIO MCP discovery", () => {
       await expect(
         createMcpSession({ request, transport: "stdio" }),
       ).rejects.toThrow(/malformed discovery|Unsupported MCP result/);
-      expect(request.mock.calls).toHaveLength(1);
+      expect(request).toHaveBeenCalledOnce();
     },
   );
 });
@@ -25,11 +25,13 @@ describe("STDIO MCP discovery", () => {
 describe("MCP legacy HTTP discovery", () => {
   it("negotiates after a JSON-RPC method rejection with HTTP404", async () => {
     const request = vi.fn(async (method: string) => {
-      if (method === "server/discover")
-        throw new McpRpcError(-32601, undefined, 404);
+      if (method === "server/discover") {
+        throw new McpRpcError(-32_601, undefined, 404);
+      }
 
-      if (method === "initialize")
+      if (method === "initialize") {
         return { protocolVersion: "2025-11-25", capabilities: { tools: {} } };
+      }
 
       return undefined;
     });
@@ -44,6 +46,7 @@ describe("MCP legacy HTTP discovery", () => {
       "notifications/initialized",
     ]);
   });
+
   it("rejects array-valued modern capabilities without downgrading", async () => {
     const request = vi.fn(async () => ({
       resultType: "complete",

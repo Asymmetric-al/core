@@ -1,4 +1,5 @@
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import {
   existsSync,
@@ -47,8 +48,8 @@ import {
   stripeGetter,
   verifyTestAccounts,
   waitForQuietOrFail,
-  type ProofDeps,
 } from "../../../scripts/e2e/run-giving-stripe-test-proof.mts";
+import type { ProofDeps } from "../../../scripts/e2e/run-giving-stripe-test-proof.mts";
 
 const TEST_SECRET = ["sk", "test", "proofkey0000000000000000"].join("_");
 const LIVE_SECRET = ["sk", "live", "proofkey0000000000000000"].join("_");
@@ -239,7 +240,7 @@ describe("the runner and the journeys agree", () => {
 describe("the Level 2 proof is excluded from CI and from every suite", () => {
   it("is started only by its package script", () => {
     const scripts = (
-      JSON.parse(readFileSync("package.json", "utf8")) as {
+      JSON.parse(readFileSync("package.json", "utf-8")) as {
         scripts: Record<string, string>;
       }
     ).scripts;
@@ -258,7 +259,7 @@ describe("the Level 2 proof is excluded from CI and from every suite", () => {
 
   it("is named by no workflow", () => {
     for (const file of readdirSync(".github/workflows")) {
-      const text = readFileSync(path.join(".github/workflows", file), "utf8");
+      const text = readFileSync(path.join(".github/workflows", file), "utf-8");
       expect(text, file).not.toMatch(
         /proof:giving:stripe-test|run-giving-stripe-test-proof|GIVING_STRIPE_TEST_PROOF/,
       );
@@ -266,7 +267,7 @@ describe("the Level 2 proof is excluded from CI and from every suite", () => {
   });
 
   it("runs its browser cases only when the opt-in flag is set", () => {
-    const spec = readFileSync("tests/e2e/guest-giving.spec.ts", "utf8");
+    const spec = readFileSync("tests/e2e/guest-giving.spec.ts", "utf-8");
     const level2 = spec.slice(spec.indexOf('test.describe("Level 2'));
     expect(level2).toContain(
       'test.skip(process.env.GIVING_STRIPE_TEST_PROOF !== "1"',
@@ -315,7 +316,7 @@ const CASES = [
 
 function report(
   results: Record<string, string[]> = {},
-  extra: Array<{ title: string; statuses: string[] }> = [],
+  extra: { title: string; statuses: string[] }[] = [],
 ) {
   const specs = [
     ...CASES.map((title) => ({
@@ -439,13 +440,14 @@ function harness(
             child.emit("close", 1, null);
           }
 
-          if (listenerPlan === "enoent")
+          if (listenerPlan === "enoent") {
             child.emit(
               "error",
               Object.assign(new Error("spawn stripe ENOENT"), {
                 code: "ENOENT",
               }),
             );
+          }
         });
 
         return child as unknown as ChildProcess;
@@ -456,19 +458,22 @@ function harness(
       const evidence = options.env?.GIVING_PROOF_EVIDENCE_DIR ?? "";
       raw.json = options.env?.PLAYWRIGHT_JSON_OUTPUT_NAME;
 
-      if (proofPlan === "pass")
+      if (proofPlan === "pass") {
         setTimeout(() => {
-          if (readback.db !== undefined)
+          if (readback.db !== undefined) {
             writeFileSync(
               path.join(evidence, "db-readback.json"),
               JSON.stringify(readback.db),
             );
+          }
 
-          if (raw.json)
+          if (raw.json) {
             writeFileSync(
               raw.json,
               JSON.stringify(readback.report ?? report()),
             );
+          }
+
           child.stdout.write(
             `payload secret ${String(options.env?.PAYLOAD_SECRET)}\nconfirmed ${CLIENT_SECRET.slice(0, 8)}`,
           );
@@ -481,6 +486,7 @@ function harness(
             }, 5);
           }, 2);
         }, 5);
+      }
 
       return child as unknown as ChildProcess;
     },
@@ -489,9 +495,14 @@ function harness(
   const intents = readback.intents ?? {};
 
   const fetch = vi.fn(async (url: string, init: RequestInit) => {
-    if (url.includes("/v2/core/accounts/")) return answer({ livemode: false });
+    if (url.includes("/v2/core/accounts/")) {
+      return answer({ livemode: false });
+    }
 
-    if (url.endsWith("/v1/account")) return answer({ id: "acct_1Platform" });
+    if (url.endsWith("/v1/account")) {
+      return answer({ id: "acct_1Platform" });
+    }
+
     const account = new Headers(init.headers).get("stripe-account") ?? "";
 
     return answer({ data: intents[account] ?? [], has_more: false });
@@ -533,7 +544,7 @@ function harness(
     sweep: () => sweep,
     cliAccount: () => "acct_1Platform",
     accountRetryMs: 5,
-    readyTimeoutMs: 2_000,
+    readyTimeoutMs: 2000,
     stopDeadlineMs: 50,
     evidenceRoot,
   } satisfies Partial<ProofDeps>;
@@ -545,9 +556,9 @@ function harness(
   };
 
   const manifest = () =>
-    JSON.parse(readFileSync(path.join(runDir(), "manifest.json"), "utf8")) as {
+    JSON.parse(readFileSync(path.join(runDir(), "manifest.json"), "utf-8")) as {
       failure?: string | null;
-      cases?: Array<{ case: string; results: string[]; passed: boolean }>;
+      cases?: { case: string; results: string[]; passed: boolean }[];
       teardown?: { portsAnswering: number[]; processesAlive: number[] };
     };
 
@@ -601,9 +612,9 @@ describe("AL-2681 L2: the Level 2 proof drives no server it did not build", () =
       server.listen(0, "127.0.0.1", resolve),
     );
     const port = (server.address() as net.AddressInfo).port;
-    expect(await portAnswering(port, ["127.0.0.1"])).toBe(true);
+    await expect(portAnswering(port, ["127.0.0.1"])).resolves.toBe(true);
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    expect(await portAnswering(port, ["127.0.0.1"])).toBe(false);
+    await expect(portAnswering(port, ["127.0.0.1"])).resolves.toBe(false);
   });
 
   it("at Level 2 both servers are built and started by the run and never reused, even when reuse is asked for", async () => {
@@ -617,11 +628,11 @@ describe("AL-2681 L2: the Level 2 proof drives no server it did not build", () =
       const config = (await import("../../../playwright.guest-giving.config"))
         .default;
 
-      const servers = config.webServer as Array<{
+      const servers = config.webServer as {
         command: string;
         reuseExistingServer: boolean;
         env: Record<string, string | undefined>;
-      }>;
+      }[];
 
       expect(servers).toHaveLength(2);
       expect(servers.map((server) => server.command)).toEqual([
@@ -647,7 +658,7 @@ describe("AL-2681 L2: the Level 2 proof drives no server it did not build", () =
 describe("AL-2681 L3: the event listener is ready before the browser starts, and a dead listener fails the run", () => {
   it("waits for the listener's ready line before it starts the browser", async () => {
     const h = green();
-    expect(await main([], opted(), h.deps)).toBe(0);
+    await expect(main([], opted(), h.deps)).resolves.toBe(0);
     expect(h.order).toEqual(["listener", "ready", "proof"]);
   });
 
@@ -692,12 +703,17 @@ describe("AL-2681 L3: the event listener is ready before the browser starts, and
     const run = main([], opted(), h.deps);
     await vi.waitFor(() => expect(h.order).toContain("proof"));
     h.interrupt("SIGTERM");
-    expect(await run).toBe(130);
+    await expect(run).resolves.toBe(130);
     expect(h.children.proof?.kill).toHaveBeenCalled();
     expect(h.children.listener?.kill).toHaveBeenCalled();
 
-    for (const file of ["manifest.json", "stripe-listen.log", "playwright.log"])
+    for (const file of [
+      "manifest.json",
+      "stripe-listen.log",
+      "playwright.log",
+    ]) {
       expect(existsSync(path.join(h.runDir(), file)), file).toBe(true);
+    }
   });
 });
 
@@ -804,10 +820,10 @@ describe("AL-2681 L3 and M5: a green proof means Core recorded every payment, on
       intents: { acct_1ProofA1: [succeeded()] },
     });
 
-    expect(await main([], opted(), h.deps)).toBe(1);
+    await expect(main([], opted(), h.deps)).resolves.toBe(1);
 
     const comparison = JSON.parse(
-      readFileSync(path.join(h.runDir(), "readback-comparison.json"), "utf8"),
+      readFileSync(path.join(h.runDir(), "readback-comparison.json"), "utf-8"),
     ) as { problems: string[] };
 
     expect(comparison.problems.join("\n")).toMatch(
@@ -818,7 +834,7 @@ describe("AL-2681 L3 and M5: a green proof means Core recorded every payment, on
 
 describe("AL-2681 M2: a green proof says which cases ran", () => {
   it("the runner's eight cases are the spec's eight Level 2 cases, each named by one prefix", () => {
-    const spec = readFileSync("tests/e2e/guest-giving.spec.ts", "utf8");
+    const spec = readFileSync("tests/e2e/guest-giving.spec.ts", "utf-8");
 
     const titles = [...spec.matchAll(/test\(\s*"(C\d\d [^"]*@level2)"/g)].map(
       (match) => match[1]!,
@@ -864,7 +880,7 @@ describe("AL-2681 M2: a green proof says which cases ran", () => {
       report: report({ C31: [] }),
     });
 
-    expect(await main([], opted(), h.deps)).toBe(1);
+    await expect(main([], opted(), h.deps)).resolves.toBe(1);
     const cases = h.manifest().cases ?? [];
     expect(cases.map((entry) => entry.case)).toEqual([...LEVEL_2_CASES]);
     expect(cases.find((entry) => entry.case === "C31")).toMatchObject({
@@ -900,7 +916,7 @@ describe("AL-2681 M2: a green proof says which cases ran", () => {
 describe("AL-2681 M3: nothing in the evidence folder is unredacted, and git ignores the folder", () => {
   it("every file the run leaves passed the one redactor on whole lines: Playwright's report and secrets split across chunks included", async () => {
     const h = green();
-    expect(await main([], opted(), h.deps)).toBe(0);
+    await expect(main([], opted(), h.deps)).resolves.toBe(0);
     const files = evidenceFiles(h.runDir());
     expect(files.map((file) => path.basename(file)).sort()).toEqual(
       expect.arrayContaining([
@@ -912,7 +928,7 @@ describe("AL-2681 M3: nothing in the evidence folder is unredacted, and git igno
     );
 
     for (const file of files) {
-      const text = readFileSync(file, "utf8");
+      const text = readFileSync(file, "utf-8");
       expect(text, file).not.toMatch(/_secret_[A-Za-z0-9]/);
       expect(text, file).not.toContain(RUN_SIGNING.slice(9));
       expect(text, file).not.toContain(CLIENT_SECRET.slice(8));
@@ -920,7 +936,7 @@ describe("AL-2681 M3: nothing in the evidence folder is unredacted, and git igno
     }
 
     expect(
-      readFileSync(path.join(h.runDir(), "stripe-listen.log"), "utf8"),
+      readFileSync(path.join(h.runDir(), "stripe-listen.log"), "utf-8"),
     ).toContain("signing secret is [redacted] (^C to quit)");
     expect(h.raw.json && existsSync(h.raw.json)).toBe(false);
   });
@@ -939,7 +955,7 @@ describe("AL-2681 M3: nothing in the evidence folder is unredacted, and git igno
 describe("AL-2681 M4: a stopped run leaves nothing behind", () => {
   it("after a passing run the runner stops what the run started, confirms the ports are free, and records it", async () => {
     const h = green();
-    expect(await main([], opted(), h.deps)).toBe(0);
+    await expect(main([], opted(), h.deps)).resolves.toBe(0);
     expect(h.sweep.stopAll).toHaveBeenCalled();
     expect(h.manifest().teardown).toEqual({
       portsAnswering: [],
@@ -954,9 +970,9 @@ describe("AL-2681 M4: a stopped run leaves nothing behind", () => {
     const ports = async (port: number) =>
       ++calls > 2 && port === GUEST_GIVING_PORTS.admin;
 
-    expect(await main([], opted(), { ...h.deps, portAnswering: ports })).toBe(
-      1,
-    );
+    await expect(
+      main([], opted(), { ...h.deps, portAnswering: ports }),
+    ).resolves.toBe(1);
     expect(h.manifest().teardown?.portsAnswering).toEqual([
       GUEST_GIVING_PORTS.admin,
     ]);
@@ -972,7 +988,7 @@ describe("AL-2681 M4: a stopped run leaves nothing behind", () => {
     const run = main([], opted(), signalled.deps);
     await vi.waitFor(() => expect(signalled.order).toContain("proof"));
     signalled.interrupt("SIGINT");
-    expect(await run).toBe(130);
+    await expect(run).resolves.toBe(130);
     expect(signalled.sweep.stopAll).toHaveBeenCalled();
     const lost = harness("ready", "hang");
     const lostRun = main([], opted(), lost.deps);
@@ -993,7 +1009,7 @@ describe("AL-2681 M4: a stopped run leaves nothing behind", () => {
       const sweep = processSweep(undefined, 50);
       sweep.track(root.pid!);
       await new Promise((resolve) => setTimeout(resolve, 300));
-      const alive = await sweep.stopAll(2_000);
+      const alive = await sweep.stopAll(2000);
       expect(alive).toEqual([]);
     },
     20_000,
@@ -1044,16 +1060,18 @@ describe("AL-2681 M4: a stopped run leaves nothing behind", () => {
       try {
         await vi.waitFor(
           async () =>
-            expect(await portAnswering(port, ["127.0.0.1"])).toBe(true),
+            await expect(portAnswering(port, ["127.0.0.1"])).resolves.toBe(
+              true,
+            ),
           { timeout: 60_000, interval: 250 },
         );
-        await new Promise((resolve) => setTimeout(resolve, 1_500));
+        await new Promise((resolve) => setTimeout(resolve, 1500));
         await proof.stop(30_000);
-        const alive = await sweep.stopAll(5_000);
+        const alive = await sweep.stopAll(5000);
         expect(alive).toEqual([]);
-        expect(await portAnswering(port, ["127.0.0.1"])).toBe(false);
+        await expect(portAnswering(port, ["127.0.0.1"])).resolves.toBe(false);
       } finally {
-        await sweep.stopAll(1_000);
+        await sweep.stopAll(1000);
         rmSync(dir, { recursive: true, force: true });
       }
     },
@@ -1073,8 +1091,8 @@ describe("AL-2681 L2: the servers the run builds get what a production build nee
 
   it("the run's Payload secret is redacted from everything the run writes", async () => {
     const h = green();
-    expect(await main([], opted(), h.deps)).toBe(0);
-    const log = readFileSync(path.join(h.runDir(), "playwright.log"), "utf8");
+    await expect(main([], opted(), h.deps)).resolves.toBe(0);
+    const log = readFileSync(path.join(h.runDir(), "playwright.log"), "utf-8");
     expect(log).toContain("payload secret [redacted]");
     expect(log).not.toMatch(/payload secret [0-9a-f]{64}/);
   });
@@ -1163,8 +1181,8 @@ describe("AL-2681 L4 and M6: the runner's smaller things", () => {
     ).rejects.toThrow(/PAYLOAD_DATABASE_URI names another database/);
     expect(h.spawn).not.toHaveBeenCalled();
     const same = green();
-    expect(
-      await main(
+    await expect(
+      main(
         [],
         opted({
           PAYLOAD_DATABASE_URI:
@@ -1172,7 +1190,7 @@ describe("AL-2681 L4 and M6: the runner's smaller things", () => {
         }),
         same.deps,
       ),
-    ).toBe(0);
+    ).resolves.toBe(0);
   });
 
   it("M6: a missing Stripe CLI is reported as missing from PATH, not as a login problem", () => {
@@ -1253,18 +1271,18 @@ describe("AL-2681 first real runs N5: an account Stripe cannot read yet is waite
     h.fetch.mockImplementation(async (url: string, init: RequestInit) =>
       url.includes("/v2/core/accounts/") && refusals-- > 0
         ? notYet()
-        : usual(url, init),
+        : await usual(url, init),
     );
-    expect(await main([], opted(), { ...h.deps, accountWaitMs: 5_000 })).toBe(
-      0,
-    );
+    await expect(
+      main([], opted(), { ...h.deps, accountWaitMs: 5000 }),
+    ).resolves.toBe(0);
   });
 
   it("past its deadline the run fails naming the account and Stripe's code", async () => {
     const h = green();
     const usual = h.fetch.getMockImplementation()!;
     h.fetch.mockImplementation(async (url: string, init: RequestInit) =>
-      url.includes("/v2/core/accounts/") ? notYet() : usual(url, init),
+      url.includes("/v2/core/accounts/") ? notYet() : await usual(url, init),
     );
     await expect(
       main([], opted(), { ...h.deps, accountWaitMs: 30 }),
@@ -1291,8 +1309,9 @@ describe("AL-2681 part C item zero, item 59: the proof's harness", () => {
       expect(second).not.toBe(first);
       expect(path.dirname(second)).toBe(path.dirname(first));
 
-      for (const dir of [first, second])
+      for (const dir of [first, second]) {
         expect(existsSync(path.join(dir, "screenshots")), dir).toBe(true);
+      }
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -1310,10 +1329,10 @@ describe("AL-2681 part C item zero, item 59: the proof's harness", () => {
       symlinkSync(outside, path.join(dir, "out"), kind);
       symlinkSync(dir, path.join(dir, "loop"), kind);
       redactEvidence(dir, redactor([TEST_SECRET]));
-      expect(readFileSync(path.join(dir, "log.txt"), "utf8")).toBe(
+      expect(readFileSync(path.join(dir, "log.txt"), "utf-8")).toBe(
         "key [redacted]\n",
       );
-      expect(readFileSync(path.join(outside, "keep.txt"), "utf8")).toBe(
+      expect(readFileSync(path.join(outside, "keep.txt"), "utf-8")).toBe(
         TEST_SECRET,
       );
     } finally {
@@ -1454,7 +1473,7 @@ describe("AL-2674: every Stripe answer the proof reads is parsed with a schema",
     h.fetch.mockImplementation(async (url: string, init: RequestInit) =>
       url.endsWith("/v1/account")
         ? answer({ object: "account" })
-        : usual(url, init),
+        : await usual(url, init),
     );
     await expect(main([], opted(), h.deps)).rejects.toThrow(
       "Stripe's answer to GET /v1/account is not the shape the proof reads (id)",
@@ -1505,8 +1524,9 @@ describe("AL-2674: the proof's own readback and report files are read with a sch
         "evidence.json is not the shape the proof reads (the whole file)",
       );
 
-      for (const message of [notJson, wrong])
+      for (const message of [notJson, wrong]) {
         expect(message).not.toContain(TEST_SECRET);
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -1594,9 +1614,9 @@ describe("PR 3028 review, notes 1, 3 and 4: what the proof echoes is checked fir
           status: 404,
         }),
     );
-    expect(await failure(stripeGetter(fetch, TEST_SECRET)("/v1/account"))).toBe(
-      "Stripe answered 404 (resource_missing) for /v1/account",
-    );
+    await expect(
+      failure(stripeGetter(fetch, TEST_SECRET)("/v1/account")),
+    ).resolves.toBe("Stripe answered 404 (resource_missing) for /v1/account");
   });
 
   it("a PaymentIntent's id is named only when it has the shape of Stripe's ids, and a page that names another id stops the read (note 1)", async () => {

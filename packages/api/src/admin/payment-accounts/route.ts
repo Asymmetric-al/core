@@ -2,10 +2,10 @@ import { serverEnv } from "@asym/env";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import {
-  type PaymentAccountsAnswer,
-  type PaymentOnboardingAnswer,
-  type PaymentOnboardingIntent,
+import type {
+  PaymentAccountsAnswer,
+  PaymentOnboardingAnswer,
+  PaymentOnboardingIntent,
 } from "./answer";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import {
@@ -25,8 +25,8 @@ import {
   requireConnectOrigin,
   resolveAdminConfiguredOrigin,
   verifyConnectedAccountForIntent,
-  type StripeConnectClient,
 } from "../../stripe/connect";
+import type { StripeConnectClient } from "../../stripe/connect";
 
 type LegalEntityRow = {
   id: string;
@@ -110,13 +110,21 @@ const BINDING_COLUMNS =
   "id, tenant_id, legal_entity_id, version, status, provider_account_ref, livemode, activated_at, restricted_at, disconnected_at, created_at, updated_at";
 
 function mapDatabaseErrorStatus(code: string | undefined): number {
-  if (code === "42501") return 403;
+  if (code === "42501") {
+    return 403;
+  }
 
-  if (code === "P0002") return 404;
+  if (code === "P0002") {
+    return 404;
+  }
 
-  if (code === "22023") return 400;
+  if (code === "22023") {
+    return 400;
+  }
 
-  if (code === "23505" || code === "23503") return 409;
+  if (code === "23505" || code === "23503") {
+    return 409;
+  }
 
   return 500;
 }
@@ -125,20 +133,30 @@ function safePaymentAccountErrorMessage(
   status: number,
   fallback: string,
 ): string {
-  if (status === 403)
+  if (status === 403) {
     return "You do not have permission to manage payment accounts.";
+  }
 
-  if (status === 404) return "Payment account record not found.";
+  if (status === 404) {
+    return "Payment account record not found.";
+  }
 
-  if (status === 400) return "Invalid payment account request.";
+  if (status === 400) {
+    return "Invalid payment account request.";
+  }
 
-  if (status === 409) return "Conflict with an existing payment account state.";
+  if (status === 409) {
+    return "Conflict with an existing payment account state.";
+  }
 
   return fallback;
 }
 
 function intentOutsideProviderWindow(createdAt: string | null): boolean {
-  if (!createdAt) return false;
+  if (!createdAt) {
+    return false;
+  }
+
   const ageMs = Date.now() - new Date(createdAt).getTime();
 
   return ageMs > ONBOARDING_INTENT_PROVIDER_WINDOW_DAYS * 24 * 60 * 60 * 1000;
@@ -153,7 +171,9 @@ type KeyState =
 function readKeyState(raw: string | undefined): KeyState {
   const trimmed = raw?.trim() ?? "";
 
-  if (!trimmed) return { kind: "missing" };
+  if (!trimmed) {
+    return { kind: "missing" };
+  }
 
   try {
     return { kind: "test", key: assertStripeTestModeKey(trimmed) };
@@ -215,7 +235,10 @@ export function createPaymentAccountsHandlers(
           if (res.error) {
             const staffRefusal = databaseStaffRefusal(res.error);
 
-            if (staffRefusal) return staffRefusal;
+            if (staffRefusal) {
+              return staffRefusal;
+            }
+
             const status = mapDatabaseErrorStatus(res.error.code);
 
             if (status >= 500) {
@@ -351,7 +374,10 @@ export function createPaymentAccountsHandlers(
         if (intentRes.error || !intentRes.data) {
           const staffRefusal = databaseStaffRefusal(intentRes.error);
 
-          if (staffRefusal) return staffRefusal;
+          if (staffRefusal) {
+            return staffRefusal;
+          }
+
           const status = mapDatabaseErrorStatus(intentRes.error?.code);
 
           if (status >= 500 && intentRes.error) {
@@ -413,7 +439,9 @@ export function createPaymentAccountsHandlers(
         if (entitiesRes.error || !entity) {
           const staffRefusal = databaseStaffRefusal(entitiesRes.error);
 
-          if (staffRefusal) return staffRefusal;
+          if (staffRefusal) {
+            return staffRefusal;
+          }
 
           return NextResponse.json(
             {

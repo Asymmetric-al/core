@@ -29,9 +29,9 @@ const OWN = path.basename(MIGRATION);
 
 const statements = (sql: string) =>
   code(sql)
-    .replace(/'(?:[^']|'')*'/g, "''")
+    .replaceAll(/'(?:[^']|'')*'/g, "''")
     .split(";")
-    .map((s) => s.replace(/\s+/g, " ").trim())
+    .map((s) => s.replaceAll(/\s+/g, " ").trim())
     .filter(Boolean);
 
 const TARGET = String.raw`(?:public\.)?"?(${TABLES.join("|")})"?`;
@@ -47,7 +47,7 @@ function claimTableChanges(sql: string) {
     verb!.toUpperCase(),
     modifiers!.trim(),
     table!.toLowerCase(),
-    clause!.replace(/\s+/g, " ").trim(),
+    clause!.replaceAll(/\s+/g, " ").trim(),
   ]);
 }
 
@@ -72,7 +72,7 @@ function expectLockTimeout(sql: string) {
   expect(m![2], "unit is lower case, as Postgres requires").toMatch(/^(ms|s)$/);
   const ms = Number(m![1]) * (m![2] === "s" ? 1000 : 1);
   expect(ms, "lock_timeout ms").toBeGreaterThanOrEqual(1000);
-  expect(ms, "lock_timeout ms").toBeLessThanOrEqual(10000);
+  expect(ms, "lock_timeout ms").toBeLessThanOrEqual(10_000);
 }
 
 describe("#2255 forward migration text", () => {
@@ -113,8 +113,9 @@ describe("#2255 forward migration text", () => {
 
     for (const s of st.filter((x) =>
       /^CREATE (UNIQUE )?(TABLE|INDEX)\b/i.test(x),
-    ))
+    )) {
       expect(s).toMatch(/^CREATE (UNIQUE )?(TABLE|INDEX) IF NOT EXISTS /i);
+    }
 
     for (const [t, n] of POLICIES) {
       const c = st.findIndex((s) =>
@@ -181,18 +182,19 @@ describe("#2255 forward migration text", () => {
           s,
         );
 
-      if (m)
+      if (m) {
         expect(
           m[1]!
-            .replace(/"/g, "")
+            .replaceAll('"', "")
             .replace(/^public\./, "")
             .split(".")[0],
           s,
         ).toMatch(new RegExp(`^(${TABLES.join("|")})$`));
-      else if (!(i === 1 && LT_STMT.test(s)))
+      } else if (!(i === 1 && LT_STMT.test(s))) {
         expect(s, "unexpected statement kind").toMatch(
           /^(BEGIN|COMMIT|REVOKE|GRANT)\b/i,
         );
+      }
     }
   });
 
@@ -237,7 +239,7 @@ describe("#2255 forward migration text", () => {
       SIGNUP_MIGRATION,
     ];
 
-    for (const replacing of functionChanges)
+    for (const replacing of functionChanges) {
       expect(
         claimTableChanges(
           code(
@@ -246,11 +248,13 @@ describe("#2255 forward migration text", () => {
                 DIR,
                 readdirSync(DIR).find((f) => replacing.test(f))!,
               ),
-              "utf8",
+              "utf-8",
             ),
           ),
         ),
       ).toEqual([]);
+    }
+
     const PROOF_MIGRATION = /^\d{14}_wp5_claim_a_proof\.sql$/;
     const CLAIM_LINK_MIGRATION = /^\d{14}_wp5_claim_b_link\.sql$/;
 
@@ -262,7 +266,7 @@ describe("#2255 forward migration text", () => {
     const claimLink = code(sqlFile(path.join(DIR, claimLinkFiles[0]!)));
 
     const tableDdl = claimLink
-      .replace(/\s+/g, " ")
+      .replaceAll(/\s+/g, " ")
       .match(
         /\b(?:CREATE|DROP|ALTER) (?:(?:GLOBAL|LOCAL|TEMP(?:ORARY)?|UNLOGGED|FOREIGN) )*TABLE\b[^;]*/gi,
       );
@@ -281,7 +285,7 @@ describe("#2255 forward migration text", () => {
           DIR,
           readdirSync(DIR).find((f) => PROOF_MIGRATION.test(f))!,
         ),
-        "utf8",
+        "utf-8",
       ),
     );
 
@@ -299,7 +303,7 @@ describe("#2255 forward migration text", () => {
       CLAIM_MIGRATION.test(f),
     );
 
-    const claim = code(readFileSync(path.join(DIR, claimMigration!), "utf8"));
+    const claim = code(readFileSync(path.join(DIR, claimMigration!), "utf-8"));
     expect(claim).not.toMatch(/\b(CREATE|DROP)\s+TABLE\b/i);
     expect(claim).not.toMatch(/\blegacy_account_invitations\b/i);
     // Amended by AL-2675 (WP2b, second release; record D-18): the policy
@@ -319,14 +323,14 @@ describe("#2255 forward migration text", () => {
           !PROOF_MIGRATION.test(f),
       )
       .filter((f) => !HELPER_MIGRATION.test(f))
-      .filter((f) => re.test(code(readFileSync(path.join(DIR, f), "utf8"))));
+      .filter((f) => re.test(code(readFileSync(path.join(DIR, f), "utf-8"))));
 
     expect(hits).toEqual([]);
 
     for (const migration of [POLICY_MIGRATION, HELPER_MIGRATION]) {
       const file = readdirSync(DIR).find((f) => migration.test(f));
 
-      const naming = code(readFileSync(path.join(DIR, file!), "utf8"))
+      const naming = code(readFileSync(path.join(DIR, file!), "utf-8"))
         .split("\n")
         .filter((line) => re.test(line));
 
@@ -354,7 +358,7 @@ describe("#2255 rollback", () => {
       return m![1]!.split(",").map((x) =>
         x
           .trim()
-          .replace(/"/g, "")
+          .replaceAll('"', "")
           .replace(/^public\./, ""),
       );
     });
@@ -369,19 +373,21 @@ describe("#2255 consumers and docs", () => {
     const files = execFileSync(
       "git",
       ["ls-files", "-z", "apps", "packages", "scripts", "tooling"],
-      { encoding: "utf8" },
+      { encoding: "utf-8" },
     )
       .split("\0")
       .filter(Boolean);
 
     const re = new RegExp(`${CLAIMS}|${INVITES}`);
-    expect(files.filter((f) => re.test(readFileSync(f, "utf8")))).toEqual([]);
+    expect(files.filter((f) => re.test(readFileSync(f, "utf-8")))).toEqual([]);
   });
 
   it(`16: ${DOC} covers both tables, columns, access matrix, Q15, Q16, writers and rollback order`, () => {
     const doc = sqlFile(DOC);
 
-    for (const t of TABLES) expect(doc).toContain(t);
+    for (const t of TABLES) {
+      expect(doc).toContain(t);
+    }
 
     for (const c of [
       "donor_id",
@@ -393,16 +399,19 @@ describe("#2255 consumers and docs", () => {
       "link_token_expires_at",
       "expires_at",
       "status",
-    ])
+    ]) {
       expect(doc, `column ${c}`).toContain(c);
+    }
 
     for (const r of [
       /\banon\b/,
       /\bauthenticated\b/,
       /\bservice_role\b/,
       /has_staff_membership/,
-    ])
+    ]) {
       expect(doc, `access matrix ${r}`).toMatch(r);
+    }
+
     expect(doc, "Q15").toMatch(/auth\.uid\(\)/);
     expect(doc, "Q16 hash").toMatch(/SHA-256/i);
     expect(doc, "Q16 never raw").toMatch(/never[^.]*raw|raw[^.]*never/i);
@@ -412,8 +421,9 @@ describe("#2255 consumers and docs", () => {
     expect(doc, "rollback file").toContain(path.basename(ROLLBACK));
     expect(doc, "rollback before #2254").toMatch(/#2254/);
 
-    for (const s of ["42501", "23514"])
+    for (const s of ["42501", "23514"]) {
       expect(doc, `contract ${s}`).toContain(s);
+    }
   });
 });
 

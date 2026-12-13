@@ -1,4 +1,5 @@
-import { Fragment, isValidElement, Suspense, type ReactNode } from "react";
+import { Fragment, isValidElement, Suspense } from "react";
+import type { ReactNode } from "react";
 
 type AsyncComponent = (props: unknown) => Promise<ReactNode>;
 
@@ -10,19 +11,19 @@ function isAsyncComponent(type: unknown): type is AsyncComponent {
 
 export async function resolveAsyncElement(node: ReactNode): Promise<ReactNode> {
   if (Array.isArray(node)) {
-    return Promise.all(node.map((child) => resolveAsyncElement(child)));
+    return await Promise.all(node.map((child) => resolveAsyncElement(child)));
   }
 
   if (!isValidElement<{ children?: ReactNode }>(node)) {
-    return node;
+    return await node;
   }
 
   if (node.type === Suspense || node.type === Fragment) {
-    return resolveAsyncElement(node.props.children);
+    return await resolveAsyncElement(node.props.children);
   }
 
   if (isAsyncComponent(node.type)) {
-    return resolveAsyncElement(await node.type(node.props));
+    return await resolveAsyncElement(await node.type(node.props));
   }
 
   return node;

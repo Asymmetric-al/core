@@ -109,8 +109,9 @@ for (const relative of [
   "packages/ui/components/shadcn/separator.tsx",
   "packages/ui/lib/utils.ts",
   "packages/ui/styles/globals.css",
-])
+]) {
   copy(relative);
+}
 
 function linkPackage(name: string, target: string) {
   const destination = path.join(fixture, "node_modules", name);
@@ -133,10 +134,12 @@ for (const name of [
     path.join(root, "packages/ui/node_modules", name),
   ].find(existsSync);
 
-  if (!candidate)
+  if (!candidate) {
     throw new Error(
       `Cannot construct the installed Core fixture: ${name} is missing`,
     );
+  }
+
   linkPackage(name, realpathSync(candidate));
 }
 
@@ -471,7 +474,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
 
   it("invalidates classless-owner proof when its own implementation gains styling", async () => {
     const file = path.join(fixture, "packages/ui/components/shadcn/dialog.tsx");
-    const source = readFileSync(file, "utf8");
+    const source = readFileSync(file, "utf-8");
 
     const probe =
       'import { DialogTrigger } from "@asym/ui/components/shadcn/dialog"; export const Probe=()=> <DialogTrigger render={<button className="p-8"/>}/>;';
@@ -508,7 +511,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
 
   it("does not infer classless ownership through an unknown higher-order component", async () => {
     const file = path.join(fixture, "packages/ui/components/shadcn/dialog.tsx");
-    const source = readFileSync(file, "utf8");
+    const source = readFileSync(file, "utf-8");
 
     try {
       writeFileSync(

@@ -7,7 +7,8 @@ import {
 } from "@asym/auth/context";
 import { markRouteRefusal } from "@asym/database/request-scope-headers";
 import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
-import { ZodError, type ZodType } from "zod";
+import { ZodError } from "zod";
+import type { ZodType } from "zod";
 
 import { supportHubAdapter } from "./adapter";
 import { SupportCannedResponseError } from "./canned-response-error";
@@ -57,7 +58,9 @@ export async function requireSupportHubAccess(
 ): Promise<AuthResult> {
   const auth = await getAuthContext(request).catch(respondToSessionOutage);
 
-  if (auth instanceof Response) return { ok: false, response: auth };
+  if (auth instanceof Response) {
+    return { ok: false, response: auth };
+  }
 
   if (!auth.isAuthenticated || !auth.userId || !auth.tenantId) {
     return {
@@ -99,7 +102,9 @@ export async function withSupportHubAccess(
 ): Promise<Response> {
   const auth = await requireSupportHubAccess(request);
 
-  if (!auth.ok) return markRouteRefusal(auth.response);
+  if (!auth.ok) {
+    return markRouteRefusal(auth.response);
+  }
 
   if (!auth.scope) {
     return markRouteRefusal(
@@ -174,11 +179,12 @@ export async function readJsonBody<T = unknown>(
     return { ok: true, body: body as T };
   } catch (error) {
     // The shared reader refuses a body that is not JSON (fix check G1).
-    if (error instanceof ApiHttpError && error.status === 415)
+    if (error instanceof ApiHttpError && error.status === 415) {
       return {
         ok: false,
         response: Response.json({ error: error.message }, { status: 415 }),
       };
+    }
 
     return {
       ok: false,

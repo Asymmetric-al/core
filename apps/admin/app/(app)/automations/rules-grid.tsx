@@ -8,9 +8,11 @@ import {
   DataGridToolbarSpacer,
   dataGridFeatures,
   useTable,
-  type DataGridColumnDef,
-  type DataGridRow,
-  type SortingState,
+} from "@asym/ui/components/data-grid-panel";
+import type {
+  DataGridColumnDef,
+  DataGridRow,
+  SortingState,
 } from "@asym/ui/components/data-grid-panel";
 import { DataGridColumnHeader } from "@asym/ui/components/reui/data-grid/data-grid-column-header";
 import { Badge } from "@asym/ui/components/shadcn/badge";
@@ -25,7 +27,8 @@ import {
 import { Item, ItemContent } from "@asym/ui/components/shadcn/item";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { AlertTriangle, Search, Zap } from "lucide-react";
-import { type ReactNode, type Ref, useState } from "react";
+import { useState } from "react";
+import type { ReactNode, Ref } from "react";
 
 import {
   automationRecentRuns,
@@ -116,11 +119,11 @@ function RuleIdentity({ rule }: { rule: MissionControlAutomationRuleDto }) {
       <span className="truncate text-sm font-medium text-foreground">
         {title}
       </span>
-      {title !== rule.name ? (
+      {title === rule.name ? null : (
         <span className="truncate font-mono text-xs text-muted-foreground">
           {rule.name}
         </span>
-      ) : null}
+      )}
       {repair ? (
         <div className="mt-1 flex flex-col gap-0.5 text-xs">
           <p className="text-destructive">{repair.problem}</p>
@@ -309,7 +312,9 @@ function rulesEmptyContent({
   isBlocked: boolean;
   isLoading: boolean;
 }) {
-  if (isLoading) return <RulesLoadingState />;
+  if (isLoading) {
+    return <RulesLoadingState />;
+  }
 
   if (isBlocked) {
     return (

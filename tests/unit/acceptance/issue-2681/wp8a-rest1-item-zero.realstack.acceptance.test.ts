@@ -35,6 +35,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     describe("2837: READ COMMITTED only", () => {
@@ -51,7 +52,10 @@ describe.skipIf(!ADMIN_URL)(
         const event = await storeEvent(db, fx.A, { pi, amount: intake.amount });
         await role(db, null);
 
-        for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+        for (const statement of GUARD_TEST_REVOKES) {
+          await db.query(statement);
+        }
+
         await db.query("COMMIT");
 
         try {
@@ -135,7 +139,7 @@ describe.skipIf(!ADMIN_URL)(
           true,
           /\n\s*AND o\.livemode = v_event\.livemode/,
         ],
-      ] as const)
+      ] as const) {
         it(`${label}: answered unknown_operation, and the answer turns red when its filter is removed`, () =>
           inTx(db, async () => {
             const fx = await seedTwoTenants(db);
@@ -170,6 +174,7 @@ describe.skipIf(!ADMIN_URL)(
                 : mutant.code,
             ).not.toBe("unknown_operation");
           }));
+      }
     });
 
     describe("2838: an event for a parked request", () => {
@@ -187,7 +192,9 @@ describe.skipIf(!ADMIN_URL)(
           error_code: "stripe_timeout",
         });
         await windowEndsIn(db, op, 60);
-        expect(await claim(db, op)).toMatchObject({ outcome: "parked" });
+        await expect(claim(db, op)).resolves.toMatchObject({
+          outcome: "parked",
+        });
 
         return { fx, intake, op };
       }

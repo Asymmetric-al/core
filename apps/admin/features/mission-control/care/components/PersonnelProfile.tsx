@@ -54,7 +54,8 @@ import {
   Lock,
   MessageSquareText,
 } from "lucide-react";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { toast } from "sonner";
 
 import { ACTIVITY_TYPE_LABELS, CHECK_IN_INTERVAL_DAYS } from "./care-display";
@@ -195,18 +196,19 @@ const HTML_ENTITIES: Record<string, string> = {
 };
 
 function decodeHtmlEntities(value: string): string {
-  return value.replace(
+  return value.replaceAll(
     /&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi,
     (entity, code: string) => {
-      if (!code.startsWith("#"))
+      if (!code.startsWith("#")) {
         return HTML_ENTITIES[code.toLowerCase()] ?? entity;
+      }
 
       const point =
         code[1]?.toLowerCase() === "x"
           ? parseInt(code.slice(2), 16)
           : Number(code.slice(1));
 
-      return point > 0 && point <= 0x10ffff
+      return point > 0 && point <= 0x10_ff_ff
         ? String.fromCodePoint(point)
         : "\uFFFD";
     },
@@ -217,7 +219,9 @@ const HTML_IMG_SRC_PATTERN =
   /<(?:img|image)(?:[\s/]+(?:[^\s>='"/]+(?:\s*=\s*(?:(?:"[^"]*"|'[^']*')[\s/]*|[^\s>"']+[\s/]+)|[\s/]+))*)src\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
 
 function hasCustodyImageHtml(value: string): boolean {
-  if (!value || isRichText(value)) return false;
+  if (!value || isRichText(value)) {
+    return false;
+  }
 
   for (const match of value.matchAll(HTML_IMG_SRC_PATTERN)) {
     const rawSrc = match[1] ?? match[2];
@@ -239,7 +243,9 @@ function hasCustodyImageNode(node: CareContentNode): boolean {
 }
 
 function hasCustodyImage(value: string): boolean {
-  if (!value) return false;
+  if (!value) {
+    return false;
+  }
 
   if (isRichText(value)) {
     try {
@@ -259,13 +265,14 @@ function plainText(value: string) {
       !/<\/?(?:p|div|span|br|strong|em|b|i|u|s|a|ul|ol|li|blockquote|h[1-6]|pre|code|script|style)\b[^>]*>|<(?:img)\s+[^>]*\b(?:src|srcset)\s*=|<\/img\s*>/i.test(
         value,
       )
-    )
+    ) {
       return value;
+    }
 
     const text = extractPlainText(
       value
-        .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "")
-        .replace(
+        .replaceAll(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "")
+        .replaceAll(
           /<br\s*\/?\s*>|<\/(?:p|div|li|blockquote|h[1-6]|pre)\s*>/gi,
           "\n",
         ),
@@ -275,9 +282,14 @@ function plainText(value: string) {
   }
 
   const readNode = (node: CareContentNode): string => {
-    if (node.type === "text") return node.text ?? "";
+    if (node.type === "text") {
+      return node.text ?? "";
+    }
 
-    if (node.type === "hardBreak") return "\n";
+    if (node.type === "hardBreak") {
+      return "\n";
+    }
+
     const text = (node.content ?? []).map(readNode).join("");
 
     return ["paragraph", "heading", "listItem"].includes(node.type ?? "")
@@ -387,9 +399,9 @@ function OverviewTab({
         >
           <ul className="flex flex-col gap-4">
             {(
-              Object.keys(HEALTH_SIGNAL_LABELS) as Array<
-                keyof CarePersonnel["healthSignals"]
-              >
+              Object.keys(
+                HEALTH_SIGNAL_LABELS,
+              ) as (keyof CarePersonnel["healthSignals"])[]
             ).map((key) => {
               const value = personnel.healthSignals[key];
 
@@ -402,12 +414,12 @@ function OverviewTab({
                     </span>
                   </div>
                   {/* A measurement on a 0–100 scale, not a task's progress. */}
-                  {value !== null ? (
+                  {value === null ? null : (
                     <Meter
                       value={value}
                       aria-label={`${HEALTH_SIGNAL_LABELS[key]} health ${value} out of 100`}
                     />
-                  ) : null}
+                  )}
                 </li>
               );
             })}
@@ -494,8 +506,9 @@ function CareThreadTab({
                   createThreadPost.isPending || isPostContentEmpty(draft)
                 }
                 onClick={async () => {
-                  if (createThreadPost.isPending || isPostContentEmpty(draft))
+                  if (createThreadPost.isPending || isPostContentEmpty(draft)) {
                     return;
+                  }
 
                   const posted = await runCareAction(
                     () =>
@@ -509,7 +522,9 @@ function CareThreadTab({
                     },
                   );
 
-                  if (posted) setDraft("");
+                  if (posted) {
+                    setDraft("");
+                  }
                 }}
               >
                 {createThreadPost.isPending ? "Posting…" : "Post update"}
@@ -570,7 +585,9 @@ function CareRhythmForm({
       onSubmit={async (event) => {
         event.preventDefault();
 
-        if (upsertRequirement.isPending) return;
+        if (upsertRequirement.isPending) {
+          return;
+        }
 
         if (!valid) {
           setDaysChecked(true);
@@ -596,7 +613,9 @@ function CareRhythmForm({
           },
         );
 
-        if (!saved) return;
+        if (!saved) {
+          return;
+        }
       }}
     >
       <p className="text-sm font-medium">
@@ -620,7 +639,10 @@ function CareRhythmForm({
             items={RHYTHM_ACTIVITY_LABELS}
             value={activity}
             onValueChange={(value) => {
-              if (!value) return;
+              if (!value) {
+                return;
+              }
+
               setActivity(value);
 
               const saved = requirements.find(
@@ -801,7 +823,9 @@ function CarePlanTab({
             onSubmit={async (event) => {
               event.preventDefault();
 
-              if (!goal.trim() || upsertCareGoal.isPending) return;
+              if (!goal.trim() || upsertCareGoal.isPending) {
+                return;
+              }
 
               const saved = await runCareAction(
                 () =>
@@ -1010,8 +1034,12 @@ function PrivateNotesTab({
                   createPrivateNote.isPending || isPostContentEmpty(draft)
                 }
                 onClick={async () => {
-                  if (createPrivateNote.isPending || isPostContentEmpty(draft))
+                  if (
+                    createPrivateNote.isPending ||
+                    isPostContentEmpty(draft)
+                  ) {
                     return;
+                  }
 
                   const saved = await runCareAction(
                     () =>
@@ -1025,7 +1053,9 @@ function PrivateNotesTab({
                     },
                   );
 
-                  if (saved) setDraft("");
+                  if (saved) {
+                    setDraft("");
+                  }
                 }}
               >
                 {createPrivateNote.isPending ? "Saving…" : "Save note"}

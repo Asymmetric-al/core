@@ -39,7 +39,7 @@ function fakeChooserPage() {
 
   let lookHeld: Promise<void> | undefined;
   let readyStateHeld: Promise<void> | undefined;
-  const readyStateChecks: Array<() => boolean> = [];
+  const readyStateChecks: (() => boolean)[] = [];
 
   const locator = {
     or: () => locator,
@@ -300,7 +300,7 @@ describe("chooseOrganization", () => {
     expect(choice.settled).toBe(false);
 
     chooser.showFailureCard();
-    vi.advanceTimersByTime(1_000);
+    vi.advanceTimersByTime(1000);
     await flush();
     expect(choice).toEqual({ settled: true, error: null });
     expect(chooser.pendingCalls()).toBe(0);
@@ -491,7 +491,7 @@ const ORGANIZATION_OPTION =
 
 function e2eSources() {
   return execFileSync("git", ["ls-files", "-z", "--", "tests/e2e/*.ts"], {
-    encoding: "utf8",
+    encoding: "utf-8",
   })
     .split("\0")
     .filter(Boolean);
@@ -510,7 +510,9 @@ function chooserClicks(source: string) {
     const end = source.indexOf(";", match.index);
     const statement = source.slice(match.index, end === -1 ? undefined : end);
 
-    if (!ORGANIZATION_OPTION.test(statement)) continue;
+    if (!ORGANIZATION_OPTION.test(statement)) {
+      continue;
+    }
 
     const kept = /\b(?:const|let)\s+(\w+)\s*=[\w.\s]*$/.exec(
       source.slice(Math.max(0, match.index - 200), match.index),
@@ -545,9 +547,11 @@ describe("the Web Studio chooser in browser specs", () => {
     const offenders: string[] = [];
 
     for (const file of e2eSources()) {
-      if (file === CHOICE_HELPER || SWITCH_ON_PROOF.test(file)) continue;
+      if (file === CHOICE_HELPER || SWITCH_ON_PROOF.test(file)) {
+        continue;
+      }
 
-      for (const line of chooserClicks(readFileSync(file, "utf8"))) {
+      for (const line of chooserClicks(readFileSync(file, "utf-8"))) {
         offenders.push(`${file}:${line}`);
       }
     }
@@ -559,7 +563,7 @@ describe("the Web Studio chooser in browser specs", () => {
     const offenders: string[] = [];
 
     for (const file of e2eSources()) {
-      const source = readFileSync(file, "utf8");
+      const source = readFileSync(file, "utf-8");
 
       for (const match of source.matchAll(
         /\b(?:chooseOrganization|chooseNamedOrganization|switchOrganization)\(/g,

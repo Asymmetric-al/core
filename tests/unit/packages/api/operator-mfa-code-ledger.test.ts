@@ -20,7 +20,7 @@ const h = vi.hoisted(() => ({
 
 vi.mock("@asym/database/supabase/admin", () => {
   function query(table: string) {
-    const filters: Array<(row: Row) => boolean> = [];
+    const filters: ((row: Row) => boolean)[] = [];
     let limit = Infinity;
 
     const builder = {
@@ -150,7 +150,7 @@ const refusedRows = () =>
   h.rows.filter((row) => row.action === "operator_mfa_code_refused");
 
 function refusedEarlier(count: number, ago: number) {
-  for (let index = 0; index < count; index += 1)
+  for (let index = 0; index < count; index += 1) {
     h.rows.push({
       table: "audit_logs",
       tenant_id: null,
@@ -159,6 +159,7 @@ function refusedEarlier(count: number, ago: number) {
       resource_type: "operator_mfa",
       created_at: new Date(Date.now() - ago).toISOString(),
     });
+  }
 }
 
 let logged: unknown[][] = [];
@@ -175,10 +176,11 @@ beforeEach(() => {
     .mockImplementation(async (key: object) => ({ ...key, window: "w-1" }));
   logged = [];
 
-  for (const level of ["log", "info", "warn", "error", "debug"] as const)
+  for (const level of ["log", "info", "warn", "error", "debug"] as const) {
     vi.spyOn(console, level).mockImplementation((...args) => {
       logged.push(args);
     });
+  }
 });
 
 afterEach(() => {
@@ -189,7 +191,10 @@ afterEach(() => {
 describe("AL-2671 N6 PR 1 addendum 1, A6 (ruled): guessing the operator's code is slow and leaves a trace", () => {
   it("a refused code writes one audit row with the operator, the time and the address block, never the code", async () => {
     const response = await verify("000000");
-    expect(await response.json()).toMatchObject({ ok: false, mismatch: true });
+    await expect(response.json()).resolves.toMatchObject({
+      ok: false,
+      mismatch: true,
+    });
     const rows = refusedRows();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
@@ -198,14 +203,14 @@ describe("AL-2671 N6 PR 1 addendum 1, A6 (ruled): guessing the operator's code i
       resource_type: "operator_mfa",
       ip_address: VISITOR,
     });
-    expect(typeof rows[0]!.created_at).toBe("string");
+    expect(rows[0]!.created_at).toBeTypeOf("string");
     expect(JSON.stringify(rows[0])).not.toContain("000000");
     expect(JSON.stringify(logged)).not.toContain("000000");
   });
 
   it("a correct code writes no refusal row", async () => {
     h.challengeAndVerify.mockResolvedValue({ error: null });
-    expect(await (await verify()).json()).toEqual({ ok: true });
+    await expect((await verify()).json()).resolves.toEqual({ ok: true });
     expect(refusedRows()).toEqual([]);
   });
 
@@ -221,7 +226,7 @@ describe("AL-2671 N6 PR 1 addendum 1, A6 (ruled): guessing the operator's code i
     refusedEarlier(9, HOUR / 2);
     refusedEarlier(10, 2 * HOUR);
     h.challengeAndVerify.mockResolvedValue({ error: null });
-    expect(await (await verify()).json()).toEqual({ ok: true });
+    await expect((await verify()).json()).resolves.toEqual({ ok: true });
   });
 
   it("thirty refusals in the past day answer 429 though the hour has room", async () => {
@@ -234,7 +239,7 @@ describe("AL-2671 N6 PR 1 addendum 1, A6 (ruled): guessing the operator's code i
   it("refusals older than a day no longer count", async () => {
     refusedEarlier(30, 25 * HOUR);
     h.challengeAndVerify.mockResolvedValue({ error: null });
-    expect(await (await verify()).json()).toEqual({ ok: true });
+    await expect((await verify()).json()).resolves.toEqual({ ok: true });
   });
 
   it("a count that cannot be read refuses before any code is judged", async () => {

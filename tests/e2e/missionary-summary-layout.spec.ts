@@ -38,19 +38,20 @@ test.beforeAll(async () => {
     ],
     { cwd: root, stdio: "pipe", timeout: 30_000 },
   );
-  javascript = await readFile(bundle, "utf8");
+  javascript = await readFile(bundle, "utf-8");
   const stylesheet = path.join(root, "packages/ui/styles/globals.css");
   css = (
     await postcss([tailwindPostcss({ base: root, optimize: false })]).process(
-      await readFile(stylesheet, "utf8"),
+      await readFile(stylesheet, "utf-8"),
       { from: stylesheet },
     )
   ).css;
 });
 
 test.afterAll(async () => {
-  if (temporaryDirectory)
+  if (temporaryDirectory) {
     await rm(temporaryDirectory, { recursive: true, force: true });
+  }
 });
 
 for (const theme of ["light", "dark"]) {
@@ -68,7 +69,7 @@ for (const theme of ["light", "dark"]) {
       await page.addScriptTag({ content: javascript });
       await expect(page.getByTestId("missionary-summary")).toBeVisible();
 
-      for (const balance of [0, -1234.56, 1234567890123.45]) {
+      for (const balance of [0, -1234.56, 1_234_567_890_123.45]) {
         const card = page.getByTestId(`balance-${balance}`);
         await expect(card.getByRole("heading")).toHaveText(
           `$${balance.toLocaleString("en-US")}`,

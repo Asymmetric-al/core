@@ -65,48 +65,58 @@ function response(
   if (error) {
     const refusal = databaseStaffRefusal(error);
 
-    if (refusal) return refusal;
+    if (refusal) {
+      return refusal;
+    }
 
-    if (error.code === "42501" || error.code === "22004")
+    if (error.code === "42501" || error.code === "22004") {
       throw new ApiHttpError(
         403,
         "Provider actions require a permitted staff assignment.",
       );
+    }
 
-    if (error.code === "55000" && error.hint === "PARKED_GENERATION_CHANGED")
+    if (error.code === "55000" && error.hint === "PARKED_GENERATION_CHANGED") {
       throw new ApiHttpError(
         409,
         "This payment changed. Review its latest details.",
         undefined,
         "PARKED_GENERATION_CHANGED",
       );
+    }
 
-    if (error.code === "55000" && error.hint === "PARKED_BINDING_INACTIVE")
+    if (error.code === "55000" && error.hint === "PARKED_BINDING_INACTIVE") {
       throw new ApiHttpError(
         409,
         "The original payment account cannot retry this operation in its current state.",
       );
+    }
 
-    if (error.code === "55000" && error.hint === "PARKED_DISPUTE_EXPOSURE")
+    if (error.code === "55000" && error.hint === "PARKED_DISPUTE_EXPOSURE") {
       throw new ApiHttpError(
         409,
         "The collection cannot cover the existing dispute. Leave it parked for finance review.",
       );
+    }
 
-    if (error.code === "P0002")
+    if (error.code === "P0002") {
       throw new ApiHttpError(404, "Item or evidence unavailable.");
+    }
 
-    if (["55000", "40001", "23505", "55P03"].includes(error.code))
+    if (["55000", "40001", "23505", "55P03"].includes(error.code)) {
       throw new ApiHttpError(
         409,
         "The item changed or the evidence does not support this decision. Refresh and review it.",
       );
+    }
 
-    if (["22023", "22P02", "23514"].includes(error.code))
+    if (["22023", "22P02", "23514"].includes(error.code)) {
       throw new ApiHttpError(
         400,
         "Check your allocations, evidence and confirmation.",
       );
+    }
+
     throw new ApiHttpError(500, "Could not access parked provider work.");
   }
 

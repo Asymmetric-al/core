@@ -16,8 +16,8 @@ import {
   loadWorkflowJobs,
   needsList,
   scenarioContext,
-  type WorkflowJob,
 } from "../helpers/workflow-yaml";
+import type { WorkflowJob } from "../helpers/workflow-yaml";
 
 type Step = Record<string, unknown> & {
   name?: string;
@@ -305,8 +305,9 @@ describe("instant-nav runs on develop pull requests as a non-required job", () =
         [scope!.id!]: { outputs: { run: output, idle: output } },
       };
 
-      for (const step of work)
+      for (const step of work) {
         expect(evaluateIfCondition(step.if, ctx), step.name).toBe(true);
+      }
     },
   );
 
@@ -318,8 +319,9 @@ describe("instant-nav runs on develop pull requests as a non-required job", () =
         [scope!.id!]: { outputs: { run: output, idle: output } },
       };
 
-      for (const step of work)
+      for (const step of work) {
         expect(evaluateIfCondition(step.if, ctx), step.name).toBe(false);
+      }
     },
   );
 
@@ -346,24 +348,29 @@ describe("instant-nav runs on develop pull requests as a non-required job", () =
       };
       ctx.status = { success: false, failure: true, cancelled: false };
 
-      for (const step of work)
+      for (const step of work) {
         expect(evaluateIfCondition(step.if, ctx), step.name).toBe(false);
+      }
     },
   );
 
   // Review round 8 (c2b.2): production's e2e-gate needs this job, so its
   // steps keep the rule for jobs a required check reaches.
   it("swallows no failure outside failure()-only steps", () => {
-    for (const step of steps.filter((s) => s.if !== "failure()"))
+    for (const step of steps.filter((s) => s.if !== "failure()")) {
       expect(step.run ?? "", step.name).not.toMatch(
         /\|\|\s*(?:true|:|echo)\b|;\s*true\b|\bset\s+\+e/,
       );
+    }
   });
 
   it("feeds no develop gate; only the production e2e-gate needs it", () => {
-    for (const [id, other] of Object.entries(CII))
-      if (id !== "e2e-gate")
+    for (const [id, other] of Object.entries(CII)) {
+      if (id !== "e2e-gate") {
         expect(needsList(other!), id).not.toContain("instant-nav");
+      }
+    }
+
     expect(needsList(CII["e2e-gate"]!)).toContain("instant-nav");
   });
 });

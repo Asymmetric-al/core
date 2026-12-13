@@ -35,6 +35,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     const { tx, partner, attempt, donorRows, counts, caller } =
@@ -112,16 +113,16 @@ describe.skipIf(!ADMIN_URL)(
           "authenticated",
           caller(id, "UM", "mM", "TA"),
           partner(id.TA!, key, {
-            name: " Partner\u00a0 Pat ",
-            phone: "\u00a0",
-            location: " Kampala\u200b ",
+            name: " Partner\u00A0 Pat ",
+            phone: "\u00A0",
+            location: " Kampala\u200B ",
           }),
         );
 
         expect(out.code, out.message).toBeNull();
         const result = out.rows[0]!.r as Record<string, unknown>;
         expect(result).toMatchObject({ duplicate: false });
-        expect(await counts(id.TA!)).toEqual({
+        await expect(counts(id.TA!)).resolves.toEqual({
           ...before,
           parties: before.parties + 1,
           donors: before.donors + 1,
@@ -216,7 +217,7 @@ describe.skipIf(!ADMIN_URL)(
           expect([who, fields, conflict.code]).toEqual([who, fields, "23505"]);
         }
 
-        expect(await counts(id.TA!)).toEqual(after);
+        await expect(counts(id.TA!)).resolves.toEqual(after);
       }));
 
     it("a key conflict says so to the route: other details, another caller or another command's key under it raise 23505 with the hint add_partner_key, and write nothing (fix round F1 rule 5; red: no hint)", () =>
@@ -256,7 +257,7 @@ describe.skipIf(!ADMIN_URL)(
           ]);
         }
 
-        expect(await counts(id.TA!)).toEqual(before);
+        await expect(counts(id.TA!)).resolves.toEqual(before);
       }));
 
     it("a person the organization already knows is created like anyone else: a name and phone equal to another missionary's partner, an anonymous donor and a general-fund donor give a new Party, a donor with no e-mail and one log row, the answer of a fresh person, and the existing donors untouched (fix round F1 rule 3; red: an e-mail argument)", () =>
@@ -271,7 +272,7 @@ describe.skipIf(!ADMIN_URL)(
             '{"defaultAnonymousToRecipient": true}',
           ],
           ["pat.fund@example.test", null, "{}"],
-        ] as const)
+        ] as const) {
           existing.push(
             (
               await db.query(
@@ -286,6 +287,8 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows[0].id,
           );
+        }
+
         const untouched = await donorRows(existing);
 
         const fresh = await attempt(
@@ -311,7 +314,7 @@ describe.skipIf(!ADMIN_URL)(
           Object.keys(fresh.r!).sort(),
         );
         expect(known.r).toMatchObject({ duplicate: false });
-        expect(await counts(id.TA!)).toEqual({
+        await expect(counts(id.TA!)).resolves.toEqual({
           ...before,
           parties: before.parties + 1,
           donors: before.donors + 1,
@@ -333,7 +336,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ email: null, new_party: true }]);
-        expect(await donorRows(existing)).toEqual(untouched);
+        await expect(donorRows(existing)).resolves.toEqual(untouched);
       }));
 
     it("the stored submission decides a replay, never the donor as it is now: after an edit of the partner the same details answer the stored pair, details equal to the edited row are a key conflict, and after the preference changed a replay answers duplicate and leaves it as it is (fix round F8, F9, F7 item 3; red: the edited row refuses the true retry)", () =>
@@ -396,7 +399,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ p: '{"defaultAnonymousToRecipient": true}' }]);
-        expect(await counts(id.TA!)).toEqual(after);
+        await expect(counts(id.TA!)).resolves.toEqual(after);
       }));
 
     it("the guard may insert the donor's giving_preferences and may not read it (fix round F7 item 7; red: no grant)", async () => {
@@ -450,8 +453,16 @@ describe.skipIf(!ADMIN_URL)(
 
         await refused("staff development", caller(id, "US", "mS", "TA"));
 
-        for (const key of ["sFinance", "sMobilizer", "sHr", "sCare", "sAdmin"])
+        for (const key of [
+          "sFinance",
+          "sMobilizer",
+          "sHr",
+          "sCare",
+          "sAdmin",
+        ]) {
           await refused(key, caller(id, `u${key}`, key, "TA"));
+        }
+
         await refused("donor of A", caller(id, "UDA", "mDA", "TA"));
         await refused("missionary of B naming A", {
           sub: "UM",
@@ -521,7 +532,7 @@ describe.skipIf(!ADMIN_URL)(
           "update public.tenants set status = 'active' where id = $1",
           [id.TA],
         );
-        expect(await counts(id.TA!)).toEqual(before);
+        await expect(counts(id.TA!)).resolves.toEqual(before);
       }));
 
     it("a person with a live missionary and a live donor row in A: refused with no assignment named and with the donor row named; added with the missionary row named (red: 42883)", () =>
@@ -547,7 +558,7 @@ describe.skipIf(!ADMIN_URL)(
           expect([label, out.code]).toEqual([label, "42501"]);
         }
 
-        expect(await counts(id.TA!)).toEqual(before);
+        await expect(counts(id.TA!)).resolves.toEqual(before);
 
         const named = await as(
           "authenticated",
@@ -592,7 +603,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, id.US, id.pM2],
         );
         await refusedFor("a worker row whose Party another login also links");
-        expect(await counts(id.TA!)).toEqual({
+        await expect(counts(id.TA!)).resolves.toEqual({
           ...before,
           links: before.links + 1,
         });
@@ -610,7 +621,7 @@ describe.skipIf(!ADMIN_URL)(
         const before = await counts(id.TA!);
 
         for (const fields of [
-          { name: "\u00a0\u00a0" },
+          { name: "\u00A0\u00A0" },
           { name: "P" },
           { location: "\u3000" },
           { phone: "5".repeat(51) },
@@ -626,7 +637,7 @@ describe.skipIf(!ADMIN_URL)(
           expect([fields, out.code]).toEqual([fields, "22023"]);
         }
 
-        expect(await counts(id.TA!)).toEqual(before);
+        await expect(counts(id.TA!)).resolves.toEqual(before);
       }));
 
     it("two sessions with one key at once leave one Party, one donor and one log row, and both answer the original pair", async () => {
@@ -696,8 +707,10 @@ describe.skipIf(!ADMIN_URL)(
           "delete from public.legal_entities where tenant_id = any($1::uuid[])",
           "delete from authz.memberships where tenant_id = any($1::uuid[])",
           "delete from public.tenants where id = any($1::uuid[])",
-        ])
+        ]) {
           await db.query(sql, [[id.TA, id.TB]]);
+        }
+
         await db.query("delete from auth.users where id = any($1::uuid[])", [
           ["UDA", "UDC", "UD2", "UM", "UM2", "US", "UBS"].map((k) => id[k]),
         ]);
@@ -749,7 +762,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const waiting = callerClient.query(partner(id.TA!, key)).then(
             () => null,
-            (e: { code?: string }) => e.code ?? "?",
+            (error: { code?: string }) => error.code ?? "?",
           );
 
           await waitsOn(db, callerPid, holderPid);
@@ -800,8 +813,10 @@ describe.skipIf(!ADMIN_URL)(
           "delete from public.legal_entities where tenant_id = any($1::uuid[])",
           "delete from authz.memberships where tenant_id = any($1::uuid[])",
           "delete from public.tenants where id = any($1::uuid[])",
-        ])
+        ]) {
           await db.query(sql, [[id.TA, id.TB]]);
+        }
+
         await db.query("delete from auth.users where id = any($1::uuid[])", [
           ["UDA", "UDC", "UD2", "UM", "UM2", "US", "UBS"].map((k) => id[k]),
         ]);

@@ -79,11 +79,7 @@ import {
   readFingerprint,
 } from "./schema-fingerprint.mjs";
 
-const repoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-);
+const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
 export {
   RELEASE_ENVIRONMENTS,
@@ -136,8 +132,9 @@ export function roleDatabaseUrl(databaseUrl, role, password) {
 export function payloadMigrationUrl(databaseUrl, ownerPassword) {
   const url = new URL(roleDatabaseUrl(databaseUrl, "cms_owner", ownerPassword));
 
-  if (url.searchParams.has("sslmode"))
+  if (url.searchParams.has("sslmode")) {
     url.searchParams.set("sslmode", "verify-full");
+  }
 
   return url.toString();
 }
@@ -147,8 +144,9 @@ export function payloadRuntimeUrl(databaseUrl, runtimePassword) {
     roleDatabaseUrl(databaseUrl, "cms_runtime", runtimePassword),
   );
 
-  if (url.searchParams.has("sslmode"))
+  if (url.searchParams.has("sslmode")) {
     url.searchParams.set("sslmode", "verify-full");
+  }
 
   return url.toString();
 }
@@ -157,10 +155,16 @@ export function readReleaseSettings(env = process.env) {
   const environment = env.RELEASE_ENVIRONMENT?.trim();
   const policy = RELEASE_ENVIRONMENTS[environment];
 
-  if (!policy) stop("RELEASE_ENVIRONMENT must be production or preview.");
+  if (!policy) {
+    stop("RELEASE_ENVIRONMENT must be production or preview.");
+  }
+
   const databaseUrl = env.RELEASE_DATABASE_URL?.trim();
 
-  if (!databaseUrl) stop("RELEASE_DATABASE_URL is not set.");
+  if (!databaseUrl) {
+    stop("RELEASE_DATABASE_URL is not set.");
+  }
+
   const ownerPassword = env.RELEASE_CMS_OWNER_PASSWORD;
   const runtimePassword = env.RELEASE_CMS_RUNTIME_PASSWORD;
 
@@ -209,17 +213,22 @@ export function withDatabaseCaFile(
     return unchanged; // assertTarget refuses it, with its own words.
   }
 
-  if (isLoopbackDatabaseUrl(settings.databaseUrl)) return unchanged;
+  if (isLoopbackDatabaseUrl(settings.databaseUrl)) {
+    return unchanged;
+  }
 
-  if (url.searchParams.has("sslrootcert"))
+  if (url.searchParams.has("sslrootcert")) {
     stop(
       "RELEASE_DATABASE_URL names its own CA file (sslrootcert). Leave it out: the job verifies every connection against RELEASE_DATABASE_SSL_CA.",
     );
+  }
 
-  if (!settings.databaseCa)
+  if (!settings.databaseCa) {
     stop(
       "RELEASE_DATABASE_SSL_CA is not set. A hosted release verifies the database's certificate and host name against the project's CA: set it to the PEM of the CA certificate in the project's Database settings.",
     );
+  }
+
   const ca = readDatabaseCa(settings.databaseCa, { now });
   const dir = mkdtempSync(path.join(tempRoot, "release-ca-"));
   const file = path.join(dir, "root.crt");
@@ -253,7 +262,10 @@ export function childEnvironment(extra = {}, base = process.env) {
 }
 
 function stripQueryPassword(url) {
-  if (!url.searchParams.has("password")) return undefined;
+  if (!url.searchParams.has("password")) {
+    return undefined;
+  }
+
   let password;
   url.search = url.search
     .slice(1)
@@ -261,8 +273,10 @@ function stripQueryPassword(url) {
     .filter((pair) => {
       const separator = pair.indexOf("=");
 
-      if (decodeURIComponent(pair.slice(0, separator)) !== "password")
+      if (decodeURIComponent(pair.slice(0, separator)) !== "password") {
         return true;
+      }
+
       password = decodeURIComponent(pair.slice(separator + 1));
 
       return false;
@@ -335,7 +349,9 @@ export function readReleaseHealth({ databaseUrl, query = queryJson }) {
     label: "find release health",
   });
 
-  if (!exists) return null;
+  if (!exists) {
+    return null;
+  }
 
   return parseReleaseHealth(
     query({ databaseUrl, sql: HEALTH_SQL, label: "read release health" }),
@@ -397,10 +413,12 @@ export function preflight({
   }
 
   if (health.environment === null) {
-    if (Object.values(health.heads).some(Boolean))
+    if (Object.values(health.heads).some(Boolean)) {
       stop(
         "The database has no environment marker but has a recorded head. First-rebuild is forbidden; stop and consult the owner.",
       );
+    }
+
     stop(
       "The database has no environment marker or recorded head. Dispatch first-rebuild with the census link and fresh owner approval.",
     );
@@ -416,10 +434,12 @@ export function preflight({
     settings.policy.rebuild === "first-only" &&
     !Object.values(health.heads).some(Boolean)
   ) {
-    if (health.environment !== "disposable")
+    if (health.environment !== "disposable") {
       stop(
         `This database has no recorded head and is marked ${health.environment}. The marker forbids first-rebuild; stop and consult the owner.`,
       );
+    }
+
     stop(
       "This database has no recorded head. Dispatch first-rebuild again with the census link, typed confirmation and fresh owner approval.",
     );
@@ -506,7 +526,7 @@ const CORE_SURFACE_HOSTS_NEXT = `This release stopped after the Supabase migrati
 export function readCoreSurfaceHostsFile(root = repoRoot) {
   try {
     return JSON.parse(
-      readFileSync(path.join(root, CORE_SURFACE_HOSTS_FILE), "utf8"),
+      readFileSync(path.join(root, CORE_SURFACE_HOSTS_FILE), "utf-8"),
     );
   } catch (error) {
     stop(
@@ -589,18 +609,21 @@ export function coreSurfaceHostsFor({ environment, file }) {
       ? file[environment]
       : undefined;
 
-  if (entry === undefined)
+  if (entry === undefined) {
     stop(
       `${CORE_SURFACE_HOSTS_FILE} names no Core surface hosts for the ${environment} release. Add its reviewed entry (${REQUIRED_CORE_SURFACES.join(", ")}) and release again; nothing was migrated or deployed.`,
     );
+  }
 
-  if (environment === "preview" && entry === "no-core-surface-hosts")
+  if (environment === "preview" && entry === "no-core-surface-hosts") {
     return null;
+  }
 
-  if (entry === null || typeof entry !== "object" || Array.isArray(entry))
+  if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
     stop(
       `${CORE_SURFACE_HOSTS_FILE}: the ${environment} entry is not a map of surface to host; nothing was migrated or deployed.`,
     );
+  }
 
   const problems = Object.keys(entry)
     .filter((surface) => !REQUIRED_CORE_SURFACES.includes(surface))
@@ -623,14 +646,18 @@ export function coreSurfaceHostsFor({ environment, file }) {
         ? null
         : `host "${host}" must be a lower-case DNS name of up to 253 characters with labels of 1 to 63 letters, digits or interior hyphens`);
 
-    if (problem === null) hosts.push(Object.freeze({ surface, host }));
-    else problems.push(`surface ${surface}: ${problem}`);
+    if (problem === null) {
+      hosts.push(Object.freeze({ surface, host }));
+    } else {
+      problems.push(`surface ${surface}: ${problem}`);
+    }
   }
 
-  if (problems.length > 0)
+  if (problems.length > 0) {
     stop(
       `${CORE_SURFACE_HOSTS_FILE} has no complete, valid entry for the ${environment} release (${problems.join("; ")}); nothing was migrated or deployed.`,
     );
+  }
 
   return Object.freeze(hosts);
 }
@@ -642,7 +669,9 @@ function readCoreSurfaceHostRows({ databaseUrl, query }) {
     label: "check whether private.core_surface_hosts exists",
   });
 
-  if (!tableState?.exists) return null;
+  if (!tableState?.exists) {
+    return null;
+  }
 
   const state = query({
     databaseUrl,
@@ -668,7 +697,10 @@ export function checkCoreSurfaceHosts({
 }) {
   const rows = readCoreSurfaceHostRows({ databaseUrl, query });
 
-  if (rows === null) absentAfterMigrations();
+  if (rows === null) {
+    absentAfterMigrations();
+  }
+
   const found = new Map();
   const problems = [];
 
@@ -687,18 +719,21 @@ export function checkCoreSurfaceHosts({
   }
 
   for (const { surface, host } of expected) {
-    if (!found.has(surface))
+    if (!found.has(surface)) {
       problems.push(`${surface}: expected ${host}, found no row`);
-    else if (found.get(surface) !== host)
+    } else if (found.get(surface) !== host) {
       problems.push(
         `${surface}: expected ${host}, found ${found.get(surface)}`,
       );
+    }
   }
 
-  if (problems.length > 0)
+  if (problems.length > 0) {
     stop(
       `private.core_surface_hosts did not read back as written (${problems.join("; ")}). ${CORE_SURFACE_HOSTS_NEXT}`,
     );
+  }
+
   log(
     `Core surface hosts: verified ${expected.map(({ surface, host }) => `${surface} ${host}`).join(", ")} for the ${environment} release.`,
   );
@@ -720,17 +755,21 @@ export function writeCoreSurfaceHosts({
     !REQUIRED_CORE_SURFACES.every((surface) =>
       hosts.some((pair) => pair.surface === surface),
     )
-  )
+  ) {
     stop(
       `The Core surface hosts must name each of ${REQUIRED_CORE_SURFACES.join(", ")} once; nothing was written.`,
     );
+  }
 
   const before = readCoreSurfaceHostRows({
     databaseUrl: settings.databaseUrl,
     query,
   });
 
-  if (before === null) absentAfterMigrations();
+  if (before === null) {
+    absentAfterMigrations();
+  }
+
   const current = new Map(before.map((row) => [row?.surface, row?.host]));
 
   const moves = hosts.flatMap(({ surface, host }) => {
@@ -741,10 +780,11 @@ export function writeCoreSurfaceHosts({
       : [];
   });
 
-  for (const { surface, old, host } of moves)
+  for (const { surface, old, host } of moves) {
     log(
       `Core surface host ${surface}: a move from ${old} to ${host} is planned; nothing is written yet.`,
     );
+  }
 
   const readTheMapping =
     moves.length === 0
@@ -787,16 +827,20 @@ COMMIT;`,
       log,
     });
   } catch (error) {
-    if (error instanceof ReleaseStop) throw error;
+    if (error instanceof ReleaseStop) {
+      throw error;
+    }
+
     stop(
       `The Core surface hosts write finished, but its read-back failed: ${error instanceof Error ? error.message : String(error)} The write may already be live and is unverified. ${readTheMapping}${CORE_SURFACE_HOSTS_NEXT}`,
     );
   }
 
-  for (const { surface, old, host } of moves)
+  for (const { surface, old, host } of moves) {
     log(
       `Core surface host ${surface} moved from ${old} to ${host}: every link, landing and pending invitation issued on ${old} stops working; issue each invitation pending on ${old} again, whatever its delivery status (${CORE_SURFACE_HOSTS_STEP}).`,
     );
+  }
 
   return rows;
 }
@@ -837,22 +881,27 @@ export const SITE_PRESENTATION_SWEEP =
   "scripts/cms/sweep-site-presentations.mjs";
 
 export function requireSweepInputs(settings, env) {
-  if (env) cmsRolePasswords(env);
+  if (env) {
+    cmsRolePasswords(env);
+  }
 
-  if (!settings.cmsRuntimeDatabaseUrl)
+  if (!settings.cmsRuntimeDatabaseUrl) {
     stop(
       "RELEASE_CMS_RUNTIME_PASSWORD is not set: the Site presentation sweep runs Payload as cms_runtime. Nothing was changed.",
     );
+  }
+
   assertTarget(settings, "cms_runtime", settings.cmsRuntimeDatabaseUrl);
 
   const verified =
     new URL(settings.cmsRuntimeDatabaseUrl).searchParams.get("sslmode") ===
     "verify-full";
 
-  if (verified && !settings.databaseCa)
+  if (verified && !settings.databaseCa) {
     stop(
       "RELEASE_DATABASE_SSL_CA is not set: the Site presentation sweep verifies the pooler's certificate against the project's CA. Nothing was changed.",
     );
+  }
 
   return { databaseUrl: settings.cmsRuntimeDatabaseUrl, verified };
 }
@@ -893,16 +942,19 @@ export function sweepSitePresentations({
     query,
   });
 
-  if (!state.presentationsTable)
+  if (!state.presentationsTable) {
     stop(
       `cms.site_presentations does not exist after Payload's migrations, so no Site can be presented. ${next}`,
     );
+  }
+
   const judged = judgeSitePresentations(state);
 
-  if (judged.orphans.length + judged.mismatches.length > 0)
+  if (judged.orphans.length + judged.mismatches.length > 0) {
     stop(
       `Site presentations do not match Core: ${describeSitePresentationProblems(judged)}. The sweep wrote nothing; repair each as ${SITE_PRESENTATION_REPAIR} says. ${next}`,
     );
+  }
 
   if (judged.missing.length === 0) {
     log(
@@ -928,7 +980,7 @@ export function sweepSitePresentations({
     cwd: repoRoot,
     env: sweepEnvironment(settings, runtime, secret),
     input: JSON.stringify(judged.missing),
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer: 16 << 20,
     stdio: ["pipe", "pipe", "pipe"],
     shell: false,
@@ -936,12 +988,15 @@ export function sweepSitePresentations({
 
   const printed = sweepOutput(result, secrets);
 
-  for (const line of printed) log(line);
+  for (const line of printed) {
+    log(line);
+  }
 
-  if (result.error || result.status !== 0)
+  if (result.error || result.status !== 0) {
     stop(
       `The Site presentation sweep stopped (exit ${result.status ?? result.error?.code ?? "unknown"}${printed.length ? `: ${printed.at(-1)}` : ""}). Every presentation it wrote is kept, and the next fresh dispatch writes only those still missing. ${next}`,
     );
+  }
 
   const after = judgeSitePresentations(
     readSitePresentationState({ databaseUrl: settings.databaseUrl, query }),
@@ -951,10 +1006,15 @@ export function sweepSitePresentations({
     after.missing.some((left) => left.id === site.id),
   );
 
-  if (after.orphans.length + after.mismatches.length > 0 || stillMissing.length)
+  if (
+    after.orphans.length + after.mismatches.length > 0 ||
+    stillMissing.length
+  ) {
     stop(
       `The Site presentation sweep ended, but ${[describeSitePresentationProblems(after), ...stillMissing.map((site) => `Site ${site.id} still has no presentation`)].filter(Boolean).join("; ")}. ${next}`,
     );
+  }
+
   log(
     `Site presentations: handed ${judged.missing.length} Site(s) without a presentation to the sweep; each has its presentation now, as do all ${state.sites.length} Site(s) read.`,
   );
@@ -1005,14 +1065,16 @@ function supabaseCli(runCommand, label, args, settings) {
 export function pinnedSupabaseCliVersion(root = repoRoot) {
   const wrapper = readFileSync(
     path.join(root, "scripts", "supabase-cli.mjs"),
-    "utf8",
+    "utf-8",
   );
 
   const version = /PINNED_SUPABASE_CLI_VERSION\s*=\s*"(\d+\.\d+\.\d+)"/.exec(
     wrapper,
   )?.[1];
 
-  if (!version) stop("scripts/supabase-cli.mjs pins no Supabase CLI version.");
+  if (!version) {
+    stop("scripts/supabase-cli.mjs pins no Supabase CLI version.");
+  }
 
   return version;
 }
@@ -1026,17 +1088,18 @@ function requirePinnedSupabaseCli(runCommand) {
 
   const probe = runCommand("supabase", ["--version"], {
     env: childEnvironment(),
-    encoding: "utf8",
+    encoding: "utf-8",
     shell: false,
   });
 
   const found =
     !probe.error && probe.status === 0 ? String(probe.stdout ?? "").trim() : "";
 
-  if (found !== pinned)
+  if (found !== pinned) {
     stop(
       `A rebuild needs the Supabase CLI ${pinned} on the PATH (found ${found || "none"}); the release workflow installs it with supabase/setup-cli. Nothing was reset.`,
     );
+  }
 }
 
 /**
@@ -1072,18 +1135,21 @@ function firstRebuildReset(runCommand, settings) {
  * PGSSLROOTCERT names.
  */
 export function payloadMigrate({ settings, runCommand = spawnSync }) {
-  if (!settings.cmsOwnerDatabaseUrl)
+  if (!settings.cmsOwnerDatabaseUrl) {
     stop("RELEASE_CMS_OWNER_PASSWORD is not set.");
+  }
+
   assertTarget(settings, "cms_owner", settings.cmsOwnerDatabaseUrl);
 
   const verified =
     new URL(settings.cmsOwnerDatabaseUrl).searchParams.get("sslmode") ===
     "verify-full";
 
-  if (verified && !settings.databaseCa)
+  if (verified && !settings.databaseCa) {
     stop(
       "RELEASE_DATABASE_SSL_CA is not set: Payload verifies the pooler's certificate against the project's CA.",
     );
+  }
 
   const dir = verified
     ? mkdtempSync(path.join(process.env.RUNNER_TEMP || os.tmpdir(), "ca-"))
@@ -1117,7 +1183,9 @@ export function payloadMigrate({ settings, runCommand = spawnSync }) {
       }),
     );
   } finally {
-    if (dir) rmSync(dir, { recursive: true, force: true });
+    if (dir) {
+      rmSync(dir, { recursive: true, force: true });
+    }
   }
 }
 
@@ -1225,10 +1293,12 @@ SELECT json_build_object(
 )::text;`,
   });
 
-  if (result.published !== 0)
+  if (result.published !== 0) {
     stop(
       `${result.published} login(s) still carry a password published in the repository; the rebuilt database must not be used.`,
     );
+  }
+
   log(
     `Replaced the published password of ${result.seeded_logins} seeded login(s) with RELEASE_SEED_LOGIN_PASSWORD.`,
   );
@@ -1321,7 +1391,9 @@ export function migrate({
   try {
     supabaseCli(runCommand, "Supabase migrations", ["db", "push"], settings);
   } catch (error) {
-    if (!(error instanceof ReleaseStop)) throw error;
+    if (!(error instanceof ReleaseStop)) {
+      throw error;
+    }
 
     const { ledger, unheld } = describeStoppedPush({
       settings,
@@ -1431,8 +1503,10 @@ export function gates({
 }) {
   assertTarget(settings);
 
-  if (!replayFingerprintFile)
+  if (!replayFingerprintFile) {
     stop("RELEASE_REPLAY_FINGERPRINT names no fingerprint of CI's replay.");
+  }
+
   const catalog = catalogGates({ databaseUrl: settings.databaseUrl });
   log(catalog.report);
   const replay = readFingerprint(replayFingerprintFile);
@@ -1450,10 +1524,11 @@ export function gates({
     }),
   );
 
-  if (!catalog.ok || !diff.equal)
+  if (!catalog.ok || !diff.equal) {
     stop(
       "Catalog gates failed; the expected heads were not recorded and nothing was deployed.",
     );
+  }
 
   return { digest: target.digest };
 }
@@ -1483,7 +1558,10 @@ export function recordHeads({
 
   for (const [ledger, head] of Object.entries(heads)) {
     // An empty ledger has no head to record.
-    if (head === null) continue;
+    if (head === null) {
+      continue;
+    }
+
     run({
       databaseUrl: settings.databaseUrl,
       label: `record the ${ledger} migration head`,
@@ -1551,8 +1629,10 @@ SELECT ${RELEASE_DATABASE_CONTRACT.advanceMarkerFunction}(:'marker');`,
   });
   const after = readReleaseHealth({ databaseUrl: settings.databaseUrl, query });
 
-  if (after?.environment !== marker)
+  if (after?.environment !== marker) {
     stop("The marker did not read back as set.");
+  }
+
   log(`Environment marker of ${settings.projectRef}: ${current} -> ${marker}.`);
 }
 
@@ -1648,7 +1728,7 @@ export function restoreHostedDefaultPrivileges({
   try {
     const file = readFileSync(
       path.join(root, HOSTED_DEFAULT_PRIVILEGES),
-      "utf8",
+      "utf-8",
     );
 
     const defaults = file.endsWith("\n") ? file : `${file}\n`;
@@ -1800,13 +1880,15 @@ export async function rebuild({
             cardinality(xpath('//ledger/text()',query_to_xml('SELECT ledger FROM platform.migration_heads',false,false,''))) > 0 END)::text;`,
         });
 
-    if (recorded !== false)
+    if (recorded !== false) {
       stop(
         "A recorded head permanently closes first-rebuild; do not reset this database.",
       );
+    }
 
-    if (marker !== null && marker !== "disposable")
+    if (marker !== null && marker !== "disposable") {
       stop(`The database is marked ${marker}; first-rebuild refuses it.`);
+    }
 
     if (signoff === "empty-project") {
       const state = query({
@@ -1914,10 +1996,12 @@ export async function rebuild({
       ),
   });
 
-  if (!fixtures.ok)
+  if (!fixtures.ok) {
     stop(
       `The seed did not match its expectations; stopped before Payload. ${fixtures.lines.join("; ")}. Fix the seed configuration, then ${mode === "first" ? "dispatch first-rebuild again with the census link and fresh approval" : "rebuild preview again"}.`,
     );
+  }
+
   // The marker migration writes `disposable` when public.profiles,
   // public.donors and public.donations are empty, as they are right after the
   // reset drops and recreates them. Anything else is a failed rebuild.
@@ -2013,11 +2097,13 @@ export const ROLE_LOGIN_VERIFICATION = Object.freeze({
 export function classifyLoginRefusal(message, role) {
   const text = String(message ?? "");
 
-  if (text.includes(`password authentication failed for user "${role}"`))
+  if (text.includes(`password authentication failed for user "${role}"`)) {
     return "password";
+  }
 
-  if (text.includes("(EAUTHQUERY) unsupported or invalid secret format"))
+  if (text.includes("(EAUTHQUERY) unsupported or invalid secret format")) {
     return "password";
+  }
 
   return "other";
 }
@@ -2042,8 +2128,9 @@ function tryRoleLogin({ settings, role, password, query }) {
     return { ok: false, kind: classifyLoginRefusal(message, role), message };
   }
 
-  if (who?.user !== role)
+  if (who?.user !== role) {
     stop(`Logging in as ${role} did not yield that role.`);
+  }
 
   return { ok: true };
 }
@@ -2115,10 +2202,11 @@ export function setCmsRolePasswords({
   });
 
   for (const { role } of passwords) {
-    if (!roles.includes(role))
+    if (!roles.includes(role)) {
       stop(
         `Login role ${role} does not exist; the CMS role migration has not run.`,
       );
+    }
   }
 
   const { attemptsAtSeconds } = ROLE_LOGIN_VERIFICATION;
@@ -2162,11 +2250,16 @@ ALTER ROLE ${role} WITH PASSWORD :'verifier';`,
     for (const seconds of attemptsAtSeconds) {
       const wait = changedAt + seconds * 1000 - now();
 
-      if (wait > 0) sleep(wait);
+      if (wait > 0) {
+        sleep(wait);
+      }
+
       attempts += 1;
       last = tryRoleLogin({ settings, role, password, query });
 
-      if (last.ok) break;
+      if (last.ok) {
+        break;
+      }
 
       if (last.kind !== "password") {
         stop(
@@ -2248,15 +2341,18 @@ export function requirePsqlForHostedRelease({ psqlBin, run } = {}) {
 export async function runStep(step, env = process.env) {
   const handler = STEPS[step];
 
-  if (!handler)
+  if (!handler) {
     stop(`Unknown step ${step}. Steps: ${Object.keys(STEPS).join(", ")}.`);
+  }
+
   const settings = readReleaseSettings(env);
   assertTarget(settings);
   const ca = withDatabaseCaFile(settings);
 
   try {
-    if (!isLoopbackDatabaseUrl(settings.databaseUrl))
+    if (!isLoopbackDatabaseUrl(settings.databaseUrl)) {
       requirePsqlForHostedRelease();
+    }
 
     return await handler({ settings: ca.settings, env });
   } finally {
@@ -2264,10 +2360,7 @@ export async function runStep(step, env = process.env) {
   }
 }
 
-if (
-  process.argv[1] &&
-  fileURLToPath(import.meta.url) === path.resolve(process.argv[1])
-) {
+if (process.argv[1] && import.meta.filename === path.resolve(process.argv[1])) {
   runStep(process.argv[2]).catch((error) => {
     console.error(`release-database: ${error.message}`);
     process.exitCode = 1;

@@ -18,10 +18,8 @@ import {
   seedTwoTenants,
   staff,
   worker,
-  type Row,
-  type Side,
-  type Staff,
 } from "./wp8a-rest2a-harness";
+import type { Row, Side, Staff } from "./wp8a-rest2a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -130,7 +128,7 @@ describe.skipIf(!ADMIN_URL)(
     async function approve(finance: Staff, giftId: string) {
       const rev = (await stateOf(giftId)).updated_at as string;
 
-      return asCaller(
+      return await asCaller(
         db,
         finance,
         "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
@@ -170,17 +168,17 @@ describe.skipIf(!ADMIN_URL)(
           details: { missionary_ids: [w] },
           resolved_at: null,
         });
-        expect(await stateOf(id)).toMatchObject({
+        await expect(stateOf(id)).resolves.toMatchObject({
           status: "needs_review",
           review_reason: "held",
         });
 
-        expect(await approve(financeA, id)).toMatchObject({
+        await expect(approve(financeA, id)).resolves.toMatchObject({
           ok: false,
           code: "23514",
           message: expect.stringContaining("staged_gift_held"),
         });
-        expect(await postedOf(id)).toEqual([]);
+        await expect(postedOf(id)).resolves.toEqual([]);
       }));
 
     it("a worker restricted from the start, given to through their own fund and by name on one gift, is named once in one restricted_worker hold", () =>
@@ -199,7 +197,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(paid.outcome).toMatchObject({ holds: ["restricted_worker"] });
-        expect(await holdsOf(db, id)).toEqual([
+        await expect(holdsOf(db, id)).resolves.toEqual([
           expect.objectContaining({
             reason: "restricted_worker",
             details: { missionary_ids: [w] },
@@ -220,7 +218,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(reasons(await holdsOf(db, id))).toEqual([]);
         await restrict(adminA, w);
         expect(reasons(await holdsOf(db, id))).toEqual(["restricted_worker"]);
-        expect(await approve(financeA, id)).toMatchObject({
+        await expect(approve(financeA, id)).resolves.toMatchObject({
           ok: false,
           code: "23514",
         });
@@ -240,13 +238,15 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(paid.outcome).toMatchObject({ holds: [] });
           expect(reasons(await holdsOf(db, id))).toEqual([]);
-          expect(await stateOf(id)).toMatchObject({
+          await expect(stateOf(id)).resolves.toMatchObject({
             review_reason: "awaiting_review",
           });
           expect(outcomeOf(await approve(financeA, id))).toMatchObject({
             duplicate: false,
           });
-          expect(await postedOf(id)).toEqual([{ posted_by_mode: "human" }]);
+          await expect(postedOf(id)).resolves.toEqual([
+            { posted_by_mode: "human" },
+          ]);
         }
       }));
 
@@ -262,7 +262,7 @@ describe.skipIf(!ADMIN_URL)(
                               'tenant_guard.auto_post_staged_gift(uuid,uuid)'::regprocedure)
               ORDER BY 1`,
           )
-        ).rows as Array<{ fn: string; def: string }>;
+        ).rows as { fn: string; def: string }[];
 
         expect(defs.map((d) => d.fn)).toEqual([
           "tenant_guard.auto_post_staged_gift(uuid,uuid)",
@@ -274,7 +274,7 @@ describe.skipIf(!ADMIN_URL)(
             fn,
             calls: def.includes("private.line_worker_id("),
           }).toEqual({ fn, calls: true });
-          expect({ fn, inline: /f\.missionary_id/.test(def) }).toEqual({
+          expect({ fn, inline: def.includes("f.missionary_id") }).toEqual({
             fn,
             inline: false,
           });

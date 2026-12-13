@@ -16,13 +16,14 @@ function scratch() {
 }
 
 afterEach(() => {
-  for (const dir of dirs.splice(0))
+  for (const dir of dirs.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 function run(args: string[], env: Record<string, string | undefined>) {
   return spawnSync(process.execPath, [SCRIPT, ...args], {
-    encoding: "utf8",
+    encoding: "utf-8",
     timeout: 30_000,
     env: { ...process.env, ...env },
   });
@@ -45,7 +46,7 @@ describe("AL-2675 WP2c part 2a: the dev server tee of the auth email journeys", 
     expect(result.status).toBe(3);
     expect(result.stdout).toContain("to stdout");
     expect(result.stderr).toContain("to stderr");
-    const log = readFileSync(logFile, "utf8");
+    const log = readFileSync(logFile, "utf-8");
     expect(log).toContain("to stdout");
     expect(log).toContain("to stderr");
   });
@@ -60,7 +61,7 @@ describe("AL-2675 WP2c part 2a: the dev server tee of the auth email journeys", 
     });
 
     expect(result.status).toBe(0);
-    const log = readFileSync(logFile, "utf8");
+    const log = readFileSync(logFile, "utf-8");
     expect(log).toContain("fresh");
     expect(log).not.toContain("from an earlier run");
   });

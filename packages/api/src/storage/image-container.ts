@@ -1,4 +1,5 @@
-import { MEDIA_MAX_PIXELS, type MediaMimeType } from "./media-constants";
+import { MEDIA_MAX_PIXELS } from "./media-constants";
+import type { MediaMimeType } from "./media-constants";
 import { ApiHttpError } from "../shared/api-http-error";
 
 export interface VerifiedImageContainer {
@@ -56,7 +57,7 @@ function parseStrictPng(rawBytes: Buffer): VerifiedImageContainer {
     const chunkLength = rawBytes.readUInt32BE(pos);
 
     if (
-      chunkLength > 0x7fffffff ||
+      chunkLength > 0x7f_ff_ff_ff ||
       pos + 12 + chunkLength > rawBytes.byteLength
     ) {
       throw new ApiHttpError(415, "Corrupted PNG chunk length");
@@ -169,16 +170,16 @@ function parseStrictWebp(rawBytes: Buffer): VerifiedImageContainer {
         throw new ApiHttpError(415, "Corrupted WebP VP8 header");
       }
 
-      width = rawBytes.readUInt16LE(payloadStart + 6) & 0x3fff;
-      height = rawBytes.readUInt16LE(payloadStart + 8) & 0x3fff;
+      width = rawBytes.readUInt16LE(payloadStart + 6) & 0x3f_ff;
+      height = rawBytes.readUInt16LE(payloadStart + 8) & 0x3f_ff;
     } else if (fourcc === "VP8L" && width === 0) {
       if (chunkSize < 5 || rawBytes[payloadStart] !== 0x2f) {
         throw new ApiHttpError(415, "Corrupted WebP VP8L header");
       }
 
       const bits = rawBytes.readUInt32LE(payloadStart + 1);
-      width = (bits & 0x3fff) + 1;
-      height = ((bits >> 14) & 0x3fff) + 1;
+      width = (bits & 0x3f_ff) + 1;
+      height = ((bits >> 14) & 0x3f_ff) + 1;
     }
 
     pos = paddedEnd;

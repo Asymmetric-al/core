@@ -21,8 +21,8 @@ import {
   role,
   said,
   twoSessions,
-  type Outcome,
 } from "./wp8a-rest2a-harness";
+import type { Outcome } from "./wp8a-rest2a-harness";
 
 async function moneyOnly(client: pg.Client, tenant: string) {
   const rows = await moneyRows(client, tenant);
@@ -59,8 +59,8 @@ const payment = (over: Partial<Payment> = {}): Payment => ({
   id: paymentIntent(),
   object: "payment_intent",
   status: "succeeded",
-  amount: 10300,
-  amount_received: 10300,
+  amount: 10_300,
+  amount_received: 10_300,
   currency: "usd",
   livemode: false,
   created: now() - 7200,
@@ -79,6 +79,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function asService(sql: string, params: unknown[], label: string) {
@@ -94,9 +95,9 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(`RELEASE SAVEPOINT ${label}`);
 
         return r;
-      } catch (e) {
+      } catch (error) {
         await db.query(`ROLLBACK TO SAVEPOINT ${label}`);
-        const err = e as { code?: string; message?: string };
+        const err = error as { code?: string; message?: string };
 
         return { refusal: `${err.code} ${err.message}` } as Outcome;
       } finally {
@@ -139,7 +140,7 @@ describe.skipIf(!ADMIN_URL)(
             ORDER BY payment_object_id, kind`,
           [tenant],
         )
-      ).rows as Array<Record<string, unknown>>;
+      ).rows as Record<string, unknown>[];
     }
 
     async function comparisonTasks(tenant: string) {
@@ -154,7 +155,7 @@ describe.skipIf(!ADMIN_URL)(
             WHERE t.tenant_id = $1 AND t.issue_type = 'payment_comparison_case'`,
           [tenant],
         )
-      ).rows as Array<{ id: string; status: string; links: string[] }>;
+      ).rows as { id: string; status: string; links: string[] }[];
     }
 
     async function cursorOf(accountRow: string) {
@@ -230,7 +231,7 @@ describe.skipIf(!ADMIN_URL)(
           payments_cursor: null,
         });
         expect(
-          (first.opened as Array<{ kind: string; payment_object_id: string }>)
+          (first.opened as { kind: string; payment_object_id: string }[])
             .map((o) => `${o.payment_object_id}:${o.kind}`)
             .sort(),
         ).toEqual(
@@ -275,8 +276,8 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(second).toMatchObject({ outcome: "compared", opened: [] });
-        expect(await comparisonCases(w.A.tenant)).toHaveLength(4);
-        expect(await comparisonTasks(w.A.tenant)).toHaveLength(4);
+        await expect(comparisonCases(w.A.tenant)).resolves.toHaveLength(4);
+        await expect(comparisonTasks(w.A.tenant)).resolves.toHaveLength(4);
         expect(digest(await moneyOnly(db, w.A.tenant))).toBe(before);
       }));
 
@@ -288,26 +289,34 @@ describe.skipIf(!ADMIN_URL)(
         const newest = payment({ status: "canceled", amount_received: 0 });
         const older = payment({ status: "canceled", amount_received: 0 });
 
-        expect(
-          await compare(accountRow, page([newest], false, newest.id)),
-        ).toMatchObject({ complete: false, payments_cursor: newest.id });
-        expect(await cursorOf(accountRow)).toEqual({
+        await expect(
+          compare(accountRow, page([newest], false, newest.id)),
+        ).resolves.toMatchObject({
+          complete: false,
+          payments_cursor: newest.id,
+        });
+        await expect(cursorOf(accountRow)).resolves.toEqual({
           payments_cursor: newest.id,
           payments_compared_at: null,
         });
-        expect(
-          await reconcile(accountRow, {
+        await expect(
+          reconcile(accountRow, {
             id: w.A.account,
             livemode: false,
             closed: false,
             card_payments_status: "active",
           }),
-        ).toMatchObject({ outcome: "in_line", payments_cursor: newest.id });
-
-        expect(await compare(accountRow, page([older]))).toMatchObject({
-          complete: true,
-          payments_cursor: null,
+        ).resolves.toMatchObject({
+          outcome: "in_line",
+          payments_cursor: newest.id,
         });
+
+        await expect(compare(accountRow, page([older]))).resolves.toMatchObject(
+          {
+            complete: true,
+            payments_cursor: null,
+          },
+        );
         const after = await cursorOf(accountRow);
         expect(after.payments_cursor).toBeNull();
         expect(after.payments_compared_at).not.toBeNull();
@@ -354,56 +363,59 @@ describe.skipIf(!ADMIN_URL)(
           payment({ status: "canceled", amount_received: 0 }),
         );
 
-        expect(
-          await compare(
-            accountRow,
-            bounded(page([first!], false, first!.id), bound),
-          ),
-        ).toMatchObject({ outcome: "compared", payments_cursor: first!.id });
-        expect(await windowOf(accountRow)).toEqual({
+        await expect(
+          compare(accountRow, bounded(page([first!], false, first!.id), bound)),
+        ).resolves.toMatchObject({
+          outcome: "compared",
+          payments_cursor: first!.id,
+        });
+        await expect(windowOf(accountRow)).resolves.toEqual({
           payments_cursor: first!.id,
           window_from: bound,
         });
-        expect(await reconcile(accountRow, reading(w.A.account))).toMatchObject(
-          {
-            outcome: "in_line",
-            payments_cursor: first!.id,
-            payments_window_from: bound,
-          },
-        );
+        await expect(
+          reconcile(accountRow, reading(w.A.account)),
+        ).resolves.toMatchObject({
+          outcome: "in_line",
+          payments_cursor: first!.id,
+          payments_window_from: bound,
+        });
 
-        expect(
-          await compare(
+        await expect(
+          compare(
             accountRow,
             bounded(page([second!], false, second!.id), bound + DAY),
           ),
-        ).toEqual({ refusal: "22023 comparison_window_changed" });
-        expect(await windowOf(accountRow)).toEqual({
+        ).resolves.toEqual({ refusal: "22023 comparison_window_changed" });
+        await expect(windowOf(accountRow)).resolves.toEqual({
           payments_cursor: first!.id,
           window_from: bound,
         });
 
-        expect(
-          await compare(
+        await expect(
+          compare(
             accountRow,
             bounded(page([second!], false, second!.id), bound),
           ),
-        ).toMatchObject({ payments_cursor: second!.id });
-        expect(await windowOf(accountRow)).toEqual({
+        ).resolves.toMatchObject({ payments_cursor: second!.id });
+        await expect(windowOf(accountRow)).resolves.toEqual({
           payments_cursor: second!.id,
           window_from: bound,
         });
 
-        expect(
-          await compare(accountRow, bounded(page([last!]), bound)),
-        ).toMatchObject({ complete: true, payments_cursor: null });
-        expect(await windowOf(accountRow)).toEqual({
+        await expect(
+          compare(accountRow, bounded(page([last!]), bound)),
+        ).resolves.toMatchObject({ complete: true, payments_cursor: null });
+        await expect(windowOf(accountRow)).resolves.toEqual({
           payments_cursor: null,
           window_from: null,
         });
-        expect(await reconcile(accountRow, reading(w.A.account))).toMatchObject(
-          { payments_cursor: null, payments_window_from: null },
-        );
+        await expect(
+          reconcile(accountRow, reading(w.A.account)),
+        ).resolves.toMatchObject({
+          payments_cursor: null,
+          payments_window_from: null,
+        });
 
         await db.query("SAVEPOINT window_alone");
 
@@ -414,7 +426,7 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             () => "updated",
-            (e: { code?: string }) => e.code,
+            (error: { code?: string }) => error.code,
           );
 
         await db.query("ROLLBACK TO SAVEPOINT window_alone");
@@ -433,38 +445,42 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await compare(accountRow, page([a!], false, a!.id));
-        expect(await windowOf(accountRow)).toEqual({
+        await expect(windowOf(accountRow)).resolves.toEqual({
           payments_cursor: a!.id,
           window_from: null,
         });
-        expect(await reconcile(accountRow, reading(w.A.account))).toMatchObject(
-          { payments_cursor: a!.id, payments_window_from: null },
-        );
+        await expect(
+          reconcile(accountRow, reading(w.A.account)),
+        ).resolves.toMatchObject({
+          payments_cursor: a!.id,
+          payments_window_from: null,
+        });
 
         await compare(accountRow, bounded(page([b!], false, b!.id), bound));
-        expect(await windowOf(accountRow)).toEqual({
+        await expect(windowOf(accountRow)).resolves.toEqual({
           payments_cursor: b!.id,
           window_from: bound,
         });
 
         await compare(accountRow, page([c!], false, c!.id));
-        expect(await windowOf(accountRow)).toEqual({
+        await expect(windowOf(accountRow)).resolves.toEqual({
           payments_cursor: c!.id,
           window_from: bound,
         });
 
         await compare(accountRow, page([d!]));
-        expect(await windowOf(accountRow)).toEqual({
+        await expect(windowOf(accountRow)).resolves.toEqual({
           payments_cursor: null,
           window_from: null,
         });
 
-        for (const odd of [bound + 0.5, String(bound), -1, true])
-          expect(
-            await compare(accountRow, bounded(page([], false, a!.id), odd)),
-            JSON.stringify(odd),
-          ).toEqual({ refusal: "22023 comparison_page_malformed" });
-        expect(await windowOf(accountRow)).toEqual({
+        for (const odd of [bound + 0.5, String(bound), -1, true]) {
+          await expect(
+            compare(accountRow, bounded(page([], false, a!.id), odd)),
+          ).resolves.toEqual({ refusal: "22023 comparison_page_malformed" });
+        }
+
+        await expect(windowOf(accountRow)).resolves.toEqual({
           payments_cursor: null,
           window_from: null,
         });
@@ -487,42 +503,43 @@ describe.skipIf(!ADMIN_URL)(
           payment({ status: "canceled", amount_received: 0 }),
         );
 
-        expect(
-          await compare(
+        await expect(
+          compare(
             accountRow,
             continuing(page([a!], false, a!.id), bound, null),
           ),
-        ).toMatchObject({ outcome: "compared", payments_cursor: a!.id });
+        ).resolves.toMatchObject({
+          outcome: "compared",
+          payments_cursor: a!.id,
+        });
 
-        for (const stale of ["pi_elsewhere1", null])
-          expect(
-            await compare(
+        for (const stale of ["pi_elsewhere1", null]) {
+          await expect(
+            compare(
               accountRow,
               continuing(page([b!], false, b!.id), bound, stale),
             ),
-            JSON.stringify(stale),
-          ).toEqual({ refusal: "22023 comparison_cursor_changed" });
-        expect(await windowOf(accountRow)).toEqual({
+          ).resolves.toEqual({ refusal: "22023 comparison_cursor_changed" });
+        }
+
+        await expect(windowOf(accountRow)).resolves.toEqual({
           payments_cursor: a!.id,
           window_from: bound,
         });
-        expect(await comparisonCases(w.A.tenant)).toEqual([]);
+        await expect(comparisonCases(w.A.tenant)).resolves.toEqual([]);
 
-        expect(
-          await compare(accountRow, page([b!], false, b!.id)),
-        ).toMatchObject({ payments_cursor: b!.id });
-        expect(
-          await compare(accountRow, continuing(page([c!]), bound, b!.id)),
-        ).toMatchObject({ complete: true, payments_cursor: null });
+        await expect(
+          compare(accountRow, page([b!], false, b!.id)),
+        ).resolves.toMatchObject({ payments_cursor: b!.id });
+        await expect(
+          compare(accountRow, continuing(page([c!]), bound, b!.id)),
+        ).resolves.toMatchObject({ complete: true, payments_cursor: null });
 
-        for (const odd of ["ch_notapayment", 7, true])
-          expect(
-            await compare(
-              accountRow,
-              continuing(page([], false, a!.id), bound, odd),
-            ),
-            JSON.stringify(odd),
-          ).toEqual({ refusal: "22023 comparison_page_malformed" });
+        for (const odd of ["ch_notapayment", 7, true]) {
+          await expect(
+            compare(accountRow, continuing(page([], false, a!.id), bound, odd)),
+          ).resolves.toEqual({ refusal: "22023 comparison_page_malformed" });
+        }
       }));
 
     it("two sessions (PR 2901 review, note 4): two ticks that continue a pass from the same stored cursor take the first page only; the second, from a cursor the database no longer holds, waits, is refused, and the stored cursor stays the first's", () =>
@@ -562,7 +579,7 @@ describe.skipIf(!ADMIN_URL)(
           waited: true,
           second: "22023 comparison_cursor_changed",
         });
-        expect(await windowOf(accountRow)).toEqual({
+        await expect(windowOf(accountRow)).resolves.toEqual({
           payments_cursor: first!.id,
           window_from: bound,
         });
@@ -582,19 +599,22 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].n as number;
 
-        expect(await listed()).toBe(1);
+        await expect(listed()).resolves.toBe(1);
         await db.query(
           "UPDATE public.payment_account_bindings SET status = 'disconnected', disconnected_at = now() WHERE id = $1",
           [w.A.binding],
         );
-        expect(await listed()).toBe(0);
-        expect(await reconcile(accountRow, reading(w.A.account))).toMatchObject(
-          { outcome: "no_binding", payments_cursor: null },
-        );
+        await expect(listed()).resolves.toBe(0);
+        await expect(
+          reconcile(accountRow, reading(w.A.account)),
+        ).resolves.toMatchObject({
+          outcome: "no_binding",
+          payments_cursor: null,
+        });
         const stray = payment();
         const compared = await compare(accountRow, page([stray]));
         expect(compared).toMatchObject({ outcome: "no_binding" });
-        expect(await comparisonCases(w.A.tenant)).toHaveLength(0);
+        await expect(comparisonCases(w.A.tenant)).resolves.toHaveLength(0);
       }));
 
     it("item 20: a live-mode payment, a malformed page and a cursor that is no PaymentIntent are refused with nothing written; only service_role may compare", () =>
@@ -602,20 +622,20 @@ describe.skipIf(!ADMIN_URL)(
         const w = await rest2aWorld(db);
         await role(db, null);
         const accountRow = await accountRowOf(db, w.A.tenant);
-        expect(
-          await compare(accountRow, page([payment({ livemode: true })])),
-        ).toEqual({ refusal: "22023 live_mode_refused" });
-        expect(
-          await compare(accountRow, { payments: [], complete: "yes" }),
-        ).toEqual({ refusal: "22023 comparison_page_malformed" });
-        expect(
-          await compare(accountRow, page([], false, "ch_not_a_payment")),
-        ).toEqual({ refusal: "22023 comparison_page_malformed" });
-        expect(await comparisonCases(w.A.tenant)).toEqual([]);
-        expect(await cursorOf(accountRow)).toMatchObject({
+        await expect(
+          compare(accountRow, page([payment({ livemode: true })])),
+        ).resolves.toEqual({ refusal: "22023 live_mode_refused" });
+        await expect(
+          compare(accountRow, { payments: [], complete: "yes" }),
+        ).resolves.toEqual({ refusal: "22023 comparison_page_malformed" });
+        await expect(
+          compare(accountRow, page([], false, "ch_not_a_payment")),
+        ).resolves.toEqual({ refusal: "22023 comparison_page_malformed" });
+        await expect(comparisonCases(w.A.tenant)).resolves.toEqual([]);
+        await expect(cursorOf(accountRow)).resolves.toMatchObject({
           payments_cursor: null,
         });
-        expect(await compare(randomUUID(), page([]))).toMatchObject({
+        await expect(compare(randomUUID(), page([]))).resolves.toMatchObject({
           outcome: "unknown_anchor",
         });
         await role(db, null);
@@ -639,10 +659,10 @@ describe.skipIf(!ADMIN_URL)(
         await intakeWith(w.B, "completed", shared.id);
         const bBefore = digest(await moneyOnly(db, w.B.tenant));
         const r = await compare(accountRow, page([shared]));
-        expect(
-          (r.opened as Array<{ kind: string }>).map((o) => o.kind),
-        ).toEqual(["unmatched_payment"]);
-        expect(await comparisonCases(w.B.tenant)).toEqual([]);
+        expect((r.opened as { kind: string }[]).map((o) => o.kind)).toEqual([
+          "unmatched_payment",
+        ]);
+        await expect(comparisonCases(w.B.tenant)).resolves.toEqual([]);
         expect(digest(await moneyOnly(db, w.B.tenant))).toBe(bBefore);
       }));
 
@@ -663,7 +683,7 @@ describe.skipIf(!ADMIN_URL)(
               WHERE tenant_id = $1 AND issue_type = 'payment_account_drift' ORDER BY created_at`,
             [tenant],
           )
-        ).rows as Array<{ id: string; status: string }>;
+        ).rows as { id: string; status: string }[];
       }
 
       it("an access-lost reading stamps the account and opens one drift task, binding kept; the next tick answers already_flagged; a task staff moved to in progress is reused (item 25)", () =>
@@ -688,7 +708,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0];
 
           expect(account.reconciled_at).not.toBeNull();
-          expect(await reconcile(accountRow, lost)).toMatchObject({
+          await expect(reconcile(accountRow, lost)).resolves.toMatchObject({
             outcome: "already_flagged",
             task_id: first.task_id,
           });
@@ -696,11 +716,11 @@ describe.skipIf(!ADMIN_URL)(
             "UPDATE public.mission_control_tasks SET status = 'in_progress' WHERE id = $1",
             [first.task_id],
           );
-          expect(await reconcile(accountRow, lost)).toMatchObject({
+          await expect(reconcile(accountRow, lost)).resolves.toMatchObject({
             outcome: "already_flagged",
             task_id: first.task_id,
           });
-          expect(await driftTasks(w.A.tenant)).toEqual([
+          await expect(driftTasks(w.A.tenant)).resolves.toEqual([
             { id: first.task_id, status: "in_progress" },
           ]);
 
@@ -712,9 +732,9 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0].status;
 
           expect(binding).toBe("active");
-          expect(
-            await reconcile(accountRow, readingOf(w.A.account)),
-          ).toMatchObject({ outcome: "in_line" });
+          await expect(
+            reconcile(accountRow, readingOf(w.A.account)),
+          ).resolves.toMatchObject({ outcome: "in_line" });
         }));
 
       it("a failed read (a bad platform key, a generic 401 or 403, a timeout, a 429 or a 5xx) answers read_failed for both accounts sharing that key and opens no task", () =>
@@ -724,14 +744,14 @@ describe.skipIf(!ADMIN_URL)(
 
           for (const side of [w.A, w.B]) {
             const accountRow = await accountRowOf(db, side.tenant);
-            expect(
-              await reconcile(accountRow, {
+            await expect(
+              reconcile(accountRow, {
                 id: side.account,
                 livemode: false,
                 read_failed: true,
               }),
-            ).toMatchObject({ outcome: "read_failed" });
-            expect(await driftTasks(side.tenant)).toEqual([]);
+            ).resolves.toMatchObject({ outcome: "read_failed" });
+            await expect(driftTasks(side.tenant)).resolves.toEqual([]);
           }
         }));
 
@@ -798,6 +818,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(tasks).toBe(1);
         }));
     });
+
     it("fix rounds R6 and R7: the comparison stores only the nine named fields of a payment (second addendum A11: the time it was paid among them); a page that is not complete must name its cursor; an item that is not a test-mode PaymentIntent is refused", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
@@ -811,9 +832,9 @@ describe.skipIf(!ADMIN_URL)(
           metadata: { asym_gift: "x" },
         };
 
-        expect(
-          await compare(accountRow, page([loaded as never])),
-        ).toMatchObject({
+        await expect(
+          compare(accountRow, page([loaded as never])),
+        ).resolves.toMatchObject({
           outcome: "compared",
         });
 
@@ -835,20 +856,26 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const before = await cursorOf(accountRow);
-        expect(await compare(accountRow, page([], false, null))).toEqual({
+        await expect(
+          compare(accountRow, page([], false, null)),
+        ).resolves.toEqual({
           refusal: "22023 comparison_page_malformed",
         });
-        expect(await cursorOf(accountRow)).toEqual(before);
+        await expect(cursorOf(accountRow)).resolves.toEqual(before);
 
         for (const odd of [
           { ...payment(), object: "charge" },
           { ...payment(), livemode: "true" },
           (({ livemode: _ignored, ...rest }) => rest)(payment()),
-        ])
-          expect(await compare(accountRow, page([odd as never]))).toEqual({
+        ]) {
+          await expect(
+            compare(accountRow, page([odd as never])),
+          ).resolves.toEqual({
             refusal: "22023 comparison_page_malformed",
           });
+        }
       }));
+
     it("addendum A5: a reconciliation case is refused unless its account, its mode and the provider's object are all present", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
@@ -872,7 +899,7 @@ describe.skipIf(!ADMIN_URL)(
             )
             .then(
               () => "inserted",
-              (e: { code?: string }) => e.code,
+              (error: { code?: string }) => error.code,
             );
 
           await db.query("ROLLBACK TO SAVEPOINT a5");
@@ -907,30 +934,31 @@ describe.skipIf(!ADMIN_URL)(
             })
           ).id,
         );
-        expect(
-          await compare(accountRow, page([listed], true, null, txStart - 1)),
-        ).toMatchObject({ outcome: "compared" });
+        await expect(
+          compare(accountRow, page([listed], true, null, txStart - 1)),
+        ).resolves.toMatchObject({ outcome: "compared" });
         expect(
           (await comparisonCases(w.A.tenant)).filter(
             (c) => c.kind === "effect_missing_at_provider",
           ),
         ).toEqual([]);
-        expect(
-          await compare(accountRow, page([listed], true, null, txStart + 60)),
-        ).toMatchObject({ outcome: "compared" });
+        await expect(
+          compare(accountRow, page([listed], true, null, txStart + 60)),
+        ).resolves.toMatchObject({ outcome: "compared" });
         expect(
           (await comparisonCases(w.A.tenant)).filter(
             (c) => c.kind === "effect_missing_at_provider",
           ),
         ).toHaveLength(1);
-        expect(
-          await compare(accountRow, {
+        await expect(
+          compare(accountRow, {
             payments: [listed],
             complete: true,
             next_cursor: null,
           }),
-        ).toEqual({ refusal: "22023 comparison_page_malformed" });
+        ).resolves.toEqual({ refusal: "22023 comparison_page_malformed" });
       }));
+
     it("second addendum A11 and A12: the hour of grace runs from the payment's own time, and from the intent's creation when the page gives none (third list A13), never from the listing; a page item with no amount received is a malformed page and writes nothing (the SQL half is a pin: it refused this before A12; A12's red is the schedule's mapping)", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
@@ -949,7 +977,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(
-          (result.opened as Array<{ kind: string; payment_object_id: string }>)
+          (result.opened as { kind: string; payment_object_id: string }[])
             .map((o) => `${o.payment_object_id}:${o.kind}`)
             .sort(),
         ).toEqual(
@@ -974,8 +1002,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(malformed).toMatchObject({
           refusal: expect.stringMatching(/^22023 comparison_page_malformed/),
         });
-        expect(await comparisonCases(w.A.tenant)).toEqual(before);
+        await expect(comparisonCases(w.A.tenant)).resolves.toEqual(before);
       }));
+
     it("third list A13 and A16 (b): a succeeded payment with no time of its own runs its hour from the intent's creation, never from the listing, and stays opened on the next run; an item without a whole amount or creation time is a malformed page", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
@@ -990,9 +1019,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(
-          (
-            first.opened as Array<{ kind: string; payment_object_id: string }>
-          ).map((o) => `${o.payment_object_id}:${o.kind}`),
+          (first.opened as { kind: string; payment_object_id: string }[]).map(
+            (o) => `${o.payment_object_id}:${o.kind}`,
+          ),
         ).toEqual([`${untimed.id}:effect_missing_in_core`]);
         await compare(accountRow, page([untimed], true, null, now() + 1800));
         expect(
@@ -1014,7 +1043,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(refused, JSON.stringify(broken)).toMatchObject({
             refusal: expect.stringMatching(/^22023 comparison_page_malformed/),
           });
-          expect(await comparisonCases(w.A.tenant)).toEqual(before);
+          await expect(comparisonCases(w.A.tenant)).resolves.toEqual(before);
         }
       }));
   },

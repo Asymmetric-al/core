@@ -46,10 +46,10 @@ const {
 
 const gitExecutable =
   process.platform === "win32"
-    ? execFileSync("where.exe", ["git.exe"], { encoding: "utf8" })
+    ? execFileSync("where.exe", ["git.exe"], { encoding: "utf-8" })
         .trim()
         .split(/\r?\n/)[0]
-    : execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+    : execFileSync("which", ["git"], { encoding: "utf-8" }).trim();
 
 const RUN = "run-0123456789abcdef";
 const EARLIER = "run-fedcba9876543210";
@@ -71,14 +71,15 @@ const TEST_TEXT = "expect(total).toBe(100);\n";
 const roots: string[] = [];
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function repository() {
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-boundary-freeze-")),
-  ).replace(/\\/g, "/");
+  ).replaceAll("\\", "/");
 
   roots.push(root);
   const repo = `${root}/repo`;
@@ -92,7 +93,7 @@ function repository() {
       ["-c", "core.hooksPath=", "-c", "core.autocrlf=false", ...args],
       {
         cwd: repo,
-        encoding: "utf8",
+        encoding: "utf-8",
         env: {
           ...process.env,
           GIT_AUTHOR_NAME: "Fixture",
@@ -119,8 +120,9 @@ function repository() {
     message = "candidate",
   ) => {
     for (const [file, text] of Object.entries(files)) {
-      if (text === null) rmSync(`${repo}/${file}`);
-      else {
+      if (text === null) {
+        rmSync(`${repo}/${file}`);
+      } else {
         mkdirSync(path.posix.dirname(`${repo}/${file}`), { recursive: true });
         writeFileSync(`${repo}/${file}`, text);
       }
@@ -510,6 +512,7 @@ describe("stagingScope", () => {
 
 describe("reviewRouteProblem", () => {
   const head = "a".repeat(40);
+
   it.each([
     [{ status: [], head, recorded: head }, null],
     [
@@ -633,7 +636,7 @@ describe("freezeCandidate", () => {
 
       const base = fixture.commitFiles({
         ".gitignore": "node_modules/\n.husky/_/\n",
-        ".husky/pre-commit": `"${process.execPath.replace(/\\/g, "/")}" node_modules/lint-staged/fixture.cjs\n`,
+        ".husky/pre-commit": `"${process.execPath.replaceAll("\\", "/")}" node_modules/lint-staged/fixture.cjs\n`,
       });
 
       fixture.run("config", "user.name", "Fixture");
@@ -667,7 +670,7 @@ describe("freezeCandidate", () => {
             hookedGit(fixture.repo, ["commit", "--quiet", "-m", message]).slice(
               1,
             ),
-            { cwd: fixture.repo, encoding: "utf8" },
+            { cwd: fixture.repo, encoding: "utf-8" },
           );
 
           expect(child.status).toBe(0);
@@ -778,7 +781,7 @@ describe("freezeCandidate", () => {
 
         expect({
           result,
-          kept: readFileSync(`${repo}/${file}`, "utf8"),
+          kept: readFileSync(`${repo}/${file}`, "utf-8"),
           head: run("rev-parse", "HEAD"),
           committed: commit.mock.calls.length,
         }).toEqual({
@@ -988,7 +991,7 @@ describe("freezeCandidate", () => {
       expect({
         repair: result.stop.entry.repair,
         blocked: result.stop.entry.blocked,
-        kept: readFileSync(`${repo}/packages/api/src/total.ts`, "utf8"),
+        kept: readFileSync(`${repo}/packages/api/src/total.ts`, "utf-8"),
         committed: commit.mock.calls.length,
       }).toEqual({
         repair: {
@@ -1224,7 +1227,7 @@ describe("freezeCandidate", () => {
       expect(run("rev-parse", `${result.candidate}:${TEST}`)).toBe(
         blob(TEST_TEXT),
       );
-      expect(readFileSync(`${repo}/${TEST}`, "utf8")).toBe(TEST_TEXT);
+      expect(readFileSync(`${repo}/${TEST}`, "utf-8")).toBe(TEST_TEXT);
     });
 
     it("freezes for review as usual when there are no requests", async () => {
@@ -1412,7 +1415,7 @@ describe("setAsideStrays", () => {
 
     expect({
       strays: { tracked: strays.tracked, untracked: strays.untracked },
-      moved: readFileSync(`${evidence}/untracked/docs/new.md`, "utf8"),
+      moved: readFileSync(`${evidence}/untracked/docs/new.md`, "utf-8"),
       status: run("status", "--porcelain"),
     }).toEqual({
       strays: { tracked: [], untracked: ["docs/new.md"] },
@@ -1453,9 +1456,9 @@ describe("setAsideStrays", () => {
     expect({
       strays,
       ledger: entries,
-      patch: readFileSync(`${evidence}/tracked.patch`, "utf8"),
-      moved: readFileSync(`${evidence}/untracked/docs/new.md`, "utf8"),
-      restored: readFileSync(`${repo}/docs/readme.md`, "utf8"),
+      patch: readFileSync(`${evidence}/tracked.patch`, "utf-8"),
+      moved: readFileSync(`${evidence}/untracked/docs/new.md`, "utf-8"),
+      restored: readFileSync(`${repo}/docs/readme.md`, "utf-8"),
       externalRan: existsSync(marker),
       status: run("status", "--porcelain"),
     }).toEqual({

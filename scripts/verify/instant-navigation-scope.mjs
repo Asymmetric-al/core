@@ -52,8 +52,11 @@ function globToRegExp(pattern) {
       // [\s\S], not ".": a name may hold a newline, which "." never matches.
       source += "[\\s\\S]*";
       index += 1;
-    } else if (character === "*") source += "[^/]*";
-    else source += character.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
+    } else if (character === "*") {
+      source += "[^/]*";
+    } else {
+      source += character.replaceAll(/[.+?^${}()|[\]\\]/g, "\\$&");
+    }
   }
 
   return new RegExp(`^${source}$`);
@@ -68,17 +71,20 @@ const matchesAny = (file, patterns) =>
   patterns.some((pattern) => matchesGlob(file, pattern));
 
 function selectFrom(inputs, words, { event, baseRef, changedFiles }) {
-  if (event !== "pull_request" || baseRef !== "develop")
+  if (event !== "pull_request" || baseRef !== "develop") {
     return {
       run: true,
       reason: `${event || "unknown event"}${baseRef ? ` into ${baseRef}` : ""}: ${words.always}`,
     };
+  }
 
-  if (!Array.isArray(changedFiles) || changedFiles.length === 0)
+  if (!Array.isArray(changedFiles) || changedFiles.length === 0) {
     return {
       run: true,
       reason: `the pull request's changed files could not be computed: ${words.runs}`,
     };
+  }
+
   const hit = changedFiles.find((file) => matchesAny(file, inputs));
 
   return hit
@@ -115,7 +121,7 @@ export function selectStaffIdleLimit(context) {
 
 function runGit(args) {
   return execFileSync("git", args, {
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: ["ignore", "pipe", "pipe"],
   });
 }
@@ -126,11 +132,14 @@ function runGit(args) {
  * failed diff.
  */
 export function readChangedFiles({ base, head, git = runGit } = {}) {
-  if (!SHA.test(base ?? "") || !SHA.test(head ?? "")) return null;
+  if (!SHA.test(base ?? "") || !SHA.test(head ?? "")) {
+    return null;
+  }
 
   try {
-    if (git(["rev-parse", "--is-shallow-repository"]).trim() !== "false")
+    if (git(["rev-parse", "--is-shallow-repository"]).trim() !== "false") {
       return null;
+    }
 
     // -z: NUL-separated names exactly as stored. Without it git quotes and
     // escapes unusual names ("caf\303\251"), which then match no pattern.
@@ -182,14 +191,19 @@ function main() {
   console.log(`instant-nav scope: ${guards.reason}`);
   console.log(`staff idle limit scope: ${idle.reason}`);
 
-  if (process.env.GITHUB_OUTPUT)
+  if (process.env.GITHUB_OUTPUT) {
     appendFileSync(
       process.env.GITHUB_OUTPUT,
       `run=${guards.run}\nidle=${idle.run}\n`,
     );
+  }
 
   return 0;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
   process.exitCode = main();
+}

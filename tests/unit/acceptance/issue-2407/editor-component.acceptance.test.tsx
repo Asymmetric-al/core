@@ -18,10 +18,8 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  LegacyRichTextEditor,
-  type LegacyRichTextEditorProps,
-} from "../../../../packages/ui/components/shadcn/rich-text-editor/legacy-rich-text-editor";
+import { LegacyRichTextEditor } from "../../../../packages/ui/components/shadcn/rich-text-editor/legacy-rich-text-editor";
+import type { LegacyRichTextEditorProps } from "../../../../packages/ui/components/shadcn/rich-text-editor/legacy-rich-text-editor";
 
 const URL = "/api/media/44444444-4444-4444-8444-444444444444";
 const fileInput = (c: HTMLElement) => c.querySelector('input[type="file"]');
@@ -62,7 +60,7 @@ describe("#2407a criterion 15 [A] editor component", () => {
     });
 
     fireEvent.change(input!, { target: { files: [file] } });
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
 
     const [url, init] = fetch.mock.calls[0]! as [
       string | URL | Request,
@@ -81,6 +79,7 @@ describe("#2407a criterion 15 [A] editor component", () => {
     expect(body.get("file")).toBe(file);
     await waitFor(() => expect(onChange.mock.calls.at(-1)?.[0]).toContain(URL));
   });
+
   it("refuses an empty update image before starting an upload", async () => {
     const { uploadUpdateImage } =
       await import("../../../../packages/ui/components/shadcn/rich-text-editor/update-image-upload");
@@ -106,16 +105,21 @@ describe("#2407a criterion 15 [A] editor component", () => {
       .mockImplementation(async (input, init) => {
         const url = String(input instanceof Request ? input.url : input);
 
-        if (url.endsWith("/api/updates/media/start"))
+        if (url.endsWith("/api/updates/media/start")) {
           return Response.json(
             { assetId: ASSET, signedUrl: SIGNED },
             { status: 201 },
           );
+        }
 
-        if (url === SIGNED) return new Response(null, { status: 200 });
+        if (url === SIGNED) {
+          return new Response(null, { status: 200 });
+        }
 
-        if (url.endsWith("/api/updates/media/finalize"))
+        if (url.endsWith("/api/updates/media/finalize")) {
           return Response.json({ assetId: ASSET });
+        }
+
         throw new Error(`unexpected ${init?.method ?? "GET"} ${url}`);
       });
 
@@ -147,6 +151,7 @@ describe("#2407a criterion 15 [A] editor component", () => {
       urls.filter((url) => url.endsWith("/api/updates/media/finalize")),
     ).toHaveLength(1);
   });
+
   it("WP7 2a: the editor shows an update's custody image at the app's own address and keeps its canonical address in the text", async () => {
     vi.stubEnv("CORE_APP_BASE_PATH", "/missionary");
 
@@ -171,16 +176,19 @@ describe("#2407a criterion 15 [A] editor component", () => {
       vi.unstubAllEnvs();
     }
   });
+
   it("#2407a criterion 15: without imagePurpose (and without onImageClick) no upload button renders", () => {
     const { container, queryByText } = mount({});
     expect(fileInput(container)).toBeNull();
     expect(queryByText("Upload image")).toBeNull();
   });
+
   it("#2407a criterion 15: onImageClick still renders the click button, not the upload input", () => {
     const { container, getByLabelText } = mount({ onImageClick: vi.fn() });
     expect(getByLabelText("Insert image")).toBeDefined();
     expect(fileInput(container)).toBeNull();
   });
+
   it.each([
     [
       "apps/admin/features/mission-control/care/components/PersonnelProfile.tsx",
@@ -200,7 +208,7 @@ describe("#2407a criterion 15 [A] editor component", () => {
   ])(
     "#2407a criterion 15: mount %s '%s' passes imagePurpose=%s",
     (path, label, purpose) => {
-      const src = readFileSync(path, "utf8");
+      const src = readFileSync(path, "utf-8");
       const at = src.indexOf(`aria-label="${label}"`);
       expect(at, `${label} mount`).toBeGreaterThan(-1);
       const open = src.lastIndexOf("<", at);
@@ -209,10 +217,11 @@ describe("#2407a criterion 15 [A] editor component", () => {
       expect(element).toContain(`imagePurpose="${purpose}"`);
     },
   );
+
   it("keeps organization publishing unavailable until it has a real publishing path", () => {
     const source = readFileSync(
       "apps/admin/app/(app)/feed/org-updates/page-client.tsx",
-      "utf8",
+      "utf-8",
     );
 
     expect(source).not.toContain("<RichTextEditor");

@@ -62,6 +62,7 @@ describe("owned local SDK target", () => {
       endpoint: "unix:///var/run/docker.sock",
     });
   });
+
   it("requires independent local daemon and published gateway evidence", async () => {
     const inspect = vi.fn().mockResolvedValue({
       endpoint: "unix:///var/run/docker.sock",
@@ -71,7 +72,7 @@ describe("owned local SDK target", () => {
     const verified = await verifyLocalFixtureTarget(target, { inspect });
     expect(inspect).toHaveBeenCalledWith(projectId);
     expect(verified.containerId).toBe(kong.id);
-    expect(verified.url.href).toBe(target.API_URL + "/");
+    expect(verified.url.href).toBe(`${target.API_URL}/`);
   });
 
   it.each([
@@ -168,7 +169,9 @@ function fakeTable(table: string) {
 
   const insert = vi.fn(
     async (values: FixtureRow[]): Promise<TableInsertResult> => {
-      for (const row of values) rows.set(row.id, { ...row });
+      for (const row of values) {
+        rows.set(row.id, { ...row });
+      }
 
       return { data: null, error: null };
     },
@@ -206,8 +209,11 @@ function fakeTable(table: string) {
     name: "SDK qualification owned run",
   };
 
-  if (table === "tenants") row.slug = "sdk-qualification-owned-run";
-  else row.tenant_id = "22222222-2222-4222-8222-222222222222";
+  if (table === "tenants") {
+    row.slug = "sdk-qualification-owned-run";
+  } else {
+    row.tenant_id = "22222222-2222-4222-8222-222222222222";
+  }
 
   return { rows, admin, insert, read, remove, row };
 }
@@ -467,8 +473,10 @@ describe("ambiguous fixture user creation", () => {
       {
         label: "delete-tenant",
         run: async () => {
-          if (fixture.profiles.size)
+          if (fixture.profiles.size) {
             throw new Error("Profile still owns tenant");
+          }
+
           tenantRemoved = true;
         },
       },
@@ -670,7 +678,7 @@ describe("the SDK fixture's legal entity", () => {
   it("reads the fund on the caller's own token and checks both refusals", () => {
     const verifier = readFileSync(
       "tests/integration/supabase/client-runtime-verification.mjs",
-      "utf8",
+      "utf-8",
     );
 
     expect(verifier).toMatch(/Authorization: `Bearer \$\{token\}`/);
@@ -692,7 +700,8 @@ describe("the SDK fixture's legal entity", () => {
       "caller-token-reads-minor-units-and-currency",
       "caller-token-denied-under-other-tenant",
       "caller-token-non-member-denied",
-    ])
+    ]) {
       expect(verifier).toContain(`"${label}"`);
+    }
   });
 });

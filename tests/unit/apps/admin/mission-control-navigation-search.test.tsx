@@ -58,13 +58,15 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 
-  if (scrollDescriptor)
+  if (scrollDescriptor) {
     Object.defineProperty(
       HTMLElement.prototype,
       "scrollIntoView",
       scrollDescriptor,
     );
-  else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  } else {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  }
 });
 
 describe("Mission Control navigation search", () => {
@@ -82,13 +84,13 @@ describe("Mission Control navigation search", () => {
     });
 
     fireEvent.change(input, { target: { value: "donations" } });
-    expect(
-      await view.findByRole("option", { name: "Contributions" }),
-    ).toBeTruthy();
+    await expect(
+      view.findByRole("option", { name: "Contributions" }),
+    ).resolves.toBeTruthy();
     fireEvent.change(input, { target: { value: "contact memos" } });
-    expect(
-      await view.findByRole("option", { name: "CRM › Notes" }),
-    ).toBeTruthy();
+    await expect(
+      view.findByRole("option", { name: "CRM › Notes" }),
+    ).resolves.toBeTruthy();
     cleanup();
 
     const restricted = render(

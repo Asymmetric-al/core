@@ -71,7 +71,6 @@ import {
   isSelfHostedJob,
   isHostedUbuntuLatest,
   evaluateFlag,
-  type EventScenario,
   needsList,
   parseWorkflowSource,
   renderStepText,
@@ -83,10 +82,13 @@ import {
   unmodeledTriggerEvents,
   workflowJobs,
   workflowTriggerEvents,
-  type WorkflowJob,
-  type WorkflowJobs,
   loadDatabaseAction,
-  type WorkflowStep,
+} from "../helpers/workflow-yaml";
+import type {
+  EventScenario,
+  WorkflowJob,
+  WorkflowJobs,
+  WorkflowStep,
 } from "../helpers/workflow-yaml";
 
 const REJECT_JOBS = [...MIGRATION_JOBS, "smoke"];
@@ -112,7 +114,7 @@ const RUNNER_ARGV = ["bash", ["--noprofile", "--norc", "-eo", "pipefail"]];
 
 const PROXMOX_FROM_JSON = `fromJSON('["self-hosted", "linux", "x64", "proxmox"]')`;
 
-const source = (file: WorkflowPath): string => readFileSync(file, "utf8");
+const source = (file: WorkflowPath): string => readFileSync(file, "utf-8");
 
 /**
  * Replace every `from` with `to`, asserting the hit count so a drifted
@@ -1006,8 +1008,11 @@ function withProcessEnv<T>(overrides: Record<string, string>, fn: () => T): T {
     return fn();
   } finally {
     for (const [key, value] of Object.entries(previous)) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
     }
   }
 }
@@ -1548,7 +1553,7 @@ describe("MAJOR-9: pinned fork-reject if; unmodelled context members fail closed
                 scenarioContext(scenario, {}),
               ),
             ).toThrow(
-              new RegExp(`'${member.replace(/\./g, "\\.")}' is not modelled`),
+              new RegExp(`'${member.replaceAll(".", "\\.")}' is not modelled`),
             );
           }
         });
@@ -2380,7 +2385,7 @@ describe("repair 6: pinned reject/gate if, whole-object functions, second value 
 
     for (const set of ["A", "B"] as const) {
       const prs = EVENT_SCENARIOS.filter((s) => s.valueSet === set);
-      expect(prs.length, set).toBe(4);
+      expect(prs).toHaveLength(4);
 
       for (const jobId of REJECT_JOBS) {
         const job = integration[jobId]!;
@@ -2407,8 +2412,9 @@ describe("repair 6: pinned reject/gate if, whole-object functions, second value 
             scenario.label,
           ).toBe(scenario.fork);
 
-          if (scenario.fork)
+          if (scenario.fork) {
             expect(evaluateIfCondition(job.if, ctx), scenario.label).toBe(true);
+          }
         }
       }
 
@@ -3207,7 +3213,7 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
     // sibling: it is recognised by its exact run text, and its script must
     // read DATABASE_URL.
     const SEED_COUNTS = "node scripts/verify/seed-counts.mjs";
-    expect(readFileSync("scripts/verify/seed-counts.mjs", "utf8")).toMatch(
+    expect(readFileSync("scripts/verify/seed-counts.mjs", "utf-8")).toMatch(
       /env\.DATABASE_URL/,
     );
 
@@ -3723,7 +3729,7 @@ describe.each(PROGRAM_SHARDS)(
     });
 
     it("neither the step nor the Vitest config lets an empty run pass", () => {
-      expect(RUN + readFileSync("vitest.config.mts", "utf8")).not.toMatch(
+      expect(RUN + readFileSync("vitest.config.mts", "utf-8")).not.toMatch(
         /passWithNoTests/i,
       );
       expect(RUN).not.toMatch(/shopt|set -o|nullglob|\|\||;/);
@@ -3751,7 +3757,7 @@ describe.each(PROGRAM_SHARDS)(
         const result = spawnSync(
           "bash",
           ["--noprofile", "--norc", "-eo", "pipefail", "-c", command],
-          { env, encoding: "utf8", timeout: 120_000 },
+          { env, encoding: "utf-8", timeout: 120_000 },
         );
 
         expect(result.status, `${result.stdout}\n${result.stderr}`).not.toBe(0);
@@ -3825,7 +3831,8 @@ describe("AL-2671: a fork-reachable job holds the workflow token only as the pin
         ),
     ],
   ])("rejects %s", (_, edit) => {
-    for (const problems of problemsAfter(edit(source(CI_INTEGRATION))))
+    for (const problems of problemsAfter(edit(source(CI_INTEGRATION)))) {
       expect(problems).toContain(SECRET_FINDING);
+    }
   });
 });

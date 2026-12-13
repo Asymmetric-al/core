@@ -63,7 +63,7 @@ function recordingClient(label: string) {
   function query(name: string) {
     h.touched.push(`query ${label}.${name}`);
 
-    if (name === "platform_operator_session")
+    if (name === "platform_operator_session") {
       return Promise.resolve(
         h.operator
           ? { data: { operator_id: h.operator }, error: null }
@@ -72,6 +72,8 @@ function recordingClient(label: string) {
               error: { code: "42501", message: "not an operator" },
             },
       );
+    }
+
     const rows = Promise.resolve({ data: [], error: null, count: 0 });
     const emptyRow = () => Promise.resolve({ data: null, error: null });
 
@@ -79,9 +81,13 @@ function recordingClient(label: string) {
       {},
       {
         get: (_target, prop) => {
-          if (prop === "then") return rows.then.bind(rows);
+          if (prop === "then") {
+            return rows.then.bind(rows);
+          }
 
-          if (prop === "single" || prop === "maybeSingle") return emptyRow;
+          if (prop === "single" || prop === "maybeSingle") {
+            return emptyRow;
+          }
 
           return () => chain;
         },
@@ -95,7 +101,9 @@ function recordingClient(label: string) {
     { from: query, rpc: query },
     {
       get(target, property) {
-        if (property !== "then") h.touched.push(`${label}.${String(property)}`);
+        if (property !== "then") {
+          h.touched.push(`${label}.${String(property)}`);
+        }
 
         return Reflect.get(target, property);
       },

@@ -2,7 +2,8 @@
 
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
 import { CheckIcon, ChevronDownIcon, SearchIcon } from "lucide-react";
-import { useMemo, type ReactNode } from "react";
+import { useMemo } from "react";
+import type { ReactNode } from "react";
 
 import { Button } from "./button";
 import {
@@ -26,7 +27,7 @@ export type SearchableSelectOption = {
 };
 
 type SearchableSelectProps = Pick<
-  ComboboxPrimitive.Root.Props<string, false>,
+  ComboboxPrimitive.Root.Props<string>,
   | "value"
   | "defaultValue"
   | "onValueChange"
@@ -93,7 +94,7 @@ function SearchableSelect({
         {...(ariaLabel ? { "aria-label": ariaLabel } : {})}
         {...(ariaLabelledBy ? { "aria-labelledby": ariaLabelledBy } : {})}
         {...(ariaDescribedBy ? { "aria-describedby": ariaDescribedBy } : {})}
-        {...(ariaInvalid !== undefined ? { "aria-invalid": ariaInvalid } : {})}
+        {...(ariaInvalid === undefined ? {} : { "aria-invalid": ariaInvalid })}
         render={<Button variant="outline" />}
         className={mergeBaseUIClassName(
           "h-9 w-full justify-between text-sm font-normal",

@@ -1,7 +1,8 @@
 "use client";
 
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { type LucideIcon, type LucideProps, Settings } from "lucide-react";
+import { Settings } from "lucide-react";
+import type { LucideIcon, LucideProps } from "lucide-react";
 import dynamicIconImports from "lucide-react/dynamicIconImports";
 import React, { lazy, Suspense, useMemo } from "react";
 
@@ -27,9 +28,13 @@ const LAZY_ICON_MAP = new Map<
 
 export function DynamicIcon({ name, fallback, ...props }: DynamicIconProps) {
   const kebabName = useMemo(() => {
-    if (isLucideIconComponent(name)) return null;
+    if (isLucideIconComponent(name)) {
+      return null;
+    }
 
-    if (!name) return null;
+    if (!name) {
+      return null;
+    }
 
     return resolveDynamicIconKebabName(name, dynamicIconImports);
   }, [name]);

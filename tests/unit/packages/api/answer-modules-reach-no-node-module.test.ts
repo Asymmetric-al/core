@@ -26,10 +26,15 @@ const NODE_MODULES = new Set(
 
 function sourceFiles(directory: string): string[] {
   return readdirSync(directory).flatMap((entry) => {
-    if (SKIPPED_DIRECTORIES.has(entry)) return [];
+    if (SKIPPED_DIRECTORIES.has(entry)) {
+      return [];
+    }
+
     const path = join(directory, entry);
 
-    if (statSync(path).isDirectory()) return sourceFiles(path);
+    if (statSync(path).isDirectory()) {
+      return sourceFiles(path);
+    }
 
     return SOURCE.test(entry) ? [path] : [];
   });
@@ -38,7 +43,7 @@ function sourceFiles(directory: string): string[] {
 const NOT_A_LITERAL = "a specifier that is not a literal";
 
 function runtimeSpecifiers(file: string): string[] {
-  return specifiersIn(file, readFileSync(file, "utf8"));
+  return specifiersIn(file, readFileSync(file, "utf-8"));
 }
 
 function specifiersIn(file: string, text: string): string[] {
@@ -95,7 +100,9 @@ const appAliases = new Map(
   readdirSync(APPS).flatMap((app) => {
     const config = join(APPS, app, "tsconfig.json");
 
-    if (!existsSync(config)) return [];
+    if (!existsSync(config)) {
+      return [];
+    }
 
     const { config: parsed } = ts.readConfigFile(config, ts.sys.readFile) as {
       config?: { compilerOptions?: { paths?: Record<string, string[]> } };
@@ -124,7 +131,7 @@ const workspacePackages = new Map(
     .filter((directory) => existsSync(join(directory, "package.json")))
     .map((directory) => {
       const manifest = JSON.parse(
-        readFileSync(join(directory, "package.json"), "utf8"),
+        readFileSync(join(directory, "package.json"), "utf-8"),
       ) as { name: string; exports?: Record<string, unknown> };
 
       return [manifest.name, { directory, exports: manifest.exports ?? {} }];
@@ -132,7 +139,9 @@ const workspacePackages = new Map(
 );
 
 function exportTarget(value: unknown): string | null {
-  if (typeof value === "string") return value;
+  if (typeof value === "string") {
+    return value;
+  }
 
   if (value && typeof value === "object") {
     const conditions = value as Record<string, unknown>;
@@ -140,7 +149,9 @@ function exportTarget(value: unknown): string | null {
     for (const key of ["import", "default", "types"]) {
       const target = exportTarget(conditions[key]);
 
-      if (target) return target;
+      if (target) {
+        return target;
+      }
     }
   }
 
@@ -169,15 +180,23 @@ function leafPackage(specifier: string) {
 function resolveWorkspace(specifier: string): string | null {
   const workspace = workspaceOf(specifier);
 
-  if (!workspace) return null;
+  if (!workspace) {
+    return null;
+  }
+
   const rest = specifier.split("/").slice(2);
   const subpath = rest.length ? `./${rest.join("/")}` : ".";
   const exact = exportTarget(workspace.exports[subpath]);
 
-  if (exact) return join(workspace.directory, exact);
+  if (exact) {
+    return join(workspace.directory, exact);
+  }
 
   for (const [pattern, value] of Object.entries(workspace.exports)) {
-    if (!pattern.endsWith("/*")) continue;
+    if (!pattern.endsWith("/*")) {
+      continue;
+    }
+
     const prefix = pattern.slice(0, -1);
     const target = exportTarget(value);
 
@@ -244,7 +263,10 @@ function forbiddenReaches(entry: string): string[] {
   const seen = new Set<string>();
 
   const walk = (file: string, chain: string[]) => {
-    if (seen.has(file)) return;
+    if (seen.has(file)) {
+      return;
+    }
+
     seen.add(file);
 
     for (const specifier of runtimeSpecifiers(file)) {
@@ -274,10 +296,16 @@ function answerEntries(files: string[]): string[] {
 
   for (const file of files) {
     for (const specifier of runtimeSpecifiers(file)) {
-      if (!ANSWER_MODULE.test(specifier)) continue;
+      if (!ANSWER_MODULE.test(specifier)) {
+        continue;
+      }
+
       const next = step(file, specifier);
 
-      if (next.kind === "leaf" || next.kind === "forbidden") continue;
+      if (next.kind === "leaf" || next.kind === "forbidden") {
+        continue;
+      }
+
       entries.add(
         next.kind === "file"
           ? relative(ROOT, next.path)

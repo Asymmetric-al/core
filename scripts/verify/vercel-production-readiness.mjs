@@ -42,7 +42,9 @@ const isPostgresUrl = (value) =>
  * `postgres`; Payload's runtime logs in as cms_runtime.
  */
 export const isRoleLoginUrl = (role) => (value) => {
-  if (!isPostgresUrl(value)) return false;
+  if (!isPostgresUrl(value)) {
+    return false;
+  }
 
   try {
     const user = decodeURIComponent(new URL(value).username);
@@ -106,7 +108,7 @@ const stampKey = (key) =>
   required(
     key,
     "must be at least 32 UTF-8 bytes",
-    (value) => Buffer.byteLength(value, "utf8") >= 32,
+    (value) => Buffer.byteLength(value, "utf-8") >= 32,
   );
 
 const pathRequirements = {
@@ -216,7 +218,7 @@ export const PROJECTS = [
 
 function run(command, args, options = {}) {
   return execFileSync(command, args, {
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: ["ignore", "pipe", "pipe"],
     ...options,
   });
@@ -248,11 +250,17 @@ export function parseVercelEnvEntries(jsonText) {
 }
 
 function appliesToProduction(env) {
-  if (env?.gitBranch) return false;
+  if (env?.gitBranch) {
+    return false;
+  }
 
-  if (env?.target === "production") return true;
+  if (env?.target === "production") {
+    return true;
+  }
 
-  if (Array.isArray(env?.target)) return env.target.includes("production");
+  if (Array.isArray(env?.target)) {
+    return env.target.includes("production");
+  }
 
   if (
     Array.isArray(env?.customEnvironmentIds) &&
@@ -278,9 +286,14 @@ export function resolveProductionEnv(jsonText) {
   const byKey = new Map();
 
   for (const env of envs) {
-    if (typeof env?.key !== "string" || env.key.length === 0) continue;
+    if (typeof env?.key !== "string" || env.key.length === 0) {
+      continue;
+    }
 
-    if (!appliesToProduction(env)) continue;
+    if (!appliesToProduction(env)) {
+      continue;
+    }
+
     const list = byKey.get(env.key) ?? [];
     list.push(env);
     byKey.set(env.key, list);
@@ -340,11 +353,13 @@ export function parseVercelProjectDetails(jsonText) {
 }
 
 function escapeRegExp(value) {
-  return value.replace(/[|\\{}()[\]^$+?.]/g, "\\$&");
+  return value.replaceAll(/[|\\{}()[\]^$+?.]/g, "\\$&");
 }
 
 export function branchPatternMatches(pattern, branch) {
-  if (pattern === branch) return true;
+  if (pattern === branch) {
+    return true;
+  }
 
   const regex = new RegExp(
     `^${pattern.split("*").map(escapeRegExp).join(".*")}$`,
@@ -356,17 +371,25 @@ export function branchPatternMatches(pattern, branch) {
 export function isBranchDeploymentEnabled(vercelConfig, branch) {
   const setting = vercelConfig?.git?.deploymentEnabled;
 
-  if (typeof setting === "boolean") return setting;
+  if (typeof setting === "boolean") {
+    return setting;
+  }
 
-  if (!setting || typeof setting !== "object") return true;
+  if (!setting || typeof setting !== "object") {
+    return true;
+  }
 
   const matchingValues = Object.entries(setting)
     .filter(([pattern]) => branchPatternMatches(pattern, branch))
     .map(([, enabled]) => enabled);
 
-  if (matchingValues.some((enabled) => enabled === true)) return true;
+  if (matchingValues.some((enabled) => enabled === true)) {
+    return true;
+  }
 
-  if (matchingValues.some((enabled) => enabled === false)) return false;
+  if (matchingValues.some((enabled) => enabled === false)) {
+    return false;
+  }
 
   return true;
 }
@@ -390,17 +413,23 @@ export function parseDotEnv(text) {
   for (const rawLine of text.split(/\r?\n/)) {
     const line = rawLine.trim();
 
-    if (!line || line.startsWith("#")) continue;
+    if (!line || line.startsWith("#")) {
+      continue;
+    }
 
     const normalizedLine = line.startsWith("export ") ? line.slice(7) : line;
     const equalsIndex = normalizedLine.indexOf("=");
 
-    if (equalsIndex === -1) continue;
+    if (equalsIndex === -1) {
+      continue;
+    }
 
     const key = normalizedLine.slice(0, equalsIndex).trim();
     const value = normalizedLine.slice(equalsIndex + 1);
 
-    if (!key) continue;
+    if (!key) {
+      continue;
+    }
 
     values[key] = parseDotEnvValue(value);
   }
@@ -443,9 +472,13 @@ export function invalidEnvValues(envValues, requiredEnv, envTypes = {}) {
     const key = requirementKey(requirement);
     const value = envValues[key];
 
-    if (!isNonEmpty(value)) return [];
+    if (!isNonEmpty(value)) {
+      return [];
+    }
 
-    if (isSensitivePlaceholder(key, envValues, envTypes)) return [];
+    if (isSensitivePlaceholder(key, envValues, envTypes)) {
+      return [];
+    }
 
     if (isSensitivePlaceholderText(value)) {
       return [
@@ -486,7 +519,7 @@ function hiddenEnvValues(envKeys, envValues, envTypes, requiredEnv) {
     .filter(
       (key) =>
         present.has(key) &&
-        (!Object.prototype.hasOwnProperty.call(envValues, key) ||
+        (!Object.hasOwn(envValues, key) ||
           isSensitivePlaceholder(key, envValues, envTypes)),
     );
 }
@@ -499,7 +532,7 @@ function visiblyEmptyEnvValues(envKeys, envValues, envTypes, requiredEnv) {
     .filter(
       (key) =>
         present.has(key) &&
-        Object.prototype.hasOwnProperty.call(envValues, key) &&
+        Object.hasOwn(envValues, key) &&
         !isNonEmpty(envValues[key]) &&
         !isSensitivePlaceholder(key, envValues, envTypes),
     );
@@ -640,10 +673,12 @@ export function formatReadinessReport({ commit, reports }) {
   ];
 
   for (const report of reports) {
-    lines.push(`## ${report.project}`);
-    lines.push("");
-    lines.push(`Status: ${report.ready ? "READY" : "BLOCKED"}`);
-    lines.push("");
+    lines.push(
+      `## ${report.project}`,
+      "",
+      `Status: ${report.ready ? "READY" : "BLOCKED"}`,
+      "",
+    );
 
     if (report.missingEnv.length > 0) {
       lines.push("Missing Production env values:");
@@ -654,8 +689,7 @@ export function formatReadinessReport({ commit, reports }) {
 
       lines.push("");
     } else {
-      lines.push("Missing Production env values: none");
-      lines.push("");
+      lines.push("Missing Production env values: none", "");
     }
 
     if (report.invalidEnv.length > 0) {
@@ -667,8 +701,7 @@ export function formatReadinessReport({ commit, reports }) {
 
       lines.push("");
     } else {
-      lines.push("Invalid Production env values: none");
-      lines.push("");
+      lines.push("Invalid Production env values: none", "");
     }
 
     if (report.forbiddenEnv.length > 0) {
@@ -767,8 +800,7 @@ export function formatReadinessReport({ commit, reports }) {
   const switchProblem = crossProjectSwitchProblem(reports);
 
   if (switchProblem) {
-    lines.push(`Switch: ${switchProblem}`);
-    lines.push("");
+    lines.push(`Switch: ${switchProblem}`, "");
   }
 
   const blocked = [
@@ -782,8 +814,8 @@ export function formatReadinessReport({ commit, reports }) {
     blocked.length === 0
       ? "Overall: READY"
       : `Overall: BLOCKED (${blocked.join(", ")})`,
+    "",
   );
-  lines.push("");
 
   return lines.join("\n");
 }
@@ -835,7 +867,7 @@ function readCurrentCommit() {
 function readLocalVercelConfig(project) {
   const configPath = path.resolve(project.vercelConfigPath);
 
-  return parseJson(readFileSync(configPath, "utf8"), {});
+  return parseJson(readFileSync(configPath, "utf-8"), {});
 }
 
 function readProjectDetails(project, scope) {
@@ -855,7 +887,7 @@ function withLinkedProject(project, scope, fn) {
     path.join(os.tmpdir(), `asym-vercel-${project.key}-`),
   );
 
-  writeFileSync(path.join(cwd, ".gitignore"), ".vercel\n", "utf8");
+  writeFileSync(path.join(cwd, ".gitignore"), ".vercel\n", "utf-8");
 
   try {
     run(
@@ -910,7 +942,7 @@ function readProductionEnv(project, scope) {
     return {
       envKeys,
       envTypes,
-      envValues: parseDotEnv(readFileSync(envPath, "utf8")),
+      envValues: parseDotEnv(readFileSync(envPath, "utf-8")),
     };
   });
 }
@@ -934,7 +966,9 @@ export async function readHealth(
   env = process.env,
   request = fetch,
 ) {
-  if (skipHealth) return null;
+  if (skipHealth) {
+    return null;
+  }
 
   const url = paths
     ? new URL(
@@ -1059,8 +1093,7 @@ async function main() {
 }
 
 const isDirectRun =
-  process.argv[1] &&
-  fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+  process.argv[1] && import.meta.filename === path.resolve(process.argv[1]);
 
 if (isDirectRun) {
   await main();

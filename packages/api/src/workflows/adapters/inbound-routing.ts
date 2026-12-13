@@ -1,11 +1,11 @@
 import { appendSupportAudit } from "../../admin/support-hub/audit";
 import { extractEmailAddress } from "../../email/address";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "../events";
-import {
-  requestWorkflowDispatch,
-  type CreateDispatchRequestInput,
-  type RequestWorkflowDispatchDeps,
-  type RequestWorkflowDispatchResult,
+import { requestWorkflowDispatch } from "../ledger";
+import type {
+  CreateDispatchRequestInput,
+  RequestWorkflowDispatchDeps,
+  RequestWorkflowDispatchResult,
 } from "../ledger";
 
 import type { InboundEmailRow } from "./inbound-email";
@@ -445,7 +445,9 @@ async function resumeMatchingPendingReviews(
       bcc_recipients: string[];
     } | null;
 
-    if (!email) return false;
+    if (!email) {
+      return false;
+    }
 
     const recipients = [
       ...(email.to_recipients ?? []),

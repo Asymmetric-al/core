@@ -18,8 +18,8 @@ import {
 const HEAD = "1".repeat(40);
 const STALE_HEAD = "2".repeat(40);
 const MERGE_SHA = "3".repeat(40);
-const ACTIONS_APP = 15368;
-const OTHER_APP = 424242;
+const ACTIONS_APP = 15_368;
+const OTHER_APP = 424_242;
 const POLICY = `sha256:${"c".repeat(64)}`;
 const ISSUE = 12;
 const PUBLISHED_AT = "2026-11-10T09:00:00Z";
@@ -226,7 +226,9 @@ function decide(change: (input: ReadinessInput) => void = () => {}) {
 }
 
 function pull(input: ReadinessInput) {
-  if (!input.pr) throw new Error("baseline has a pull request");
+  if (!input.pr) {
+    throw new Error("baseline has a pull request");
+  }
 
   return input.pr;
 }
@@ -949,10 +951,12 @@ describe("evaluateReadiness REPAIR", () => {
       decide((input) => {
         Object.assign(input.workItem.final!, { taskStatus: "DONE" });
 
-        for (const review of Object.values(input.workItem.reviews!))
+        for (const review of Object.values(input.workItem.reviews!)) {
           Object.assign(review, {
             acceptance: input.workItem.acceptance!.revision,
           });
+        }
+
         input.threads = [unresolvedThread("PRRT_1")];
         input.dispositions = {
           PRRT_1: {

@@ -43,7 +43,7 @@ try { console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: 
 catch (e) { console.log(JSON.stringify({ thrown: String(e?.message ?? e) })); }`;
 
   const r = spawnSync(process.execPath, ["--input-type=module", "-e", code], {
-    encoding: "utf8",
+    encoding: "utf-8",
     env: { ...process.env, ACC_URL: ADMIN_URL, ACC_PSQL: shim(sql) },
   });
 
@@ -194,13 +194,14 @@ describe.skipIf(!ADMIN_URL)(
         "private /* a /* nested */ comment */ . acc2675b_token_tenant ()",
         "private -- hidden\n.acc2675b_token_tenant()",
         "private.acc2675b_token_tenant/* hidden */()",
-      ])
+      ]) {
         expect(
           named(gate(`${READS_TENANT_CLAIM} ${ROOT(`select ${call}`)}`)),
           call,
         ).toEqual([
           "TENANT_HELPER_READS_CLAIM private.acc2675b_token_tenant()",
         ]);
+      }
     });
 
     it("(h) by call class: follows a helper's call written in upper case to a plain name", () => {

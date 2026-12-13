@@ -11,11 +11,11 @@ import {
   SAME_REPO_GUARD,
   stripExpressionWrapper,
   workflowTriggerEvents,
-  type WorkflowJob,
 } from "../helpers/workflow-yaml";
+import type { WorkflowJob } from "../helpers/workflow-yaml";
 
 const WORKFLOW = ".github/workflows/oracles.yml";
-const source = readFileSync(WORKFLOW, "utf8");
+const source = readFileSync(WORKFLOW, "utf-8");
 const document = loadWorkflowDocument(WORKFLOW);
 const jobs = loadWorkflowJobs(WORKFLOW);
 const ciJobs = loadWorkflowJobs(".github/workflows/ci.yml");
@@ -56,8 +56,9 @@ describe("the oracles workflow is the advisory tier", () => {
     expect(source).not.toMatch(/\bsecrets\./);
     expect(source).not.toMatch(/github\.token|GITHUB_TOKEN|GH_TOKEN/);
 
-    for (const id of Object.keys(jobs))
+    for (const id of Object.keys(jobs)) {
       expect(job(id).permissions, id).toBeUndefined();
+    }
   });
 
   it("runs on pull requests, the merge queue, develop, a weekly schedule and on request", () => {
@@ -85,8 +86,9 @@ describe("the gap job", () => {
     expect(step.if).toBeUndefined();
     expect(step["continue-on-error"]).toBeUndefined();
 
-    for (const command of commands("gaps"))
+    for (const command of commands("gaps")) {
       expect(command).not.toMatch(/oracle-gaps\/index\.mjs|\boracle-gaps\s+--/);
+    }
   });
 
   it("never runs code from a fork, and leaves the schedule to the explore job", () => {

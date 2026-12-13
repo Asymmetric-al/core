@@ -73,7 +73,7 @@ it("keeps the exit pending, reports failure, and allows a retry", async () => {
   expect(pending.getAttribute("aria-disabled")).toBe("true");
   expect(document.activeElement).toBe(pending);
   fireEvent.click(pending);
-  expect(session.signOut).toHaveBeenCalledTimes(1);
+  expect(session.signOut).toHaveBeenCalledOnce();
 
   await act(async () => {
     session.signOut.mock.calls[0]![0]!.notify!(
@@ -120,7 +120,7 @@ it("leaves successful redirect and session cleanup with the existing operation",
   await act(async () => {
     success.resolve({ ok: true, redirected: true });
   });
-  expect(session.signOut).toHaveBeenCalledTimes(1);
+  expect(session.signOut).toHaveBeenCalledOnce();
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.getByRole("button", { name: "Switch account" })).toBeTruthy();
 });

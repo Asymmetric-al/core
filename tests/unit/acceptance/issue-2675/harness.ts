@@ -25,13 +25,15 @@ export function migration(suffix: string) {
     (f) => /^\d{14}_/.test(f) && f.endsWith(`${suffix}.sql`),
   );
 
-  if (!name) throw new Error(`no migration ends with ${suffix}.sql`);
+  if (!name) {
+    throw new Error(`no migration ends with ${suffix}.sql`);
+  }
 
   return `${MIG}/${name}`;
 }
 
 export const read = (file: string) =>
-  existsSync(file) ? readFileSync(file, "utf8") : "";
+  existsSync(file) ? readFileSync(file, "utf-8") : "";
 
 /** The demo tenant the sign-up rule assigns (init schema, seed). */
 export const DEMO_TENANT = "00000000-0000-0000-0000-000000000001";
@@ -78,8 +80,9 @@ export const DISPLAY: Record<(typeof USERS)[number], string> = {
 export function fixtureIds() {
   const id: Record<string, string> = {};
 
-  for (const k of ["TA", "TB", ...USERS, ...ROWS.map((r) => r[0])])
+  for (const k of ["TA", "TB", ...USERS, ...ROWS.map((r) => r[0])]) {
     id[k] = randomUUID();
+  }
 
   return id;
 }

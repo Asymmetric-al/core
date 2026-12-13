@@ -194,7 +194,9 @@ export function NotificationPreferencesForm() {
                 }))}
                 value={agentId}
                 onValueChange={(value) => {
-                  if (value !== null) setAgentId(value);
+                  if (value !== null) {
+                    setAgentId(value);
+                  }
                 }}
                 aria-label="Agent"
                 className="w-full"

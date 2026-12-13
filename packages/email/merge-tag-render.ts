@@ -2,9 +2,8 @@ import {
   DEFAULT_MERGE_TAG_REGISTRY,
   getMergeTagDefinition,
   getMergeTagDefinitions,
-  type MergeTagDefinition,
-  type MergeTagRegistry,
 } from "./merge-tags";
+import type { MergeTagDefinition, MergeTagRegistry } from "./merge-tags";
 
 import type { EmailMessageType } from "./types";
 
@@ -183,7 +182,7 @@ export function renderMergeTags(
 
   const escapeHtml = options.escapeHtml ?? true;
 
-  return input.replace(MERGE_TAG_PATTERN, (token, key: string) => {
+  return input.replaceAll(MERGE_TAG_PATTERN, (token, key: string) => {
     const value = values[key];
 
     if (isBlank(value)) {

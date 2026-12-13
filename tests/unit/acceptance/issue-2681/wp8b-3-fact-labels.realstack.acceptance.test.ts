@@ -17,11 +17,13 @@ import {
   seedTwoTenants,
   staff,
   worker,
-  type Attempt,
-  type GiftOptions,
-  type Row,
-  type Side,
-  type Staff,
+} from "./wp8a-rest2a-harness";
+import type {
+  Attempt,
+  GiftOptions,
+  Row,
+  Side,
+  Staff,
 } from "./wp8a-rest2a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -150,7 +152,7 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows[0].updated_at as string;
 
-      return asCaller(
+      return await asCaller(
         db,
         finance,
         "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
@@ -173,7 +175,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(rows).toHaveLength(1);
 
-      return rows[0]!.lines_snapshot as Array<Record<string, unknown>>;
+      return rows[0]!.lines_snapshot as Record<string, unknown>[];
     }
 
     function expected(w: string, own: string, general: string) {
@@ -280,7 +282,7 @@ describe.skipIf(!ADMIN_URL)(
                               'tenant_guard.auto_post_staged_gift(uuid,uuid)'::regprocedure)
               ORDER BY 1`,
           )
-        ).rows as Array<{ fn: string; def: string }>;
+        ).rows as { fn: string; def: string }[];
 
         expect(defs).toHaveLength(2);
 

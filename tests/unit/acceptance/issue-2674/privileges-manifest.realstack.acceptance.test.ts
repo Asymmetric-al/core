@@ -63,6 +63,7 @@ describe.skipIf(!ADMIN_URL)(
       await plain.build();
       await hosted.build();
     }, BUILD_TIMEOUT);
+
     afterAll(async () => {
       await Promise.allSettled([plain?.close(), hosted?.close()]);
     }, 120_000);
@@ -72,19 +73,19 @@ describe.skipIf(!ADMIN_URL)(
         "%s replay: none of the 21 demo policies remains",
         async (kind) => {
           const r = replays()[kind];
-          expect(
-            await r.rows(
+          await expect(
+            r.rows(
               "select tablename from pg_policies where schemaname = 'public' and policyname = 'public read'",
             ),
-          ).toEqual([]);
-          expect(
-            await r.rows(
+          ).resolves.toEqual([]);
+          await expect(
+            r.rows(
               `select tablename, policyname from pg_policies where schemaname = 'public'
            and tablename = any($1) and qual = 'true'
            and (roles @> array['anon']::name[] or roles @> array['public']::name[])`,
               [H.DEMO_TABLES],
             ),
-          ).toEqual([]);
+          ).resolves.toEqual([]);
         },
       );
 
@@ -92,12 +93,12 @@ describe.skipIf(!ADMIN_URL)(
         "%s replay: postgres's default privileges in public grant nothing to anon or authenticated",
         async (kind) => {
           const r = replays()[kind];
-          expect(
-            await r.rows(`select d.defaclobjtype as kind, a.grantee::regrole::text as role, a.privilege_type as p
+          await expect(
+            r.rows(`select d.defaclobjtype as kind, a.grantee::regrole::text as role, a.privilege_type as p
           from pg_default_acl d cross join lateral aclexplode(d.defaclacl) a
           where d.defaclrole = 'postgres'::regrole and d.defaclnamespace = 'public'::regnamespace
             and a.grantee in ('anon'::regrole, 'authenticated'::regrole)`),
-          ).toEqual([]);
+          ).resolves.toEqual([]);
         },
       );
 
@@ -187,8 +188,9 @@ describe.skipIf(!ADMIN_URL)(
           const grants = H.list(await replays()[kind].rows(H.TABLE_GRANTS_SQL));
           const anon = grants.filter((g) => g.split(" ")[1] === "anon");
 
-          for (const table of H.DEMO_GRANT_RESIDUE)
+          for (const table of H.DEMO_GRANT_RESIDUE) {
             expect(anon.filter((g) => g.startsWith(`${table} `))).toEqual([]);
+          }
 
           for (const g of anon) {
             const [table, , privilege] = g.split(" ");
@@ -203,10 +205,11 @@ describe.skipIf(!ADMIN_URL)(
           H.TABLE_GRANTS_SQL,
           H.COLUMN_GRANTS_SQL,
           H.FUNCTION_EXECUTE_SQL,
-        ])
+        ]) {
           expect(H.list(await hosted.rows(sql))).toEqual(
             H.list(await plain.rows(sql)),
           );
+        }
       });
 
       it.each(KINDS)(
@@ -229,12 +232,13 @@ describe.skipIf(!ADMIN_URL)(
             "post_likes",
             "post_prayers",
             "locations",
-          ])
+          ]) {
             expect(
               (await r.as("anon", `select id from public.${table} limit 1`))
                 .code,
               `anon: ${table}`,
             ).toBe("42501");
+          }
 
           for (const sql of [
             "select count(*) from public.profiles",
@@ -245,19 +249,21 @@ describe.skipIf(!ADMIN_URL)(
             "select count(*) from public.donor_merge_candidates",
             "select id, profile_id from public.missionaries",
             "select count(*) from public.field_policies",
-          ])
+          ]) {
             expect(
               (await r.as("authenticated", sql)).code,
               `authenticated: ${sql}`,
             ).toBeNull();
+          }
 
           // The demo residue: anonymous reads of these tables were empty under RLS
           // and are now refused outright.
-          for (const table of H.DEMO_GRANT_RESIDUE)
+          for (const table of H.DEMO_GRANT_RESIDUE) {
             expect(
               (await r.as("anon", `select count(*) from public.${table}`)).code,
               table,
             ).toBe("42501");
+          }
         },
       );
     });
@@ -342,7 +348,7 @@ describe.skipIf(!ADMIN_URL)(
       const FILE_IS_NAMED =
         "((string_to_array(name, '/'::text))[4] <> ''::text)";
 
-      const collapse = (sql: unknown) => String(sql).replace(/\s+/g, " ");
+      const collapse = (sql: unknown) => String(sql).replaceAll(/\s+/g, " ");
 
       it.each(KINDS)(
         "%s replay: signed-in users write only their own folder and delete only their own objects",
@@ -424,11 +430,11 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(present).toEqual([...H.KEPT_CRM_TABLES].sort());
-          expect(
-            await r.rows(
+          await expect(
+            r.rows(
               "select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relname like 'backup\\_%'",
             ),
-          ).toEqual([]);
+          ).resolves.toEqual([]);
         },
       );
 
@@ -466,7 +472,7 @@ describe.skipIf(!ADMIN_URL)(
       it("plain replay: the drop's Down brings the nine back with their labels, a function body that names one stops the drop with 2BP01, and the drop then removes them", async () => {
         const lines = readFileSync(
           path.join(H.ROOT, H.TWENTY_TYPES_DROP),
-          "utf8",
+          "utf-8",
         ).split("\n");
 
         const start = lines.indexOf("-- Down begins");
@@ -555,6 +561,7 @@ describe.skipIf(!ADMIN_URL)(
       beforeAll(async () => {
         copy = await plain.clone();
       }, BUILD_TIMEOUT);
+
       afterAll(async () => {
         temps.forEach((d) => rmSync(d, { recursive: true, force: true }));
         await copy?.close();
@@ -583,24 +590,26 @@ describe.skipIf(!ADMIN_URL)(
             "packages/env/src/database-url.mjs",
             H.FP,
             H.MIG,
-          ])
+          ]) {
             cpSync(path.join(H.ROOT, rel), path.join(root, rel), {
               recursive: true,
             });
+          }
+
           const file = path.join(root, H.MANIFEST);
-          const manifest = JSON.parse(readFileSync(file, "utf8"));
+          const manifest = JSON.parse(readFileSync(file, "utf-8"));
           editManifest(manifest);
-          writeFileSync(file, JSON.stringify(manifest, null, 2) + "\n");
+          writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`);
         }
 
         return spawnSync(process.execPath, [path.join(root, H.GATE)], {
           cwd: root,
-          encoding: "utf8",
+          encoding: "utf-8",
           env: { ...process.env, DATABASE_URL: copy.url },
         });
       }
 
-      const sql = async (text: string) => (await copy.db()).query(text);
+      const sql = async (text: string) => await (await copy.db()).query(text);
 
       it("passes on the migrated chain", () => {
         const r = gate();
@@ -655,7 +664,7 @@ describe.skipIf(!ADMIN_URL)(
         // a donors column nothing depends on, so a package that drops the one
         // it used to name (website) touches no test.
         const manifest = JSON.parse(
-          readFileSync(path.join(H.ROOT, H.MANIFEST), "utf8"),
+          readFileSync(path.join(H.ROOT, H.MANIFEST), "utf-8"),
         ) as {
           processor_identifiers: string[];
           record_types: Record<string, Record<string, unknown>>;
@@ -710,8 +719,8 @@ describe.skipIf(!ADMIN_URL)(
               path.join(H.ROOT, "supabase/tests", file),
             ],
             {
-              encoding: "utf8",
-              env: { ...env, PGCLIENTENCODING: "UTF8" },
+              encoding: "utf-8",
+              env: { ...env, PGCLIENTENCODING: "utf-8" },
             },
           );
 

@@ -63,7 +63,7 @@ describe("The email delivery screen reads the connection route's answer through 
       json({ success: true, connected: "yes", sendReady: true }),
     );
     render(<ResendSettingsPage />);
-    expect(await screen.findByText(UNREAD)).toBeTruthy();
+    await expect(screen.findByText(UNREAD)).resolves.toBeTruthy();
   });
 
   it("says the same of a warning severity this screen does not know", async () => {
@@ -78,7 +78,7 @@ describe("The email delivery screen reads the connection route's answer through 
       }),
     );
     render(<ResendSettingsPage />);
-    expect(await screen.findByText(UNREAD)).toBeTruthy();
+    await expect(screen.findByText(UNREAD)).resolves.toBeTruthy();
   });
 
   it("says the same of a connection read that does not say it succeeded", async () => {
@@ -86,7 +86,7 @@ describe("The email delivery screen reads the connection route's answer through 
       json({ success: false, connected: false, sendReady: false }),
     );
     render(<ResendSettingsPage />);
-    expect(await screen.findByText(UNREAD)).toBeTruthy();
+    await expect(screen.findByText(UNREAD)).resolves.toBeTruthy();
   });
 });
 
@@ -227,7 +227,7 @@ async function sendTest() {
 }
 
 describe("an email delivery write whose outcome is unknown is never offered again until what is stored has been read (rule A)", () => {
-  const connectUnknown: Array<[string, Answer]> = [
+  const connectUnknown: [string, Answer][] = [
     ["an answer cut off", async () => cutOff('{"success":true,')],
     ["a request that threw after it was sent", throwsAfterSending],
     [
@@ -290,7 +290,7 @@ describe("an email delivery write whose outcome is unknown is never offered agai
     render(<ResendSettingsPage />);
     await connect();
 
-    expect(await screen.findByText("Connection active")).toBeTruthy();
+    await expect(screen.findByText("Connection active")).resolves.toBeTruthy();
   });
 
   it("once the read after an unknown connect shows a stored connection, a test send uses what is stored, never the key and sender typed before (claim 6)", async () => {
@@ -308,7 +308,7 @@ describe("an email delivery write whose outcome is unknown is never offered agai
     });
     render(<ResendSettingsPage />);
     await connect();
-    expect(await screen.findByText("Connection active")).toBeTruthy();
+    await expect(screen.findByText("Connection active")).resolves.toBeTruthy();
 
     await sendTest();
 
@@ -342,7 +342,7 @@ describe("an email delivery write whose outcome is unknown is never offered agai
     await waitFor(() =>
       expect(calls.filter((call) => call === READ)).toHaveLength(2),
     );
-    expect(await screen.findByText("Read unavailable")).toBeTruthy();
+    await expect(screen.findByText("Read unavailable")).resolves.toBeTruthy();
     expect(
       unavailable(screen.getByRole("button", { name: "Connect Resend" })),
     ).toBe(true);
@@ -368,9 +368,9 @@ describe("an email delivery write whose outcome is unknown is never offered agai
     render(<ResendSettingsPage />);
     await connect();
 
-    expect(
-      await screen.findByText("Resend could not check the key."),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("Resend could not check the key."),
+    ).resolves.toBeTruthy();
     expect(screen.getByText("Connection failed")).toBeTruthy();
     expect(calls.filter((call) => call === READ)).toHaveLength(1);
     expect(
@@ -389,7 +389,7 @@ describe("an email delivery write whose outcome is unknown is never offered agai
     render(<ResendSettingsPage />);
     await connect();
 
-    expect(await screen.findByText("Failed to connect")).toBeTruthy();
+    await expect(screen.findByText("Failed to connect")).resolves.toBeTruthy();
   });
 
   it("never says connected after a refusal status whose body says success", async () => {
@@ -400,12 +400,12 @@ describe("an email delivery write whose outcome is unknown is never offered agai
     render(<ResendSettingsPage />);
     await connect();
 
-    expect(await screen.findByText("Failed to connect")).toBeTruthy();
+    await expect(screen.findByText("Failed to connect")).resolves.toBeTruthy();
     expect(mocks.toast.success).not.toHaveBeenCalled();
     expect(screen.queryByText("Connection active")).toBeNull();
   });
 
-  const disconnectUnknown: Array<[string, Answer]> = [
+  const disconnectUnknown: [string, Answer][] = [
     ["an answer cut off", async () => cutOff('{"success":true,')],
     ["a request that threw after it was sent", throwsAfterSending],
     [
@@ -454,9 +454,9 @@ describe("an email delivery write whose outcome is unknown is never offered agai
 
       reread.answer(answerOf(disconnectedState));
 
-      expect(
-        await screen.findByRole("button", { name: "Connect Resend" }),
-      ).toBeTruthy();
+      await expect(
+        screen.findByRole("button", { name: "Connect Resend" }),
+      ).resolves.toBeTruthy();
     },
   );
 
@@ -483,7 +483,7 @@ describe("an email delivery write whose outcome is unknown is never offered agai
     expect(calls.filter((call) => call === READ)).toHaveLength(1);
   });
 
-  const testSendUnknown: Array<[string, Answer]> = [
+  const testSendUnknown: [string, Answer][] = [
     ["an answer cut off", async () => cutOff('{"success":true,')],
     ["a request that threw after it was sent", throwsAfterSending],
     [
@@ -516,9 +516,9 @@ describe("an email delivery write whose outcome is unknown is never offered agai
       render(<ResendSettingsPage />);
       const dialog = await sendTest();
 
-      expect(
-        await within(dialog).findByText("The test email may have been sent"),
-      ).toBeTruthy();
+      await expect(
+        within(dialog).findByText("The test email may have been sent"),
+      ).resolves.toBeTruthy();
       expect(within(dialog).getByText(UNKNOWN_TEST_SEND)).toBeTruthy();
       expect(within(dialog).queryByText("Failed to Send")).toBeNull();
       expect(
@@ -548,11 +548,11 @@ describe("an email delivery write whose outcome is unknown is never offered agai
     render(<ResendSettingsPage />);
     const dialog = await sendTest();
 
-    expect(
-      await within(dialog).findByText(
+    await expect(
+      within(dialog).findByText(
         "Test emails cannot be sent here because their delivery record cannot be kept.",
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(within(dialog).getByText("Failed to Send")).toBeTruthy();
     expect(
       unavailable(within(dialog).getByRole("button", { name: "Send test" })),
@@ -578,9 +578,9 @@ describe("an email delivery write whose outcome is unknown is never offered agai
     render(<ResendSettingsPage />);
     const dialog = await sendTest();
 
-    expect(
-      await within(dialog).findByText("Failed to send test email"),
-    ).toBeTruthy();
+    await expect(
+      within(dialog).findByText("Failed to send test email"),
+    ).resolves.toBeTruthy();
   });
 
   it("never says sent after a refusal status whose body says success", async () => {
@@ -594,9 +594,9 @@ describe("an email delivery write whose outcome is unknown is never offered agai
     render(<ResendSettingsPage />);
     const dialog = await sendTest();
 
-    expect(
-      await within(dialog).findByText("Failed to send test email"),
-    ).toBeTruthy();
+    await expect(
+      within(dialog).findByText("Failed to send test email"),
+    ).resolves.toBeTruthy();
     expect(mocks.toast.success).not.toHaveBeenCalled();
   });
 
@@ -691,7 +691,7 @@ describe("an email delivery write whose outcome is unknown is never offered agai
 
     reread.answer(answerOf(connectedState));
 
-    expect(await screen.findByText("Connection active")).toBeTruthy();
+    await expect(screen.findByText("Connection active")).resolves.toBeTruthy();
     await waitFor(() =>
       expect(
         unavailable(
@@ -718,12 +718,12 @@ describe("an email delivery write whose outcome is unknown is never offered agai
     );
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
-    expect(await screen.findByText(UNKNOWN_DISCONNECT)).toBeTruthy();
+    await expect(screen.findByText(UNKNOWN_DISCONNECT)).resolves.toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "Read again" }));
 
-    expect(
-      await screen.findByRole("button", { name: "Connect Resend" }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("button", { name: "Connect Resend" }),
+    ).resolves.toBeTruthy();
     expect(calls.filter((call) => call === READ)).toHaveLength(3);
   });
 
@@ -751,7 +751,7 @@ describe("an email delivery write whose outcome is unknown is never offered agai
       expect(calls.filter((call) => call === READ)).toHaveLength(3),
     );
     fireEvent.click(screen.getByRole("button", { name: "Read again" }));
-    expect(await screen.findByText("Still unavailable")).toBeTruthy();
+    await expect(screen.findByText("Still unavailable")).resolves.toBeTruthy();
 
     await act(async () => {
       older.answer(answerOf(disconnectedState));
@@ -775,13 +775,13 @@ describe("an email delivery write whose outcome is unknown is never offered agai
     });
     const first = render(<ResendSettingsPage />);
     await connect();
-    expect(await screen.findByText("Read unavailable")).toBeTruthy();
+    await expect(screen.findByText("Read unavailable")).resolves.toBeTruthy();
     first.unmount();
 
     render(<ResendSettingsPage />);
-    expect(
-      await screen.findByRole("button", { name: "Connect Resend" }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("button", { name: "Connect Resend" }),
+    ).resolves.toBeTruthy();
     await act(async () => {
       holdsRead.answer(answerOf(disconnectedState));
       await new Promise((settled) => setTimeout(settled, 20));
@@ -810,7 +810,9 @@ describe("a warning code is looked up by the screen's own keys only (item 14)", 
     );
     render(<ResendSettingsPage />);
 
-    expect(await screen.findByText("Delivery setup notice")).toBeTruthy();
+    await expect(
+      screen.findByText("Delivery setup notice"),
+    ).resolves.toBeTruthy();
     expect(screen.getByText("Check the sending setup.")).toBeTruthy();
   });
 });

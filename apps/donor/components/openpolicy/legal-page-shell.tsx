@@ -1,7 +1,8 @@
 import { buttonVariants } from "@asym/ui/components/shadcn/button";
 import { Separator } from "@asym/ui/components/shadcn/separator";
 import Link from "next/link";
-import { Suspense, type ReactNode } from "react";
+import { Suspense } from "react";
+import type { ReactNode } from "react";
 
 import { SiteChromeSync } from "@/app/(public)/site-chrome";
 

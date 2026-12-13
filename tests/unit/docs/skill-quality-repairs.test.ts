@@ -18,7 +18,7 @@ const runtimeRoots = [
 ] as const;
 
 function read(relativePath: string) {
-  return readFileSync(path.join(repoRoot, relativePath), "utf8");
+  return readFileSync(path.join(repoRoot, relativePath), "utf-8");
 }
 
 function frontmatter(source: string) {

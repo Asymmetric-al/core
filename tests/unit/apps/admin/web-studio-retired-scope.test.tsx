@@ -104,8 +104,6 @@ it("sends no REST call and no server function once another person signed in, and
         method: "PATCH",
         body: "{}",
       }),
-    );
-    answers.push(
       await window.fetch("/web-studio/collections/pages/7", {
         method: "POST",
         headers: { "next-action": "abc123" },
@@ -122,7 +120,7 @@ it("sends no REST call and no server function once another person signed in, and
   }
 
   expect(screen.queryByText("pages of Bravo Mission")).toBeNull();
-  expect(reloadDocument).toHaveBeenCalledTimes(1);
+  expect(reloadDocument).toHaveBeenCalledOnce();
 
   // A navigation of the document's own (its reload, a page request) is not
   // a scoped call and still goes out.

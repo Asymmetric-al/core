@@ -19,8 +19,8 @@ import {
   storeEvent,
   work,
   worker,
-  type Fixture,
 } from "./wp8a-rest1-harness";
+import type { Fixture } from "./wp8a-rest1-harness";
 import { loadContributionDetailFromSupabase } from "../../../../packages/api/src/admin/contribution-operations/operations";
 import { reviewPOST } from "../../../../packages/api/src/admin/contributions/posting-commands";
 import { parseAdminContributionsParams } from "../../../../packages/api/src/admin/contributions/query";
@@ -116,7 +116,10 @@ describe.skipIf(!ready)(
         const value = await step();
         await role(db, null);
 
-        for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+        for (const statement of GUARD_TEST_REVOKES) {
+          await db.query(statement);
+        }
+
         await db.query("COMMIT");
 
         return value;
@@ -142,7 +145,10 @@ describe.skipIf(!ready)(
         body: JSON.stringify({ ...credentials, email_confirm: true }),
       });
 
-      if (!created.ok) throw new Error(`auth user ${label}: ${created.status}`);
+      if (!created.ok) {
+        throw new Error(`auth user ${label}: ${created.status}`);
+      }
+
       const id = ((await created.json()) as { id: string }).id;
       createdUsers.push(id);
 
@@ -152,7 +158,9 @@ describe.skipIf(!ready)(
         body: JSON.stringify(credentials),
       });
 
-      if (!login.ok) throw new Error(`sign-in ${label}: ${login.status}`);
+      if (!login.ok) {
+        throw new Error(`sign-in ${label}: ${login.status}`);
+      }
 
       const token = ((await login.json()) as { access_token: string })
         .access_token;
@@ -245,7 +253,7 @@ describe.skipIf(!ready)(
         const paid = await giftIntake(db, fx.A, {
           actor,
           anonymous: true,
-          lines: [{ missionary: ids.worker, amount: 10000 }],
+          lines: [{ missionary: ids.worker, amount: 10_000 }],
         });
 
         ids.paid = paid.donationId;
@@ -421,7 +429,7 @@ describe.skipIf(!ready)(
 
         const feeCovered = await giftIntake(db, fx.A, {
           lines: [
-            { amount: 10000 },
+            { amount: 10_000 },
             { fund: ids.feeFund, fee: true, amount: 300 },
           ],
         });
@@ -430,7 +438,7 @@ describe.skipIf(!ready)(
         ids.feeGift = (await giftOf(db, feeCovered.donationId))!.id as string;
       });
       await commit(async () => {
-        for (let n = 0; n < 250; n += 1)
+        for (let n = 0; n < 250; n += 1) {
           manyGifts.push(
             (
               await giftIntake(db, fx.B, {
@@ -439,18 +447,23 @@ describe.skipIf(!ready)(
               })
             ).donationId,
           );
+        }
       });
     }, 300_000);
 
     afterAll(async () => {
       try {
-        if (fx) await removeTwoTenants(db, fx);
+        if (fx) {
+          await removeTwoTenants(db, fx);
+        }
+
         const users = [ids.bee, ids.carol, ...createdUsers].filter(Boolean);
 
-        if (users.length)
+        if (users.length) {
           await db.query("DELETE FROM auth.users WHERE id = ANY($1::uuid[])", [
             users,
           ]);
+        }
       } finally {
         await db.end();
       }
@@ -650,8 +663,9 @@ describe.skipIf(!ready)(
           "actor_user_id",
           "actor_email",
           "actor_email_confirmed",
-        ])
+        ]) {
           expect(star.data![0]).not.toHaveProperty(key);
+        }
 
         const contacts = await client
           .from("donation_intake_contacts")
@@ -702,7 +716,7 @@ describe.skipIf(!ready)(
         [fx.A.tenant, ids.abandoned],
         [fx.A.tenant, ids.pending],
         [fx.B.tenant, ids.paid],
-      ] as const)
+      ] as const) {
         await expect(
           loadContributionDetailFromSupabase({
             supabaseAdmin: client as never,
@@ -710,6 +724,7 @@ describe.skipIf(!ready)(
             contributionId: id!,
           }),
         ).rejects.toMatchObject({ status: 404 });
+      }
     });
 
     it("Mission Control's contribution list reads paid and declined line-based gifts and the legacy one, never an unpaid or abandoned intake, and organization B's list has none of them", async () => {
@@ -731,11 +746,13 @@ describe.skipIf(!ready)(
         ids.retried,
         ids.held,
         ids.legacy,
-      ])
+      ]) {
         expect(listedIds).toContain(id);
+      }
 
-      for (const id of [ids.pending, ids.abandoned])
+      for (const id of [ids.pending, ids.abandoned]) {
         expect(listedIds).not.toContain(id);
+      }
 
       const other = await listAdminContributions(
         client as never,
@@ -819,35 +836,35 @@ describe.skipIf(!ready)(
         };
       };
 
-      expect(
-        await review([
-          { fund_id: fx.A.fund, amount: 10100 },
+      await expect(
+        review([
+          { fund_id: fx.A.fund, amount: 10_100 },
           { fund_id: ids.feeFund, amount: 200 },
         ]),
-      ).toMatchObject({
+      ).resolves.toMatchObject({
         status: 409,
         body: { error: expect.stringContaining("staged_gift_fee_line_fixed") },
       });
-      expect(
-        await review([{ fund_id: fx.A.fund, amount: 10300 }]),
-      ).toMatchObject({
+      await expect(
+        review([{ fund_id: fx.A.fund, amount: 10_300 }]),
+      ).resolves.toMatchObject({
         status: 409,
         body: { error: expect.stringContaining("staged_gift_fee_line_fixed") },
       });
-      expect(await allocationsOf()).toEqual(before);
-      expect(await giftState()).toEqual(stateBefore);
+      await expect(allocationsOf()).resolves.toEqual(before);
+      await expect(giftState()).resolves.toEqual(stateBefore);
       expect(
         (
           await review([
-            { fund_id: fx.A.fund, amount: 10000, memo: "reviewed" },
+            { fund_id: fx.A.fund, amount: 10_000, memo: "reviewed" },
             { fund_id: ids.feeFund!.toUpperCase(), amount: 300 },
           ])
         ).status,
       ).toBe(200);
-      expect(await allocationsOf()).toEqual([
+      await expect(allocationsOf()).resolves.toEqual([
         {
           fund_id: fx.A.fund,
-          amount: 10000,
+          amount: 10_000,
           missionary_id: null,
           memo: "reviewed",
           is_fee_cover: false,

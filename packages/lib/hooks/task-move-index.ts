@@ -29,7 +29,10 @@ export function getFullTaskMoveIndex(
 
   const nextShown = shownDestination[visibleIndex];
 
-  if (nextShown) return destination.indexOf(nextShown);
+  if (nextShown) {
+    return destination.indexOf(nextShown);
+  }
+
   const lastShown = shownDestination.at(-1);
 
   return lastShown ? destination.indexOf(lastShown) + 1 : destination.length;

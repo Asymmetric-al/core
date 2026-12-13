@@ -5,9 +5,11 @@ import { DEMO_TENANT_ID } from "../../../packages/auth/constants";
 import {
   createE2EAuthCookieValue,
   E2E_AUTH_COOKIE_NAMES,
-  type E2EAuthAppSurface,
-  type E2EAuthMembership,
-  type E2EAuthSession,
+} from "../../../packages/auth/e2e-auth";
+import type {
+  E2EAuthAppSurface,
+  E2EAuthMembership,
+  E2EAuthSession,
 } from "../../../packages/auth/e2e-auth";
 import {
   stripTenantAddress,
@@ -220,7 +222,9 @@ export async function revokeMembership(
 
 /** Gives the Supabase stub its fixture rows back (production builds only). */
 export async function restoreRevokedMemberships() {
-  if (signsInThroughStub) await stubControl("reset");
+  if (signsInThroughStub) {
+    await stubControl("reset");
+  }
 }
 
 async function stubControl(route: "reset" | "revoke", body: object = {}) {
@@ -230,7 +234,9 @@ async function stubControl(route: "reset" | "revoke", body: object = {}) {
     body: JSON.stringify(body),
   });
 
-  if (!response.ok) throw new Error(`stub ${route}: ${response.status}`);
+  if (!response.ok) {
+    throw new Error(`stub ${route}: ${response.status}`);
+  }
 }
 
 /** The scope the page's `TenantDocument` was rendered with. */
@@ -265,7 +271,10 @@ export async function softNavigate(page: Page, href: string) {
       window as unknown as { next?: { router?: { push(href: string): void } } }
     ).next;
 
-    if (!next?.router) throw new Error("The client router is not exposed.");
+    if (!next?.router) {
+      throw new Error("The client router is not exposed.");
+    }
+
     next.router.push(target);
   }, href);
 }
@@ -337,14 +346,20 @@ export function tenantFreeShellProblems(shell: string): string[] {
   const problems: string[] = [];
 
   for (const tenantId of Object.values(fixtures.tenants)) {
-    if (shell.includes(tenantId)) problems.push(`tenant id ${tenantId}`);
+    if (shell.includes(tenantId)) {
+      problems.push(`tenant id ${tenantId}`);
+    }
   }
 
   for (const name of Object.values(fixtures.tenantNames)) {
-    if (shell.includes(name)) problems.push(`organization name ${name}`);
+    if (shell.includes(name)) {
+      problems.push(`organization name ${name}`);
+    }
   }
 
-  if (shell.includes("data-tenant-scope")) problems.push("a document scope");
+  if (shell.includes("data-tenant-scope")) {
+    problems.push("a document scope");
+  }
 
   return problems;
 }

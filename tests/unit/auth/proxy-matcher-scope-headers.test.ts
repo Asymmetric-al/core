@@ -187,7 +187,7 @@ function declaredPublicFolders(app: keyof typeof PROXIES): Set<string> {
   const publicDir = `apps/${app}/public/`;
 
   const tracked = execFileSync("git", ["ls-files", "--", publicDir], {
-    encoding: "utf8",
+    encoding: "utf-8",
   })
     .split("\n")
     .filter((file) => file.startsWith(publicDir))
@@ -195,11 +195,11 @@ function declaredPublicFolders(app: keyof typeof PROXIES): Set<string> {
     .filter((rest) => rest.includes("/"))
     .map((rest) => rest.split("/")[0]!);
 
-  const config = readFileSync(`apps/${app}/next.config.ts`, "utf8");
+  const config = readFileSync(`apps/${app}/next.config.ts`, "utf-8");
 
   const copied = readFileSync(
     "scripts/copy-maplibre-worker-assets.mjs",
-    "utf8",
+    "utf-8",
   ).match(/path\.join\(publicDir, "([\w-]+)"\)/)?.[1];
 
   expect(copied, "the folder the copy script writes").toBeDefined();
@@ -217,7 +217,7 @@ it("reads each app's declared public folders from git and its own config", () =>
   expect(declaredPublicFolders("missionary")).toEqual(new Set());
 });
 
-describe.each(Object.keys(PROXIES) as Array<keyof typeof PROXIES>)(
+describe.each(Object.keys(PROXIES) as (keyof typeof PROXIES)[])(
   "the %s proxy's matcher",
   (app) => {
     it.each(ROUTE_PATHS_WITH_EXTENSIONS[app])(

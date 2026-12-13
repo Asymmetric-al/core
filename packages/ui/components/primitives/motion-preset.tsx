@@ -7,10 +7,12 @@ import {
   motion as m,
   useInView,
   useReducedMotion,
-  type HTMLMotionProps,
-  type UseInViewOptions,
-  type Transition,
-  type Variant,
+} from "@asym/lib/motion";
+import type {
+  HTMLMotionProps,
+  UseInViewOptions,
+  Transition,
+  Variant,
 } from "@asym/lib/motion";
 import { transitionStandard } from "@asym/lib/motion-presets";
 import * as React from "react";
@@ -74,11 +76,15 @@ type MotionSlideDirection = "up" | "down" | "left" | "right";
 function motionSlideAxis(direction: MotionSlideDirection): "x" | "y" {
   switch (direction) {
     case "up":
-    case "down":
+    case "down": {
       return "y";
+    }
+
     case "left":
-    case "right":
+    case "right": {
       return "x";
+    }
+
     default: {
       const _exhaustive: never = direction;
 
@@ -93,11 +99,15 @@ function motionSlideHiddenOffset(
 ): number {
   switch (direction) {
     case "left":
-    case "up":
+    case "up": {
       return -offset;
+    }
+
     case "right":
-    case "down":
+    case "down": {
       return offset;
+    }
+
     default: {
       const _exhaustive: never = direction;
 

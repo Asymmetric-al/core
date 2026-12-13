@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 
-import { createElement, type PropsWithChildren } from "react";
+import { createElement } from "react";
+import type { PropsWithChildren } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 

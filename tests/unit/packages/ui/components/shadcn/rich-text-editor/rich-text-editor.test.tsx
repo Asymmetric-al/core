@@ -57,7 +57,10 @@ function EditorRoundTripProbe({
     <button
       type="button"
       onClick={() => {
-        if (!editor) return;
+        if (!editor) {
+          return;
+        }
+
         const before = editor.getJSON();
         editor.commands.setContent(editor.getHTML());
         onRoundTrip(before, editor.getJSON());

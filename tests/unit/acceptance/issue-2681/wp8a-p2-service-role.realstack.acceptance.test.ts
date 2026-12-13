@@ -17,8 +17,8 @@ import {
   seedTwoTenants,
   storeEvent,
   work,
-  type Fixture,
 } from "./wp8a-p2r2a-harness";
+import type { Fixture } from "./wp8a-p2r2a-harness";
 import {
   ANON_DEFINER_ALLOWLIST_PATH,
   TENANT_POLICY_EXCEPTIONS_PATH,
@@ -61,14 +61,16 @@ const POST_ASSERT_TAG = "service_role privileges and sealed truncate";
 type Answer = { code: string | null; message?: string; detail?: string };
 
 const readJson = (file: string) =>
-  JSON.parse(readFileSync(file, "utf8")) as unknown;
+  JSON.parse(readFileSync(file, "utf-8")) as unknown;
 
-const migrationText = () => readFileSync(MIGRATION, "utf8");
+const migrationText = () => readFileSync(MIGRATION, "utf-8");
 
 const forwardBody = () => {
   const m = /^BEGIN;$([\s\S]*)^COMMIT;$/m.exec(migrationText());
 
-  if (!m) throw new Error(`${MIGRATION} has no BEGIN; ... COMMIT; body`);
+  if (!m) {
+    throw new Error(`${MIGRATION} has no BEGIN; ... COMMIT; body`);
+  }
 
   return m[1]!;
 };
@@ -78,7 +80,9 @@ const downStatements = () => {
   const start = lines.indexOf("--   BEGIN;");
   const end = lines.indexOf("--   COMMIT;", start);
 
-  if (start < 0 || end < 0) throw new Error("the header's Down is missing");
+  if (start === -1 || end === -1) {
+    throw new Error("the header's Down is missing");
+  }
 
   return lines
     .slice(start + 1, end)
@@ -137,8 +141,10 @@ describe("AL-2681 WP8a part 2, issue 2841: the migration's text (fix round)", ()
     expect(lock!.index).toBeLessThan(check);
     const guard = down.slice(check, down.indexOf("$$;", check));
 
-    for (const table of SEALED)
+    for (const table of SEALED) {
       expect(guard, table).toContain(`FROM public.${table}`);
+    }
+
     expect(down.indexOf("DROP TRIGGER")).toBeGreaterThan(check);
   });
 });
@@ -161,8 +167,10 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("BEGIN");
 
       try {
-        if (replica)
+        if (replica) {
           await db.query("SET LOCAL session_replication_role = replica");
+        }
+
         await role(db, who);
         await db.query(sql);
 
@@ -206,18 +214,25 @@ describe.skipIf(!ADMIN_URL)(
 
       const queued = await enqueue(db, fx.A, intake.donationId);
 
-      if (!queued.ok)
+      if (!queued.ok) {
         throw new Error(`enqueue refused: ${queued.code} ${queued.message}`);
+      }
+
       const pi = paymentIntent();
       await recordReference(db, intake.donationId, pi);
       const event = await storeEvent(db, fx.A, { pi, amount: intake.amount });
       const applied = await work(db, event.id);
 
-      if (applied.outcome !== "applied")
+      if (applied.outcome !== "applied") {
         throw new Error(`apply answered ${JSON.stringify(applied)}`);
+      }
+
       await role(db, null);
 
-      for (const revoke of GUARD_TEST_REVOKES) await db.query(revoke);
+      for (const revoke of GUARD_TEST_REVOKES) {
+        await db.query(revoke);
+      }
+
       await db.query("COMMIT");
     }, BUILD_TIMEOUT);
 
@@ -227,7 +242,7 @@ describe.skipIf(!ADMIN_URL)(
     }, 120_000);
 
     it("the fixture (guard): each of the five sealed tables holds a committed line-based row of organization A", async () => {
-      expect(await lineRows()).toEqual({
+      await expect(lineRows()).resolves.toEqual({
         staged_gifts: 1,
         staged_gift_allocations: 2,
         donations: 1,
@@ -320,15 +335,15 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("postgres, replica mode (the owner's deliberate way out, kept): a TRUNCATE of payment_observations runs, rolled back", async () => {
-      expect(
-        await answer(null, "TRUNCATE public.payment_observations", true),
-      ).toEqual({ code: null });
+      await expect(
+        answer(null, "TRUNCATE public.payment_observations", true),
+      ).resolves.toEqual({ code: null });
       expect((await lineRows()).payment_observations).toBe(1);
     });
 
     it("the five triggers are statement-level BEFORE TRUNCATE, in origin mode, owned with their tables by postgres, and are the only TRUNCATE triggers on the five tables (D-18, AL-2681 rest PR 1: three more sealed tables, donation_intake_contacts, staged_gift_holds and payment_event_cases, refuse TRUNCATE through their own rule functions, so this pin reads issue 2841's five)", async () => {
-      expect(
-        await rows(
+      await expect(
+        rows(
           `SELECT c.relname AS table, t.tgname AS trigger, t.tgenabled::text AS enabled,
                   (t.tgtype::int & 1) = 0 AS statement_level, (t.tgtype::int & 2) = 2 AS before,
                   (t.tgtype::int & 32) = 32 AS on_truncate, (t.tgtype::int & 28) = 0 AS only_truncate,
@@ -343,7 +358,7 @@ describe.skipIf(!ADMIN_URL)(
             ORDER BY 1`,
           [[...SEALED]],
         ),
-      ).toEqual(
+      ).resolves.toEqual(
         [...SEALED].sort().map((table) => ({
           table,
           trigger: `${table}_no_truncate`,
@@ -360,8 +375,8 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("service_role holds none of the four on any relation in public, on the table or on a column, directly or through a role, and CREATE on no schema at all", async () => {
-      expect(
-        await rows(
+      await expect(
+        rows(
           `SELECT c.relname AS relation, p AS privilege
              FROM pg_class c
              JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -372,20 +387,20 @@ describe.skipIf(!ADMIN_URL)(
             ORDER BY 1, 2`,
           [FOUR],
         ),
-      ).toEqual([]);
-      expect(
-        await rows(
+      ).resolves.toEqual([]);
+      await expect(
+        rows(
           `SELECT nspname FROM pg_namespace
             WHERE nspname !~ '^(pg_|information_schema$)'
               AND has_schema_privilege('service_role', oid, 'CREATE')
             ORDER BY 1`,
         ),
-      ).toEqual([]);
+      ).resolves.toEqual([]);
     });
 
     it("postgres's default privileges give service_role none of the four, in public or for every schema, and a table created after the migration gets the hosted defaults' DML only", async () => {
-      expect(
-        await rows(
+      await expect(
+        rows(
           `SELECT coalesce(nullif(d.defaclnamespace, 0)::regnamespace::text, 'every schema') AS scope,
                   a.privilege_type AS privilege
              FROM pg_default_acl d
@@ -396,17 +411,17 @@ describe.skipIf(!ADMIN_URL)(
               AND a.privilege_type = ANY ($1::text[])`,
           [FOUR],
         ),
-      ).toEqual([]);
+      ).resolves.toEqual([]);
       await db.query("BEGIN");
 
       try {
         await db.query("CREATE TABLE public.acc2841_later (id integer)");
-        expect(
-          await rows(
+        await expect(
+          rows(
             `SELECT p AS privilege, has_table_privilege('service_role', 'public.acc2841_later', p) AS held
                FROM unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN']) AS p`,
           ),
-        ).toEqual([
+        ).resolves.toEqual([
           { privilege: "SELECT", held: true },
           { privilege: "INSERT", held: true },
           { privilege: "UPDATE", held: true },
@@ -559,7 +574,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("no SECURITY INVOKER function that service_role may execute, nor any trigger function on a table in public, locks or maintains a table, so none needs MAINTAIN (guard)", async () => {
-      expect(await rows(GUARD_SQL)).toEqual([]);
+      await expect(rows(GUARD_SQL)).resolves.toEqual([]);
     });
 
     it("R5: that guard turns red on a SECURITY INVOKER trigger function on a table in public that service_role may not execute, with a bare LOCK TABLE, LOCK TABLE ONLY, two tables, a name with digits, and ANALYZE", async () => {
@@ -575,17 +590,19 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query("CREATE TABLE public.acc2841_t2 (id integer)");
 
-        for (const [name, statement] of Object.entries(bodies))
+        for (const [name, statement] of Object.entries(bodies)) {
           await db.query(
             `CREATE FUNCTION private.${name}() RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $f$ BEGIN ${statement} RETURN NEW; END $f$;
              REVOKE ALL ON FUNCTION private.${name}() FROM PUBLIC;
              CREATE TRIGGER ${name} BEFORE INSERT ON public.acc2841_t2 FOR EACH ROW EXECUTE FUNCTION private.${name}();`,
           );
-        expect(
-          await rows(
+        }
+
+        await expect(
+          rows(
             "SELECT bool_or(has_function_privilege('service_role', p.oid, 'EXECUTE')) AS any FROM pg_proc p WHERE p.proname LIKE 'acc2841\\_%'",
           ),
-        ).toEqual([{ any: false }]);
+        ).resolves.toEqual([{ any: false }]);
         expect((await rows(GUARD_SQL)).map((r) => r.function)).toEqual(
           Object.keys(bodies)
             .sort()
@@ -613,28 +630,27 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("ROLLBACK");
       }
 
-      expect(
-        await rows(
+      await expect(
+        rows(
           "SELECT count(*)::int AS n FROM pg_trigger WHERE tgname LIKE '%\\_no\\_truncate' AND tgrelid IN (SELECT oid FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relname IN ('staged_gifts', 'staged_gift_allocations', 'donations', 'donation_intake_lines', 'payment_observations'))",
         ),
-      ).toEqual([{ n: 5 }]);
+      ).resolves.toEqual([{ n: 5 }]);
     });
 
     it("postgres, replica mode: the existing removeTwoTenants cleanup still runs and removes both organizations' rows from the five tables (guard)", async () => {
       await removeTwoTenants(db, fx);
-      expect(await lineRows()).toEqual({
+      await expect(lineRows()).resolves.toEqual({
         staged_gifts: 0,
         staged_gift_allocations: 0,
         donations: 0,
         donation_intake_lines: 0,
         payment_observations: 0,
       });
-      expect(
-        await rows(
-          "SELECT id FROM public.tenants WHERE id = ANY ($1::uuid[])",
-          [[fx.A.tenant, fx.B.tenant]],
-        ),
-      ).toEqual([]);
+      await expect(
+        rows("SELECT id FROM public.tenants WHERE id = ANY ($1::uuid[])", [
+          [fx.A.tenant, fx.B.tenant],
+        ]),
+      ).resolves.toEqual([]);
     });
 
     it("R3: with no line-based row left, the Down drops the five triggers and the function and re-grants nothing (rolled back)", async () => {
@@ -642,14 +658,14 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         await db.query(downStatements());
-        expect(
-          await rows(
+        await expect(
+          rows(
             `SELECT (SELECT count(*)::int FROM pg_trigger WHERE tgname LIKE '%\\_no\\_truncate' AND tgrelid IN (SELECT oid FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relname IN ('staged_gifts', 'staged_gift_allocations', 'donations', 'donation_intake_lines', 'payment_observations'))) AS triggers,
                     to_regprocedure('private.refuse_sealed_truncate()') IS NULL AS function_gone,
                     has_table_privilege('service_role', 'public.donations', 'TRUNCATE') AS truncate,
                     has_schema_privilege('service_role', 'authz', 'CREATE') AS create_authz`,
           ),
-        ).toEqual([
+        ).resolves.toEqual([
           {
             triggers: 0,
             function_gone: true,
@@ -693,7 +709,10 @@ describe.skipIf(!ADMIN_URL)(
           `${error.code} ${error.message}`,
       );
 
-      if (failure !== null) await db.query("ROLLBACK").catch(() => undefined);
+      if (failure !== null) {
+        await db.query("ROLLBACK").catch(() => undefined);
+      }
+
       applied = failure;
     }, BUILD_TIMEOUT);
 
@@ -707,8 +726,8 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("a table postgres then creates in public gives service_role none of the four, the global entry no longer grants them, and the other schema's default privileges are as they were", async () => {
-      expect(
-        await rows(
+      await expect(
+        rows(
           `SELECT coalesce(nullif(d.defaclnamespace, 0)::regnamespace::text, 'every schema') AS scope,
                   string_agg(a.privilege_type, ',' ORDER BY a.privilege_type) AS privileges
              FROM pg_default_acl d
@@ -717,7 +736,7 @@ describe.skipIf(!ADMIN_URL)(
               AND d.defaclobjtype = 'r'
             GROUP BY 1 ORDER BY 1`,
         ),
-      ).toEqual([
+      ).resolves.toEqual([
         {
           scope: "acc2841_platform",
           privileges:
@@ -731,14 +750,14 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           "CREATE TABLE public.acc2841_later (id integer); CREATE TABLE acc2841_platform.acc2841_later (id integer)",
         );
-        expect(
-          await rows(
+        await expect(
+          rows(
             `SELECT t AS "table", string_agg(p, ',' ORDER BY p) FILTER (WHERE has_table_privilege('service_role', t, p)) AS held
                FROM unnest(array['public.acc2841_later', 'acc2841_platform.acc2841_later']) AS t
               CROSS JOIN unnest(array['TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN']) AS p
               GROUP BY t ORDER BY t`,
           ),
-        ).toEqual([
+        ).resolves.toEqual([
           {
             table: "acc2841_platform.acc2841_later",
             held: "MAINTAIN,REFERENCES,TRIGGER,TRUNCATE",
@@ -767,7 +786,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const noSuperAdminBody = readFileSync(
         `supabase/migrations/${wp2cFile}`,
-        "utf8",
+        "utf-8",
       )
         .split("\n")
         .filter((line) => !/^\s*--/.test(line))
@@ -906,7 +925,7 @@ describe.skipIf(!ADMIN_URL)(
           isAltered(f)) ||
         (f.code === "POLICY_EXCEPTION_CHANGED" &&
           f.table === "field_policies" &&
-          /^policy "field_policies_read"/.test(f.detail ?? ""));
+          (f.detail ?? "").startsWith('policy "field_policies_read"'));
 
       expect(
         gate.failures

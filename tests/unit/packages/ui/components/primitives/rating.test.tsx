@@ -6,7 +6,8 @@ import { execFileSync } from "node:child_process";
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { act } from "react";
-import { hydrateRoot, type Root } from "react-dom/client";
+import { hydrateRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Rating } from "../../../../../../packages/ui/components/primitives/rating";
@@ -119,7 +120,7 @@ describe("Rating (UI SDK behavior, Maia styling)", () => {
         console.log(renderToString(React.createElement(Rating, { "aria-label": "Visit quality", name: "visit", defaultValue: 3 })));
       `,
       ],
-      { cwd: process.cwd(), encoding: "utf8" },
+      { cwd: process.cwd(), encoding: "utf-8" },
     ).trim();
     document.body.append(container);
     const serverStar = container.querySelector('[aria-label="3 stars"]');

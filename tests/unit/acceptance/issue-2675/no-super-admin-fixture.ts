@@ -60,7 +60,7 @@ export async function insertRow(
         return [c.name!, v];
       }),
     ),
-    ...(OVERRIDES[table] ?? {}),
+    ...OVERRIDES[table],
     ...given,
   };
 
@@ -90,18 +90,21 @@ export async function removeTenants(
       )
     ).rows as { t: string }[];
 
-    for (const { t } of tables)
+    for (const { t } of tables) {
       await db.query(`delete from ${t} where tenant_id = any($1::uuid[])`, [
         tenants,
       ]);
+    }
 
     for (const sql of [
       "delete from authz.platform_operators where user_id = any($1::uuid[])",
       "delete from authz.memberships where user_id = any($1::uuid[])",
       "delete from public.profiles where user_id = any($1::uuid[])",
       ...(logins ? ["delete from auth.users where id = any($1::uuid[])"] : []),
-    ])
+    ]) {
       await db.query(sql, [users]);
+    }
+
     await db.query("delete from public.tenants where id = any($1::uuid[])", [
       tenants,
     ]);

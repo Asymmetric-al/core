@@ -19,7 +19,7 @@ const SCOPE = {
 async function load() {
   vi.resetModules();
 
-  return import("../../../../packages/database/own-api");
+  return await import("../../../../packages/database/own-api");
 }
 
 const fetchMock = vi.fn();
@@ -48,7 +48,7 @@ describe("ownApiFetch", () => {
       headers: { Accept: "application/json" },
     });
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
     expect(fetchMock.mock.calls[0]![0]).toBe("/api/admin/funds?limit=200");
     const headers = sentHeaders();
     expect(headers.get("x-asym-tenant")).toBe(SCOPE.tenantId);
@@ -129,7 +129,7 @@ describe("ownApiDownload", () => {
       "URL",
       Object.assign(URL, { createObjectURL, revokeObjectURL }),
     );
-    const clicks: Array<{ href: string; download: string }> = [];
+    const clicks: { href: string; download: string }[] = [];
 
     const click = vi
       .spyOn(HTMLAnchorElement.prototype, "click")
@@ -200,7 +200,7 @@ describe("ownApiDownload", () => {
       await vi.advanceTimersByTimeAsync(59_000);
       expect(files.revokeObjectURL).not.toHaveBeenCalled();
 
-      await vi.advanceTimersByTimeAsync(1_000);
+      await vi.advanceTimersByTimeAsync(1000);
       expect(files.revokeObjectURL).toHaveBeenCalledWith("blob:own-api-1");
       files.restore();
     });
@@ -211,11 +211,11 @@ describe("ownApiDownload", () => {
       const files = stubFiles();
 
       await ownApiDownload("/api/donor/statements/2026");
-      await vi.advanceTimersByTimeAsync(5_000);
+      await vi.advanceTimersByTimeAsync(5000);
       expect(files.revokeObjectURL).not.toHaveBeenCalled();
 
       await ownApiDownload("/api/donor/statements/2025");
-      expect(files.revokeObjectURL).toHaveBeenCalledTimes(1);
+      expect(files.revokeObjectURL).toHaveBeenCalledOnce();
       expect(files.revokeObjectURL).toHaveBeenCalledWith("blob:own-api-1");
 
       await vi.advanceTimersByTimeAsync(60_000);

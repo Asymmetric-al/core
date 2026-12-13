@@ -23,7 +23,10 @@ async function readInChunks<Row>(
       ids.slice(start, start + SELECTION_LOOKUP_CHUNK),
     );
 
-    if (error) throw new Error(error.message);
+    if (error) {
+      throw new Error(error.message);
+    }
+
     rows.push(...(data ?? []));
   }
 
@@ -48,8 +51,9 @@ export async function assertSelectionInTenant(input: {
 
   const foundDonations = new Set(donations.map((row) => lower(row.id)));
 
-  if (donationIds.some((id) => !foundDonations.has(id)))
+  if (donationIds.some((id) => !foundDonations.has(id))) {
     throw new ApiHttpError(400, SELECTION_NOT_FOUND);
+  }
 
   const pairs = records.flatMap((record) =>
     record.stagedGiftId
@@ -62,7 +66,10 @@ export async function assertSelectionInTenant(input: {
       : [],
   );
 
-  if (!pairs.length) return;
+  if (!pairs.length) {
+    return;
+  }
+
   const stagedGiftIds = [...new Set(pairs.map((pair) => pair.stagedGiftId))];
 
   const stagedGifts = await readInChunks(stagedGiftIds, (chunk) =>
@@ -82,6 +89,7 @@ export async function assertSelectionInTenant(input: {
 
   if (
     pairs.some((pair) => donationOf.get(pair.stagedGiftId) !== pair.donationId)
-  )
+  ) {
     throw new ApiHttpError(400, SELECTION_NOT_FOUND);
+  }
 }

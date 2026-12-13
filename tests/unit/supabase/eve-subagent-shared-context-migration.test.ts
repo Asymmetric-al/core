@@ -10,7 +10,7 @@ const migrationPath = path.resolve(
 
 describe("Eve specialist shared-context migration", () => {
   it("creates append-only tenant-scoped claims, conflicts, and resolutions", async () => {
-    const sql = await readFile(migrationPath, "utf8");
+    const sql = await readFile(migrationPath, "utf-8");
 
     expect(sql).toContain("CREATE TABLE public.eve_shared_context_claims");
     expect(sql).toContain("CREATE TABLE public.eve_shared_context_conflicts");
@@ -25,7 +25,7 @@ describe("Eve specialist shared-context migration", () => {
   });
 
   it("registers separate hard budgets for delegation, writes, and resolution", async () => {
-    const sql = await readFile(migrationPath, "utf8");
+    const sql = await readFile(migrationPath, "utf-8");
 
     expect(sql).toContain("engineering.subagent.delegate");
     expect(sql).toContain("engineering.shared_context.write");

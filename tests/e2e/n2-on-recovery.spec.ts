@@ -1,12 +1,7 @@
 import { randomBytes } from "node:crypto";
 
-import {
-  expect,
-  test,
-  type Browser,
-  type BrowserContext,
-  type Response,
-} from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Browser, BrowserContext, Response } from "@playwright/test";
 
 import { NAME, Q_EMAIL, TA, proofReady, sql } from "./helpers/n2-on";
 import {
@@ -84,8 +79,10 @@ function restorePerson(email: string, saved: Saved) {
     `DELETE FROM public.protected_action_links WHERE tenant_id = '${TA}' AND recipient_user_id = '${saved.id}'`,
   );
 
-  if (!saved.hadEpoch)
+  if (!saved.hadEpoch) {
     sql(`DELETE FROM private.login_link_epochs WHERE user_id = '${saved.id}'`);
+  }
+
   sql(
     `DELETE FROM private.sign_in_windows WHERE kind = 'account' AND key_digest = ${accountDigest(email)}`,
   );
@@ -233,8 +230,9 @@ async function recoverOnName(
     sameSite: "Lax",
   });
 
-  for (const cookie of held)
+  for (const cookie of held) {
     expect(cookie.value, cookie.name).not.toContain(verifier!);
+  }
 
   const password = `N2on-new-${randomBytes(12).toString("base64url")}`;
   await press.getByLabel("New password").fill(password);
@@ -315,7 +313,10 @@ test("staff recovery on the organization's name: the organization's own sender m
       await signInWith(browser, "/admin/login", Q_EMAIL, password),
     ).toMatch(/^\/admin(\/|$)/);
   } finally {
-    for (const context of contexts) await context.close();
+    for (const context of contexts) {
+      await context.close();
+    }
+
     restorePerson(Q_EMAIL, saved);
   }
 });
@@ -348,7 +349,10 @@ test("donor recovery on the organization's name goes through the donor doorway t
       /^\/donor-dashboard(\/|$)/,
     );
   } finally {
-    for (const context of contexts) await context.close();
+    for (const context of contexts) {
+      await context.close();
+    }
+
     restorePerson(DONOR_EMAIL, saved);
   }
 });

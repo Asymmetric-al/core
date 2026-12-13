@@ -87,8 +87,9 @@ vi.mock(
         "vnd.pgrst.object",
       );
 
-      if (url.pathname.endsWith("/rpc/donor_own_donations") && s.donation)
+      if (url.pathname.endsWith("/rpc/donor_own_donations") && s.donation) {
         return Response.json([s.donation]);
+      }
 
       if (table === "field_policies") {
         const recordType = url.searchParams
@@ -168,7 +169,7 @@ async function listedWorker() {
   const response = await GET(request("GET"));
 
   const body = (await response.json()) as {
-    donations: Array<{ missionary: Row & { profile: Row } }>;
+    donations: { missionary: Row & { profile: Row } }[];
   };
 
   expect(response.status, JSON.stringify(body)).toBe(200);

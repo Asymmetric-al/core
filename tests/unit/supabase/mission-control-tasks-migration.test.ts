@@ -7,7 +7,7 @@ const migrationSql = readFileSync(
     "../../../supabase/migrations/20260526193000_mission_control_tasks.sql",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 describe("mission control tasks migration", () => {

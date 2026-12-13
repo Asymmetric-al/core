@@ -9,7 +9,7 @@ const migrationSql = readFileSync(
     "../../../supabase/migrations/20260526132000_contribution_operations_core.sql",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 describe("contribution operations core migration", () => {

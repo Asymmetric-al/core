@@ -64,7 +64,7 @@ async function runAs(
 
     const headers = {
       ...(opts?.tenant ? { "x-asym-tenant": opts.tenant } : {}),
-      ...(opts?.headers ?? {}),
+      ...opts?.headers,
     };
 
     await client.query("select set_config('app.current_tenant_id', '', true)");
@@ -96,7 +96,7 @@ async function runAs(
 }
 
 function transactionBody(filePath: string): string {
-  const sql = readFileSync(filePath, "utf8").replaceAll("\r\n", "\n");
+  const sql = readFileSync(filePath, "utf-8").replaceAll("\r\n", "\n");
   const beginMarker = "\nBEGIN;\n";
   const commitMarker = "\nCOMMIT;";
   const start = sql.indexOf(beginMarker);
@@ -181,6 +181,7 @@ describe.skipIf(!ADMIN_URL)(
     const db = new pg.Client({ connectionString: ADMIN_URL });
 
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function tx(
@@ -244,7 +245,7 @@ describe.skipIf(!ADMIN_URL)(
       selector: string,
       verifier: string,
     ) {
-      return runAs(
+      return await runAs(
         db,
         "authenticated",
         userId,
@@ -1130,9 +1131,9 @@ describe.skipIf(!ADMIN_URL)(
 
           inviteId = issued.invitation_id;
           await db.query("commit");
-        } catch (err) {
+        } catch (error) {
           await db.query("rollback").catch(() => {});
-          throw err;
+          throw error;
         }
 
         await tx1.query("begin");

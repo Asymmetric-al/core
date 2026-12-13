@@ -17,8 +17,8 @@ import {
   addressChangeCurrentMail,
   addressChangeNewMail,
   readAuthSender,
-  type AuthSender,
 } from "./auth-mail";
+import type { AuthSender } from "./auth-mail";
 import { surfaceOfRequest } from "./doorway-page";
 import { linkOrigin } from "./link-request";
 import {
@@ -38,11 +38,8 @@ import {
 } from "./sign-in-answers";
 import { endUnsentLink, mailNotSent } from "./unsent-link";
 import { typedMailbox } from "../email/address";
-import {
-  deliverAuthMail,
-  refuseAuthMail,
-  type AuthMailRequest,
-} from "../identity/auth-mail-store";
+import { deliverAuthMail, refuseAuthMail } from "../identity/auth-mail-store";
+import type { AuthMailRequest } from "../identity/auth-mail-store";
 import {
   admitLinkRecipient,
   extendLinkIssuanceLease,
@@ -51,8 +48,10 @@ import {
   releaseLinkIssuanceLease,
   takeLinkIssuance,
   takeLinkIssuanceLease,
-  type AddressChangeKind,
-  type ProtectedSurface,
+} from "../identity/protected-links";
+import type {
+  AddressChangeKind,
+  ProtectedSurface,
 } from "../identity/protected-links";
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 
@@ -160,8 +159,10 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
       signInAccountKey(issue.currentEmail),
       issue.address,
     ))
-  )
+  ) {
     return "limited";
+  }
+
   const requestId = randomUUID();
   const membership = { membershipId: issue.membershipId };
 
@@ -179,11 +180,16 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
     recipient: { kind: "typed", id: issue.userId, email: issue.newEmail },
   };
 
-  if (await refuseAuthMail(toCurrent, membership)) return "suppressed";
+  if (await refuseAuthMail(toCurrent, membership)) {
+    return "suppressed";
+  }
+
   const deliverNew = !(await refuseAuthMail(toNew, membership));
   const lease = await takeLinkIssuanceLease(issue.currentEmail);
 
-  if (!lease) return "leased";
+  if (!lease) {
+    return "leased";
+  }
 
   try {
     const current = sealedLink(issue, "address_change_current");
@@ -202,7 +208,10 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
       expectedEpoch: issue.expectedEpoch,
     });
 
-    if (!issued) return "not-issued";
+    if (!issued) {
+      return "not-issued";
+    }
+
     const mailsNew = deliverNew && issued.deliverNew;
     let askedCurrent = false;
     let askedNew = false;
@@ -214,8 +223,9 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
           lease,
           SEND_LEASE_SECONDS,
         ))
-      )
+      ) {
         return "lease-lost";
+      }
 
       const urlOf = (side: typeof current) =>
         `${linkOrigin(issued.host)}${issue.basePath}/auth/link/${side.link.selector}#v1.${side.verifier}`;
@@ -230,7 +240,10 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
 
       const currentUnsent = mailNotSent(toCurrentMail);
 
-      if (currentUnsent) await endUnsentLink(current.link, "address_change");
+      if (currentUnsent) {
+        await endUnsentLink(current.link, "address_change");
+      }
+
       const statuses = [toCurrentMail.status];
 
       if (mailsNew && !currentUnsent) {
@@ -242,12 +255,16 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
           { selector: fresh.link.selector },
         );
 
-        if (mailNotSent(toNewMail))
+        if (mailNotSent(toNewMail)) {
           await endUnsentLink(fresh.link, "address_change");
+        }
+
         statuses.push(toNewMail.status);
       }
 
-      if (statuses.every((status) => status === "sent")) return "sent";
+      if (statuses.every((status) => status === "sent")) {
+        return "sent";
+      }
 
       return statuses.every(
         (status) => status === "sent" || status === "suppressed",
@@ -255,10 +272,13 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
         ? "suppressed"
         : "send-failed";
     } finally {
-      if (!askedCurrent) await endUnsentLink(current.link, "address_change");
+      if (!askedCurrent) {
+        await endUnsentLink(current.link, "address_change");
+      }
 
-      if (mailsNew && !askedNew)
+      if (mailsNew && !askedNew) {
         await endUnsentLink(fresh.link, "address_change");
+      }
     }
   } finally {
     try {
@@ -273,8 +293,9 @@ async function issueQuietly(issue: AddressChangeIssue): Promise<void> {
   try {
     const outcome = await issueAndSend(issue);
 
-    if (outcome === "send-failed")
+    if (outcome === "send-failed") {
       console.error("[auth] address_change_link_send_failed");
+    }
   } catch {
     console.error("[auth] address_change_link_unavailable");
   }
@@ -295,25 +316,37 @@ async function readChange(
 
   const parsed = emailChangeBody.safeParse(body);
 
-  if (!parsed.success) return ANSWERS.invalid;
+  if (!parsed.success) {
+    return ANSWERS.invalid;
+  }
+
   const current = readPassword(parsed.data.currentPassword);
   const typed = readEmail(parsed.data.newEmail);
   const newEmail = typed === null ? null : typedMailbox(typed);
 
-  if (!current || !newEmail) return ANSWERS.invalid;
+  if (!current || !newEmail) {
+    return ANSWERS.invalid;
+  }
 
   return { current, newEmail };
 }
 
 export async function POST(request: Request): Promise<Response> {
-  if (isOrganizationNameRequest(request))
+  if (isOrganizationNameRequest(request)) {
     return organizationNameRefusalResponse();
+  }
+
   const surface = surfaceOfRequest(request);
 
-  if (!surface) return new Response(null, { status: 404 });
+  if (!surface) {
+    return new Response(null, { status: 404 });
+  }
+
   const change = await readChange(request);
 
-  if ("status" in change) return refuse(change);
+  if ("status" in change) {
+    return refuse(change);
+  }
 
   let person: { id: string; email?: string } | null;
 
@@ -321,13 +354,19 @@ export async function POST(request: Request): Promise<Response> {
     const supabase = await createClient(null);
     const { data, error } = await supabase.auth.getUser();
 
-    if (error && providerUnavailable(error)) return refuse(ANSWERS.unavailable);
+    if (error && providerUnavailable(error)) {
+      return refuse(ANSWERS.unavailable);
+    }
+
     person = data.user;
   } catch {
     return refuse(ANSWERS.unavailable);
   }
 
-  if (!person?.email) return refuse(ANSWERS.signedOut);
+  if (!person?.email) {
+    return refuse(ANSWERS.signedOut);
+  }
+
   const currentEmail = person.email.toLowerCase();
 
   let assignment: { assignmentId: string; tenantId: string } | null;
@@ -345,7 +384,10 @@ export async function POST(request: Request): Promise<Response> {
     return refuse(ANSWERS.unavailable);
   }
 
-  if (!assignment) return notAdmitted(surface);
+  if (!assignment) {
+    return notAdmitted(surface);
+  }
+
   const base = isServeUnderPathsEnabled() ? appBasePath() : "";
   let admitted: boolean;
 
@@ -360,10 +402,15 @@ export async function POST(request: Request): Promise<Response> {
     return refuse(ANSWERS.unavailable);
   }
 
-  if (!admitted) return notAdmitted(surface);
+  if (!admitted) {
+    return notAdmitted(surface);
+  }
+
   const address = signInClientAddress(request);
 
-  if (!address) return refuse(ANSWERS.unavailable);
+  if (!address) {
+    return refuse(ANSWERS.unavailable);
+  }
 
   let sender: AuthSender | null;
 
@@ -373,7 +420,9 @@ export async function POST(request: Request): Promise<Response> {
     return refuse(ANSWERS.unavailable);
   }
 
-  if (!sender) return refuse(ANSWERS.senderUnready);
+  if (!sender) {
+    return refuse(ANSWERS.senderUnready);
+  }
 
   let expectedEpoch: number;
 
@@ -390,9 +439,13 @@ export async function POST(request: Request): Promise<Response> {
     change.current,
   );
 
-  if (refusal) return refuse(PASSWORD_ANSWERS[refusal.code] ?? refusal);
+  if (refusal) {
+    return refuse(PASSWORD_ANSWERS[refusal.code] ?? refusal);
+  }
 
-  if (change.newEmail === currentEmail) return noStoreJson(EMAIL_CHANGE_SENT);
+  if (change.newEmail === currentEmail) {
+    return noStoreJson(EMAIL_CHANGE_SENT);
+  }
 
   const issue: AddressChangeIssue = {
     tenantId: assignment.tenantId,

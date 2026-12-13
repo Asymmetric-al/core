@@ -1,8 +1,6 @@
 import { isHighRiskContributionAction } from "./policy";
-import {
-  CONTRIBUTION_ACTION_TYPES,
-  type ContributionActionType,
-} from "./types";
+import { CONTRIBUTION_ACTION_TYPES } from "./types";
+import type { ContributionActionType } from "./types";
 import { ApiHttpError } from "../../shared/api-http-error";
 
 /**

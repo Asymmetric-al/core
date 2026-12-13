@@ -31,8 +31,10 @@ const sql = () => read(MIGRATION);
 describe("#2270 C9: the new migration is exactly spec §1.4", () => {
   it(`${MIGRATION} exists`, () =>
     expect(existsSync(MIGRATION), "spec §6 file name").toBe(true));
+
   it("contains exactly the §1.4 statements, in order (comments/whitespace ignored)", () =>
     expect(statements(sql())).toEqual(statements(SPEC_STATEMENTS)));
+
   it("has no DROP, CREATE, SECURITY change or ALTER DEFAULT PRIVILEGES", () => {
     const body = statements(sql()).join(";\n");
     expect(body).not.toBe("");
@@ -47,7 +49,7 @@ describe("#2270 C6/C7: authz grant-list guard across every forward migration", (
 
     for (const f of forward()) {
       // Dollar-quoted bodies are blanked so each CREATE FUNCTION is one statement.
-      const src = read(`${MIG}/${f}`).replace(
+      const src = read(`${MIG}/${f}`).replaceAll(
         /\$(\w*)\$[\s\S]*?\$\1\$/g,
         "$$$$",
       );
@@ -56,7 +58,9 @@ describe("#2270 C6/C7: authz grant-list guard across every forward migration", (
         const m =
           /^CREATE (?:OR REPLACE )?FUNCTION "?authz"?\."?(\w+)"?\s*\(/i.exec(s);
 
-        if (m && /\bSECURITY DEFINER\b/i.test(s)) definers.add(m[1]!);
+        if (m && /\bSECURITY DEFINER\b/i.test(s)) {
+          definers.add(m[1]!);
+        }
       }
     }
 
@@ -86,10 +90,11 @@ describe("#2270 C6/C7: authz grant-list guard across every forward migration", (
       ].sort(),
     );
   });
+
   it("C7: no migration grants authz functions or current_user_memberships to PUBLIC/anon, or authz USAGE to anon", () => {
     const bad: string[] = [];
 
-    for (const f of forward())
+    for (const f of forward()) {
       for (const s of statements(read(`${MIG}/${f}`))) {
         const fn =
           /^GRANT\b.*\bON\s+FUNCTION\s+(authz\.|(public\.)?current_user_memberships\b)/i.test(
@@ -102,9 +107,11 @@ describe("#2270 C6/C7: authz grant-list guard across every forward migration", (
         if (
           (fn && /\b(PUBLIC|anon)\b/i.test(to)) ||
           (usage && /\banon\b/i.test(to))
-        )
+        ) {
           bad.push(`${f}: ${s}`);
+        }
       }
+    }
 
     expect(bad).toEqual([]);
   });
@@ -146,6 +153,7 @@ describe("#2270 C12 and §7 pins", () => {
       expect([...new Set(roles)].sort(), `${fn} grantees`).toEqual(want);
     }
   });
+
   it.each([
     [
       "20260226113000_authz_memberships_foundation.sql",

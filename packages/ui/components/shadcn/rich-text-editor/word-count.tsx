@@ -32,7 +32,9 @@ export function EditorWordCount({ className }: { className?: string }) {
         current ? countWords(current.getText()) : 0,
     }) ?? 0;
 
-  if (!editor) return null;
+  if (!editor) {
+    return null;
+  }
 
   return (
     <span

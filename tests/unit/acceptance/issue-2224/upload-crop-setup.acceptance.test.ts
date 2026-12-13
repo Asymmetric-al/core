@@ -129,13 +129,14 @@ describe("#2224 criterion 11: under CI, unavailable demo auth fails the auth-req
   });
 
   it("no test is declared skip, fixme, fail or only", () => {
-    for (const t of loadSpec({ env: { CI: "1" } }).tests)
+    for (const t of loadSpec({ env: { CI: "1" } }).tests) {
       expect(
         t.modifiers.filter((m) =>
           ["skip", "fixme", "fail", "only"].includes(m),
         ),
         t.title,
       ).toEqual([]);
+    }
   });
 });
 

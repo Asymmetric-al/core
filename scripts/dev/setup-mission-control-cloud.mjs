@@ -5,8 +5,8 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const scriptPath = fileURLToPath(import.meta.url);
-const repoRoot = path.resolve(path.dirname(scriptPath), "..", "..");
+const scriptPath = import.meta.filename;
+const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
 export const missionControlCloudEnvDefaults = {
   ASYM_USE_CI_ENV_DEFAULTS: "1",
@@ -72,7 +72,9 @@ function unquoteEnvValue(value) {
 function envLineValue(line) {
   const index = line.indexOf("=");
 
-  if (index < 0) return "";
+  if (index === -1) {
+    return "";
+  }
 
   return unquoteEnvValue(line.slice(index + 1));
 }
@@ -151,7 +153,7 @@ export function applyMissionControlCloudEnvDefaults(
 
 async function ensureEnvFile(options) {
   const envPath = path.join(repoRoot, ".env.local");
-  const current = existsSync(envPath) ? await readFile(envPath, "utf8") : "";
+  const current = existsSync(envPath) ? await readFile(envPath, "utf-8") : "";
 
   const result = applyMissionControlCloudEnvDefaults(
     current,
@@ -160,7 +162,7 @@ async function ensureEnvFile(options) {
   );
 
   if (result.changedKeys.length > 0) {
-    await writeFile(envPath, result.content, "utf8");
+    await writeFile(envPath, result.content, "utf-8");
     log(`Updated .env.local defaults: ${result.changedKeys.join(", ")}`);
   } else {
     log(".env.local already has Mission Control Cloud Agent defaults");

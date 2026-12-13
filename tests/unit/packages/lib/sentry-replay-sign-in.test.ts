@@ -22,7 +22,7 @@ type Client = {
   ) => void;
 };
 
-type Envelope = [unknown, Array<[{ type: string }, unknown]>];
+type Envelope = [unknown, [{ type: string }, unknown][]];
 
 const { browserSentry, sentryTimers, sdk } = vi.hoisted(() => {
   const { readFileSync: readSync } = process.getBuiltinModule(
@@ -39,7 +39,7 @@ const { browserSentry, sentryTimers, sdk } = vi.hoisted(() => {
 
   const req = makeReq(nodePath.resolve("packages/lib/package.json"));
   const pkgJson = req.resolve("@sentry/nextjs/package.json");
-  const exportsMap = JSON.parse(readSync(pkgJson, "utf8")).exports;
+  const exportsMap = JSON.parse(readSync(pkgJson, "utf-8")).exports;
 
   const entry = nodePath.resolve(
     nodePath.dirname(pkgJson),
@@ -257,9 +257,13 @@ function mutateRetainedSignInForm() {
 }
 
 function payloadText(payload: unknown): string {
-  if (typeof payload === "string") return payload;
+  if (typeof payload === "string") {
+    return payload;
+  }
 
-  if (payload instanceof Uint8Array) return new TextDecoder().decode(payload);
+  if (payload instanceof Uint8Array) {
+    return new TextDecoder().decode(payload);
+  }
 
   return JSON.stringify(payload);
 }
@@ -279,10 +283,14 @@ function recorded(since = 0): string {
 }
 
 function collectNodeTagNames(value: unknown, tags: string[]) {
-  if (!value || typeof value !== "object") return;
+  if (!value || typeof value !== "object") {
+    return;
+  }
 
   if (Array.isArray(value)) {
-    for (const entry of value) collectNodeTagNames(entry, tags);
+    for (const entry of value) {
+      collectNodeTagNames(entry, tags);
+    }
 
     return;
   }
@@ -311,7 +319,7 @@ function recordedTagNames(since = 0): string[] {
   return tags;
 }
 
-function errorTags(): Array<Record<string, unknown> | undefined> {
+function errorTags(): (Record<string, unknown> | undefined)[] {
   return items("event").map(
     (text) => (JSON.parse(text) as { tags?: Record<string, unknown> }).tags,
   );
@@ -326,10 +334,14 @@ async function expectRecords(
   mode: "session" | "buffer",
   screen: string,
 ): Promise<void> {
-  if (mode === "buffer") await errorOn(screen);
-  else document.getElementById(screen)?.append(document.createElement("p"));
+  if (mode === "buffer") {
+    await errorOn(screen);
+  } else {
+    document.getElementById(screen)?.append(document.createElement("p"));
+  }
+
   await vi.waitFor(() => expect(recorded()).toContain(screen), {
-    timeout: 3_000,
+    timeout: 3000,
   });
 }
 
@@ -512,7 +524,7 @@ describe.each(["admin", "missionary"] as const)(
           }
         )._replay;
 
-        expect(typeof container._stopRecording).toBe("function");
+        expect(container._stopRecording).toBeTypeOf("function");
 
         let releaseFlush!: () => void;
         const origFlush = container.flushImmediate.bind(container);
@@ -587,7 +599,9 @@ function expectNoReplayAtAll() {
   expect(items("replay_event")).toEqual([]);
   expect(errorTags().length).toBeGreaterThan(0);
 
-  for (const tags of errorTags()) expect(tags?.replayId).toBeUndefined();
+  for (const tags of errorTags()) {
+    expect(tags?.replayId).toBeUndefined();
+  }
 }
 
 describe.each(["session", "buffer"] as const)(

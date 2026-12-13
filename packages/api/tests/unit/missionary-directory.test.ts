@@ -52,7 +52,7 @@ describe("admin missionary directory context", () => {
       p_offset: 10,
     });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       missionaries: [
         {
           id: "m1",

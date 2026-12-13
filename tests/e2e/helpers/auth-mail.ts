@@ -1,4 +1,5 @@
-import { expect, type Page } from "@playwright/test";
+import { expect } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import pg from "pg";
 
 import { DEMO_TENANT_ID } from "../../../packages/auth/constants";
@@ -46,9 +47,13 @@ export function readAuthMailEnv(
     return null;
   }
 
-  for (const url of [supabaseUrl, mailUrl]) assertLocalHttp(url);
+  for (const url of [supabaseUrl, mailUrl]) {
+    assertLocalHttp(url);
+  }
 
-  if (dbUrl) assertLocalDatabase(dbUrl);
+  if (dbUrl) {
+    assertLocalDatabase(dbUrl);
+  }
 
   return { supabaseUrl, anonKey, serviceRoleKey, mailUrl, dbUrl };
 }
@@ -149,8 +154,9 @@ export async function createConfirmedUser(
       await grantMembership(env, id, membership);
     }
 
-    for (const more of input.moreMemberships ?? [])
+    for (const more of input.moreMemberships ?? []) {
       await grantMembership(env, id, more);
+    }
 
     return id;
   } catch (error) {
@@ -256,7 +262,7 @@ export async function findUserIdByEmail(
   );
 
   expect(response.status, await response.clone().text()).toBe(200);
-  const rows = (await response.json()) as Array<{ user_id: string }>;
+  const rows = (await response.json()) as { user_id: string }[];
 
   return rows[0]?.user_id ?? null;
 }
@@ -309,7 +315,9 @@ export async function removeDonorPortalFixture(dbUrl: string, userId: string) {
 }
 
 export async function deleteUser(env: AuthMailEnv, userId: string) {
-  if (env.dbUrl) await removeDonorPortalFixture(env.dbUrl, userId);
+  if (env.dbUrl) {
+    await removeDonorPortalFixture(env.dbUrl, userId);
+  }
 
   const response = await fetch(
     `${env.supabaseUrl}/auth/v1/admin/users/${userId}`,
@@ -363,7 +371,9 @@ export async function warmUpAuthMailer(env: AuthMailEnv) {
         body: JSON.stringify({ email }),
       });
 
-      if (response.ok) return;
+      if (response.ok) {
+        return;
+      }
     }
 
     throw new Error("The local Auth mailer did not send a message.");
@@ -393,7 +403,9 @@ export async function waitForAuthEmailLink(
           `${env.mailUrl}/api/v1/search?query=${encodeURIComponent(`to:"${input.to}"`)}`,
         );
 
-        if (!response.ok) return null;
+        if (!response.ok) {
+          return null;
+        }
 
         const { messages } = (await response.json()) as {
           messages: MailpitSummary[];

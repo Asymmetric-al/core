@@ -150,14 +150,16 @@ export function StudioFieldError({
   fieldId: string;
   message: string | undefined;
 }) {
-  if (!message) return null;
+  if (!message) {
+    return null;
+  }
 
   return <FieldError id={studioFieldErrorId(fieldId)}>{message}</FieldError>;
 }
 
 /** `aria-describedby` for a control: its description and any error. */
 export function describedBy(
-  ...ids: Array<string | false | null | undefined>
+  ...ids: (string | false | null | undefined)[]
 ): string | undefined {
   const value = ids.filter(Boolean).join(" ");
 
@@ -180,14 +182,19 @@ export function useStudioFieldErrors<K extends string>(
     flushSync(() => setErrors(next));
     const first = invalid[0];
 
-    if (first) document.getElementById(fieldIds[first])?.focus();
+    if (first) {
+      document.getElementById(fieldIds[first])?.focus();
+    }
 
     return invalid.length === 0;
   };
 
   const clear = (key: K) => {
     setErrors((current) => {
-      if (!current[key]) return current;
+      if (!current[key]) {
+        return current;
+      }
+
       const next = { ...current };
       delete next[key];
 
@@ -256,7 +263,9 @@ export function StudioSelectField({
         items={items}
         value={value || null}
         onValueChange={(next) => {
-          if (next !== null) onValueChange(next);
+          if (next !== null) {
+            onValueChange(next);
+          }
         }}
         disabled={disabled}
         placeholder={placeholder}

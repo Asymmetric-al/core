@@ -40,11 +40,16 @@ export function NeedsAttentionSummary() {
     );
   }
 
-  if (query.isLoading) return null;
+  if (query.isLoading) {
+    return null;
+  }
+
   const groups = query.data?.groups ?? [];
   const total = groups.reduce((sum, group) => sum + group.count, 0);
 
-  if (total === 0) return null;
+  if (total === 0) {
+    return null;
+  }
 
   const shown = groups.slice(0, SHOWN_GROUPS);
   const more = groups.length > shown.length;

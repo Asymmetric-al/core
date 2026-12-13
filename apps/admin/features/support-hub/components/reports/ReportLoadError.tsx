@@ -20,11 +20,16 @@ export function ReportLoadError({
   const retryRef = React.useRef<HTMLButtonElement>(null);
   const shownFailures = React.useRef(failedRetries);
   React.useLayoutEffect(() => {
-    if (shownFailures.current === failedRetries) return;
+    if (shownFailures.current === failedRetries) {
+      return;
+    }
+
     shownFailures.current = failedRetries;
 
     // The remounted alert took Try again with it; focus moved elsewhere stays.
-    if (document.activeElement === document.body) retryRef.current?.focus();
+    if (document.activeElement === document.body) {
+      retryRef.current?.focus();
+    }
   }, [failedRetries]);
 
   return (

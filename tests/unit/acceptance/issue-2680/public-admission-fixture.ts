@@ -265,8 +265,10 @@ export async function seedAdmission(
     { host: id.hosts.account, tenant: id.TA, surfaces: HOME_SURFACES },
     { host: id.hosts.suspended, tenant: id.TS, site: id.sites.suspended },
     { host: id.hosts.b, tenant: id.TB, site: id.sites.b },
-  ])
+  ]) {
     await db.query(claimSql(claim));
+  }
+
   await db.query("insert into auth.users (id, email) values ($1, $2)", [
     id.user,
     `admission-${id.user.slice(0, 8)}@example.test`,
@@ -324,7 +326,7 @@ export async function seedAdmission(
     ],
   );
 
-  for (const state of OWN_FUND_WORKERS)
+  for (const state of OWN_FUND_WORKERS) {
     await db.query(
       `insert into public.funds (id, tenant_id, legal_entity_id, name, is_active, fund_kind, public_visibility, missionary_id)
        values ($1, $2, $2, $3, true, 'missionary', 'direct_link_only', $4)`,
@@ -335,6 +337,7 @@ export async function seedAdmission(
         id.workers[state],
       ],
     );
+  }
 
   let feeFund = (
     await db.query<{ id: string }>(
@@ -384,12 +387,14 @@ export async function seedAdmission(
 
   const releases: Record<string, string> = {};
 
-  for (const [path, page] of Object.entries(pages))
+  for (const [path, page] of Object.entries(pages)) {
     releases[path] = await insertRelease(db, id, {
       ...page,
       path,
       kind: "page",
     });
+  }
+
   releases["inactive /"] = await insertRelease(db, id, {
     tenant: id.TA,
     site: id.sites.inactive,

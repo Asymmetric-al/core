@@ -43,11 +43,12 @@ export const GET = withOperation(
       .eq("tenant_id", auth.tenantId)
       .order("set_at", { ascending: false });
 
-    if (error)
+    if (error) {
       return NextResponse.json(
         { error: "Couldn’t load the publication policies." },
         { status: 500 },
       );
+    }
 
     return NextResponse.json(
       { policies: data ?? [] } satisfies PublicationPoliciesAnswer,
@@ -61,12 +62,15 @@ export const PUT = withOperation(
   async ({ auth, request, sessionClient }) => {
     const body = policyBodySchema.safeParse(await readJsonBodyOrNull(request));
 
-    if (!body.success)
+    if (!body.success) {
       return NextResponse.json({ error: "Invalid policy" }, { status: 400 });
+    }
+
     const { ministryAssignmentId, path, mode, reason } = body.data;
 
-    if (normalizesToNothing(reason))
+    if (normalizesToNothing(reason)) {
       return NextResponse.json({ error: "Give a reason." }, { status: 400 });
+    }
 
     const { error } = await commandClient(sessionClient).rpc(
       "set_publication_policy",
@@ -79,19 +83,21 @@ export const PUT = withOperation(
       },
     );
 
-    if (error?.code === "42501")
+    if (error?.code === "42501") {
       return NextResponse.json(
         { error: "You can’t change this missionary’s publication policy." },
         { status: 403 },
       );
+    }
 
-    if (error?.code === "22023")
+    if (error?.code === "22023") {
       return NextResponse.json(
         { error: error.message ?? "Invalid policy" },
         { status: 400 },
       );
+    }
 
-    if (error && !provesRollback(error.code))
+    if (error && !provesRollback(error.code)) {
       return NextResponse.json(
         {
           error:
@@ -100,12 +106,14 @@ export const PUT = withOperation(
         },
         { status: 503 },
       );
+    }
 
-    if (error)
+    if (error) {
       return NextResponse.json(
         { error: "Something went wrong. Nothing was changed." },
         { status: 500 },
       );
+    }
 
     return NextResponse.json({ success: true } satisfies ModerationReceipt);
   },

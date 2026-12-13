@@ -84,7 +84,9 @@ function callerClient(input: {
           : { data: { user: null }, error: { message: "no session" } },
     },
     from: (table: string) => {
-      if (table !== "profiles") throw new Error(`unexpected table ${table}`);
+      if (table !== "profiles") {
+        throw new Error(`unexpected table ${table}`);
+      }
 
       return profiles;
     },
@@ -115,21 +117,23 @@ async function throughDonorProxy() {
   for (const name of names!.split(",")) {
     const value = response.headers.get(`x-middleware-request-${name}`);
 
-    if (value !== null) forwarded.set(name, value);
+    if (value !== null) {
+      forwarded.set(name, value);
+    }
   }
 
   return forwarded;
 }
 
 async function download(caller: ReturnType<typeof callerClient>) {
-  h.createClient.mockImplementation(() => caller);
+  h.createClient.mockReturnValue(caller);
   const headers = await throughDonorProxy();
   expect(headers.get(ROLE_CLASS_HEADER)).toBe("donor");
 
   const { GET } =
     await import("../../../../../apps/donor/app/api/donor/receipt-files/[postedGiftId]/route");
 
-  return GET(new NextRequest(URL_OF_GIFT, { headers }), {
+  return await GET(new NextRequest(URL_OF_GIFT, { headers }), {
     params: Promise.resolve({ postedGiftId: GIFT }),
   });
 }
@@ -178,7 +182,7 @@ describe("AL-2681 P4b the donor receipt-file route through the real resolver (no
       const response = await download(callerClient(input));
 
       expect(response.status).toBe(401);
-      expect(await response.json()).toEqual({ error: "Unauthorized" });
+      await expect(response.json()).resolves.toEqual({ error: "Unauthorized" });
       expect(adminReads()).toEqual([]);
       expect(h.adminRpc).not.toHaveBeenCalled();
       expect(h.adminStorage).not.toHaveBeenCalled();
@@ -191,7 +195,7 @@ describe("AL-2681 P4b the donor receipt-file route through the real resolver (no
     );
 
     expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       error: "Receipt file not found.",
     });
     expect(adminReads()).toEqual(["profiles", "account_links"]);

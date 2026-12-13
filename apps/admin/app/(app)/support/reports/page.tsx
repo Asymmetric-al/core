@@ -18,12 +18,14 @@ async function ReportsRedirect({ searchParams }: Props): Promise<never> {
   const query = new URLSearchParams();
 
   for (const [key, value] of Object.entries(params)) {
-    if (Array.isArray(value))
+    if (Array.isArray(value)) {
       value.forEach((entry) => query.append(key, entry));
-    else if (value !== undefined) query.set(key, value);
+    } else if (value !== undefined) {
+      query.set(key, value);
+    }
   }
 
-  return redirectInTenant(
-    "/support/reports/overview" + (query.size ? "?" + query.toString() : ""),
+  return await redirectInTenant(
+    `/support/reports/overview${query.size ? `?${query.toString()}` : ""}`,
   );
 }

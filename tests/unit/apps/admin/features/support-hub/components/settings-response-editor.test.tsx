@@ -14,11 +14,11 @@ import { SignatureForm } from "../../../../../../../apps/admin/features/support-
 
 const hooks = vi.hoisted(() => ({
   save: vi.fn(),
-  rows: [] as Array<{
+  rows: [] as {
     id: string;
     shortCode: string;
     ownerAgentId: string | null;
-  }>,
+  }[],
 }));
 
 vi.mock(
@@ -87,9 +87,9 @@ describe("Response editors", () => {
       target: { value: "" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Create policy" }));
-    expect(
-      await screen.findByText("Enter a time of at least 1 minute."),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("Enter a time of at least 1 minute."),
+    ).resolves.toBeTruthy();
     await waitFor(() =>
       expect(document.activeElement).toBe(
         screen.getByLabelText("First reply amount"),
@@ -132,17 +132,17 @@ describe("Response editors", () => {
     render(<CannedResponseForm onSaved={vi.fn()} onCancel={vi.fn()} />);
     fillResponse();
     fireEvent.click(screen.getByRole("button", { name: "Create response" }));
-    expect(
-      await screen.findByText("This shortcode is already in use."),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("This shortcode is already in use."),
+    ).resolves.toBeTruthy();
     expect(hooks.save).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText("Shortcode"), {
       target: { value: "bad_code" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Create response" }));
-    expect(
-      await screen.findByText("Use lowercase letters, numbers and hyphens."),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("Use lowercase letters, numbers and hyphens."),
+    ).resolves.toBeTruthy();
   });
 
   it("keeps signature text plain when it becomes HTML", async () => {

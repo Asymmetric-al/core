@@ -42,8 +42,9 @@ const source = [
 ].join("\n");
 
 afterEach(async () => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     await rm(root, { recursive: true, force: true });
+  }
 });
 
 describe("skill scanner example syntax", () => {
@@ -66,12 +67,14 @@ describe("skill scanner example syntax", () => {
       );
 
       // Both CLIs import their shared helpers from scripts/lib.
-      if (existsSync(path.join(repo, "scripts/lib")))
+      if (existsSync(path.join(repo, "scripts/lib"))) {
         await cp(
           path.join(repo, "scripts/lib"),
           path.join(root, "scripts/lib"),
           { recursive: true },
         );
+      }
+
       const canonical = path.join(root, "docs/ai/skills/npm-deps-cleanup");
       const ecosystem = path.join(root, ".agents/skills/npm-deps-cleanup");
       await mkdir(canonical, { recursive: true });
@@ -94,12 +97,12 @@ describe("skill scanner example syntax", () => {
             `scripts/${script}`,
             ...(operation === "refresh" ? ["--only=anthonyshew/dotfiles"] : []),
           ],
-          { cwd: root, encoding: "utf8" },
+          { cwd: root, encoding: "utf-8" },
         );
 
       const result = run();
       expect(result.status, result.stdout + result.stderr).toBe(0);
-      const fixed = await readFile(output, "utf8");
+      const fixed = await readFile(output, "utf-8");
       expect(fixed).toContain(
         `description: ${token} reset reference # ${pragma}`,
       );
@@ -118,13 +121,13 @@ describe("skill scanner example syntax", () => {
       const python = fixed.split("```python\n")[1]!.split("\n```")[0]!;
 
       const executed = spawnSync("python3", ["-c", python], {
-        encoding: "utf8",
+        encoding: "utf-8",
       });
 
       expect(executed.status, executed.stderr).toBe(0);
       const again = run();
       expect(again.status, again.stdout + again.stderr).toBe(0);
-      expect(await readFile(output, "utf8")).toBe(fixed);
+      await expect(readFile(output, "utf-8")).resolves.toBe(fixed);
     },
   );
 });

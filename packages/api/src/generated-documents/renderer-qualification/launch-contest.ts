@@ -561,7 +561,7 @@ export const PHASE_18_EVIDENCE_RULES: EvidenceRules = {
   redaction_policy:
     "synthetic data and PII-safe diagnostics only; neutral candidate IDs during visual and accessibility review",
   retention_owner: "phase-18-evidence-owner",
-  retention_days: 2_555,
+  retention_days: 2555,
   validator_warning_policy: {
     retain_all_warnings: true,
     adjudicate_warnings_individually: true,
@@ -820,7 +820,9 @@ export interface Phase18ContestFreezeInput {
 }
 
 function deepFreezeProtocol<T>(value: T): T {
-  if (typeof value !== "object" || value === null) return value;
+  if (typeof value !== "object" || value === null) {
+    return value;
+  }
 
   for (const child of Object.values(value as Record<string, unknown>)) {
     deepFreezeProtocol(child);
@@ -862,9 +864,10 @@ export function buildPhase18RendererContestInput(
   input: Phase18ContestFreezeInput,
 ): RendererQualificationCharterInput {
   const open_corpus: QualificationCaseManifest[] = (
-    Object.entries(OPEN_CASE_DEFINITIONS) as Array<
-      [OpenCaseId, (typeof OPEN_CASE_DEFINITIONS)[OpenCaseId]]
-    >
+    Object.entries(OPEN_CASE_DEFINITIONS) as [
+      OpenCaseId,
+      (typeof OPEN_CASE_DEFINITIONS)[OpenCaseId],
+    ][]
   ).map(([case_id, definition]) => ({
     case_id,
     visibility: "open",
@@ -888,9 +891,10 @@ export function buildPhase18RendererContestInput(
   }));
 
   const held_back_corpus: QualificationCaseManifest[] = (
-    Object.entries(HELD_BACK_CASE_DEFINITIONS) as Array<
-      [HeldBackCaseId, (typeof HELD_BACK_CASE_DEFINITIONS)[HeldBackCaseId]]
-    >
+    Object.entries(HELD_BACK_CASE_DEFINITIONS) as [
+      HeldBackCaseId,
+      (typeof HELD_BACK_CASE_DEFINITIONS)[HeldBackCaseId],
+    ][]
   ).map(([case_id, definition]) => ({
     case_id,
     visibility: "held_back",

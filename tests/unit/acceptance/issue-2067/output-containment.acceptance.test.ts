@@ -63,7 +63,10 @@ afterEach(() => {
   vi.restoreAllMocks();
   cleanupProofFiles();
 
-  for (const file of strayFiles) rmSync(file, { force: true });
+  for (const file of strayFiles) {
+    rmSync(file, { force: true });
+  }
+
   strayFiles.clear();
 });
 
@@ -72,7 +75,9 @@ afterAll(() => {
 
   for (const dir of createdDirs) {
     try {
-      if (readdirSync(dir).length === 0) rmSync(dir, { recursive: true });
+      if (readdirSync(dir).length === 0) {
+        rmSync(dir, { recursive: true });
+      }
     } catch {
       // already gone
     }
@@ -86,11 +91,17 @@ function markedFiles(
   maxDepth = 2,
   depth = 0,
 ): string[] {
-  if (!existsSync(dir) || !statSync(dir).isDirectory()) return [];
+  if (!existsSync(dir) || !statSync(dir).isDirectory()) {
+    return [];
+  }
+
   const out: string[] = [];
 
   for (const name of readdirSync(dir)) {
-    if (name === "node_modules" || name === ".git") continue;
+    if (name === "node_modules" || name === ".git") {
+      continue;
+    }
+
     const full = path.join(dir, name);
     let stat;
 
@@ -108,10 +119,14 @@ function markedFiles(
       continue;
     }
 
-    if (!name.endsWith(".json") || stat.size > 4 * 1024 * 1024) continue;
+    if (!name.endsWith(".json") || stat.size > 4 * 1024 * 1024) {
+      continue;
+    }
 
     try {
-      if (readFileSync(full, "utf8").includes(marker)) out.push(full);
+      if (readFileSync(full, "utf-8").includes(marker)) {
+        out.push(full);
+      }
     } catch {
       // unreadable
     }
@@ -120,7 +135,7 @@ function markedFiles(
   return out;
 }
 
-const OUTSIDE_OUT: Array<[string, string]> = [
+const OUTSIDE_OUT: [string, string][] = [
   ["`--out .`", "."],
   ['`--out ""`', ""],
   ["`--out ../x`", "../x"],
@@ -144,7 +159,9 @@ async function runWithOut(decision: "go" | "no_go", out: string) {
     env: LOCAL_TARGET_ENV,
   });
 
-  if (!existed && existsSync(resolved)) createdDirs.add(resolved);
+  if (!existed && existsSync(resolved)) {
+    createdDirs.add(resolved);
+  }
 
   const written = [
     ...new Set([
@@ -192,7 +209,10 @@ describe("issue #2067 addendum 4 — criterion 9 (m3): --out must resolve inside
 
 describe("issue #2067 addendum 4 — criterion 9 (m3): --verify rejects proof paths outside docs/ops/document-cutover/proofs/", () => {
   async function verify(target: string) {
-    return runCommand({ argv: ["--verify", target], env: LOCAL_TARGET_ENV });
+    return await runCommand({
+      argv: ["--verify", target],
+      env: LOCAL_TARGET_ENV,
+    });
   }
 
   it("criterion 9: an exact copy of a valid proof outside the proofs directory (OS temp dir) fails --verify, while the original passes", async () => {

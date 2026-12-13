@@ -21,9 +21,11 @@ import {
   buildEditDonorPatch,
   createInitialEditDonorFormValues,
   editDonorSchema,
-  type EditDonorFormValues,
-  type EditDonorFormSource,
-  type EditDonorPatch,
+} from "./edit-donor-form-model";
+import type {
+  EditDonorFormValues,
+  EditDonorFormSource,
+  EditDonorPatch,
 } from "./edit-donor-form-model";
 
 const PREFERRED_CONTACT_OPTIONS = [
@@ -90,7 +92,10 @@ export function EditDonorDialog({
   const identity = donor?.id ?? "";
   const shownIdentity = React.useRef(identity);
   React.useEffect(() => {
-    if (shownIdentity.current === identity) return;
+    if (shownIdentity.current === identity) {
+      return;
+    }
+
     shownIdentity.current = identity;
     form.reset(initialValues);
   }, [form, identity, initialValues]);

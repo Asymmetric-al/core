@@ -33,7 +33,9 @@ describe("Eve retention controls", () => {
   function callerRpc(...replies: Reply[]) {
     const rpc = vi.fn();
 
-    for (const reply of replies) rpc.mockResolvedValueOnce(reply);
+    for (const reply of replies) {
+      rpc.mockResolvedValueOnce(reply);
+    }
 
     return rpc;
   }
@@ -386,7 +388,7 @@ describe("Eve retention controls", () => {
         storage: { upload, remove },
       }),
     ).rejects.toThrow("socket hang up");
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledOnce();
   });
 
   it("keeps pending metadata when completion and Storage cleanup both fail", async () => {
@@ -513,14 +515,18 @@ describe("Eve retention controls", () => {
 
       expect(refusal).toMatchObject({ status });
 
-      if (hint) expect(refusal).toMatchObject({ code: hint });
+      if (hint) {
+        expect(refusal).toMatchObject({ code: hint });
+      }
 
-      if (hint === "FRESH_PROOF_REQUIRED")
+      if (hint === "FRESH_PROOF_REQUIRED") {
         expect(refusal).toMatchObject({
           headers: expect.objectContaining({
             "x-asym-fresh-proof": "required",
           }),
         });
+      }
+
       expect(rpc).toHaveBeenCalledOnce();
     },
   );
@@ -616,7 +622,10 @@ describe("Eve retention controls", () => {
   }
 
   function unmockRetentionRoute() {
-    for (const specifier of ROUTE_BOUNDARIES) vi.doUnmock(specifier);
+    for (const specifier of ROUTE_BOUNDARIES) {
+      vi.doUnmock(specifier);
+    }
+
     vi.resetModules();
   }
 
@@ -718,7 +727,9 @@ describe("Eve retention controls", () => {
       createClient.mockClear();
       const held = await send(true);
       expect(held.status).toBe(200);
-      expect(await held.json()).toMatchObject({ result: { holdId: "hold-1" } });
+      await expect(held.json()).resolves.toMatchObject({
+        result: { holdId: "hold-1" },
+      });
       expect(createClient.mock.calls.map((call) => call[0])).toEqual([
         { tenantId: auth.tenantId, assignmentId: "asg-1" },
         { tenantId: auth.tenantId, assignmentId: "asg-1" },
@@ -754,8 +765,10 @@ describe("Eve retention controls", () => {
     return vi.fn(async (name: string, args: Record<string, unknown> = {}) => {
       const answer = answers[name];
 
-      if (!answer)
+      if (!answer) {
         return { data: null, error: { message: `unexpected ${name}` } };
+      }
+
       const value = answer(args);
 
       return value instanceof Error
@@ -799,7 +812,7 @@ describe("Eve retention controls", () => {
     const { runEveRetentionExpiry } =
       await import("../../../../packages/api/src/eve/retention/control");
 
-    return runEveRetentionExpiry({
+    return await runEveRetentionExpiry({
       auth: superAdminAuth,
       limit,
       platformOperator: true,
@@ -1131,12 +1144,12 @@ describe("Eve retention controls", () => {
     });
   });
 
-  const leftBehind: Array<{
+  const leftBehind: {
     label: string;
     removeFails: boolean;
     failed: number;
     answers: Record<string, Answer>;
-  }> = [
+  }[] = [
     {
       label: "its finalize was answered busy",
       removeFails: false,
@@ -1623,10 +1636,12 @@ describe("Eve retention controls", () => {
 
     expect(result).toMatchObject({ launchManifests: 1, failedSteps: [] });
 
-    for (const id of ["busy", "m1", "held", "gone"])
+    for (const id of ["busy", "m1", "held", "gone"]) {
       expect(rpc).toHaveBeenCalledWith("expire_eve_launch_manifest", {
         p_manifest_id: id,
       });
+    }
+
     expect(rpc).not.toHaveBeenCalledWith(
       "expire_eve_launch_manifests",
       expect.anything(),
@@ -1707,7 +1722,7 @@ describe("Eve retention controls", () => {
       created_at: typeof created === "number" ? at(created) : created,
     });
 
-    const rows: Record<string, Array<Record<string, unknown>>> = {
+    const rows: Record<string, Record<string, unknown>[]> = {
       eve_retention_categories: [
         {
           category: "replay",
@@ -1770,15 +1785,13 @@ describe("Eve retention controls", () => {
     return { rows, event, artifact };
   }
 
-  async function loadView(
-    rows: Record<string, Array<Record<string, unknown>>>,
-  ) {
+  async function loadView(rows: Record<string, Record<string, unknown>[]>) {
     const { from } = strictTableClient(rows);
 
     const { loadEveRetentionAdminView } =
       await import("../../../../packages/api/src/eve/retention/store");
 
-    return loadEveRetentionAdminView({
+    return await loadEveRetentionAdminView({
       supabaseAdmin: { from } as unknown as AdminSupabaseClient,
       tenantId: T,
       ownerProfileId: auth.profileId!,
@@ -1875,12 +1888,16 @@ describe("Eve retention controls", () => {
     const sessionClient = {
       rpc: vi.fn(async (name: string, args: Record<string, unknown> = {}) => {
         switch (name) {
-          case "platform_operator_session":
+          case "platform_operator_session": {
             return { data: { operator_id: operator.userId }, error: null };
+          }
+
           case "platform_eve_retention_list_expired_artifacts":
-          case "platform_eve_retention_list_expired_records":
+          case "platform_eve_retention_list_expired_records": {
             return { data: [], error: null };
-          case "platform_eve_retention_expire_unowned":
+          }
+
+          case "platform_eve_retention_expire_unowned": {
             return {
               data: {
                 auditEvents: 0,
@@ -1889,9 +1906,13 @@ describe("Eve retention controls", () => {
               },
               error: null,
             };
-          case "platform_eve_retention_list_expired_notifications":
+          }
+
+          case "platform_eve_retention_list_expired_notifications": {
             return { data: [{ id: "n1", tenant_id: T }], error: null };
-          case "platform_eve_retention_expire_notification":
+          }
+
+          case "platform_eve_retention_expire_notification": {
             return {
               data: null,
               error: Object.assign(
@@ -1901,7 +1922,9 @@ describe("Eve retention controls", () => {
                 { code: "42501" },
               ),
             };
-          case "platform_eve_retention_list_expired_manifests":
+          }
+
+          case "platform_eve_retention_list_expired_manifests": {
             return {
               data: [
                 { id: "m1", tenant_id: T },
@@ -1911,7 +1934,9 @@ describe("Eve retention controls", () => {
               ],
               error: null,
             };
-          case "platform_eve_retention_expire_manifest":
+          }
+
+          case "platform_eve_retention_expire_manifest": {
             return {
               data: {
                 tenant_id: T,
@@ -1920,8 +1945,11 @@ describe("Eve retention controls", () => {
               },
               error: null,
             };
-          default:
+          }
+
+          default: {
             return { data: null, error: { message: `unexpected ${name}` } };
+          }
         }
       }),
     };
@@ -2031,7 +2059,7 @@ describe("Eve retention controls", () => {
     expect(released.releasedArtifacts).toBe(1);
     expect(releaseStarts).toEqual([STARTED, STARTED, STARTED]);
 
-    let now = 1_000;
+    let now = 1000;
     const perfSpy = vi.spyOn(performance, "now").mockImplementation(() => now);
     const budgetStarts: unknown[] = [];
 

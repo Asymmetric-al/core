@@ -22,7 +22,9 @@ export const READY_SITE_A = `ready-site-a.localhost:${PORT}`;
 export const HOME_A_NAME = "home-a.localhost";
 
 export function sqlHost(host: string): string | null {
-  if (Buffer.byteLength(host, "utf8") > 300) return null;
+  if (Buffer.byteLength(host, "utf-8") > 300) {
+    return null;
+  }
 
   return host.replace(/\.?(:[0-9]+)?$/, "").toLowerCase();
 }
@@ -98,9 +100,11 @@ export function siteRequest(
   init: Init & { url?: string } = {},
 ) {
   const { url, ...rest } = init;
-  const headers: Record<string, string> = { ...(rest.headers ?? {}) };
+  const headers: Record<string, string> = { ...rest.headers };
 
-  if (host !== null && !("host" in headers)) headers.host = host;
+  if (host !== null && !("host" in headers)) {
+    headers.host = host;
+  }
 
   return new NextRequest(url ?? `http://${host ?? SITE_A}${path}`, {
     ...rest,

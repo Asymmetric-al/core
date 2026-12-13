@@ -148,7 +148,10 @@ beforeEach(() => {
   fixture.refetch.mockReset().mockImplementation(async () => {});
   fixture.invalidate.mockReset().mockImplementation(async () => {});
 
-  for (const fn of Object.values(fixture.toast)) fn.mockReset();
+  for (const fn of Object.values(fixture.toast)) {
+    fn.mockReset();
+  }
+
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: query.includes("max-width"),
     media: query,
@@ -271,7 +274,7 @@ describe("the fix round of pull request 2884 on Partners (F5, F6)", () => {
     act(() => seen.current!.noteComposer.setNoteInput("Called to thank"));
     await act(() => seen.current!.noteComposer.save());
     expect(seen.current!.status.notSetUp).toBe(true);
-    await waitFor(() => expect(fixture.refetch).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fixture.refetch).toHaveBeenCalledOnce());
     view.rerender(page(<DonorsPageContent />));
     expect(seen.current!.status.notSetUp).toBe(true);
     expect(screen.getByTestId("worker-record-not-set-up")).toBeTruthy();

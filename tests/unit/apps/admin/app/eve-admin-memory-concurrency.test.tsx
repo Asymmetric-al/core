@@ -261,7 +261,10 @@ describe("Eve admin-memory category controls", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^Edit: / }));
     const category = screen.getAllByRole("combobox", { name: /Category/ })[1];
 
-    if (!category) throw new Error("An editing category control is required");
+    if (!category) {
+      throw new Error("An editing category control is required");
+    }
+
     category.focus();
     fireEvent.click(category);
     expect(screen.getByRole("listbox")).toBeTruthy();

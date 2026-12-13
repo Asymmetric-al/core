@@ -65,6 +65,7 @@ describe("Partners summary", () => {
       screen.getByRole("button", { name: /Monthly partners/ }).textContent,
     ).toContain("¥1,000 a month committed");
   });
+
   it("shows the same committed support as Home, anonymous partners included", () => {
     render(<DonorsPageStats />);
     const monthly = screen.getByRole("button", { name: /Monthly partners/ });

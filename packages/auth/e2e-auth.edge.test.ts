@@ -123,7 +123,7 @@ describe("parseE2EAuthCookieValue", () => {
       tenantId: null,
     });
 
-    expect(await parseE2EAuthCookieValue(raw)).toEqual({
+    await expect(parseE2EAuthCookieValue(raw)).resolves.toEqual({
       userId: "u1",
       role: "staff",
       tenantId: null,
@@ -138,7 +138,7 @@ describe("parseE2EAuthCookieValue", () => {
       profileId: DEMO_PROFILE_ID,
     });
 
-    expect(await parseE2EAuthCookieValue(raw)).toEqual({
+    await expect(parseE2EAuthCookieValue(raw)).resolves.toEqual({
       userId: "u1",
       role: "donor",
       tenantId: DEMO_TENANT_ID,
@@ -147,27 +147,31 @@ describe("parseE2EAuthCookieValue", () => {
   });
 
   it("rejects empty userId and unknown roles", async () => {
-    expect(
-      await parseE2EAuthCookieValue(
+    await expect(
+      parseE2EAuthCookieValue(
         await createE2EAuthCookieValue({
           userId: "",
           role: "admin",
           tenantId: null,
         }),
       ),
-    ).toBe(null);
+    ).resolves.toBe(null);
 
     const invalidRolePayload = Buffer.from(
       JSON.stringify({ userId: "x", role: "root", tenantId: null }),
-      "utf8",
+      "utf-8",
     ).toString("base64url");
 
-    expect(await parseE2EAuthCookieValue(invalidRolePayload)).toBe(null);
+    await expect(parseE2EAuthCookieValue(invalidRolePayload)).resolves.toBe(
+      null,
+    );
   });
 
   it("rejects malformed base64 / JSON", async () => {
-    expect(await parseE2EAuthCookieValue("not-valid-base64!!!")).toBe(null);
-    expect(await parseE2EAuthCookieValue("e30")).toBe(null);
+    await expect(parseE2EAuthCookieValue("not-valid-base64!!!")).resolves.toBe(
+      null,
+    );
+    await expect(parseE2EAuthCookieValue("e30")).resolves.toBe(null);
   });
 
   it("rejects an unsigned single-segment token", async () => {
@@ -178,10 +182,10 @@ describe("parseE2EAuthCookieValue", () => {
         tenantId: null,
         exp: Math.floor(Date.now() / 1000) + 3600,
       }),
-      "utf8",
+      "utf-8",
     ).toString("base64url");
 
-    expect(await parseE2EAuthCookieValue(unsigned)).toBe(null);
+    await expect(parseE2EAuthCookieValue(unsigned)).resolves.toBe(null);
   });
 
   it("rejects a token whose signature does not match the payload", async () => {
@@ -193,7 +197,7 @@ describe("parseE2EAuthCookieValue", () => {
 
     const [payload] = raw.split(".");
     const forged = `${payload}.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA`;
-    expect(await parseE2EAuthCookieValue(forged)).toBe(null);
+    await expect(parseE2EAuthCookieValue(forged)).resolves.toBe(null);
   });
 
   it("rejects a token signed with a different secret", async () => {
@@ -206,7 +210,7 @@ describe("parseE2EAuthCookieValue", () => {
     });
 
     process.env.E2E_AUTH_SECRET = "edge-test-e2e-secret";
-    expect(await parseE2EAuthCookieValue(forged)).toBe(null);
+    await expect(parseE2EAuthCookieValue(forged)).resolves.toBe(null);
   });
 
   it("rejects an expired token", async () => {
@@ -220,7 +224,7 @@ describe("parseE2EAuthCookieValue", () => {
     });
 
     nowSpy.mockRestore();
-    expect(await parseE2EAuthCookieValue(expired)).toBe(null);
+    await expect(parseE2EAuthCookieValue(expired)).resolves.toBe(null);
   });
 
   it("fails closed for a real remote datasource when the secret is unset", async () => {
@@ -236,7 +240,7 @@ describe("parseE2EAuthCookieValue", () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL = "https://realproj12345.supabase.co";
 
     try {
-      expect(await parseE2EAuthCookieValue(raw)).toBe(null);
+      await expect(parseE2EAuthCookieValue(raw)).resolves.toBe(null);
       await expect(
         createE2EAuthCookieValue({
           userId: "u1",
@@ -288,7 +292,7 @@ describe("E2E_AUTH_SECRET zero-config dev fallback", () => {
       tenantId: null,
     });
 
-    expect(await parseE2EAuthCookieValue(raw)).toMatchObject({
+    await expect(parseE2EAuthCookieValue(raw)).resolves.toMatchObject({
       userId: "u1",
       role: "donor",
     });
@@ -304,7 +308,7 @@ describe("E2E_AUTH_SECRET zero-config dev fallback", () => {
       tenantId: null,
     });
 
-    expect(await parseE2EAuthCookieValue(raw)).toMatchObject({
+    await expect(parseE2EAuthCookieValue(raw)).resolves.toMatchObject({
       userId: "u1",
       role: "admin",
     });

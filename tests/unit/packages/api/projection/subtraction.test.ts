@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { fixture } from "./fixtures";
-import {
-  resolveProjection,
-  type ProjectionPredicate,
-  type RowScope,
+import { resolveProjection } from "../../../../../packages/api/src/projection/index";
+import type {
+  ProjectionPredicate,
+  RowScope,
 } from "../../../../../packages/api/src/projection/index";
 
 function scoped(patch: Partial<RowScope>) {
@@ -31,6 +31,7 @@ describe("required subtractive restrictions", () => {
       projection: { amount: 1250 },
     });
   });
+
   it("named known guest identity is preserved by its policy", () => {
     expect(
       resolveProjection(
@@ -50,6 +51,7 @@ describe("required subtractive restrictions", () => {
       projection: { display_name: "Ada", amount: 1250 },
     });
   });
+
   it("refuses missing required private identity rather than inventing anonymous=false", () => {
     const x = scoped({
       ownership: { kind: "not_applicable" },
@@ -67,6 +69,7 @@ describe("required subtractive restrictions", () => {
       resolveProjection({ ...x, row: { ...x.row, donor_id: null } }),
     ).toEqual({ kind: "refused" });
   });
+
   it("an explicit unknown offline disposition removes identity without fabricating a donor", () => {
     expect(
       resolveProjection(
@@ -83,6 +86,7 @@ describe("required subtractive restrictions", () => {
       ),
     ).toEqual({ kind: "allowed", projection: { amount: 1250 } });
   });
+
   it.each(["open", "settled", "locked"] as const)(
     "%s is not a blanket read denial",
     (value) => {
@@ -103,6 +107,7 @@ describe("required subtractive restrictions", () => {
       });
     },
   );
+
   it("explicit state restriction refuses the row", () => {
     expect(
       resolveProjection(
@@ -117,6 +122,7 @@ describe("required subtractive restrictions", () => {
       ),
     ).toEqual({ kind: "refused" });
   });
+
   it("flags remove only specified fields", () => {
     expect(
       resolveProjection(
@@ -130,6 +136,7 @@ describe("required subtractive restrictions", () => {
       ),
     ).toEqual({ kind: "allowed", projection: { amount: 1250 } });
   });
+
   it.each([
     undefined,
     "allow",
@@ -144,6 +151,7 @@ describe("required subtractive restrictions", () => {
       ),
     ).toEqual({ kind: "refused" });
   });
+
   it("a thrown/unavailable restriction refuses", () => {
     expect(
       resolveProjection(
@@ -157,6 +165,7 @@ describe("required subtractive restrictions", () => {
       ),
     ).toEqual({ kind: "refused" });
   });
+
   it("extensions can read private facts and refuse before any output", () => {
     expect(
       resolveProjection(
@@ -174,6 +183,7 @@ describe("required subtractive restrictions", () => {
       ),
     ).toEqual({ kind: "allowed", projection: { amount: 1250 } });
   });
+
   it("composed field removals commute and cannot restore a field/value", () => {
     const a: ProjectionPredicate = () => ({
       kind: "remove",
@@ -193,6 +203,7 @@ describe("required subtractive restrictions", () => {
       { kind: "allowed", projection: {} },
     ]);
   });
+
   it("isolates callback input so even attempted nested mutation cannot change supplied values", () => {
     const x = scoped({
       predicates: [

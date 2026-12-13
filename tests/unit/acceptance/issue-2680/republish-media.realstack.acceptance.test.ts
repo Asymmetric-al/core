@@ -53,7 +53,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       await db.query(claimSql({ host, tenant: id.TA, site }));
 
-      for (const asset of Object.values(assets))
+      for (const asset of Object.values(assets)) {
         await db.query(
           `insert into public.media_assets
              (id, tenant_id, status, declared_byte_size, declared_mime_type, mime_type,
@@ -63,6 +63,7 @@ describe.skipIf(!ADMIN_URL)(
                    1000, 10, 10, $3)`,
           [asset, id.TA, id.UST],
         );
+      }
     }, 60_000);
 
     afterAll(async () => {
@@ -160,20 +161,20 @@ describe.skipIf(!ADMIN_URL)(
           assets.y,
         ]);
 
-        expect(await admitted(assets.x)).toEqual([id.TA]);
-        expect(await admitted(assets.y)).toEqual([id.TA]);
+        await expect(admitted(assets.x)).resolves.toEqual([id.TA]);
+        await expect(admitted(assets.y)).resolves.toEqual([id.TA]);
 
         const second = await publish(page, "republish-one", [assets.y]);
         expect(second).not.toBe(first);
-        expect(await headOf(page)).toEqual([
+        await expect(headOf(page)).resolves.toEqual([
           { status: "live", release_id: second },
         ]);
-        expect(await usesOf(assets.x)).toEqual([first]);
-        expect(await admitted(assets.x)).toEqual([]);
-        expect(await admitted(assets.y)).toEqual([id.TA]);
+        await expect(usesOf(assets.x)).resolves.toEqual([first]);
+        await expect(admitted(assets.x)).resolves.toEqual([]);
+        await expect(admitted(assets.y)).resolves.toEqual([id.TA]);
 
         await publish(page, "republish-one", [assets.x]);
-        expect(await admitted(assets.x)).toEqual([id.TA]);
+        await expect(admitted(assets.x)).resolves.toEqual([id.TA]);
       }));
 
     it("keeps admitting a dropped image while another live page still uses it, and refuses it once that page drops it too", () =>
@@ -182,14 +183,14 @@ describe.skipIf(!ADMIN_URL)(
         const other = randomUUID();
         await publish(page, "republish-two", [assets.x]);
         await publish(other, "republish-other", [assets.x]);
-        expect(await admitted(assets.x)).toEqual([id.TA]);
+        await expect(admitted(assets.x)).resolves.toEqual([id.TA]);
 
         await publish(page, "republish-two", []);
-        expect(await admitted(assets.x)).toEqual([id.TA]);
+        await expect(admitted(assets.x)).resolves.toEqual([id.TA]);
 
         await publish(other, "republish-other", []);
-        expect(await usesOf(assets.x)).toHaveLength(2);
-        expect(await admitted(assets.x)).toEqual([]);
+        await expect(usesOf(assets.x)).resolves.toHaveLength(2);
+        await expect(admitted(assets.x)).resolves.toEqual([]);
       }));
   },
 );

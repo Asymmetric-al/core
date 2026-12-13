@@ -9,18 +9,17 @@ import * as React from "react";
 import { useNotifyingState } from "./use-notifying-state";
 import { createEmptyFilterState } from "../filters/types";
 import { createAdvancedFilterFn } from "../filters/use-advanced-filter";
-import {
-  type ColumnFiltersState,
-  type SortingState,
-  type PaginationState,
-  type RowData,
-  type RowSelectionState,
-  type Table,
-  type VisibilityState,
-  dataTableFeatures,
-  useTable,
-  type ColumnDef,
-  type TableOptions,
+import { dataTableFeatures, useTable } from "../tanstack";
+import type {
+  ColumnFiltersState,
+  SortingState,
+  PaginationState,
+  RowData,
+  RowSelectionState,
+  Table,
+  VisibilityState,
+  ColumnDef,
+  TableOptions,
 } from "../tanstack";
 
 import type {
@@ -153,9 +152,13 @@ export function useDataTableWithLiveQuery<
   const rawData = React.useMemo(() => {
     const data = liveQueryResult?.data;
 
-    if (Array.isArray(data)) return data as TData[];
+    if (Array.isArray(data)) {
+      return data as TData[];
+    }
 
-    if (data) return [data] as TData[];
+    if (data) {
+      return [data] as TData[];
+    }
 
     return [] as TData[];
   }, [liveQueryResult?.data]);
@@ -178,13 +181,17 @@ export function useDataTableWithLiveQuery<
   }, [liveQueryResult]);
 
   const advancedFilterFn = React.useMemo(() => {
-    if (advancedFilter.conditions.length === 0) return null;
+    if (advancedFilter.conditions.length === 0) {
+      return null;
+    }
 
     return createAdvancedFilterFn<TData>(advancedFilter);
   }, [advancedFilter]);
 
   const filteredData = React.useMemo(() => {
-    if (!advancedFilterFn) return rawData;
+    if (!advancedFilterFn) {
+      return rawData;
+    }
 
     return rawData.filter((row) =>
       advancedFilterFn(row, (r, columnId) => {
@@ -204,7 +211,7 @@ export function useDataTableWithLiveQuery<
     data: filteredData,
     // Columns with heterogeneous TValue collapse to `unknown` for the engine,
     // mirroring v8's `ColumnDef<TData, any>[]` table option.
-    columns: columns as ColumnDef<TData, unknown>[],
+    columns: columns as ColumnDef<TData>[],
     // Devtools identity: registration is skipped unless a key exists.
     key: devtoolsKey,
     state: {
@@ -231,9 +238,10 @@ export function useDataTableWithLiveQuery<
   // and the adapter exports a no-op outside development builds.
   useTanStackTableDevtools(table, { enabled: Boolean(devtoolsKey) });
 
-  const selectedRows = React.useMemo(() => {
-    return table.getFilteredSelectedRowModel().rows.map((row) => row.original);
-  }, [table]);
+  const selectedRows = React.useMemo(
+    () => table.getFilteredSelectedRowModel().rows.map((row) => row.original),
+    [table],
+  );
 
   const clearSelection = React.useCallback(() => {
     setRowSelection({});

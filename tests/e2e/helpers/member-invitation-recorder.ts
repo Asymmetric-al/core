@@ -1,7 +1,8 @@
 import { createServer } from "node:http";
 import { expect } from "@playwright/test";
 import { memberInvitationEvent } from "../../../packages/api/src/workflows/events";
-import { CORE_SENDER, CORE_SENDER_NAME, type CoreMail } from "./auth-mail-core";
+import { CORE_SENDER, CORE_SENDER_NAME } from "./auth-mail-core";
+import type { CoreMail } from "./auth-mail-core";
 
 export async function invitationRecorder() {
   const events = new Map<
@@ -38,10 +39,17 @@ export async function invitationRecorder() {
     try {
       const chunks: Buffer[] = [];
 
-      for await (const chunk of req) chunks.push(chunk);
-      const batch: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      for await (const chunk of req) {
+        chunks.push(chunk);
+      }
 
-      if (!Array.isArray(batch)) throw new Error();
+      const batch: unknown = JSON.parse(
+        Buffer.concat(chunks).toString("utf-8"),
+      );
+
+      if (!Array.isArray(batch)) {
+        throw new Error();
+      }
 
       if (!transport.available) {
         res.writeHead(400).end(
@@ -61,9 +69,11 @@ export async function invitationRecorder() {
 
         if (
           item.name !== data.workflowName ||
-          item.id !== data.workflowName + ":" + data.dispatchRequestId
-        )
+          item.id !== `${data.workflowName}:${data.dispatchRequestId}`
+        ) {
           throw new Error();
+        }
+
         accepted.push(data.subject.id);
         ids.push(item.id);
         events.set(data.subject.id, { id: item.id, data });

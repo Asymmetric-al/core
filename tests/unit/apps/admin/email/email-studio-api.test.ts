@@ -203,7 +203,7 @@ describe("persistEmailTemplate", () => {
     );
 
     expect(saved).toEqual({ id: "tmpl_1", name: "Welcome" });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("/api/email/templates");
     expect(init.method).toBe("POST");
@@ -332,7 +332,9 @@ describe("an email studio write whose outcome is unknown is never a failure and 
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => {
-        if (reply === "throws") throw new TypeError("Failed to fetch");
+        if (reply === "throws") {
+          throw new TypeError("Failed to fetch");
+        }
 
         if (reply === "cut off") {
           return new Response('{"success":', {
@@ -364,7 +366,7 @@ describe("an email studio write whose outcome is unknown is never a failure and 
     replying(reply);
 
     const failure = await persistEmailTemplate(metadata, exportResult).catch(
-      (caught: unknown) => caught,
+      (error: unknown) => error,
     );
 
     expect(failure).toBeInstanceOf(UnknownOutcomeError);
@@ -375,7 +377,7 @@ describe("an email studio write whose outcome is unknown is never a failure and 
     replying([{ error: "A template with this name already exists." }, 409]);
 
     const failure = await persistEmailTemplate(metadata, exportResult).catch(
-      (caught: unknown) => caught,
+      (error: unknown) => error,
     );
 
     expect(failure).toBeInstanceOf(RefusedWrite);
@@ -411,7 +413,7 @@ describe("an email studio write whose outcome is unknown is never a failure and 
       "qa@example.com",
       metadata,
       exportResult,
-    ).catch((caught: unknown) => caught);
+    ).catch((error: unknown) => error);
 
     expect(failure).toBeInstanceOf(UnknownOutcomeError);
     expect((failure as Error).message).toBe(UNKNOWN_TEST_SEND);
@@ -432,7 +434,7 @@ describe("an email studio write whose outcome is unknown is never a failure and 
       "qa@example.com",
       metadata,
       exportResult,
-    ).catch((caught: unknown) => caught);
+    ).catch((error: unknown) => error);
 
     expect(failure).toBeInstanceOf(RefusedWrite);
     expect((failure as Error).message).toBe(

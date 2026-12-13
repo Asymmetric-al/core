@@ -2,11 +2,8 @@
 
 import { formatPledgeDate } from "@asym/api/donor-portal/pledge-view";
 import { formatMoney, isSupportedCurrency } from "@asym/api/money";
-import {
-  useDonorPortalSnapshot,
-  useDonorWallet,
-  type DonorPortalRecurringGift,
-} from "@asym/database/hooks";
+import { useDonorPortalSnapshot, useDonorWallet } from "@asym/database/hooks";
+import type { DonorPortalRecurringGift } from "@asym/database/hooks";
 import { PageHeader } from "@asym/ui/components/page-header";
 import {
   Avatar,
@@ -47,8 +44,9 @@ function organizationGivingHref(
     !normalized ||
     normalized.length > 253 ||
     !CANONICAL_HOST.test(normalized)
-  )
+  ) {
     return null;
+  }
 
   return `https://${normalized}/#support-our-ministry`;
 }
@@ -84,9 +82,13 @@ type GiftStanding = "Active" | "Paused" | "Stopped";
 function standing(status: string): GiftStanding {
   const normalized = status.toLowerCase();
 
-  if (ACTIVE.has(normalized)) return "Active";
+  if (ACTIVE.has(normalized)) {
+    return "Active";
+  }
 
-  if (PAUSED.has(normalized)) return "Paused";
+  if (PAUSED.has(normalized)) {
+    return "Paused";
+  }
 
   return "Stopped";
 }
@@ -273,7 +275,9 @@ export default function DonorPledgesPage() {
       candidate.recurringGiftIds.includes(gift.id),
     );
 
-    if (!method) return gift.paymentMethodLabel;
+    if (!method) {
+      return gift.paymentMethodLabel;
+    }
 
     return method.kind === "bank"
       ? `Bank account ending in ${method.last4}`
@@ -389,22 +393,22 @@ export default function DonorPledgesPage() {
                   : "Monthly total unavailable"}
               </p>
               <p className="text-sm text-muted-foreground">
-                {!giftsComplete
-                  ? `From at least ${activeCount} active gifts.`
-                  : activeCount === 1
+                {giftsComplete
+                  ? activeCount === 1
                     ? "From 1 active gift."
-                    : `From ${activeCount} active gifts.`}
+                    : `From ${activeCount} active gifts.`
+                  : `From at least ${activeCount} active gifts.`}
                 {spreadsGifts
                   ? " Gifts every 3 months or once a year are spread across the months."
                   : null}
               </p>
-              {!monthlyTotal ? (
+              {monthlyTotal ? null : (
                 <p className="text-sm text-muted-foreground">
                   {giftsComplete
                     ? "Gift amounts, currencies or schedules cannot be combined into one monthly total."
                     : "Only your newest recurring gifts are listed here, so they can’t be added up into a monthly total."}
                 </p>
-              ) : null}
+              )}
             </CardContent>
           </Card>
           <Card>

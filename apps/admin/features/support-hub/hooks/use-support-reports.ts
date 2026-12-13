@@ -42,7 +42,7 @@ export function useSupportReport(
       request.scope.kind === "inbox" ? (request.scope.id ?? null) : null,
     ),
     queryFn: async () =>
-      supportApiGet("/api/admin/support/reports", supportReportsAnswer),
+      await supportApiGet("/api/admin/support/reports", supportReportsAnswer),
     ...supportApiQueryDefaults,
   });
 
@@ -93,7 +93,7 @@ export function useSupportReport(
     (teamScope && teams.isError);
 
   const refetch = async () =>
-    Promise.all([
+    await Promise.all([
       ...(query.isError ? [query.refetch()] : []),
       ...(labels.isError ? [labels.refetch()] : []),
       ...(businessHours.isError ? [businessHours.refetch()] : []),

@@ -69,7 +69,9 @@ describe("AL-2671 N6 PR 1 addendum 1, A5: no caller can address the operator's s
     async (email) => {
       const response = await signIn(email);
       expect(response.status).toBe(401);
-      expect(await response.json()).toMatchObject({ code: "SIGN_IN_REFUSED" });
+      await expect(response.json()).resolves.toMatchObject({
+        code: "SIGN_IN_REFUSED",
+      });
       expect(fixture.take).not.toHaveBeenCalled();
       expect(fetchMock).not.toHaveBeenCalled();
     },

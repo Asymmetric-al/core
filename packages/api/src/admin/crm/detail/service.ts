@@ -3,10 +3,8 @@ import { custodyImagePath } from "@asym/database/media-address";
 import { buildCrmGiftHistoryRow } from "./gift-history";
 import { SETTLED_DONATION_STATUS_SET } from "../../../reads/settled-donation-statuses";
 import { ApiHttpError, toApiHttpError } from "../../../shared/http-errors";
-import {
-  loadPostedEffectiveLinesForStaff,
-  type PostedEffectiveLineForStaff,
-} from "../../../shared/line-based-gifts";
+import { loadPostedEffectiveLinesForStaff } from "../../../shared/line-based-gifts";
+import type { PostedEffectiveLineForStaff } from "../../../shared/line-based-gifts";
 import { linkedLoginsByParty } from "../../../shared/queries";
 import { loadCorrectionApprovalPolicy } from "../../contribution-operations/correction-requests";
 import { loadSharedContributionRowInputs } from "../../contribution-shared/row-inputs";
@@ -136,16 +134,23 @@ function giftTimelineTitle(
   refundState: SharedContributionRefundState,
 ): string {
   switch (paymentStatus) {
-    case "completed":
+    case "completed": {
       return refundState === "partial_refund"
         ? "Gift received, partly refunded"
         : "Gift received";
-    case "refunded":
+    }
+
+    case "refunded": {
       return "Gift refunded";
-    case "failed":
+    }
+
+    case "failed": {
       return "Gift failed";
-    default:
+    }
+
+    default: {
       return "Gift pending";
+    }
   }
 }
 
@@ -164,7 +169,7 @@ function previewNotes(notes: string | null): string | null {
     return null;
   }
 
-  const trimmed = notes.trim().replace(/\s+/g, " ");
+  const trimmed = notes.trim().replaceAll(/\s+/g, " ");
 
   return trimmed.length <= 160 ? trimmed : `${trimmed.slice(0, 157)}...`;
 }
@@ -177,7 +182,7 @@ function getLabel(
   return id ? (map.get(id) ?? fallback) : fallback;
 }
 
-function mergeUniqueIds(ids: Array<string | null | undefined>): string[] {
+function mergeUniqueIds(ids: (string | null | undefined)[]): string[] {
   return Array.from(new Set(ids.filter((id): id is string => Boolean(id))));
 }
 
@@ -241,7 +246,10 @@ function buildSupportSummary(input: {
   for (const line of input.postedLines) {
     const amountCents = Math.max(0, line.effective_amount_cents);
 
-    if (amountCents <= 0) continue;
+    if (amountCents <= 0) {
+      continue;
+    }
+
     postedTotalCents += amountCents;
 
     if (
@@ -638,7 +646,10 @@ export async function getAdminCrmDonorDetail(input: {
         ? candidate.incoming
         : candidate.existing;
 
-    if (!other) return [];
+    if (!other) {
+      return [];
+    }
+
     const label = other.name || other.organization || "Unnamed donor";
 
     return [

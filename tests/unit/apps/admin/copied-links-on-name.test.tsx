@@ -94,7 +94,7 @@ const scope = (addressPrefix: string) => ({
 const contribution: ContributionGridRow = {
   shared: {
     donationId: "donation-1",
-    amountCents: 10000,
+    amountCents: 10_000,
     currencyCode: "USD",
     giftDate: "2026-05-30T00:00:00.000Z",
     donorId: "donor-1",
@@ -123,8 +123,8 @@ const contribution: ContributionGridRow = {
   donorPhone: null,
   donorLocation: null,
   organizationName: null,
-  amount: 10000,
-  amountGross: 10000,
+  amount: 10_000,
+  amountGross: 10_000,
   amountNet: null,
   amountFee: null,
   amountTaxDeductible: null,
@@ -240,7 +240,7 @@ async function copyContribution() {
     screen.getByRole("button", { name: /^Contribution actions for / }),
   );
   fireEvent.click(await screen.findByRole("menuitem", { name: "Copy link" }));
-  await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
 
   return writeText.mock.calls[0]![0] as string;
 }
@@ -248,7 +248,7 @@ async function copyContribution() {
 async function copySavedView() {
   fireEvent.click(screen.getByRole("button", { name: "Actions for My open" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Copy link" }));
-  await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
 
   return writeText.mock.calls[0]![0] as string;
 }
@@ -271,7 +271,7 @@ describe("on: copied links carry no sub-role and no ID", () => {
         />,
       ),
     );
-    expect(await copyContribution()).toBe(
+    await expect(copyContribution()).resolves.toBe(
       `${window.location.origin}/admin/contributions/donation-1`,
     );
   });
@@ -279,7 +279,7 @@ describe("on: copied links carry no sub-role and no ID", () => {
   it("copies a saved view's link from a /~finance document without the sub-role (base: /admin/~finance/…)", async () => {
     const mod = await load();
     render(inDocument(mod, "/~finance", <mod.SavedViewsList />));
-    expect(await copySavedView()).toBe(
+    await expect(copySavedView()).resolves.toBe(
       `${window.location.origin}/admin/support?view=mine&layout=table&status=open`,
     );
   });
@@ -302,13 +302,13 @@ describe("off: copied links keep the document's prefix (guard)", () => {
       ),
     );
 
-    expect(await copyContribution()).toBe(
+    await expect(copyContribution()).resolves.toBe(
       `${window.location.origin}/${TA}~finance/contributions/donation-1`,
     );
     view.unmount();
     writeText.mockClear();
     render(inDocument(mod, `/${TA}~finance`, <mod.SavedViewsList />));
-    expect(await copySavedView()).toBe(
+    await expect(copySavedView()).resolves.toBe(
       `${window.location.origin}/${TA}~finance/support?view=mine&layout=table&status=open`,
     );
   });

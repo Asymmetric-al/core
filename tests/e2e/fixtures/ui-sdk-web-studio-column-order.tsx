@@ -8,10 +8,8 @@ import React, { useEffect, useState } from "react";
 import { hydrateRoot } from "react-dom/client";
 
 import { WEB_STUDIO_AGENT_PERMISSIONS } from "../../../apps/admin/src/cms-ui/web-studio/agent-permissions";
-import {
-  GridViewMenu,
-  type GridViewColumn,
-} from "../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/grid-view-menu";
+import { GridViewMenu } from "../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/grid-view-menu";
+import type { GridViewColumn } from "../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/grid-view-menu";
 
 declare global {
   interface Window {
@@ -123,5 +121,7 @@ export function App() {
 if (typeof document !== "undefined") {
   const root = document.getElementById("root");
 
-  if (root) hydrateRoot(root, <App />);
+  if (root) {
+    hydrateRoot(root, <App />);
+  }
 }

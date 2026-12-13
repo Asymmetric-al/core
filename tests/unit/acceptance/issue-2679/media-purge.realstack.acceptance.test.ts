@@ -66,14 +66,14 @@ async function queryAs(
       code: null,
       message: "",
     };
-  } catch (err) {
+  } catch (error) {
     await client.query("ROLLBACK").catch(() => undefined);
-    const pgErr = err as { code?: string; message?: string };
+    const pgErr = error as { code?: string; message?: string };
 
     return {
       rows: [],
       code: pgErr.code ?? "ERR",
-      message: pgErr.message ?? String(err),
+      message: pgErr.message ?? String(error),
     };
   } finally {
     client.release();
@@ -549,7 +549,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const claims1 = (
         claim1.rows[0]!.res as {
-          claims: Array<{ claim_id: string; storage_keys: string[] }>;
+          claims: { claim_id: string; storage_keys: string[] }[];
         }
       ).claims;
 
@@ -572,7 +572,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const claims2 = (
         claim2.rows[0]!.res as {
-          claims: Array<{ claim_id: string; storage_keys: string[] }>;
+          claims: { claim_id: string; storage_keys: string[] }[];
         }
       ).claims;
 
@@ -641,7 +641,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const claimed = (
           c1.rows[0]!.res as {
-            claims: Array<{ claim_id: string; storage_keys: string[] }>;
+            claims: { claim_id: string; storage_keys: string[] }[];
           }
         ).claims.find((c) => c.storage_keys.includes(expired.masterKey!));
 
@@ -664,7 +664,7 @@ describe.skipIf(!ADMIN_URL)(
         const c2 = await p2;
 
         const dup = (
-          c2.rows[0]!.res as { claims: Array<{ storage_keys: string[] }> }
+          c2.rows[0]!.res as { claims: { storage_keys: string[] }[] }
         ).claims.find((c) => c.storage_keys.includes(expired.masterKey!));
 
         expect(dup).toBeUndefined();
@@ -758,7 +758,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const claimed = (
-          claim.rows[0]!.res as { claims: Array<{ storage_keys: string[] }> }
+          claim.rows[0]!.res as { claims: { storage_keys: string[] }[] }
         ).claims.find((c) => c.storage_keys.includes(unknownAsset.masterKey!));
 
         expect(claimed).toBeUndefined();
@@ -791,12 +791,12 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("Rule 9: Down migration fails closed when purged_at IS NOT NULL, a generation is claimed, or a failure record is open", async () => {
-      const rollbackSql = readFileSync(ROLLBACK_PATH, "utf8").replace(
+      const rollbackSql = readFileSync(ROLLBACK_PATH, "utf-8").replace(
         /^\\set\s+ON_ERROR_STOP\s+on\r?\n/m,
         "",
       );
 
-      expect(readFileSync(MIGRATION_PATH, "utf8")).toContain(
+      expect(readFileSync(MIGRATION_PATH, "utf-8")).toContain(
         "SET LOCAL lock_timeout = '5s'",
       );
 
@@ -826,7 +826,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const claimId = (
         claim.rows[0]!.res as {
-          claims: Array<{ claim_id: string; storage_keys: string[] }>;
+          claims: { claim_id: string; storage_keys: string[] }[];
         }
       ).claims.find((c) =>
         c.storage_keys.includes(failedAsset.masterKey!),
@@ -1104,7 +1104,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const claimed = (
         claims.rows[0]!.res as {
-          claims: Array<{ claim_id: string; storage_keys: string[] }>;
+          claims: { claim_id: string; storage_keys: string[] }[];
         }
       ).claims;
 
@@ -1174,7 +1174,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const payload = res.rows[0]!.res as {
-          claims: Array<{ storage_keys: string[] }>;
+          claims: { storage_keys: string[] }[];
         };
 
         expect(payload.claims).toHaveLength(1);
@@ -1239,7 +1239,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const claims = (
         claimRes.rows[0]!.res as {
-          claims: Array<{ claim_id: string; storage_keys: string[] }>;
+          claims: { claim_id: string; storage_keys: string[] }[];
         }
       ).claims;
 
@@ -1408,12 +1408,13 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(overtaken).toEqual({ outcome: "mismatch", status: "ready" });
-      expect(
-        await rpc(
-          "SELECT public.publish_media_finalize($1,$2,$3,now()) AS res",
-          [tenantA, asset.id, asset.hash],
-        ),
-      ).toEqual({ outcome: "mismatch", status: "ready" });
+      await expect(
+        rpc("SELECT public.publish_media_finalize($1,$2,$3,now()) AS res", [
+          tenantA,
+          asset.id,
+          asset.hash,
+        ]),
+      ).resolves.toEqual({ outcome: "mismatch", status: "ready" });
     });
 
     it("round 2: a later sweep removes a late write to an old generation that lost its last holder", async () => {
@@ -1458,10 +1459,10 @@ describe.skipIf(!ADMIN_URL)(
       };
 
       try {
-        expect(await sweep()).toBe(true);
-        expect(await sweep()).toBe(false);
+        await expect(sweep()).resolves.toBe(true);
+        await expect(sweep()).resolves.toBe(false);
         await writeFile(object, "bytes from the overtaken upload");
-        expect(await readFile(object, "utf8")).toBe(
+        await expect(readFile(object, "utf-8")).resolves.toBe(
           "bytes from the overtaken upload",
         );
 
@@ -1471,7 +1472,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(fence.rowCount).toBe(1);
-        expect(await sweep()).toBe(true);
+        await expect(sweep()).resolves.toBe(true);
         await expect(readFile(object)).rejects.toMatchObject({
           code: "ENOENT",
         });
@@ -1500,8 +1501,10 @@ describe.skipIf(!ADMIN_URL)(
       const batch = await claimGenerations(first.fencing_token, 50);
       expect(batch.claims).toHaveLength(50);
 
-      for (const claim of batch.claims)
+      for (const claim of batch.claims) {
         await complete(first.fencing_token, claim, true);
+      }
+
       await rpc(
         "SELECT public.finish_media_purge_run($1,'completed',$2::jsonb,null) AS res",
         [first.fencing_token, JSON.stringify({ failedStorageCalls: 50 })],
@@ -1568,7 +1571,7 @@ describe.skipIf(!ADMIN_URL)(
           )
           .toBeGreaterThan(0);
         await opener.query("COMMIT");
-        expect(await finishing).toBe("40001");
+        await expect(finishing).resolves.toBe("40001");
         expect(
           (
             await pool.query(

@@ -41,7 +41,7 @@ const cloudRoute =
   "For Cloud operations with connected MCP tools, use `inngest-cloud` first.";
 
 function url(repo: string, ref: string, source: string) {
-  return "https://raw.githubusercontent.com/" + repo + "/" + ref + "/" + source;
+  return `https://raw.githubusercontent.com/${repo}/${ref}/${source}`;
 }
 
 async function fixture() {
@@ -61,18 +61,17 @@ async function fixture() {
       url(
         core ? "inngest/inngest-skills" : "inngest/inngest-codex-plugin",
         core ? coreRef : codexRef,
-        (core ? "skills/" : "plugins/inngest/skills/") + name + "/SKILL.md",
+        `${(core ? "skills/" : "plugins/inngest/skills/") + name}/SKILL.md`,
       )
-    ] =
-      "---\nname: " +
-      name +
-      "\ndescription: Synthetic upstream fixture\n---\n\n[Expressions](../references/expressions.md)\n\n" +
-      (name === "inngest-agents"
+    ] = `---\nname: ${
+      name
+    }\ndescription: Synthetic upstream fixture\n---\n\n[Expressions](../references/expressions.md)\n\n${
+      name === "inngest-agents"
         ? agentExample
         : name === "inngest-api" || name === "inngest-api-cli"
           ? cloudRoute
-          : "Synthetic skill guidance.") +
-      "\n";
+          : "Synthetic skill guidance."
+    }\n`;
   }
 
   for (const source of [
@@ -83,9 +82,11 @@ async function fixture() {
     "skills/inngest-durable-functions/references/checkpointing.md",
     "skills/inngest-middleware/references/dependency-injection.md",
     "skills/inngest-middleware/references/built-in-middleware.md",
-  ])
+  ]) {
     sources[url("inngest/inngest-skills", coreRef, source)] =
       "# Synthetic reference\n";
+  }
+
   sources[
     url(
       "inngest/inngest-codex-plugin",
@@ -139,7 +140,7 @@ function refresh(root: string) {
     ["--import", "./mock-fetch.mjs", "scripts/refresh-inngest-skills.mjs"],
     {
       cwd: root,
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 10_000,
       env: Object.fromEntries(
         Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
@@ -151,8 +152,9 @@ function refresh(root: string) {
 }
 
 afterEach(async () => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     await rm(root, { recursive: true, force: true });
+  }
 });
 
 describe("Inngest generated provenance", () => {
@@ -162,7 +164,7 @@ describe("Inngest generated provenance", () => {
 
     const router = await readFile(
       path.join(root, "docs/ai/skills/inngest/SKILL.md"),
-      "utf8",
+      "utf-8",
     );
 
     expect(router).toContain(
@@ -177,11 +179,13 @@ describe("Inngest generated provenance", () => {
       "docs/guides/features/inngest-workflows/local-development.md",
     ]) {
       expect(router).toContain(owner);
-      expect(await readFile(path.join(repoRoot, owner), "utf8")).not.toBe("");
+      await expect(
+        readFile(path.join(repoRoot, owner), "utf-8"),
+      ).resolves.not.toBe("");
     }
 
     const apiPackage = JSON.parse(
-      await readFile(path.join(repoRoot, "packages/api/package.json"), "utf8"),
+      await readFile(path.join(repoRoot, "packages/api/package.json"), "utf-8"),
     ) as { dependencies: Record<string, string> };
 
     expect(apiPackage.dependencies.inngest).toBeTruthy();
@@ -192,17 +196,15 @@ describe("Inngest generated provenance", () => {
     );
     expect(router).toContain("out of agent-tooling-only changes");
     refresh(root);
-    expect(
-      await readFile(
-        path.join(root, "docs/ai/skills/inngest/SKILL.md"),
-        "utf8",
-      ),
-    ).toBe(router);
+    await expect(
+      readFile(path.join(root, "docs/ai/skills/inngest/SKILL.md"), "utf-8"),
+    ).resolves.toBe(router);
   });
+
   it("retains the reviewed refresh note and documents every installed adapter after repeated offline refresh", async () => {
     const { root, reference } = await fixture();
     refresh(root);
-    const first = await readFile(reference, "utf8");
+    const first = await readFile(reference, "utf-8");
     expect(first).toContain("## Reviewed refresh 2026-10-22");
     expect(first).toContain("## Core runtime guidance correction 2026-10-22");
     expect(first).toContain("update-skill-audit-hashes.mjs --skill inngest");
@@ -216,7 +218,7 @@ describe("Inngest generated provenance", () => {
     for (const name of names) {
       const skill = await readFile(
         path.join(root, "docs/ai/skills", name, "SKILL.md"),
-        "utf8",
+        "utf-8",
       );
 
       expect(skill).toContain("## Repository Workflow");
@@ -229,19 +231,20 @@ describe("Inngest generated provenance", () => {
         expect(skill).not.toContain(cloudRoute);
       }
 
-      if (name === "inngest-agents")
+      if (name === "inngest-agents") {
         expect(skill).toContain("plugins/inngest/examples/durable-agent");
+      }
     }
 
     const rest = await readFile(
       path.join(root, "docs/ai/skills/inngest-api/references/rest-api-v2.md"),
-      "utf8",
+      "utf-8",
     );
 
     expect(rest).toContain(
       "../../inngest-api-cli/references/cli-commands.md#insights-sql-over-execution-data",
     );
     refresh(root);
-    expect(await readFile(reference, "utf8")).toBe(first);
+    await expect(readFile(reference, "utf-8")).resolves.toBe(first);
   });
 });

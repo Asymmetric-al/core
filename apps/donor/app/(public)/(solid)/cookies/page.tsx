@@ -7,7 +7,7 @@ import { LegalPageShell } from "@/components/openpolicy/legal-page-shell";
 import openPolicyConfig from "@/openpolicy";
 
 export async function generateMetadata(): Promise<Metadata> {
-  return publicLeafMetadata("cookies");
+  return await publicLeafMetadata("cookies");
 }
 
 export default function CookiePolicyPage() {

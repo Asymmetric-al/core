@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  resolveDonorMatch,
-  type DonorMatchCandidate,
-  type IncomingDonorIdentity,
+import { resolveDonorMatch } from "../../src/donate/guest/donor-matching";
+import type {
+  DonorMatchCandidate,
+  IncomingDonorIdentity,
 } from "../../src/donate/guest/donor-matching";
 
 /**

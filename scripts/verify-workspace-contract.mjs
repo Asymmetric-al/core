@@ -1,10 +1,10 @@
-import fs from "fs/promises";
+import fs from "node:fs/promises";
 import path from "node:path";
 
 import { globSync } from "glob";
 import ts from "typescript";
 
-const rootPkg = JSON.parse(await fs.readFile("package.json", "utf8"));
+const rootPkg = JSON.parse(await fs.readFile("package.json", "utf-8"));
 const requiredGlobs = ["apps/*", "packages/*", "packages/env", "tooling/*"];
 const globs = Array.isArray(rootPkg.workspaces) ? rootPkg.workspaces : [];
 const violations = [];
@@ -136,8 +136,6 @@ if (!Array.isArray(rootPkg.workspaces)) {
 if (missingGlobs.length) {
   violations.push(
     `package.json:workspaces must contain required entries: ${JSON.stringify(requiredGlobs)}`,
-  );
-  violations.push(
     `package.json:workspaces missing required globs: ${missingGlobs.join(", ")}`,
   );
 }
@@ -170,7 +168,7 @@ for (const g of globs) {
   const pkgPaths = globSync(`${g}/package.json`);
 
   for (const pkgPath of pkgPaths) {
-    const pkg = JSON.parse(await fs.readFile(pkgPath, "utf8"));
+    const pkg = JSON.parse(await fs.readFile(pkgPath, "utf-8"));
 
     if (!pkg.name?.startsWith("@asym/")) {
       violations.push(`${pkgPath}:1: invalid name '${pkg.name || "missing"}'`);
@@ -220,7 +218,7 @@ function getRuntimeMapRouteEntries(runtimeMap) {
 
 function getCurrentApiRouteEntries() {
   return [...new Set(globSync(`${appRouterRoots}/api/**/route.{ts,tsx}`))]
-    .map((filePath) => filePath.replace(/\\/g, "/"))
+    .map((filePath) => filePath.replaceAll("\\", "/"))
     .sort()
     .map((normalized) => {
       const [, app, route] =
@@ -233,7 +231,7 @@ function getCurrentApiRouteEntries() {
 }
 
 for (const filePath of appSegmentConfigFilePaths) {
-  const content = await fs.readFile(filePath, "utf8");
+  const content = await fs.readFile(filePath, "utf-8");
   const exportedConstNames = new Set(getExportedConstNames(content, filePath));
 
   for (const key of disallowedRouteSegmentConfigKeys) {
@@ -246,7 +244,7 @@ for (const filePath of appSegmentConfigFilePaths) {
 }
 
 try {
-  const runtimeMap = await fs.readFile(runtimeMapPath, "utf8");
+  const runtimeMap = await fs.readFile(runtimeMapPath, "utf-8");
   const runtimeMapEntries = getRuntimeMapRouteEntries(runtimeMap);
   const currentApiRoutes = getCurrentApiRouteEntries();
 
@@ -268,7 +266,7 @@ const disallowedPrivateCaptureRoutePaths = [
 ];
 
 for (const filePath of disallowedPrivateCaptureRoutePaths) {
-  const normalized = filePath.replace(/\\/g, "/");
+  const normalized = filePath.replaceAll("\\", "/");
 
   if (normalized.includes("/__boneyard__/")) {
     violations.push(

@@ -29,10 +29,10 @@ const hooks = vi.hoisted(() => ({
   settingsLoading: false,
   settingsError: false,
   settingsRefetch: vi.fn().mockResolvedValue(undefined),
-  inboxes: [{ id: "inbox-1", name: "Donor Care" }] as Array<{
+  inboxes: [{ id: "inbox-1", name: "Donor Care" }] as {
     id: string;
     name: string;
-  }>,
+  }[],
   agents: [] as SupportAssignee[],
   currentAgentId: null as string | null,
   preferences: [] as SupportNotificationPreferences[],
@@ -211,6 +211,7 @@ describe("Support Hub settings drafts", () => {
       screen.getByRole("combobox", { name: "Agent" }).textContent,
     ).toContain("Alex");
   });
+
   it("says the in-app choices feed the inbox's For you note, with no promise about alerts that are not sent", () => {
     hooks.agents = [agent("agent-a", "Alex")];
     render(<NotificationPreferencesForm />);
@@ -494,8 +495,10 @@ describe("Support Hub settings drafts", () => {
     (_label, state) => {
       Object.assign(hooks, state);
 
-      if (!("agentsLoading" in state))
+      if (!("agentsLoading" in state)) {
         hooks.agents = [agent("agent-1", "Alex")];
+      }
+
       render(<NotificationPreferencesForm />);
       expect(screen.queryByRole("switch")).toBeNull();
       expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
@@ -605,7 +608,10 @@ describe("Support Hub settings drafts", () => {
       "SLA warnings",
     ]);
 
-    for (const node of switches) expect(form.contains(node)).toBe(true);
+    for (const node of switches) {
+      expect(form.contains(node)).toBe(true);
+    }
+
     expect(screen.queryByRole("switch", { name: "Daily digest" })).toBeNull();
     expect(screen.queryByRole("switch", { name: "Mentions" })).toBeNull();
   });

@@ -15,7 +15,7 @@ const NAME = "x-asym-name-tenant";
 const NAME_GEN = "x-asym-name-generation";
 const CLAIM = "x-asym-scope-generation";
 
-let next = 0x900;
+let next = 0x9_00;
 
 function row(
   tenant: string,
@@ -86,7 +86,9 @@ function client() {
       getUser: async () => ({ data: { user: mocks.user }, error: null }),
     },
     from: (table: string) => {
-      if (table !== "profiles") throw new Error(table);
+      if (table !== "profiles") {
+        throw new Error(table);
+      }
 
       return {
         select: () => ({
@@ -97,7 +99,10 @@ function client() {
       };
     },
     rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
+
       mocks.rpcCalls += 1;
 
       return { data: mocks.rows, error: null };
@@ -116,7 +121,9 @@ vi.mock("next/headers", () => ({
   headers: async () => {
     mocks.headersCalls += 1;
 
-    if (mocks.headersThrow) throw new Error("outside a request");
+    if (mocks.headersThrow) {
+      throw new Error("outside a request");
+    }
 
     return {
       get: (name: string) => mocks.headers.get(name) ?? null,
@@ -164,11 +171,8 @@ vi.mock("./principal/e2e-assignments", () => ({
   listE2EAuthAssignments: () => mocks.bypassRows,
 }));
 
-import {
-  getAuthContext,
-  type AuthContext,
-  type AuthContextOptions,
-} from "./context";
+import { getAuthContext } from "./context";
+import type { AuthContext, AuthContextOptions } from "./context";
 import { readDocumentScope, readServerNameGeneration } from "./tenant-server";
 
 type GenerationOptions = AuthContextOptions & {
@@ -328,7 +332,7 @@ describe("on: an own-API call claims the name's generation", () => {
   );
 
   it("refuses a claim with a space inside, before or after, read untrimmed from a request double (guard)", async () => {
-    for (const claim of ["7 7", " 7", "7 ", "\t7", "7\u00a0"]) {
+    for (const claim of ["7 7", " 7", "7 ", "\t7", "7\u00A0"]) {
       mocks.rpcCalls = 0;
 
       const sent: Record<string, string> = {
@@ -443,7 +447,10 @@ describe("on: a name without a trusted generation fails closed", () => {
       mocks.headers.set("x-asym-role-class", "staff");
       mocks.headers.set(NAME, TA);
 
-      if (generation !== null) mocks.headers.set(NAME_GEN, generation);
+      if (generation !== null) {
+        mocks.headers.set(NAME_GEN, generation);
+      }
+
       expect(plainOutcome(await getAuthContext())).toEqual(PLAIN_REFUSAL);
     },
   );

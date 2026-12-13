@@ -38,11 +38,12 @@ export function NewPostDialog({ open, onOpenChange }: NewPostDialogProps) {
     previewUrlsRef.current.clear();
   }, []);
 
-  useEffect(() => {
-    return () => {
+  useEffect(
+    () => () => {
       revokeAllPreviewUrls();
-    };
-  }, [revokeAllPreviewUrls]);
+    },
+    [revokeAllPreviewUrls],
+  );
 
   const createPost = useMutation({
     mutationFn: async (data: { content: string; media: MediaItem[] }) => {
@@ -52,9 +53,11 @@ export function NewPostDialog({ open, onOpenChange }: NewPostDialogProps) {
         body: JSON.stringify(data),
       });
 
-      if (!res.ok) throw new Error("Failed to create post");
+      if (!res.ok) {
+        throw new Error("Failed to create post");
+      }
 
-      return res.json();
+      return await res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["posts"] });
@@ -73,7 +76,9 @@ export function NewPostDialog({ open, onOpenChange }: NewPostDialogProps) {
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
 
-    if (files.length === 0) return;
+    if (files.length === 0) {
+      return;
+    }
 
     files.forEach((file) => {
       const isVideo = file.type.startsWith("video/");
@@ -105,7 +110,10 @@ export function NewPostDialog({ open, onOpenChange }: NewPostDialogProps) {
   };
 
   const handleSubmit = () => {
-    if (!content.trim()) return;
+    if (!content.trim()) {
+      return;
+    }
+
     createPost.mutate({ content: content.trim(), media });
   };
 

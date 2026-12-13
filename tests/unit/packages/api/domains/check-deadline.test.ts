@@ -80,7 +80,7 @@ const domain = domainRecordSchema.parse({
   claim_attempt_id: "00000000-0000-4000-8000-00000000d0d1",
   claim_challenge_record_name: `_asym-verify.${HOST}`,
   claim_challenge_sha256: createHash("sha256")
-    .update(CONTROL_TOKEN, "utf8")
+    .update(CONTROL_TOKEN, "utf-8")
     .digest("hex"),
 });
 
@@ -169,8 +169,12 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
 
   async function refusalsSent() {
     for (let turn = 0; turn < 10_000; turn += 1) {
-      if (vi.mocked(ports.probeTransport.probeRefusal).mock.calls.length === 4)
+      if (
+        vi.mocked(ports.probeTransport.probeRefusal).mock.calls.length === 4
+      ) {
         return;
+      }
+
       await new Promise((resolve) => setImmediate(resolve));
     }
 
@@ -179,7 +183,10 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
 
   async function calledOnce(work: { mock: { calls: unknown[] } }) {
     for (let turn = 0; turn < 10_000; turn += 1) {
-      if (work.mock.calls.length === 1) return;
+      if (work.mock.calls.length === 1) {
+        return;
+      }
+
       await new Promise((resolve) => setImmediate(resolve));
     }
 
@@ -191,13 +198,13 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     expect(run.settled(), "still waiting just before the deadline").toBe(false);
     await vi.advanceTimersByTimeAsync(1);
 
-    return run.outcome;
+    return await run.outcome;
   }
 
   it("pins the bound: one deadline of 60 seconds from before the start is asked, which leaves the record a full minute under the two-minute floor and covers the bounded requests (signed probe and the four refusals, each a lookup and a request of 8 seconds)", () => {
     expect(CHECK_DEADLINE_MS).toBe(60_000);
     expect(RECORD_FLOOR_MS - CHECK_DEADLINE_MS).toBeGreaterThanOrEqual(60_000);
-    expect(PROBE_TIMEOUT_MS).toBe(8_000);
+    expect(PROBE_TIMEOUT_MS).toBe(8000);
     const signedProbe = 2 * PROBE_TIMEOUT_MS;
     const refusalsTogether = 2 * PROBE_TIMEOUT_MS;
     expect(signedProbe + refusalsTogether).toBeLessThan(CHECK_DEADLINE_MS);
@@ -242,7 +249,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     vi.mocked(ports.projectReadback.readAttachment).mockImplementation(() =>
       never(),
     );
-    expect(await atTheDeadline(check())).toMatchObject({
+    await expect(atTheDeadline(check())).resolves.toMatchObject({
       status: 503,
       code: "CHECK_DEADLINE_PASSED",
       missingProof: "routing",
@@ -253,7 +260,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
 
   it("activation's control TXT lookup still open at the deadline answers 503 CHECK_DEADLINE_PASSED and records nothing", async () => {
     vi.mocked(ports.dns.resolveTxt).mockImplementation(() => never());
-    expect(await atTheDeadline(check(true))).toMatchObject({
+    await expect(atTheDeadline(check(true))).resolves.toMatchObject({
       status: 503,
       code: "CHECK_DEADLINE_PASSED",
       missingProof: "control",
@@ -266,7 +273,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     vi.mocked(ports.probeTransport.fetchSignedProbe).mockImplementation(() =>
       never(),
     );
-    expect(await atTheDeadline(check())).toMatchObject({
+    await expect(atTheDeadline(check())).resolves.toMatchObject({
       status: 503,
       code: "CHECK_DEADLINE_PASSED",
       missingProof: "https",
@@ -281,7 +288,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
 
       return { a: ["76.76.21.21"], aaaa: [], cname: [] };
     });
-    expect(await check().outcome).toMatchObject({
+    await expect(check().outcome).resolves.toMatchObject({
       ok: false,
       status: 503,
       code: "CHECK_DEADLINE_PASSED",
@@ -297,11 +304,11 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     const start = Date.now();
     const clock = vi.spyOn(Date, "now");
     vi.mocked(ports.dns.resolveAddress).mockImplementation(async () => {
-      clock.mockReturnValue(start + CHECK_DEADLINE_MS + 1_000);
+      clock.mockReturnValue(start + CHECK_DEADLINE_MS + 1000);
 
       return { a: ["76.76.21.21"], aaaa: [], cname: [] };
     });
-    expect(await check().outcome).toMatchObject({
+    await expect(check().outcome).resolves.toMatchObject({
       ok: false,
       status: 503,
       code: "CHECK_DEADLINE_PASSED",
@@ -315,7 +322,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
 
   it("a signing of the probe that never answers ends as the deadline: 503 CHECK_DEADLINE_PASSED, no probe sent, nothing recorded", async () => {
     h.sign.mockImplementation(() => never());
-    expect(await atTheDeadline(check())).toMatchObject({
+    await expect(atTheDeadline(check())).resolves.toMatchObject({
       ok: false,
       status: 503,
       code: "CHECK_DEADLINE_PASSED",
@@ -338,16 +345,19 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
       now: Date.now(),
     });
 
-    h.sign.mockImplementation(() => after(CHECK_DEADLINE_MS - 1_000, signed));
+    h.sign.mockImplementation(() => after(CHECK_DEADLINE_MS - 1000, signed));
     const run = check();
     await calledOnce(h.sign);
-    await vi.advanceTimersByTimeAsync(CHECK_DEADLINE_MS - 1_000);
-    expect(await run.outcome).toMatchObject({ ok: true, phase: "ready" });
-    expect(ports.probeTransport.fetchSignedProbe).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(CHECK_DEADLINE_MS - 1000);
+    await expect(run.outcome).resolves.toMatchObject({
+      ok: true,
+      phase: "ready",
+    });
+    expect(ports.probeTransport.fetchSignedProbe).toHaveBeenCalledOnce();
     expect(
       vi.mocked(ports.probeTransport.fetchSignedProbe).mock.calls[0]![0],
     ).toMatchObject({ probeHeader: signed.header });
-    expect(h.record).toHaveBeenCalledTimes(1);
+    expect(h.record).toHaveBeenCalledOnce();
   });
 
   it("refusal requests that all refused but one still open at the deadline answer 503 CHECK_DEADLINE_PASSED and record nothing", async () => {
@@ -358,7 +368,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
       .mockResolvedValueOnce(REFUSED);
     const run = check();
     await refusalsSent();
-    expect(await atTheDeadline(run)).toMatchObject({
+    await expect(atTheDeadline(run)).resolves.toMatchObject({
       status: 503,
       code: "CHECK_DEADLINE_PASSED",
       missingProof: "refusals",
@@ -377,13 +387,13 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     await vi.advanceTimersByTimeAsync(CHECK_DEADLINE_MS - 1);
     expect(h.record).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
-    expect(await run.outcome).toMatchObject({
+    await expect(run.outcome).resolves.toMatchObject({
       ok: false,
       status: 200,
       code: "REFUSALS_PROOF_MISSING",
       missingProof: "refusals",
     });
-    expect(h.record).toHaveBeenCalledTimes(1);
+    expect(h.record).toHaveBeenCalledOnce();
     const [payload] = h.record.mock.calls[0]!;
 
     const refusals = payload.observations.find(
@@ -400,7 +410,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
   });
 
   it("a probe or refusal still waiting at the deadline is handed the deadline's signal, which fires at the deadline, so its port starts no request after it", async () => {
-    const signals: Array<AbortSignal | undefined> = [];
+    const signals: (AbortSignal | undefined)[] = [];
     vi.mocked(ports.probeTransport.fetchSignedProbe).mockImplementation(
       (input) => {
         signals.push(input.signal);
@@ -414,7 +424,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     expect(signals).toHaveLength(1);
     expect(signals[0]?.aborted).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
-    expect(await signed.outcome).toMatchObject({
+    await expect(signed.outcome).resolves.toMatchObject({
       code: "CHECK_DEADLINE_PASSED",
       missingProof: "https",
     });
@@ -436,7 +446,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
       false,
     ]);
     await vi.advanceTimersByTimeAsync(CHECK_DEADLINE_MS);
-    expect(await refused.outcome).toMatchObject({
+    await expect(refused.outcome).resolves.toMatchObject({
       code: "CHECK_DEADLINE_PASSED",
       missingProof: "refusals",
     });
@@ -464,7 +474,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     );
     const run = check();
     await calledOnce(vi.mocked(ports.probeTransport.fetchSignedProbe));
-    expect(await atTheDeadline(run)).toMatchObject({
+    await expect(atTheDeadline(run)).resolves.toMatchObject({
       ok: false,
       status: 503,
       code: "CHECK_DEADLINE_PASSED",
@@ -479,7 +489,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     );
     const run = check();
     await refusalsSent();
-    expect(await atTheDeadline(run)).toMatchObject({
+    await expect(atTheDeadline(run)).resolves.toMatchObject({
       ok: false,
       status: 503,
       code: "CHECK_DEADLINE_PASSED",
@@ -533,12 +543,12 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     );
     const run = await recordAskedAt(30_000);
     await vi.advanceTimersByTimeAsync(RECORD_DEADLINE_MS - 1);
-    expect(await run.outcome).toMatchObject({
+    await expect(run.outcome).resolves.toMatchObject({
       ok: true,
       phase: "ready",
       domain: { host: HOST, state: "ready" },
     });
-    expect(h.record).toHaveBeenCalledTimes(1);
+    expect(h.record).toHaveBeenCalledOnce();
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -600,7 +610,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
       );
       const run = check();
       await vi.advanceTimersByTimeAsync(0);
-      expect(await run.outcome, sqlstate).toMatchObject({
+      await expect(run.outcome).resolves.toMatchObject({
         ok: false,
         status,
         code,
@@ -620,7 +630,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     );
     const run = check();
     await vi.advanceTimersByTimeAsync(0);
-    expect(await run.outcome).toMatchObject({
+    await expect(run.outcome).resolves.toMatchObject({
       ok: false,
       status: 503,
       code: "CHECK_RECORD_UNAVAILABLE",
@@ -633,7 +643,10 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
   it("a check that finishes before its deadline leaves no timer running", async () => {
     const run = check();
     await vi.advanceTimersByTimeAsync(0);
-    expect(await run.outcome).toMatchObject({ ok: true, phase: "ready" });
+    await expect(run.outcome).resolves.toMatchObject({
+      ok: true,
+      phase: "ready",
+    });
     expect(vi.getTimerCount()).toBe(0);
   });
 });

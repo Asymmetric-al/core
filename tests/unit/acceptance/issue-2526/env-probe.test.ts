@@ -19,14 +19,15 @@ const IN_CHILD = process.env.ACC2526_PROBE === "1";
 function gitLocalNames() {
   const r = spawnSync("git", ["rev-parse", "--local-env-vars"], {
     cwd: tmpdir(),
-    encoding: "utf8",
+    encoding: "utf-8",
     env: { PATH: process.env.PATH ?? "" },
   });
 
   const names = new Set(r.stdout.split("\n").filter(Boolean));
 
-  if (r.status !== 0 || !names.has("GIT_DIR"))
+  if (r.status !== 0 || !names.has("GIT_DIR")) {
     throw new Error(`git rev-parse --local-env-vars failed: ${r.stderr}`);
+  }
 
   return names;
 }

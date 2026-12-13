@@ -172,8 +172,9 @@ const forbidden = () => [
 function notShown(body: unknown) {
   const text = JSON.stringify(body).toLowerCase();
 
-  for (const value of forbidden())
+  for (const value of forbidden()) {
     expect(text, `the body holds ${value}`).not.toContain(value.toLowerCase());
+  }
 }
 
 async function api(
@@ -186,7 +187,7 @@ async function api(
     headers?: Record<string, string>;
   } = {},
 ) {
-  return fetch(`${url}/${path}`, {
+  return await fetch(`${url}/${path}`, {
     method: init.method ?? (init.body === undefined ? "GET" : "POST"),
     headers: {
       apikey: init.key ?? anon!,
@@ -233,7 +234,7 @@ function request(method: string, path: string, body?: unknown) {
     headers["content-type"] = "application/json";
   }
 
-  return new NextRequest("http://localhost" + path, {
+  return new NextRequest(`http://localhost${path}`, {
     method,
     headers,
     ...(body ? { body: JSON.stringify(body) } : {}),
@@ -285,8 +286,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ![url, database].every((value) =>
           ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
         )
-      )
-        throw Error("A disposable local Supabase stack is required");
+      ) {
+        throw new Error("A disposable local Supabase stack is required");
+      }
 
       for (const who of PEOPLE) {
         const credentials = {
@@ -320,8 +322,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
         const sql = (text: string) =>
           db.query(
-            text.replace(/:(\w+)/g, (_m, key: string) => {
-              if (!(key in v)) throw Error(`no fixture value ${key}`);
+            text.replaceAll(/:(\w+)/g, (_m, key: string) => {
+              if (!(key in v)) {
+                throw new Error(`no fixture value ${key}`);
+              }
 
               return `'${v[key]}'`;
             }),
@@ -405,7 +409,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     afterAll(async () => {
       try {
-        if (db)
+        if (db) {
           try {
             await db.query("begin");
 
@@ -427,8 +431,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
                 "delete from public.legal_entities where tenant_id = any($1::uuid[])",
                 "delete from authz.memberships where tenant_id = any($1::uuid[])",
                 "delete from public.tenants where id = any($1::uuid[])",
-              ])
+              ]) {
                 await db.query(sql, [[TA, TB]]);
+              }
+
               await db.query("commit");
             } catch (error) {
               await db.query("rollback");
@@ -437,11 +443,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           } finally {
             await db.end();
           }
+        }
       } finally {
         const failures: string[] = [];
 
-        for (const who of PEOPLE)
-          if (user[who])
+        for (const who of PEOPLE) {
+          if (user[who]) {
             try {
               const deleted = await api(`auth/v1/admin/users/${user[who]}`, {
                 key: service,
@@ -449,10 +456,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
                 method: "DELETE",
               });
 
-              if (!deleted.ok) failures.push(`${who}: ${deleted.status}`);
+              if (!deleted.ok) {
+                failures.push(`${who}: ${deleted.status}`);
+              }
             } catch (error) {
               failures.push(`${who}: ${String(error)}`);
             }
+          }
+        }
 
         expect(failures, "auth users the fixture could not delete").toEqual([]);
       }
@@ -494,7 +505,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         });
 
         expect(response.status, await response.clone().text()).toBe(200);
-        expect(await response.json()).toBe(true);
+        await expect(response.json()).resolves.toBe(true);
       });
 
       it("a donor's own token may run it neither as a column nor through rpc/", async () => {
@@ -506,7 +517,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
 
         expect(column.status).toBe(403);
-        expect(await column.json()).toMatchObject({
+        await expect(column.json()).resolves.toMatchObject({
           code: "42501",
           message: "permission denied for function donor_is_restricted_party",
         });
@@ -518,7 +529,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         });
 
         expect(rpc.status).toBe(403);
-        expect(await rpc.json()).toMatchObject({
+        await expect(rpc.json()).resolves.toMatchObject({
           code: "42501",
           message: "permission denied for function donor_is_restricted_party",
         });
@@ -530,7 +541,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
 
         expect(column.status).toBe(401);
-        expect(await column.json()).toMatchObject({
+        await expect(column.json()).resolves.toMatchObject({
           code: "42501",
           message: "permission denied for table donors",
         });
@@ -540,7 +551,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         });
 
         expect(rpc.status).toBe(401);
-        expect(await rpc.json()).toMatchObject({
+        await expect(rpc.json()).resolves.toMatchObject({
           code: "42501",
           message: "permission denied for function donor_is_restricted_party",
         });
@@ -570,7 +581,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ]),
         );
 
-        for (const donor of ["dR", "dE"])
+        for (const donor of ["dR", "dE"]) {
           expect(rows[id[donor]!], donor).toMatchObject({
             name: "Anonymous partner",
             initials: "AP",
@@ -581,6 +592,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             recurring_donations: [],
             is_anonymous: true,
           });
+        }
+
         expect(rows[id.dS!]).toMatchObject({
           name: "Donor Sage",
           is_anonymous: false,
@@ -614,12 +627,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               hasMore: boolean;
             };
 
-            expect(page.donors.length, `offset ${offset}`).toBe(1);
+            expect(page.donors).toHaveLength(1);
             ids.push(page.donors[0]!.id);
             labels[page.donors[0]!.id] = page.donors[0]!.name;
             notShown(page);
 
-            if (!page.hasMore) break;
+            if (!page.hasMore) {
+              break;
+            }
+
             expect(offset, "the walk ends").toBeLessThan(20);
           }
 
@@ -726,7 +742,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ),
         );
 
-        for (const donor of ["dR", "dE"])
+        for (const donor of ["dR", "dE"]) {
           expect(relationships[id[donor]!], donor).toMatchObject({
             displayName: "Anonymous partner",
             email: null,
@@ -735,6 +751,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             location: null,
             tags: [],
           });
+        }
+
         expect(relationships[id.dS!]).toMatchObject({
           displayName: "Donor Sage",
         });
@@ -805,13 +823,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           (list.requests as Record<string, unknown>[]).map((r) => [r.id, r]),
         );
 
-        for (const key of ["frR", "frE"])
+        for (const key of ["frR", "frE"]) {
           expect(byId[id[key]!], key).toMatchObject({
             donor_id: null,
             name: "Anonymous partner",
             initials: "AP",
             avatar_url: null,
           });
+        }
+
         expect(byId[id.frS!]).toMatchObject({
           donor_id: id.dS,
           name: "Donor Sage",
@@ -882,8 +902,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             (body.donations as Record<string, unknown>[]).map((g) => [g.id, g]),
           );
 
-          for (const gift of ["gR1", "gR2", "gE"])
+          for (const gift of ["gR1", "gR2", "gE"]) {
             expect(gifts[id[gift]!]?.donor_id, gift).toBeNull();
+          }
+
           expect(gifts[id.gS!]?.donor_id).toBe(id.dS);
           expect(gifts[id.gR1!]?.amount).toBe(1111);
           notShown(body);
@@ -933,11 +955,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               }),
               { params: Promise.resolve({ donorId }) },
             ),
-          ])
-            expect(await answer(response, 404)).toMatchObject({
+          ]) {
+            await expect(answer(response, 404)).resolves.toMatchObject({
               error: "Donor relationship not found",
             });
-          expect(await row(donorId)).toEqual(before);
+          }
+
+          await expect(row(donorId)).resolves.toEqual(before);
           expect(before).toMatchObject({ name, email });
         },
       );
@@ -975,7 +999,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ),
           201,
         );
-        expect(await row(donorId)).toMatchObject({
+        await expect(row(donorId)).resolves.toMatchObject({
           name: "Donor Sage",
           activities: 2,
         });

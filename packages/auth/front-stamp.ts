@@ -30,14 +30,17 @@ function toBase64Url(bytes: ArrayBuffer): string {
   }
 
   return btoa(binary)
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
     .replace(/=+$/, "");
 }
 
 function fromBase64Url(text: string): Uint8Array<ArrayBuffer> | null {
-  if (!/^[A-Za-z0-9_-]{43}$/.test(text)) return null;
-  const binary = atob(text.replace(/-/g, "+").replace(/_/g, "/"));
+  if (!/^[A-Za-z0-9_-]{43}$/.test(text)) {
+    return null;
+  }
+
+  const binary = atob(text.replaceAll("-", "+").replaceAll("_", "/"));
   const bytes = new Uint8Array(new ArrayBuffer(binary.length));
 
   for (let index = 0; index < binary.length; index += 1) {
@@ -124,27 +127,47 @@ export async function verifyFrontStamp(
 ): Promise<boolean> {
   const canonical = canonicalOrigin(origin);
 
-  if (!canonical || !prefix || !stamp) return false;
+  if (!canonical || !prefix || !stamp) {
+    return false;
+  }
 
-  if (!hasValidStampKey(keys.key)) return false;
+  if (!hasValidStampKey(keys.key)) {
+    return false;
+  }
+
   const parts = stamp.split(".");
   const version = parts[0] ?? "";
 
-  if (parts.length !== 3) return false;
+  if (parts.length !== 3) {
+    return false;
+  }
 
-  if (!VERIFIED_STAMP_VERSIONS.includes(version)) return false;
+  if (!VERIFIED_STAMP_VERSIONS.includes(version)) {
+    return false;
+  }
 
-  if (version === VISITORLESS_STAMP_VERSION && visitor) return false;
+  if (version === VISITORLESS_STAMP_VERSION && visitor) {
+    return false;
+  }
+
   const [, issued = "", signature = ""] = parts;
 
-  if (!/^\d{1,12}$/.test(issued)) return false;
+  if (!/^\d{1,12}$/.test(issued)) {
+    return false;
+  }
+
   const issuedAt = Number(issued);
   const age = Math.floor(now / 1000) - issuedAt;
 
-  if (age < -MAX_CLOCK_SKEW_SECONDS || age > MAX_AGE_SECONDS) return false;
+  if (age < -MAX_CLOCK_SKEW_SECONDS || age > MAX_AGE_SECONDS) {
+    return false;
+  }
+
   const bytes = fromBase64Url(signature);
 
-  if (!bytes) return false;
+  if (!bytes) {
+    return false;
+  }
 
   const payload = stampPayload(
     version,
@@ -161,7 +184,7 @@ export async function verifyFrontStamp(
   }
 
   if (hasValidStampKey(keys.previousKey)) {
-    return crypto.subtle.verify(
+    return await crypto.subtle.verify(
       "HMAC",
       await hmacKey(keys.previousKey),
       bytes,
@@ -189,19 +212,32 @@ export async function verifiedStampedOriginForRequest(
     request.headers.get(FRONT_VISITOR_HEADER),
   );
 
-  if (!stamped || !origin) return null;
+  if (!stamped || !origin) {
+    return null;
+  }
+
   const stampedUrl = new URL(origin);
 
-  if (stampedUrl.protocol !== new URL(request.url).protocol) return null;
+  if (stampedUrl.protocol !== new URL(request.url).protocol) {
+    return null;
+  }
+
   const forwarded = request.headers.get("x-forwarded-host");
 
-  if (forwarded === null) return origin;
+  if (forwarded === null) {
+    return origin;
+  }
+
   const forwardedHost = forwarded.trim().toLowerCase();
   const ownHost = request.headers.get("host")?.trim().toLowerCase() ?? "";
 
-  if (forwardedHost === stampedUrl.host) return origin;
+  if (forwardedHost === stampedUrl.host) {
+    return origin;
+  }
 
-  if (ownHost !== "" && forwardedHost === ownHost) return origin;
+  if (ownHost !== "" && forwardedHost === ownHost) {
+    return origin;
+  }
 
   return null;
 }

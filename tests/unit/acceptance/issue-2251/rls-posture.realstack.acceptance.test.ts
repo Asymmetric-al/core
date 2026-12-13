@@ -76,6 +76,7 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
   });
 
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
 
   const q = async <T = Record<string, unknown>>(
@@ -90,7 +91,10 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
     await db.query("begin");
 
     try {
-      if (seed) await fixture();
+      if (seed) {
+        await fixture();
+      }
+
       await fn();
     } finally {
       await db.query("rollback");
@@ -115,7 +119,7 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
 
     const ids: Record<string, string> = { A: TA, B: TB, U, DA, DB };
     await db.query(
-      sql.replace(/:(DA|DB|A|B|U)\b/g, (_m, k: string) => `'${ids[k]}'`),
+      sql.replaceAll(/:(DA|DB|A|B|U)\b/g, (_m, k: string) => `'${ids[k]}'`),
     );
   }
 
@@ -156,11 +160,11 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
         count: r.rowCount,
         code: null as string | null,
       };
-    } catch (e) {
+    } catch (error) {
       return {
         rows: [],
         count: null,
-        code: (e as { code?: string }).code ?? String(e),
+        code: (error as { code?: string }).code ?? String(error),
       };
     } finally {
       await db.query("rollback to savepoint q");
@@ -180,10 +184,10 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
       await db.query("release savepoint m");
 
       return null;
-    } catch (e) {
+    } catch (error) {
       await db.query("rollback to savepoint m");
 
-      return e as { code?: string; message: string };
+      return error as { code?: string; message: string };
     }
   }
 
@@ -247,8 +251,9 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
         "crm_table_preference_audit_events",
       ];
 
-      for (const t of tables)
+      for (const t of tables) {
         await db.query(`alter table public.${t} owner to it_owner`);
+      }
 
       for (const t of tables) {
         const sel = await as(
@@ -303,7 +308,7 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
           ["anon", null],
           ["authenticated", CLAIMS_A],
           ["service_role", null],
-        ] as const)
+        ] as const) {
           for (const t of PARITY) {
             const r = await as(
               role,
@@ -314,6 +319,7 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
 
             out[`${role} ${t}`] = r.code ?? r.rows.map((x) => x.tid);
           }
+        }
 
         return out;
       };
@@ -331,8 +337,9 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
       for (const t of PARITY) {
         await db.query(`alter table public.${t} no force row level security`);
 
-        if (RLS_OFF.includes(t))
+        if (RLS_OFF.includes(t)) {
           await db.query(`alter table public.${t} disable row level security`);
+        }
       }
 
       expect(after).toEqual(await read());
@@ -407,8 +414,8 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
       });
 
       const before = await snap();
-      expect(await rerun()).toBeNull();
-      expect(await snap()).toEqual(before);
+      await expect(rerun()).resolves.toBeNull();
+      await expect(snap()).resolves.toEqual(before);
     }));
 
   it("§5 In 1: the loop reads the catalog, so a new tenant table is forced and a non-tenant table is not", () =>
@@ -416,7 +423,7 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
       await db.query(
         "create table public.acc2251_probe (id int, tenant_id uuid); create table public.acc2251_plain (id int)",
       );
-      expect(await rerun()).toBeNull();
+      await expect(rerun()).resolves.toBeNull();
 
       const r = await q<{ t: string; f: string }>(
         `select relname t, relrowsecurity || '/' || relforcerowsecurity f from pg_class

@@ -27,7 +27,7 @@ it("announces a pending claim, blocks a second press and announces receipt", asy
   expect(status.textContent).toContain("Sending your request");
   expect(button).toHaveProperty("disabled", true);
   fireEvent.click(button);
-  expect(ownApiFetch).toHaveBeenCalledTimes(1);
+  expect(ownApiFetch).toHaveBeenCalledOnce();
 
   await act(async () => request.resolve(new Response(null, { status: 200 })));
   expect(status.textContent).toContain("Request received.");

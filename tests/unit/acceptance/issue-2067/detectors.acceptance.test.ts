@@ -81,7 +81,9 @@ function matchesNew(
   pattern: RegExp,
   item: { surfaceKind: string; surfaceId: string; detectorId?: string },
 ): boolean {
-  if (REPO_INVENTORY_KINDS.has(item.surfaceKind)) return false;
+  if (REPO_INVENTORY_KINDS.has(item.surfaceKind)) {
+    return false;
+  }
 
   return (
     pattern.test(item.surfaceKind) ||
@@ -122,7 +124,7 @@ async function recordedEvidence(): Promise<{
 }
 
 async function assessOnly() {
-  return runCommand({ argv: [], env: LOCAL_TARGET_ENV });
+  return await runCommand({ argv: [], env: LOCAL_TARGET_ENV });
 }
 
 describe("issue #2067 — DC5 users, reports and integrations detectors", () => {
@@ -335,7 +337,7 @@ describe("issue #2067 — DC7 schemaVersion is read from the target DB", () => {
       ),
     ).not.toEqual([]);
     expect(fakeDb.reads.filter((read) => /migrations/i.test(read))).toEqual([]);
-    expect(fakeDb.writes.filter((write) => /rpc/.test(write))).toEqual([]);
+    expect(fakeDb.writes.filter((write) => write.includes("rpc"))).toEqual([]);
   });
 
   it("DC7: a DB-reported version that differs from the checkout's migration version yields stop_the_line", async () => {

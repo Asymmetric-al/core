@@ -301,7 +301,7 @@ describe("CRM record drawer", () => {
               {
                 missionaryId: "m-1",
                 missionaryName: "Ruth Okafor",
-                amountCents: 5_000,
+                amountCents: 5000,
               },
               {
                 missionaryId: null,
@@ -360,7 +360,7 @@ describe("CRM record drawer", () => {
               {
                 missionaryId: "m-1",
                 missionaryName: "Ruth Okafor",
-                amountCents: 5_000,
+                amountCents: 5000,
               },
             ],
           },
@@ -369,9 +369,9 @@ describe("CRM record drawer", () => {
     );
     const truncated = renderDrawer();
     fireEvent.click(within(truncated).getByRole("tab", { name: "Properties" }));
-    expect(
-      await within(truncated).findByText("From the most recent 100 gifts"),
-    ).toBeTruthy();
+    await expect(
+      within(truncated).findByText("From the most recent 100 gifts"),
+    ).resolves.toBeTruthy();
   });
 
   it("says how much lifetime giving comes from outside the gift list", () => {
@@ -437,13 +437,13 @@ describe("CRM record drawer", () => {
     hooks.detail.mockReturnValue(
       query(
         detailWith({
-          support: { ...detailWith().support, lifetimeGivingCents: 6_500 },
+          support: { ...detailWith().support, lifetimeGivingCents: 6500 },
           giftHistory: [
             {
               id: "posted-1",
               donationId: "posted-1",
               stagedGiftId: "staged-1",
-              amountCents: 6_500,
+              amountCents: 6500,
               currencyCode: "USD",
               giftDate: "2026-10-25T10:31:00.000Z",
               paymentStatus: "completed",
@@ -458,7 +458,7 @@ describe("CRM record drawer", () => {
               missionaryName: null,
               shared: {
                 donationId: "posted-1",
-                amountCents: 6_500,
+                amountCents: 6500,
                 amountNetOfRefunds: true,
                 currencyCode: "USD",
                 giftDate: "2026-10-25T10:31:00.000Z",
@@ -475,7 +475,7 @@ describe("CRM record drawer", () => {
                 crmPostStatus: "posted",
                 paymentStatus: "completed",
                 refundState: "partial_refund",
-                refundedAmountCents: 1_500,
+                refundedAmountCents: 1500,
                 correctionState: "none",
                 recurringLinkState: "none",
               },
@@ -656,7 +656,7 @@ describe("CRM record drawer", () => {
         <DetailDrawer {...props} open={false} />
       </QueryProvider>,
     );
-    await waitFor(() => expect(onClosed).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onClosed).toHaveBeenCalledOnce());
   });
 
   it("has exactly one close control", () => {
@@ -967,7 +967,7 @@ describe("CRM record drawer", () => {
     expect(within(activity).queryByText(/No timeline entries yet/)).toBeNull();
     expect(within(activity).queryByText("No gifts recorded yet")).toBeNull();
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
-    expect(refetch).toHaveBeenCalledTimes(1);
+    expect(refetch).toHaveBeenCalledOnce();
   });
 });
 
@@ -1193,7 +1193,7 @@ describe("CRM record owner", () => {
       {
         missionaryId: "worker-b",
         missionaryName: "Gift Recipient",
-        amountCents: 14700,
+        amountCents: 14_700,
       },
     ]);
 
@@ -1765,12 +1765,12 @@ describe("CRM gift history rows", () => {
     fireEvent.pointerEnter(button, { pointerType: "mouse" });
     fireEvent.mouseEnter(button);
     fireEvent.mouseMove(button);
-    expect(
-      await view.findByText(
+    await expect(
+      view.findByText(
         "Pinned row action. Change it in this gift's More actions menu.",
         undefined,
         { timeout: 2000 },
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
   });
 });

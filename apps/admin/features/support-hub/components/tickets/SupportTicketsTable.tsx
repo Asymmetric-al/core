@@ -7,9 +7,11 @@ import {
   DataGridRowPrimary,
   dataGridFeatures,
   useTable,
-  type DataGridColumnDef,
-  type SortingState,
-  type PaginationState,
+} from "@asym/ui/components/data-grid-panel";
+import type {
+  DataGridColumnDef,
+  SortingState,
+  PaginationState,
 } from "@asym/ui/components/data-grid-panel";
 import { DataGridColumnHeader } from "@asym/ui/components/reui/data-grid/data-grid-column-header";
 import * as React from "react";

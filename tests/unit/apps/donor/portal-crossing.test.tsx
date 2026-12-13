@@ -6,7 +6,8 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { isValidElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -221,7 +222,7 @@ describe("crossing the donor portal's boundary", () => {
         router!.refresh();
       });
 
-      expect(loadDocument, screenPath).toHaveBeenCalledTimes(1);
+      expect(loadDocument, screenPath).toHaveBeenCalledOnce();
       expect(loadDocument).toHaveBeenLastCalledWith("/donor-dashboard", {
         replace: true,
       });
@@ -263,23 +264,32 @@ function findElement(node: unknown, name: string): ReactElement | null {
     for (const child of node) {
       const found = findElement(child, name);
 
-      if (found) return found;
+      if (found) {
+        return found;
+      }
     }
 
     return null;
   }
 
-  if (!isValidElement(node)) return null;
+  if (!isValidElement(node)) {
+    return null;
+  }
+
   const type = node.type as { name?: string } | string;
 
-  if (typeof type === "function" && type.name === name) return node;
+  if (typeof type === "function" && type.name === name) {
+    return node;
+  }
 
   for (const value of Object.values(
     (node.props ?? {}) as Record<string, unknown>,
   )) {
     const found = findElement(value, name);
 
-    if (found) return found;
+    if (found) {
+      return found;
+    }
   }
 
   return null;
@@ -287,11 +297,17 @@ function findElement(node: unknown, name: string): ReactElement | null {
 
 /** Whether `target` is `node` or inside it, by identity. */
 function contains(node: unknown, target: ReactElement): boolean {
-  if (node === target) return true;
+  if (node === target) {
+    return true;
+  }
 
-  if (Array.isArray(node)) return node.some((child) => contains(child, target));
+  if (Array.isArray(node)) {
+    return node.some((child) => contains(child, target));
+  }
 
-  if (!isValidElement(node)) return false;
+  if (!isValidElement(node)) {
+    return false;
+  }
 
   return Object.values((node.props ?? {}) as Record<string, unknown>).some(
     (value) => contains(value, target),

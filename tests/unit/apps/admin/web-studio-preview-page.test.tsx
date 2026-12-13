@@ -249,7 +249,7 @@ describe("Web Studio private preview page", () => {
 
   it("renders every layout block type the editor offers, from the shared registry (D-18: WP6 part 2b media records carry no file, so no image or image caption shows)", async () => {
     const editorBlockTypes = (
-      createPageLayoutField() as { blocks: Array<{ slug: string }> }
+      createPageLayoutField() as { blocks: { slug: string }[] }
     ).blocks.map((block) => block.slug);
 
     const missingFixtures = editorBlockTypes.filter(
@@ -299,8 +299,8 @@ describe("Web Studio private preview page", () => {
     // The page hands the registry every stored block, in order, unknown
     // types included: it filters and dispatches nothing itself.
     await renderPreview();
-    expect(registry).toHaveBeenCalledTimes(1);
-    const handed = registry.mock.calls[0]?.[0] as Array<{ blockType: string }>;
+    expect(registry).toHaveBeenCalledOnce();
+    const handed = registry.mock.calls[0]?.[0] as { blockType: string }[];
     expect(handed.map((block) => block.blockType)).toEqual(
       layout.map((block) => (block as { blockType: string }).blockType),
     );

@@ -39,19 +39,20 @@ test.beforeAll(async () => {
     ],
     { cwd: root, stdio: "pipe", timeout: 30_000 },
   );
-  javascript = await readFile(bundle, "utf8");
+  javascript = await readFile(bundle, "utf-8");
   const stylesheet = path.join(root, "packages/ui/styles/globals.css");
   css = (
     await postcss([tailwindPostcss({ base: root, optimize: false })]).process(
-      await readFile(stylesheet, "utf8"),
+      await readFile(stylesheet, "utf-8"),
       { from: stylesheet },
     )
   ).css;
 });
 
 test.afterAll(async () => {
-  if (temporaryDirectory)
+  if (temporaryDirectory) {
     await rm(temporaryDirectory, { recursive: true, force: true });
+  }
 });
 
 for (const theme of ["light", "dark"]) {
@@ -268,10 +269,12 @@ for (const theme of ["light", "dark"]) {
       await expect(search).toBeDisabled();
       await expect(refresh).toBeDisabled();
 
-      if (width < 640)
+      if (width < 640) {
         await expect(
           toolbar.getByRole("button", { name: "Close search", exact: true }),
         ).toBeDisabled();
+      }
+
       expect(errors).toEqual([]);
     });
   }

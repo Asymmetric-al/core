@@ -99,8 +99,10 @@ test("Support eight-item keyboard navigation keeps the active option within the 
   const viewport = await popup.locator("ul").boundingBox();
   const active = await last.boundingBox();
 
-  if (!viewport || !active)
+  if (!viewport || !active) {
     throw new Error("Actual suggestion viewport did not render");
+  }
+
   expect(active.y).toBeGreaterThanOrEqual(viewport.y);
   expect(active.y + active.height).toBeLessThanOrEqual(
     viewport.y + viewport.height + 1,

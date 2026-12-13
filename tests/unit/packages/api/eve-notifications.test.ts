@@ -62,7 +62,7 @@ describe("Eve operator notifications", () => {
 
     const input = {
       channel: "discord" as const,
-      dedupeWindowSeconds: 3_600,
+      dedupeWindowSeconds: 3600,
       destinationClass: "discord:ops-primary",
       envelope,
     };
@@ -169,7 +169,7 @@ describe("Eve operator notifications", () => {
         attemptCount: 9,
         maxAttempts: 20,
         outcome: { retryable: true, success: false },
-        retryBaseSeconds: 3_600,
+        retryBaseSeconds: 3600,
       }).retryDelaySeconds,
     ).toBe(86_400);
     expect(
@@ -198,7 +198,7 @@ describe("Eve operator notifications", () => {
     expect(minimal).not.toContain("checkId");
     expect(rich).toContain("checkId: 42");
     expect(rich).not.toContain("@core");
-    expect(rich.length).toBeLessThanOrEqual(2_000);
+    expect(rich.length).toBeLessThanOrEqual(2000);
   });
 
   it("rejects unsafe summaries before persistence or delivery", () => {
@@ -227,10 +227,14 @@ describe("Eve operator notifications", () => {
 
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
-        if (table === "eve_audit_events") return { insert: insertAudit };
+        if (table === "eve_audit_events") {
+          return { insert: insertAudit };
+        }
 
-        if (table === "eve_notification_records")
+        if (table === "eve_notification_records") {
           return storedRecord(recordId, other);
+        }
+
         throw new Error(`Unexpected table: ${table}`);
       }),
       rpc,
@@ -281,7 +285,7 @@ describe("Eve operator notifications", () => {
 
     expect(fetchDiscord).not.toHaveBeenCalled();
     expect(consultPolicy).not.toHaveBeenCalled();
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledOnce();
     expect(rpc.mock.calls[0]![0]).toBe("complete_eve_notification_attempt");
     expect(rpc.mock.calls[0]![1]).toMatchObject({
       p_notification_id: recordId,
@@ -290,7 +294,7 @@ describe("Eve operator notifications", () => {
       p_provider_response_class: "configuration_error",
       p_provider_message_id: null,
     });
-    expect(insertAudit).toHaveBeenCalledTimes(1);
+    expect(insertAudit).toHaveBeenCalledOnce();
     const [auditRow] = insertAudit.mock.calls[0]!;
     expect(auditRow).toEqual(
       expect.objectContaining({
@@ -322,10 +326,14 @@ describe("Eve operator notifications", () => {
 
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
-        if (table === "eve_audit_events") return { insert: insertAudit };
+        if (table === "eve_audit_events") {
+          return { insert: insertAudit };
+        }
 
-        if (table === "eve_notification_records")
+        if (table === "eve_notification_records") {
           return storedRecord(recordId, TENANT_ID);
+        }
+
         throw new Error(`Unexpected table: ${table}`);
       }),
       rpc: completeAttempt,
@@ -370,7 +378,7 @@ describe("Eve operator notifications", () => {
         deliveryExpiresAt: envelope.expiresAt,
         leaseToken: "55555555-5555-4555-8555-555555555555",
         deliveryWindow: {
-          secondsLeft: 3_600,
+          secondsLeft: 3600,
           measuredFromMs: performance.now(),
           answeredAtMs: performance.now(),
         },
@@ -422,13 +430,13 @@ describe("Eve operator notifications by email go through the mail gateway", () =
   };
 
   function harness(
-    suppressions: Array<{ suppression_type: string }> = [],
+    suppressions: { suppression_type: string }[] = [],
     options: {
       donor?: Record<string, unknown>;
       suppressionsFail?: boolean;
     } = {},
   ) {
-    const logs: Array<Record<string, unknown>> = [];
+    const logs: Record<string, unknown>[] = [];
     let clock = new Date(NOW);
     const world = { logs, gift: () => undefined, now: () => clock };
 
@@ -451,15 +459,18 @@ describe("Eve operator notifications by email go through the mail gateway", () =
 
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
-        if (table === "donors")
+        if (table === "donors") {
           return query({ data: options.donor ?? null, error: null });
+        }
 
-        if (table === "email_suppressions")
+        if (table === "email_suppressions") {
           return query(
             options.suppressionsFail
               ? { data: null, error: { message: "read failed" } }
               : { data: suppressions, error: null },
           );
+        }
+
         throw new Error(`Unexpected table: ${table}`);
       }),
       rpc: vi.fn(
@@ -580,7 +591,7 @@ describe("Eve operator notifications by email go through the mail gateway", () =
 
     const outcome = await mail.send(sendEmail);
 
-    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(sendEmail).toHaveBeenCalledOnce();
     expect(outcome).toMatchObject({ success: true, messageId: "msg_notice" });
     expect(mail.logs).toEqual([
       expect.objectContaining({ status: "sent", error_code: null }),
@@ -696,15 +707,12 @@ describe("Eve operator notifications by email wait out the mail claim's window",
   function sweep() {
     vi.stubEnv("RESEND_ENCRYPTION_KEY", randomBytes(32).toString("hex"));
     const sealed = encryptResendApiKey("re_test_key");
-    const logs: Array<Record<string, unknown>> = [];
+    const logs: Record<string, unknown>[] = [];
     let clock = new Date(NOW);
     const world = { logs, gift: () => undefined, now: () => clock };
-    const attempts: Array<[string, Record<string, unknown>]> = [];
+    const attempts: [string, Record<string, unknown>][] = [];
 
-    const answers: Record<
-      string,
-      (calls: Array<[string, unknown[]]>) => unknown
-    > = {
+    const answers: Record<string, (calls: [string, unknown[]][]) => unknown> = {
       profiles: () => [
         {
           id: profileId,
@@ -729,7 +737,7 @@ describe("Eve operator notifications by email wait out the mail claim's window",
 
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
-        const calls: Array<[string, unknown[]]> = [];
+        const calls: [string, unknown[]][] = [];
 
         const answer = () => ({
           data: answers[table]?.(calls) ?? null,
@@ -740,8 +748,9 @@ describe("Eve operator notifications by email wait out the mail claim's window",
           {},
           {
             get: (_target, name) => {
-              if (name === "then")
+              if (name === "then") {
                 return (resolve: (value: unknown) => void) => resolve(answer());
+              }
 
               return (...args: unknown[]) => {
                 calls.push([String(name), args]);
@@ -757,7 +766,7 @@ describe("Eve operator notifications by email wait out the mail claim's window",
         return chain;
       }),
       rpc: vi.fn(async (name: string, args: Record<string, unknown>) => {
-        if (name === "tenant_member_profiles")
+        if (name === "tenant_member_profiles") {
           return {
             data:
               args.p_after_membership_id === null
@@ -775,6 +784,7 @@ describe("Eve operator notifications by email wait out the mail claim's window",
                 : [],
             error: null,
           };
+        }
 
         if (name.endsWith("_eve_notification_attempt")) {
           attempts.push([name, args]);
@@ -926,7 +936,7 @@ describe("Eve operator notifications by email wait out the mail claim's window",
     run.advance(5);
     await run.deliver(run.record(later, "e", 1), unanswered);
 
-    expect(unanswered).toHaveBeenCalledTimes(1);
+    expect(unanswered).toHaveBeenCalledOnce();
     expect(run.attempts.map(([name, args]) => [name, args.p_status])).toEqual([
       ["complete_eve_notification_attempt", "retryable_failed"],
       ["defer_eve_notification_attempt", undefined],
@@ -940,7 +950,7 @@ describe("Eve operator notifications by email wait out the mail claim's window",
     });
     expect(Number.isInteger(deferred.p_delay_seconds)).toBe(true);
     expect(
-      run.at().getTime() + Number(deferred.p_delay_seconds) * 1_000,
+      run.at().getTime() + Number(deferred.p_delay_seconds) * 1000,
     ).toBeGreaterThan(Date.parse(NOW) + 10 * 60_000);
 
     run.advance(Number(deferred.p_delay_seconds) / 60);

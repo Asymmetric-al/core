@@ -45,7 +45,9 @@ export function OpenPartnerFromLink() {
   const handledLinkRef = React.useRef<string | null>(null);
 
   React.useEffect(() => {
-    if (notSetUp) requestedAtCountRef.current = null;
+    if (notSetUp) {
+      requestedAtCountRef.current = null;
+    }
   }, [notSetUp]);
 
   React.useEffect(() => {
@@ -60,7 +62,10 @@ export function OpenPartnerFromLink() {
     }
 
     if (step === "load-more") {
-      if (requestedAtCountRef.current === loadedIds.length) return;
+      if (requestedAtCountRef.current === loadedIds.length) {
+        return;
+      }
+
       requestedAtCountRef.current = loadedIds.length;
       void loadMore();
 
@@ -70,8 +75,12 @@ export function OpenPartnerFromLink() {
     requestedAtCountRef.current = null;
     handledLinkRef.current = partnerId;
 
-    if (step === "open") selectById(partnerId);
-    else toast.error("That partner isn’t in your list any more.");
+    if (step === "open") {
+      selectById(partnerId);
+    } else {
+      toast.error("That partner isn’t in your list any more.");
+    }
+
     const rest = new URLSearchParams(searchParams.toString());
     rest.delete("partner");
     const query = rest.toString();

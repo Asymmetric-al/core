@@ -1,10 +1,7 @@
 import path from "node:path";
 
-import {
-  defineConfig,
-  devices,
-  type PlaywrightTestConfig,
-} from "@playwright/test";
+import { defineConfig, devices } from "@playwright/test";
+import type { PlaywrightTestConfig } from "@playwright/test";
 
 import { playwrightSummaryReporters } from "../../scripts/verify/failure-summary-reporter.cjs";
 
@@ -26,7 +23,7 @@ const DEFAULT_WEB_SERVER_TIMEOUT_MS = 120_000;
  * so with its own timeout in the spec instead of hiding behind this one or
  * behind CI's retries (council round 1, A17).
  */
-const EXPECT_TIMEOUT_MS = 5_000;
+const EXPECT_TIMEOUT_MS = 5000;
 
 export interface BoneyardSurface {
   /** Workspace directory under apps/ that owns the dev server. */

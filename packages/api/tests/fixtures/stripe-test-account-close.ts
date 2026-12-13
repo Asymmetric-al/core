@@ -24,7 +24,9 @@ type CloseStep = "retrieve" | "close";
 export const DOCUMENTED_CLOSE_REFUSAL = "stripe_loss_liable_cannot_be_deleted";
 
 function isDocumentedCloseRefusal(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) return false;
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
 
   return (
     ("code" in error && error.code === DOCUMENTED_CLOSE_REFUSAL) ||
@@ -33,9 +35,11 @@ function isDocumentedCloseRefusal(error: unknown): boolean {
 }
 
 function stripeErrorDetail(error: unknown): string {
-  if (typeof error !== "object" || error === null) return "";
+  if (typeof error !== "object" || error === null) {
+    return "";
+  }
 
-  const fields: Array<[string, unknown]> = [
+  const fields: [string, unknown][] = [
     ["type", "type" in error ? error.type : undefined],
     ["rawType", "rawType" in error ? error.rawType : undefined],
     ["code", "code" in error ? error.code : undefined],

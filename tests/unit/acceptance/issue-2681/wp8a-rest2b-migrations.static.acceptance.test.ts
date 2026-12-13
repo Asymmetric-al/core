@@ -8,9 +8,11 @@ const MIGRATIONS = join(process.cwd(), "supabase/migrations");
 function file(version: string) {
   const name = readdirSync(MIGRATIONS).find((n) => n.startsWith(`${version}_`));
 
-  if (!name) throw new Error(`no migration ${version}`);
+  if (!name) {
+    throw new Error(`no migration ${version}`);
+  }
 
-  return readFileSync(join(MIGRATIONS, name), "utf8");
+  return readFileSync(join(MIGRATIONS, name), "utf-8");
 }
 
 const body = (text: string) => text.slice(text.indexOf("\nBEGIN;\n") + 8);

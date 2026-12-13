@@ -101,8 +101,10 @@ export function TaskPartnerSelect({
           if (
             nextValue === null ||
             (nextValue === value && details.reason !== "item-press")
-          )
+          ) {
             return;
+          }
+
           onChange(nextValue === value ? "" : nextValue);
           onBlur?.();
         }}

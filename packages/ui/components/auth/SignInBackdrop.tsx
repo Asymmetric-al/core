@@ -41,13 +41,19 @@ export function SignInBackdrop({ stills, children }: SignInBackdropProps) {
     const layer = layerRef.current;
     const canvas = canvasRef.current;
 
-    if (!layer || !canvas) return;
+    if (!layer || !canvas) {
+      return;
+    }
+
     const motionQuery = window.matchMedia(REDUCED_MOTION_QUERY);
     const ultrawideQuery = window.matchMedia(ULTRAWIDE_QUERY);
     let controller: AbortController | null = null;
 
     function finish(owner: AbortController, next: SignInBackdropPhase) {
-      if (owner !== controller) return;
+      if (owner !== controller) {
+        return;
+      }
+
       doneRef.current = true;
       controller = null;
       owner.abort();
@@ -63,8 +69,10 @@ export function SignInBackdrop({ stills, children }: SignInBackdropProps) {
         controller ||
         motionQuery.matches ||
         ultrawideQuery.matches
-      )
+      ) {
         return;
+      }
+
       const owner = new AbortController();
       controller = owner;
       import("./sign-in-shader")
@@ -75,8 +83,9 @@ export function SignInBackdrop({ stills, children }: SignInBackdropProps) {
             getComputedStyle(layerElement).backgroundColor,
           );
 
-          if (!background)
+          if (!background) {
             throw new Error("The backdrop colour is unreadable.");
+          }
 
           return createShader(canvasElement, {
             theme: document.documentElement.classList.contains("dark")
@@ -94,7 +103,9 @@ export function SignInBackdrop({ stills, children }: SignInBackdropProps) {
 
     function onMotionPreferenceChange() {
       if (!motionQuery.matches) {
-        if (layer && canvas) start(layer, canvas);
+        if (layer && canvas) {
+          start(layer, canvas);
+        }
       } else if (controller) {
         finish(controller, "still");
       }
@@ -103,7 +114,10 @@ export function SignInBackdrop({ stills, children }: SignInBackdropProps) {
     function holdStill() {
       const owner = controller;
 
-      if (!owner) return;
+      if (!owner) {
+        return;
+      }
+
       controller = null;
       owner.abort();
       setPhase("still");
@@ -111,7 +125,9 @@ export function SignInBackdrop({ stills, children }: SignInBackdropProps) {
 
     function onUltrawideChange() {
       if (!ultrawideQuery.matches) {
-        if (layer && canvas) start(layer, canvas);
+        if (layer && canvas) {
+          start(layer, canvas);
+        }
 
         return;
       }

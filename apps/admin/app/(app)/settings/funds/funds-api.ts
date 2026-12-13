@@ -98,7 +98,9 @@ export async function loadOrganizationFunds(
     await send(BASE, { method: "GET", signal }),
   );
 
-  if (!parsed.success) throw new FundsRequestError(500, UNAVAILABLE_TEXT);
+  if (!parsed.success) {
+    throw new FundsRequestError(500, UNAVAILABLE_TEXT);
+  }
 
   return parsed.data.funds;
 }

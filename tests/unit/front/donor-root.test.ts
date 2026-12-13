@@ -64,7 +64,10 @@ vi.mock("@supabase/ssr", () => ({
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     rpc: (fn: string, args: { p_host: string }) => {
-      if (fn !== "resolve_verified_host") throw new Error(fn);
+      if (fn !== "resolve_verified_host") {
+        throw new Error(fn);
+      }
+
       state.lookups.push(args.p_host);
 
       return {
@@ -87,8 +90,12 @@ const SESSION = { headers: { cookie: "sb-example-auth-token=x" } };
 const ACTIVE = "active.hope-mission.org";
 
 function reset(mode: "off" | "on") {
-  if (mode === "on") resetOnMode(state);
-  else vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+  if (mode === "on") {
+    resetOnMode(state);
+  } else {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+  }
+
   state.userId = null;
   state.configured = true;
   state.rows = [];
@@ -202,6 +209,7 @@ describe.each(["off", "on"] as const)("routing mode %s", (mode) => {
     expect(response.headers.get("x-middleware-next")).toBeNull();
     expect(state.sessionReads).toBe(0);
   });
+
   it("reads the hermetic E2E bypass session at the root as it does on a protected page: a bypass donor goes to /donor-dashboard, no cookie to /login", async () => {
     vi.stubEnv("E2E_AUTH_BYPASS", "true");
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");

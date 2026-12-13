@@ -7,16 +7,15 @@ import {
   authorizeEveGithubReviewTrigger,
   EVE_GITHUB_REVIEW_OUTPUT_INSTRUCTIONS,
   publishEveGithubReview,
-  type EveGithubPreparedReview,
 } from "@asym/api/eve/github-review";
+import type { EveGithubPreparedReview } from "@asym/api/eve/github-review";
 import { createWorkerEveGovernanceStore } from "@asym/api/eve/governance";
 import { authorizeEveStrictAutoMergeTrigger } from "@asym/api/eve/strict-auto-merge";
-import {
-  defaultGitHubAuth,
-  githubChannel,
-  type GitHubCheckSuiteEvent,
-  type GitHubEventContext,
-  type GitHubInboundContext,
+import { defaultGitHubAuth, githubChannel } from "eve/channels/github";
+import type {
+  GitHubCheckSuiteEvent,
+  GitHubEventContext,
+  GitHubInboundContext,
 } from "eve/channels/github";
 
 import {
@@ -144,19 +143,25 @@ async function evaluateCompletedCheckSuite(
       appSlug: checkSuite.app.slug,
       conclusion: checkSuite.conclusion,
     })
-  )
+  ) {
     return;
+  }
+
   const pullRequestNumber = checkSuite.pullRequests[0];
   const expectedHeadSha = checkSuite.headSha;
 
-  if (!pullRequestNumber || !expectedHeadSha) return;
+  if (!pullRequestNumber || !expectedHeadSha) {
+    return;
+  }
 
   const allowed = await authorizeAutoMergeTrigger(
     ctx,
     `${ctx.repository.fullName}#${pullRequestNumber}:strict-auto-merge`,
   );
 
-  if (!allowed) return;
+  if (!allowed) {
+    return;
+  }
 
   const pull = await ctx.github.request<{
     base?: { ref?: unknown };
@@ -185,7 +190,9 @@ async function evaluateCompletedCheckSuite(
       ? Number(rawInstallationId)
       : Number.NaN;
 
-  if (!Number.isSafeInteger(installationId) || installationId <= 0) return;
+  if (!Number.isSafeInteger(installationId) || installationId <= 0) {
+    return;
+  }
 
   const request = {
     accountableLogin: ctx.sender.login,
@@ -195,7 +202,10 @@ async function evaluateCompletedCheckSuite(
 
   const workerClient = await getGithubWorkerAdminClient();
 
-  if (!workerClient) return;
+  if (!workerClient) {
+    return;
+  }
+
   await runEveStrictAutoMergeTool({
     accountablePrincipalId: auth.principalId,
     accountableTrigger: accountableTrigger(ctx),
@@ -213,12 +223,17 @@ async function authorizeTrigger(
 ): Promise<boolean> {
   const principal = githubServicePrincipal();
 
-  if (!principal) return false;
+  if (!principal) {
+    return false;
+  }
+
   const workerClient = await getGithubWorkerAdminClient();
 
-  if (!workerClient) return false;
+  if (!workerClient) {
+    return false;
+  }
 
-  return authorizeEveGithubReviewTrigger({
+  return await authorizeEveGithubReviewTrigger({
     accountableTrigger: accountableTrigger(ctx),
     actorProfileId: principal.actorProfileId,
     governanceStore: createWorkerEveGovernanceStore(workerClient),
@@ -233,12 +248,17 @@ async function authorizeAutoMergeTrigger(
 ): Promise<boolean> {
   const principal = githubServicePrincipal();
 
-  if (!principal) return false;
+  if (!principal) {
+    return false;
+  }
+
   const workerClient = await getGithubWorkerAdminClient();
 
-  if (!workerClient) return false;
+  if (!workerClient) {
+    return false;
+  }
 
-  return authorizeEveStrictAutoMergeTrigger({
+  return await authorizeEveStrictAutoMergeTrigger({
     accountableTrigger: accountableTrigger(ctx),
     actorProfileId: principal.actorProfileId,
     governanceStore: createWorkerEveGovernanceStore(workerClient),
@@ -249,7 +269,7 @@ async function authorizeAutoMergeTrigger(
 
 function isBotMention(body: string, botName: string): boolean {
   const normalized = botName.replace(/\[bot\]$/iu, "");
-  const escaped = normalized.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  const escaped = normalized.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 
   return new RegExp(`(^|\\s)@${escaped}(?=\\s|$|[.,:;!?])`, "iu").test(body);
 }
@@ -259,13 +279,14 @@ async function listChangedPaths(
 ): Promise<string[]> {
   const pullRequestNumber = channel.state.pullRequestNumber;
 
-  if (!pullRequestNumber) return [];
+  if (!pullRequestNumber) {
+    return [];
+  }
+
   const paths: string[] = [];
 
   for (let page = 1; page <= 30; page += 1) {
-    const response = await channel.github.request<
-      Array<{ filename?: unknown }>
-    >({
+    const response = await channel.github.request<{ filename?: unknown }[]>({
       method: "GET",
       path: `/repos/${encodeURIComponent(channel.state.owner)}/${encodeURIComponent(channel.state.repo)}/pulls/${pullRequestNumber}/files?per_page=100&page=${page}`,
     });
@@ -273,10 +294,14 @@ async function listChangedPaths(
     const files = Array.isArray(response.body) ? response.body : [];
 
     for (const file of files) {
-      if (typeof file.filename === "string") paths.push(file.filename);
+      if (typeof file.filename === "string") {
+        paths.push(file.filename);
+      }
     }
 
-    if (files.length < 100) break;
+    if (files.length < 100) {
+      break;
+    }
   }
 
   return [...new Set(paths)];
@@ -288,11 +313,14 @@ async function reviewAlreadyExists(
 ): Promise<boolean> {
   const pullRequestNumber = channel.state.pullRequestNumber;
 
-  if (!pullRequestNumber) return false;
+  if (!pullRequestNumber) {
+    return false;
+  }
+
   const marker = `<!-- eve:run:${runId} -->`;
 
   for (let page = 1; page <= 30; page += 1) {
-    const response = await channel.github.request<Array<{ body?: unknown }>>({
+    const response = await channel.github.request<{ body?: unknown }[]>({
       method: "GET",
       path: `/repos/${encodeURIComponent(channel.state.owner)}/${encodeURIComponent(channel.state.repo)}/pulls/${pullRequestNumber}/reviews?per_page=100&page=${page}`,
     });
@@ -308,7 +336,9 @@ async function reviewAlreadyExists(
       return true;
     }
 
-    if (reviews.length < 100) return false;
+    if (reviews.length < 100) {
+      return false;
+    }
   }
 
   return false;
@@ -325,7 +355,10 @@ async function postReview(
     throw new Error("Eve GitHub review requires a pull request target.");
   }
 
-  if (await reviewAlreadyExists(channel, runId)) return;
+  if (await reviewAlreadyExists(channel, runId)) {
+    return;
+  }
+
   await channel.github.request({
     body: {
       body: review.body,
@@ -351,11 +384,16 @@ async function publishCompletedReview(
   const pullRequestNumber = channel.state.pullRequestNumber;
   const headSha = channel.state.headSha;
 
-  if (!principal || !pullRequestNumber || !headSha || !auth) return;
+  if (!principal || !pullRequestNumber || !headSha || !auth) {
+    return;
+  }
 
   const workerClient = await getGithubWorkerAdminClient();
 
-  if (!workerClient) return;
+  if (!workerClient) {
+    return;
+  }
+
   const loginAttribute = auth.attributes.user_login;
 
   const accountableLogin =
@@ -425,7 +463,7 @@ async function authorizedSender(
   appProof?: unknown,
   approvedBotAccountIds?: ReadonlySet<number>,
 ): Promise<boolean> {
-  return authorizeEveGithubActor({
+  return await authorizeEveGithubActor({
     actor: ctx.sender,
     appProof,
     approvedBotAccountIds,
@@ -446,10 +484,14 @@ export default githubChannel({
     excludedFiles: ["**/*.generated.*", "**/dist/**", "**/.next/**"],
   },
   async onComment(ctx, comment) {
-    if (ctx.repository.fullName !== CORE_REPOSITORY) return null;
+    if (ctx.repository.fullName !== CORE_REPOSITORY) {
+      return null;
+    }
 
     // Eve's own review comments cannot start a second Eve turn.
-    if (ctx.sender.id === 299_239_962) return null;
+    if (ctx.sender.id === 299_239_962) {
+      return null;
+    }
 
     if (
       ctx.conversation.kind === "issue" ||
@@ -461,8 +503,10 @@ export default githubChannel({
     if (
       comment.author?.id !== ctx.sender.id ||
       !(await authorizedSender(ctx, comment.raw.performed_via_github_app))
-    )
+    ) {
       return null;
+    }
+
     const pullRequestNumber = ctx.conversation.pullRequestNumber;
 
     if (
@@ -493,20 +537,28 @@ export default githubChannel({
       : null;
   },
   async onCheckSuite(ctx, checkSuite) {
-    if (ctx.repository.fullName !== CORE_REPOSITORY) return null;
+    if (ctx.repository.fullName !== CORE_REPOSITORY) {
+      return null;
+    }
+
     await evaluateCompletedCheckSuite(ctx, checkSuite);
 
     return null;
   },
   async onPullRequest(ctx, pullRequest) {
-    if (ctx.repository.fullName !== CORE_REPOSITORY) return null;
+    if (ctx.repository.fullName !== CORE_REPOSITORY) {
+      return null;
+    }
 
-    if (!REVIEW_TRIGGER_ACTIONS.has(pullRequest.action)) return null;
+    if (!REVIEW_TRIGGER_ACTIONS.has(pullRequest.action)) {
+      return null;
+    }
 
     if (
       !(await authorizedSender(ctx, undefined, APPROVED_PR_AUTOMATION_BOT_IDS))
-    )
+    ) {
       return null;
+    }
 
     if (
       !(await preflightEveGithubReview({
@@ -536,7 +588,10 @@ export default githubChannel({
   },
   events: {
     async "message.completed"(data, channel, ctx) {
-      if (data.finishReason === "tool-calls" || !data.message) return;
+      if (data.finishReason === "tool-calls" || !data.message) {
+        return;
+      }
+
       await publishCompletedReview(
         data.message,
         channel,

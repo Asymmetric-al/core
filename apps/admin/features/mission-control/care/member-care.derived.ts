@@ -41,10 +41,15 @@ function safeDaysSince(
   date: string | null | undefined,
   now: Date,
 ): number | undefined {
-  if (!date) return undefined;
+  if (!date) {
+    return undefined;
+  }
+
   const parsed = toDate(date);
 
-  if (Number.isNaN(parsed.getTime())) return undefined;
+  if (Number.isNaN(parsed.getTime())) {
+    return undefined;
+  }
 
   return differenceInCalendarDays(now, parsed);
 }
@@ -69,10 +74,15 @@ export function getUpcomingBirthdays(
     .filter((person) => {
       const birthday = person.birthDate;
 
-      if (!birthday) return false;
+      if (!birthday) {
+        return false;
+      }
+
       const parsed = toDate(birthday);
 
-      if (Number.isNaN(parsed.getTime())) return false;
+      if (Number.isNaN(parsed.getTime())) {
+        return false;
+      }
 
       const nextBirthday = new Date(
         now.getFullYear(),
@@ -102,9 +112,13 @@ export function getUpcomingBirthdays(
         bDate.getDate(),
       );
 
-      if (nextA < today) nextA.setFullYear(now.getFullYear() + 1);
+      if (nextA < today) {
+        nextA.setFullYear(now.getFullYear() + 1);
+      }
 
-      if (nextB < today) nextB.setFullYear(now.getFullYear() + 1);
+      if (nextB < today) {
+        nextB.setFullYear(now.getFullYear() + 1);
+      }
 
       return nextA.getTime() - nextB.getTime();
     });
@@ -242,7 +256,7 @@ export function getAttentionGaps({
     const saved = cadences.filter((r) => r.personnelId === person.id);
 
     if (saved.length === 0) {
-      if (lastContactDays > DEFAULT_ROUTINE_INTERVAL_DAYS)
+      if (lastContactDays > DEFAULT_ROUTINE_INTERVAL_DAYS) {
         gaps.push({
           ...base,
           reason: "routine_checkin",
@@ -250,6 +264,8 @@ export function getAttentionGaps({
           daysOverdue: lastContactDays - DEFAULT_ROUTINE_INTERVAL_DAYS,
           severity: "moderate",
         });
+      }
+
       continue;
     }
 
@@ -319,7 +335,10 @@ export function getPeopleNeedingAttention(
   const seen = new Set<string>();
 
   return getAttentionGaps(input).filter((gap) => {
-    if (seen.has(gap.personnelId)) return false;
+    if (seen.has(gap.personnelId)) {
+      return false;
+    }
+
     seen.add(gap.personnelId);
 
     return true;
@@ -338,7 +357,10 @@ export function getDueCareTasks(
 ): CarePlanTask[] {
   return tasks
     .flatMap((task) => {
-      if (task.status === "completed") return [];
+      if (task.status === "completed") {
+        return [];
+      }
+
       const isPastDue = toDate(task.dueDate) < now;
 
       return [
@@ -394,7 +416,10 @@ export function getRecentCheckInCount(
   days = RECENT_CHECK_IN_WINDOW_DAYS,
 ): number {
   return activities.filter((activity) => {
-    if (!isLoggedContact(activity)) return false;
+    if (!isLoggedContact(activity)) {
+      return false;
+    }
+
     const daysSince = safeDaysSince(activity.date, now);
 
     return typeof daysSince === "number" && daysSince >= 0 && daysSince <= days;

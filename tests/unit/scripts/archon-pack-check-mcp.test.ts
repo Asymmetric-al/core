@@ -91,10 +91,13 @@ const inputs: PassThrough[] = [];
 afterEach(() => {
   vi.useRealTimers();
 
-  for (const input of inputs.splice(0)) input.end();
+  for (const input of inputs.splice(0)) {
+    input.end();
+  }
 
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function defaultNodes(): Json {
@@ -150,7 +153,9 @@ function factory({
     executor: { docker: "/usr/bin/docker", image: IMAGE },
   };
 
-  if (limits) config.limits = limits;
+  if (limits) {
+    config.limits = limits;
+  }
 
   return {
     root,
@@ -170,11 +175,12 @@ function session(node = "build", runId = RUN_ID): Record<string, string> {
 function holdSlot(dir: string, owner?: string | Json) {
   mkdirSync(dir, { recursive: true });
 
-  if (owner !== undefined)
+  if (owner !== undefined) {
     writeFileSync(
       path.join(dir, "owner"),
       typeof owner === "string" ? owner : JSON.stringify(owner),
     );
+  }
 }
 
 function passing(overrides: Json = {}) {
@@ -197,7 +203,7 @@ const ARGS = {
 
 function receipts(dir: string): Json[] {
   return readdirSync(dir).map(
-    (name) => JSON.parse(readFileSync(path.join(dir, name), "utf8")) as Json,
+    (name) => JSON.parse(readFileSync(path.join(dir, name), "utf-8")) as Json,
   );
 }
 
@@ -564,7 +570,7 @@ describe("runCheck records a receipt", () => {
     return vi.fn(async (input: Json) => {
       vi.setSystemTime(END);
 
-      return inner(input);
+      return await inner(input);
     });
   }
 
@@ -638,7 +644,7 @@ describe("runCheck records a receipt", () => {
     });
 
     expect(receipts(checksDir)[0].stdout).toBe(
-      "a".repeat(5_536) + "b".repeat(60_000),
+      "a".repeat(5536) + "b".repeat(60_000),
     );
   });
 
@@ -653,7 +659,7 @@ describe("runCheck records a receipt", () => {
       execute: passing({ stdout }),
     });
 
-    expect(result.text.split("\n")[5]).toBe("b".repeat(6_000));
+    expect(result.text.split("\n")[5]).toBe("b".repeat(6000));
   });
 
   it("truncates the recorded reason to 400 characters", async () => {
@@ -697,7 +703,7 @@ describe("runCheck check slots", () => {
     let owner: Json | null = null;
 
     const execute = vi.fn(async (_input: Json) => {
-      owner = JSON.parse(readFileSync(path.join(slot(0), "owner"), "utf8"));
+      owner = JSON.parse(readFileSync(path.join(slot(0), "owner"), "utf-8"));
 
       return {
         status: "passed",
@@ -750,7 +756,9 @@ describe("runCheck check slots", () => {
     const execute = passing();
 
     const clock = fastClock((count) => {
-      if (count === 3) rmSync(slot(0), { recursive: true, force: true });
+      if (count === 3) {
+        rmSync(slot(0), { recursive: true, force: true });
+      }
     });
 
     const result = await runCheck({
@@ -768,7 +776,7 @@ describe("runCheck check slots", () => {
     }).toEqual({
       isError: false,
       executed: 1,
-      waited: 6_000,
+      waited: 6000,
     });
   });
 
@@ -809,7 +817,7 @@ describe("runCheck check slots", () => {
       clock: fastClock(),
     });
 
-    expect(readFileSync(path.join(slot(0), "owner"), "utf8")).toBe(
+    expect(readFileSync(path.join(slot(0), "owner"), "utf-8")).toBe(
       String(process.pid),
     );
   });
@@ -820,7 +828,7 @@ describe("runCheck check slots", () => {
     let held: Json | null = null;
 
     const execute = vi.fn(async () => {
-      held = JSON.parse(readFileSync(path.join(slot(1), "owner"), "utf8"));
+      held = JSON.parse(readFileSync(path.join(slot(1), "owner"), "utf-8"));
 
       return {
         status: "passed",
@@ -902,7 +910,7 @@ describe("runCheck check slots", () => {
     expect({
       result,
       executed: execute.mock.calls.length,
-      kept: JSON.parse(readFileSync(path.join(slot(0), "owner"), "utf8"))
+      kept: JSON.parse(readFileSync(path.join(slot(0), "owner"), "utf-8"))
         .attempt,
     }).toEqual({
       result: { isError: true, text: BUSY },
@@ -960,7 +968,7 @@ describe("runCheck check slots", () => {
       clock: fastClock(),
     });
 
-    expect(execute.mock.calls.length).toBe(1);
+    expect(execute).toHaveBeenCalledOnce();
     expect(result.isError).toBeFalsy();
   });
 
@@ -981,7 +989,7 @@ describe("runCheck check slots", () => {
       clock: fastClock(),
     });
 
-    expect(execute.mock.calls.length).toBe(1);
+    expect(execute).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -999,10 +1007,11 @@ describe("runCheck check slots", () => {
     });
 
     expect(
-      JSON.parse(readFileSync(path.join(slot(0), "owner"), "utf8")).state,
+      JSON.parse(readFileSync(path.join(slot(0), "owner"), "utf-8")).state,
     ).toBe("unconfirmed");
     expect(result.text).toContain("cleanup unconfirmed");
   });
+
   it("durably retains every uncertain attempt with its full original receipt", async () => {
     const { root, config } = factory({ limits: { heavyCheckSlots: 2 } });
     const artifacts = path.join(root, "artifacts");
@@ -1039,7 +1048,7 @@ describe("runCheck check slots", () => {
 
     for (const name of entries) {
       const entry = JSON.parse(
-        readFileSync(path.join(artifacts, "round", name), "utf8"),
+        readFileSync(path.join(artifacts, "round", name), "utf-8"),
       );
 
       expect(entry.cleanup.receipt).toEqual(receipt);
@@ -1085,7 +1094,7 @@ describe("runCheck check slots", () => {
     });
 
     expect(
-      JSON.parse(readFileSync(path.join(slot(0), "owner"), "utf8")).state,
+      JSON.parse(readFileSync(path.join(slot(0), "owner"), "utf-8")).state,
     ).toBe("unconfirmed");
   });
 
@@ -1247,7 +1256,7 @@ describe("runCheck when the executor throws", () => {
 
     expect(existsSync(slot(0))).toBe(true);
     expect(
-      JSON.parse(readFileSync(path.join(slot(0), "owner"), "utf8")).state,
+      JSON.parse(readFileSync(path.join(slot(0), "owner"), "utf-8")).state,
     ).toBe("unconfirmed");
   });
 
@@ -1324,7 +1333,7 @@ describe("serve", () => {
     let buffer = "";
     let waiting: { count: number; resolve: () => void } | null = null;
     output.on("data", (chunk: Buffer) => {
-      buffer += chunk.toString("utf8");
+      buffer += chunk.toString("utf-8");
       let index: number;
 
       while ((index = buffer.indexOf("\n")) >= 0) {
@@ -1332,23 +1341,29 @@ describe("serve", () => {
         buffer = buffer.slice(index + 1);
       }
 
-      if (waiting && responses.length >= waiting.count) waiting.resolve();
+      if (waiting && responses.length >= waiting.count) {
+        waiting.resolve();
+      }
     });
 
     return {
       root,
       send(message: unknown) {
         input.write(
-          (typeof message === "string" ? message : JSON.stringify(message)) +
-            "\n",
+          `${
+            typeof message === "string" ? message : JSON.stringify(message)
+          }\n`,
         );
       },
       received(count: number) {
         return new Promise<Json[]>((resolve) => {
           const done = () => resolve(responses.slice());
 
-          if (responses.length >= count) done();
-          else waiting = { count, resolve: done };
+          if (responses.length >= count) {
+            done();
+          } else {
+            waiting = { count, resolve: done };
+          }
         });
       },
     };
@@ -1364,7 +1379,7 @@ describe("serve", () => {
       params: { protocolVersion: "2025-03-26" },
     });
 
-    expect(await received(1)).toEqual([
+    await expect(received(1)).resolves.toEqual([
       {
         jsonrpc: "2.0",
         id: 1,
@@ -1391,7 +1406,7 @@ describe("serve", () => {
 
     send({ jsonrpc: "2.0", id: "p-1", method: "ping" });
 
-    expect(await received(1)).toEqual([
+    await expect(received(1)).resolves.toEqual([
       { jsonrpc: "2.0", id: "p-1", result: {} },
     ]);
   });
@@ -1435,11 +1450,11 @@ describe("serve", () => {
 
     send({ jsonrpc: "2.0", id: 3, method: "resources/list" });
 
-    expect(await received(1)).toEqual([
+    await expect(received(1)).resolves.toEqual([
       {
         jsonrpc: "2.0",
         id: 3,
-        error: { code: -32601, message: "Method not found" },
+        error: { code: -32_601, message: "Method not found" },
       },
     ]);
   });
@@ -1454,11 +1469,11 @@ describe("serve", () => {
       params: { name: "shell", arguments: {} },
     });
 
-    expect(await received(1)).toEqual([
+    await expect(received(1)).resolves.toEqual([
       {
         jsonrpc: "2.0",
         id: 4,
-        error: { code: -32602, message: "Unknown tool" },
+        error: { code: -32_602, message: "Unknown tool" },
       },
     ]);
   });
@@ -1473,7 +1488,7 @@ describe("serve", () => {
       params: { name: "run_check", arguments: ARGS },
     });
 
-    expect(await received(1)).toEqual([
+    await expect(received(1)).resolves.toEqual([
       {
         jsonrpc: "2.0",
         id: 5,
@@ -1525,7 +1540,9 @@ describe("serve", () => {
     send({ jsonrpc: "2.0", method: "notifications/initialized" });
     send({ jsonrpc: "2.0", id: 8, method: "ping" });
 
-    expect(await received(1)).toEqual([{ jsonrpc: "2.0", id: 8, result: {} }]);
+    await expect(received(1)).resolves.toEqual([
+      { jsonrpc: "2.0", id: 8, result: {} },
+    ]);
   });
 
   it("ignores lines that are not JSON", async () => {
@@ -1534,7 +1551,9 @@ describe("serve", () => {
     send("this is not json");
     send({ jsonrpc: "2.0", id: 9, method: "ping" });
 
-    expect(await received(1)).toEqual([{ jsonrpc: "2.0", id: 9, result: {} }]);
+    await expect(received(1)).resolves.toEqual([
+      { jsonrpc: "2.0", id: 9, result: {} },
+    ]);
   });
 
   it("prefers CORE_FACTORY_CONFIG over the default configuration path", async () => {
@@ -1548,7 +1567,7 @@ describe("serve", () => {
 
     const answered = new Promise<void>((resolve) =>
       output.on("data", (chunk: Buffer) => {
-        lines.push(chunk.toString("utf8"));
+        lines.push(chunk.toString("utf-8"));
         resolve();
       }),
     );
@@ -1560,12 +1579,12 @@ describe("serve", () => {
       configPath: path.join(root, "missing.json"),
     });
     input.write(
-      JSON.stringify({
+      `${JSON.stringify({
         jsonrpc: "2.0",
         id: 10,
         method: "tools/call",
         params: { name: "run_check", arguments: { command: [] } },
-      }) + "\n",
+      })}\n`,
     );
     await answered;
 
@@ -1594,12 +1613,12 @@ describe("serve", () => {
 
     serve({ input, output, env: session(), configPath, signals, exit, check });
     input.write(
-      JSON.stringify({
+      `${JSON.stringify({
         jsonrpc: "2.0",
         id: 1,
         method: "tools/call",
         params: { name: "run_check", arguments: ARGS },
-      }) + "\n",
+      })}\n`,
     );
 
     const stop = () =>

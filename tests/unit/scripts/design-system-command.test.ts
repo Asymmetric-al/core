@@ -120,14 +120,14 @@ describe("workspace-aware design-system lint command", () => {
         script,
         'console.warn("[@shadcn/lint] theme unavailable");',
       );
-      expect(await runCheckedProcess(script, [], temporary)).toBe(2);
+      await expect(runCheckedProcess(script, [], temporary)).resolves.toBe(2);
       await writeFile(
         script,
         'console.warn("an unrelated tool warning contains error");',
       );
-      expect(await runCheckedProcess(script, [], temporary)).toBe(0);
+      await expect(runCheckedProcess(script, [], temporary)).resolves.toBe(0);
       await writeFile(script, "process.exitCode = 1;");
-      expect(await runCheckedProcess(script, [], temporary)).toBe(1);
+      await expect(runCheckedProcess(script, [], temporary)).resolves.toBe(1);
     } finally {
       await rm(temporary, { recursive: true, force: true });
     }
@@ -155,13 +155,13 @@ describe("workspace-aware design-system lint command", () => {
         "export default [];",
       );
       const report = path.join(temporary, "report.json");
-      expect(
-        await runLint({
+      await expect(
+        runLint({
           rootDir: temporary,
           cwd: path.join(temporary, "apps/donor"),
           args: ["--format", "json", "--output-file", report],
         }),
-      ).toBe(2);
+      ).resolves.toBe(2);
       await expect(access(report)).rejects.toThrow();
     } finally {
       await rm(temporary, { recursive: true, force: true });

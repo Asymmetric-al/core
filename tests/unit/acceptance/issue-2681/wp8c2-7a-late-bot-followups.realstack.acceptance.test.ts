@@ -13,8 +13,8 @@ import {
   inTx,
   blockedBy,
   pidOf,
-  type Staff,
 } from "./wp8a-rest2a-harness";
+import type { Staff } from "./wp8a-rest2a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -23,6 +23,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
 describe.skipIf(!ADMIN_URL)("reviewed posted gift revisions", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
 
   async function fixture() {
@@ -127,6 +128,7 @@ describe.skipIf(!ADMIN_URL)("reviewed posted gift revisions", () => {
         ).rows,
       ).toEqual([{ revision: 1, is_anonymous: true }]);
     }));
+
   it.each(["request", "batch"] as const)(
     "refuses stale Named %s after waiting for the intervening Anonymous change",
     async (kind) => {
@@ -194,6 +196,6 @@ describe.skipIf(!ADMIN_URL)("reviewed posted gift revisions", () => {
         await right.end();
       }
     },
-    20000,
+    20_000,
   );
 });

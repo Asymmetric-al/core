@@ -48,15 +48,17 @@ describe("Eve runtime GitHub operator", () => {
 
     const resolve = githubOperatorDefinition.events["step.started"];
     const context = { session: { auth: { current } } };
-    expect(await resolve({} as never, context as never)).toMatchObject({
-      description: expect.stringContaining("governed, issue-first"),
-    });
+    await expect(resolve({} as never, context as never)).resolves.toMatchObject(
+      {
+        description: expect.stringContaining("governed, issue-first"),
+      },
+    );
     current.attributes.authorized_app_id = "4321";
-    expect(await resolve({} as never, context as never)).toBeNull();
+    await expect(resolve({} as never, context as never)).resolves.toBeNull();
   });
 
   it("is dynamically scoped to authorized Core GitHub senders", async () => {
-    const source = await readFile(operatorPath, "utf8");
+    const source = await readFile(operatorPath, "utf-8");
     expect(source).toContain("defineDynamic");
     expect(source).toContain('auth?.authenticator !== "github-webhook"');
     expect(source).toContain('repository !== "Asymmetric-al/core"');
@@ -65,8 +67,8 @@ describe("Eve runtime GitHub operator", () => {
 
     let permission = "read";
 
-    const fetchMock = vi.fn(async (url: string) =>
-      Promise.resolve(
+    const fetchMock = vi.fn(
+      async (url: string) =>
         new Response(
           JSON.stringify(
             url.includes("/memberships/")
@@ -75,7 +77,6 @@ describe("Eve runtime GitHub operator", () => {
           ),
           { status: 200 },
         ),
-      ),
     );
 
     vi.stubGlobal("fetch", fetchMock);
@@ -139,7 +140,7 @@ describe("Eve runtime GitHub operator", () => {
   });
 
   it("contains the complete mutation vocabulary without merge", async () => {
-    const source = await readFile(runtimePath, "utf8");
+    const source = await readFile(runtimePath, "utf-8");
     expect(source).toContain("rerun-failed-jobs");
     expect(source).toContain("git/trees");
     expect(source).toContain("draft: false");
@@ -193,7 +194,7 @@ describe("Eve runtime GitHub operator", () => {
       ),
     );
 
-    const source = await readFile(operatorPath, "utf8");
+    const source = await readFile(operatorPath, "utf-8");
     expect(source).toMatch(
       /eveGithubOperationRunId\(\s*deliveryId,\s*sessionPurpose,\s*request,?\s*\)/u,
     );

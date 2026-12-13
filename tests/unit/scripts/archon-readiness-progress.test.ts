@@ -192,33 +192,44 @@ describe("acceptance repair progress is independent of source-head progress (F1)
   ])("does not settle acceptance with %s evidence", (scenario) => {
     const input = ready();
 
-    if (scenario === "same-revision")
+    if (scenario === "same-revision") {
       input.dispositions.PRRT_1.acceptanceRevision = AFTER;
+    }
 
-    if (scenario === "missing-original")
+    if (scenario === "missing-original") {
       input.dispositions.PRRT_1.acceptanceRevision = "";
+    }
 
-    if (scenario === "missing-current") input.workItem.acceptance.revision = "";
+    if (scenario === "missing-current") {
+      input.workItem.acceptance.revision = "";
+    }
 
-    if (scenario === "stale-micaiah")
+    if (scenario === "stale-micaiah") {
       input.workItem.reviews.micaiah.acceptance = BEFORE;
+    }
 
-    if (scenario === "stale-luke")
+    if (scenario === "stale-luke") {
       input.workItem.reviews.luke.acceptance = BEFORE;
+    }
 
-    if (scenario === "wrong-review-head")
+    if (scenario === "wrong-review-head") {
       input.workItem.reviews.luke.candidate = OLD;
+    }
 
-    if (scenario === "incomplete-final")
+    if (scenario === "incomplete-final") {
       input.workItem.final.taskStatus = "BLOCKED";
+    }
 
-    if (scenario === "stale-final")
+    if (scenario === "stale-final") {
       input.workItem.final.acceptanceRevision = BEFORE;
+    }
 
-    if (scenario === "pending-correction")
+    if (scenario === "pending-correction") {
       Object.assign(input.workItem.brief, {
         repair: { acceptance: ["still pending"], implementation: [] },
       });
+    }
+
     expect(
       threadsToResolve({
         threads: input.threads,

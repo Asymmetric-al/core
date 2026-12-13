@@ -21,14 +21,18 @@ describeLive("tenant fixture cleanup", (stack) => {
   });
 
   afterAll(async () => {
-    if (!db) return;
+    if (!db) {
+      return;
+    }
 
     // Whatever the assertions found, leave nothing behind for later tests.
-    if (written.tenantId)
+    if (written.tenantId) {
       await removeTenantFixture(db, {
         tenantId: written.tenantId,
         userId: written.userId,
       } as Parameters<typeof removeTenantFixture>[1]);
+    }
+
     await db.end();
   });
 
@@ -36,22 +40,26 @@ describeLive("tenant fixture cleanup", (stack) => {
   function failingAt(failAt: string): pg.Client {
     return new Proxy(db, {
       get(target, property, receiver) {
-        if (property !== "query")
+        if (property !== "query") {
           return Reflect.get(target, property, receiver);
+        }
 
         return async (sql: unknown, values?: unknown[]) => {
           const text = typeof sql === "string" ? sql : "";
 
-          if (text.startsWith('insert into "public"."tenants"'))
+          if (text.startsWith('insert into "public"."tenants"')) {
             written.tenantId = String(values?.[0]);
+          }
 
-          if (text.startsWith('insert into "auth"."users"'))
+          if (text.startsWith('insert into "auth"."users"')) {
             written.userId = String(values?.[0]);
+          }
 
-          if (text.startsWith(`insert into ${failAt}`))
+          if (text.startsWith(`insert into ${failAt}`)) {
             throw new Error(`injected failure at ${failAt}`);
+          }
 
-          return target.query(sql as string, values);
+          return await target.query(sql as string, values);
         };
       },
     });

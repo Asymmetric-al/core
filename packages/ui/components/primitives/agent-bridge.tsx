@@ -82,12 +82,19 @@ async function decide(
 ): Promise<boolean> {
   const grants = grantsFor(state, request);
 
-  if (grants.length === 0) return false;
+  if (grants.length === 0) {
+    return false;
+  }
 
-  if (request.confirm === undefined) return true;
+  if (request.confirm === undefined) {
+    return true;
+  }
+
   const confirm = grants.find((grant) => grant.confirm)?.confirm;
 
-  if (!confirm) return false;
+  if (!confirm) {
+    return false;
+  }
 
   try {
     return (await confirm(request.confirm, { request, signal })) === true;
@@ -137,13 +144,19 @@ function syncTools(state: BridgeState) {
     return;
   }
 
-  if (state.unregisterTools || state.registering || !hasWebMcp()) return;
+  if (state.unregisterTools || state.registering || !hasWebMcp()) {
+    return;
+  }
+
   state.registering = true;
   load(state).then(
     ({ agent, registerTools }) => {
       state.registering = false;
 
-      if (state.grants.size === 0 || state.unregisterTools) return;
+      if (state.grants.size === 0 || state.unregisterTools) {
+        return;
+      }
+
       // The agent's own `allow` has already run `decide`, confirm included;
       // this re-checks the allowlist without asking the person twice.
       state.unregisterTools = registerTools(agent, {

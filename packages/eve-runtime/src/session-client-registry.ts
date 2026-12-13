@@ -1,11 +1,9 @@
-import {
-  resolveEveSandboxNetworkDecision,
-  type EveSandboxNetworkDecision,
-} from "@asym/api/eve/sandbox";
-import {
-  identityFromEveSessionAuthSnapshot,
-  type EveSessionAuthSnapshot,
-  type EveSessionIdentity,
+import { resolveEveSandboxNetworkDecision } from "@asym/api/eve/sandbox";
+import type { EveSandboxNetworkDecision } from "@asym/api/eve/sandbox";
+import { identityFromEveSessionAuthSnapshot } from "@asym/api/eve/session-ownership";
+import type {
+  EveSessionAuthSnapshot,
+  EveSessionIdentity,
 } from "@asym/api/eve/session-ownership";
 
 import { resolveEveSpecialistIdentity } from "./specialists/identity";
@@ -46,7 +44,10 @@ function pruneExpiredSessions(now: number): void {
   while (boundAdminSessions.size > MAX_BOUND_SESSIONS) {
     const oldest = boundAdminSessions.keys().next().value;
 
-    if (!oldest) break;
+    if (!oldest) {
+      break;
+    }
+
     boundAdminSessions.delete(oldest);
   }
 }
@@ -90,10 +91,15 @@ export function getAdminSnapshotClient(
     userId: string;
   },
 ): RequestSessionClient | undefined {
-  if (!snapshot) return undefined;
+  if (!snapshot) {
+    return undefined;
+  }
+
   const entry = boundAdminSnapshots.get(snapshot);
 
-  if (!entry) return undefined;
+  if (!entry) {
+    return undefined;
+  }
 
   if (entry.expiresAt <= Date.now()) {
     boundAdminSnapshots.delete(snapshot);
@@ -137,7 +143,9 @@ export function getAdminSessionClient(input: {
 }): RequestSessionClient | undefined {
   const entry = boundAdminSessions.get(input.sessionId);
 
-  if (!entry) return undefined;
+  if (!entry) {
+    return undefined;
+  }
 
   if (entry.expiresAt <= Date.now()) {
     boundAdminSessions.delete(input.sessionId);
@@ -173,7 +181,7 @@ export async function resolveGithubWorkerAdminClient(
     return null;
   }
 
-  return githubWorkerAdminClientProvider();
+  return await githubWorkerAdminClientProvider();
 }
 
 export async function resolveSandboxBootstrapNetworkDecision(): Promise<EveSandboxNetworkDecision> {
@@ -181,7 +189,7 @@ export async function resolveSandboxBootstrapNetworkDecision(): Promise<EveSandb
     ? await githubWorkerAdminClientProvider()
     : null;
 
-  return resolveEveSandboxNetworkDecision(
+  return await resolveEveSandboxNetworkDecision(
     client ? { supabaseAdmin: client, workerMode: true } : undefined,
   );
 }

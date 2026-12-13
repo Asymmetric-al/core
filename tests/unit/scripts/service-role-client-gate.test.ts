@@ -42,6 +42,7 @@ const lines = (text: string, file = "packages/api/src/admin/x.ts") =>
 
 describe("AL-2671 N4 2a (ruling D-266-Q2): the provider's secret key is a counted key site", () => {
   const key = ["SUPABASE", "SECRET", "KEY"].join("_");
+
   it("counts the secret key's name as a service_role_key site, and nothing else that ends in SECRET_KEY", () => {
     expect(lines(`const k = process.env.${key};`)).toEqual([
       "service_role_key:1",
@@ -101,7 +102,10 @@ describe("AL-2910 (audit M-2, ruling D-2910): the visitor forwarding fetch and t
   });
 
   it("scans the identity module file by file, with no directory exemption", () => {
-    for (const file of IDENTITY) expect(isExempt(file), file).toBe(false);
+    for (const file of IDENTITY) {
+      expect(isExempt(file), file).toBe(false);
+    }
+
     expect(isExempt("packages/api/src/identity/later-module.ts")).toBe(false);
     expect(isExempt("packages/database/supabase/admin.ts")).toBe(true);
     expect(
@@ -113,11 +117,11 @@ describe("AL-2910 (audit M-2, ruling D-2910): the visitor forwarding fetch and t
   });
 
   it("names each identity file and each visitorForwardingFetch caller in the ceiling under the ruling", () => {
-    const rows = parseCeilingRows(CEILING_ROWS).rows as Array<{
+    const rows = parseCeilingRows(CEILING_ROWS).rows as {
       file: string;
       kind: string;
       ruling?: string;
-    }>;
+    }[];
 
     const under = (prefix: string) =>
       rows.filter((row) => row.file.startsWith(prefix));
@@ -131,16 +135,18 @@ describe("AL-2910 (audit M-2, ruling D-2910): the visitor forwarding fetch and t
       "packages/api/src/auth/password.ts",
       "packages/api/src/auth/sign-in.ts",
       "packages/api/src/operator/mfa.ts",
-    ])
+    ]) {
       expect(
         rows.find(
           (row) => row.file === file && row.kind === "visitor_forwarding_fetch",
         ),
         file,
       ).toMatchObject({ ruling: "D-2910" });
+    }
 
-    for (const row of under("packages/api/src/identity/"))
+    for (const row of under("packages/api/src/identity/")) {
       expect(row, row.file).toMatchObject({ ruling: "D-2910" });
+    }
   });
 
   it("still lets a caller operation import the identity module's guard", () => {
@@ -218,6 +224,7 @@ describe("frozen ceiling", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
   it.each([
     [
       "a named re-export",
@@ -274,6 +281,7 @@ describe("frozen ceiling", () => {
       }
     },
   );
+
   it("allows a withOperation file to import packages/api/src/storage/media-store (W6-R3 amended)", () => {
     const root = mkdtempSync(path.join(tmpdir(), "caller-media-ok-"));
 
@@ -375,7 +383,7 @@ describe("frozen ceiling", () => {
 
     const store = readFileSync(
       "packages/api/src/storage/media-store.ts",
-      "utf8",
+      "utf-8",
     );
 
     expect(store).toMatch(/export async function readPublicMediaVariant\(/);
@@ -383,7 +391,7 @@ describe("frozen ceiling", () => {
     const found = spawnSync(
       "git",
       ["grep", "-l", "-w", "readPublicMediaVariant", "--", "apps", "packages"],
-      { encoding: "utf8" },
+      { encoding: "utf-8" },
     );
 
     expect(
@@ -399,7 +407,7 @@ describe("frozen ceiling", () => {
   });
 
   it("rejects withOperation imports of unlisted exports, namespace imports, or dynamic imports from media-store", () => {
-    const cases: Array<[string, string]> = [
+    const cases: [string, string][] = [
       [
         "unlisted named import",
         'import {withOperation} from "../../shared/with-operation";\nimport {unlistedHelper} from "../../storage/media-store";\nexport const POST = withOperation(async () => unlistedHelper());',
@@ -464,7 +472,7 @@ describe("frozen ceiling", () => {
   });
 
   it("rejects re-exporting media-store or forwarding media-store transitively into a withOperation file", () => {
-    const reexportCases: Array<[string, string]> = [
+    const reexportCases: [string, string][] = [
       [
         "named re-export",
         'export { finalizeMediaUpload } from "../storage/media-store";',
@@ -569,7 +577,7 @@ describe("frozen ceiling", () => {
   });
 
   it("rejects unresolvable dynamic import or require in a caller-lane module (W6-R16)", () => {
-    const cases: Array<[string, string]> = [
+    const cases: [string, string][] = [
       [
         "identifier dynamic import",
         'import {withOperation} from "../../shared/with-operation";\nexport const POST = withOperation(async () => { const p = "../../storage/media-store"; return import(p); });',
@@ -627,7 +635,7 @@ describe("frozen ceiling", () => {
     const crm = "packages/api/src/admin/crm/";
 
     const { entries } = JSON.parse(
-      readFileSync("docs/security/service-role-client-allowlist.json", "utf8"),
+      readFileSync("docs/security/service-role-client-allowlist.json", "utf-8"),
     ) as { entries: { file: string }[] };
 
     expect(entries.filter((entry) => entry.file.startsWith(crm))).toEqual([]);
@@ -642,7 +650,7 @@ describe("frozen ceiling", () => {
       file === "packages/api/src/reads/member-care.ts";
 
     const { entries } = JSON.parse(
-      readFileSync("docs/security/service-role-client-allowlist.json", "utf8"),
+      readFileSync("docs/security/service-role-client-allowlist.json", "utf-8"),
     ) as { entries: { file: string }[] };
 
     expect(entries.filter((entry) => isCare(entry.file))).toEqual([]);
@@ -655,7 +663,7 @@ describe("frozen ceiling", () => {
     const legacy = "packages/api/src/admin/contributions/staged-gifts.ts";
 
     const { entries } = JSON.parse(
-      readFileSync("docs/security/service-role-client-allowlist.json", "utf8"),
+      readFileSync("docs/security/service-role-client-allowlist.json", "utf-8"),
     ) as { entries: { file: string }[] };
 
     expect(entries.filter((entry) => entry.file === legacy)).toEqual([]);
@@ -676,7 +684,7 @@ describe("frozen ceiling", () => {
     ]);
 
     const { entries } = JSON.parse(
-      readFileSync("docs/security/service-role-client-allowlist.json", "utf8"),
+      readFileSync("docs/security/service-role-client-allowlist.json", "utf-8"),
     ) as { entries: { file: string }[] };
 
     expect(entries.filter((entry) => retired.has(entry.file))).toEqual([]);
@@ -711,6 +719,7 @@ describe("scanSource binding forms beyond the acceptance fixtures", () => {
       expect.stringContaining(`NEW_SITE admin_client ${file}`),
     );
   });
+
   it.each<[string, string, string[]]>([
     [
       "a property call on an awaited dynamic import",
@@ -1060,7 +1069,7 @@ const cleanEnv = () =>
 const repoGit = (root: string, ...args: string[]) => {
   const r = spawnSync("git", [...IDENTITY, ...args], {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: cleanEnv(),
   });
 
@@ -1076,7 +1085,7 @@ const gateRepo = () => {
   mkdirSync(path.join(root, "docs/security"), { recursive: true });
   writeFileSync(
     path.join(root, GATE_FILE),
-    readFileSync(GATE_FILE, "utf8").replace(
+    readFileSync(GATE_FILE, "utf-8").replace(
       /(const CEILING_ROWS = `)[\s\S]*?`/,
       (_, head: string) => `${head}\``,
     ),
@@ -1098,7 +1107,7 @@ const addCeilingRow = (root: string, row: string) => {
   const file = path.join(root, GATE_FILE);
   writeFileSync(
     file,
-    readFileSync(file, "utf8").replace(
+    readFileSync(file, "utf-8").replace(
       /(const CEILING_ROWS = `[\s\S]*?)`/,
       (_, rows: string) => `${rows}${row}\n\``,
     ),
@@ -1143,7 +1152,7 @@ const commitSiteState = (
   const gate = path.join(root, GATE_FILE);
   writeFileSync(
     gate,
-    readFileSync(gate, "utf8").replace(
+    readFileSync(gate, "utf-8").replace(
       /(const CEILING_ROWS = `)([\s\S]*?)`/,
       (_, head: string, rows: string) =>
         `${head}${rows
@@ -1168,7 +1177,7 @@ const runGate = (
 ) => {
   const r = spawnSync(process.execPath, [GATE_FILE, ...args], {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: { ...cleanEnv(), ...env },
   });
 
@@ -1177,8 +1186,9 @@ const runGate = (
 
 describe("ceiling gate CLI base resolution (D-18: AL-2671 ruling-pin-tax Q1)", () => {
   afterAll(() => {
-    for (const root of ceilingRepos.splice(0))
+    for (const root of ceilingRepos.splice(0)) {
       rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("fixture 7a: --require-base with no base exits 1 with CEILING_BASE_UNRESOLVED", () => {
@@ -1291,8 +1301,9 @@ describe("ceiling gate CLI base resolution (D-18: AL-2671 ruling-pin-tax Q1)", (
 
 describe("ceiling room: a row may not stand above the sites the gate finds (AL-2674)", () => {
   afterAll(() => {
-    for (const root of ceilingRepos.splice(0))
+    for (const root of ceilingRepos.splice(0)) {
       rmSync(root, { recursive: true, force: true });
+    }
   });
 
   const roomRepo = (state: SiteState) => {

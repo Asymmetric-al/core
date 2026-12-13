@@ -1,15 +1,12 @@
-import {
-  dispatchWorkflowEvent,
-  type WorkflowDispatchInput,
-  type WorkflowDispatchResult,
-} from "./dispatch";
+import { dispatchWorkflowEvent } from "./dispatch";
+import type { WorkflowDispatchInput, WorkflowDispatchResult } from "./dispatch";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "./events";
 import {
   HandoffAndReleaseError,
   dispatchWithWorkClaim,
   mapWorkflowDispatchRequestRow,
-  type WorkflowDispatchRequestRow,
 } from "./ledger";
+import type { WorkflowDispatchRequestRow } from "./ledger";
 import {
   dispatchInboundMessage,
   findInboundMessagesWithoutDispatch,
@@ -18,8 +15,8 @@ import {
   DeferredRecoveryError,
   releaseFailure,
   resumeDeferredInboundRecovery,
-  type DeferredRecoveryFailure,
 } from "../email/inbound-recovery";
+import type { DeferredRecoveryFailure } from "../email/inbound-recovery";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
 
@@ -81,7 +78,9 @@ function describeFailure(failure: RecoveryFailure) {
           ? failure.settingsId
           : null;
 
-  if (record === null) return failure.operation;
+  if (record === null) {
+    return failure.operation;
+  }
 
   const held =
     "claimNoLongerHeld" in failure && failure.claimNoLongerHeld
@@ -95,7 +94,9 @@ function describeFailures(failures: readonly RecoveryFailure[]) {
   const listed = failures.slice(0, LISTED_FAILURES).map(describeFailure);
   const unlisted = failures.length - listed.length;
 
-  if (unlisted > 0) listed.push(`and ${unlisted} more`);
+  if (unlisted > 0) {
+    listed.push(`and ${unlisted} more`);
+  }
 
   return listed.join("; ");
 }
@@ -156,9 +157,12 @@ export async function runDispatchRecoveryScan(
     limit,
     deps.inboundRecovery,
   ).catch((error: unknown) => {
-    if (error instanceof DeferredRecoveryError)
+    if (error instanceof DeferredRecoveryError) {
       failures.push(...error.failures);
-    else failures.push({ operation: "resume-inbound" });
+    } else {
+      failures.push({ operation: "resume-inbound" });
+    }
+
     console.error("[workflows] inbound_recovery_resume_failed");
   });
 
@@ -185,20 +189,27 @@ export async function runDispatchRecoveryScan(
         dispatcher,
       );
 
-      if ("claimReleaseFailed" in result && result.claimReleaseFailed)
+      if ("claimReleaseFailed" in result && result.claimReleaseFailed) {
         failures.push(
           releaseFailure(result.request.id, result.claimReleaseFailed),
         );
+      }
 
-      if (result.outcome === "pending") summary.skippedClaimed++;
-      else if (result.outcome === "dispatched") summary.dispatched++;
-      else if (result.outcome === "failed") summary.failed++;
+      if (result.outcome === "pending") {
+        summary.skippedClaimed++;
+      } else if (result.outcome === "dispatched") {
+        summary.dispatched++;
+      } else if (result.outcome === "failed") {
+        summary.failed++;
+      }
     } catch (error) {
       summary.failed++;
       failures.push({ operation: "dispatch-message", messageId: row.id });
 
-      if (error instanceof HandoffAndReleaseError)
+      if (error instanceof HandoffAndReleaseError) {
         failures.push(releaseFailure(error.requestId, error.release));
+      }
+
       console.error("[workflows] inbound_message_dispatch_failed", {
         messageId: row.id,
       });
@@ -272,18 +283,25 @@ export async function runDispatchRecoveryScan(
         RECOVERY_CLAIMED_BY,
       );
 
-      if (result.claimReleaseFailed)
+      if (result.claimReleaseFailed) {
         failures.push(releaseFailure(row.id, result.claimReleaseFailed));
+      }
 
-      if (result.outcome === "pending") summary.skippedClaimed++;
-      else if (result.outcome === "dispatched") summary.dispatched++;
-      else if (result.outcome === "failed") summary.failed++;
+      if (result.outcome === "pending") {
+        summary.skippedClaimed++;
+      } else if (result.outcome === "dispatched") {
+        summary.dispatched++;
+      } else if (result.outcome === "failed") {
+        summary.failed++;
+      }
     } catch (error) {
       summary.failed++;
       failures.push({ operation: "dispatch-request", requestId: row.id });
 
-      if (error instanceof HandoffAndReleaseError)
+      if (error instanceof HandoffAndReleaseError) {
         failures.push(releaseFailure(error.requestId, error.release));
+      }
+
       console.error("[workflows] recovery_request_failed", {
         requestId: row.id,
       });
@@ -308,15 +326,16 @@ export async function runDispatchRecoveryScan(
       }
 
       summary.deadLettered = count;
-    } catch (cause) {
+    } catch (error) {
       summary.failed++;
       failures.push({ operation: "dead-letter" });
-      throw new DispatchRecoveryRunError(summary, failures, { cause });
+      throw new DispatchRecoveryRunError(summary, failures, { cause: error });
     }
   }
 
-  if (failures.length > 0)
+  if (failures.length > 0) {
     throw new DispatchRecoveryRunError(summary, failures);
+  }
 
   return summary;
 }

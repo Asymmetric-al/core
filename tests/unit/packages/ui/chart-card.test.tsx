@@ -76,7 +76,7 @@ describe("ChartCard for area builders", () => {
       "The chart could not load",
     );
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(onRetry).toHaveBeenCalledOnce();
     expect(screen.queryByRole("figure")).toBeNull();
   });
 });

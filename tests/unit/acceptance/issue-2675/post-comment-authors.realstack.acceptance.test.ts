@@ -38,6 +38,7 @@ describe.skipIf(!ADMIN_URL)(
     const post = randomUUID();
 
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function tx(fn: () => Promise<void>) {
@@ -161,17 +162,17 @@ describe.skipIf(!ADMIN_URL)(
           return r.rows;
         };
 
-        expect(await answer()).toHaveLength(2);
+        await expect(answer()).resolves.toHaveLength(2);
         await db.query(
           "update public.posts set visibility = 'followers' where id = $1",
           [post],
         );
-        expect(await answer()).toEqual([]);
+        await expect(answer()).resolves.toEqual([]);
         await db.query(
           "update public.posts set visibility = 'public', status = 'draft' where id = $1",
           [post],
         );
-        expect(await answer()).toEqual([]);
+        await expect(answer()).resolves.toEqual([]);
       }));
 
     it("is refused to anon, and (since AL-2680 WP7 2a, issue 2850 item 12) is an invoker owned by postgres with an empty search path over the definer authz.post_comment_author_names, each executable by authenticated only", () =>

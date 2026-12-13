@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { SupportLabel, SupportMacro } from "@asym/database/hooks";
 
 const agents = [
-  { id: "agent-a", name: "W".repeat(75) + " Lastname", avatarUrl: null },
+  { id: "agent-a", name: `${"W".repeat(75)} Lastname`, avatarUrl: null },
   { id: "agent-b", name: "Camille Support", avatarUrl: null },
 ];
 
@@ -18,7 +18,7 @@ const labels = [
     slug: "escalation-beta",
     name: "CustomerEscalationTierBeta",
   },
-  { id: "label-c", slug: "long-label", name: "W".repeat(76) + "Zeta" },
+  { id: "label-c", slug: "long-label", name: `${"W".repeat(76)}Zeta` },
 ].map<SupportLabel>((label) => ({
   ...label,
   tenantId: "tenant-a",
@@ -29,11 +29,11 @@ const labels = [
 const macroPrefix = "DonorEscalationWorkflowPrioritySyncPending";
 
 const macros = [
-  macroPrefix + "Alpha",
-  macroPrefix + "Beta",
-  "W".repeat(75) + "Omega",
+  `${macroPrefix}Alpha`,
+  `${macroPrefix}Beta`,
+  `${"W".repeat(75)}Omega`,
 ].map<SupportMacro>((name, index) => ({
-  id: "macro-" + index,
+  id: `macro-${index}`,
   tenantId: "tenant-a",
   ownerAgentId: null,
   name,
@@ -103,7 +103,9 @@ export function useRunSupportMacro() {
     mutateAsync({ macroId }: { macroId: string }) {
       const result = document.getElementById("support-layout-result");
 
-      if (result) result.textContent = "Ran " + macroId;
+      if (result) {
+        result.textContent = `Ran ${macroId}`;
+      }
 
       return Promise.resolve({ outcomes: [] });
     },
@@ -119,7 +121,9 @@ export function useAssignSupportConversation() {
     mutate({ assigneeAgentId }: { assigneeAgentId: string | null }) {
       const result = document.getElementById("support-layout-result");
 
-      if (result) result.textContent = "Assigned " + assigneeAgentId;
+      if (result) {
+        result.textContent = `Assigned ${assigneeAgentId}`;
+      }
     },
     heldFor() {
       return false;
@@ -127,7 +131,9 @@ export function useAssignSupportConversation() {
     readAgain() {
       const result = document.getElementById("support-layout-result");
 
-      if (result) result.textContent = "Read again requested";
+      if (result) {
+        result.textContent = "Read again requested";
+      }
     },
   };
 }
@@ -138,7 +144,9 @@ export function useApplyRoundRobinAssignment() {
     mutateAsync() {
       const result = document.getElementById("support-layout-result");
 
-      if (result) result.textContent = "Round-robin requested";
+      if (result) {
+        result.textContent = "Round-robin requested";
+      }
 
       return Promise.resolve(null);
     },

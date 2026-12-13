@@ -102,7 +102,9 @@ vi.mock(
         isLoading: false,
         isError: fixture.isError,
         refetch: () => {
-          if (!fixture.refetchFails) fixture.isError = false;
+          if (!fixture.refetchFails) {
+            fixture.isError = false;
+          }
 
           return Promise.resolve({ isError: fixture.isError });
         },
@@ -228,7 +230,9 @@ vi.mock(
             <Sheet
               open={conversationId !== null}
               onOpenChange={(open) => {
-                if (!open) onClose();
+                if (!open) {
+                  onClose();
+                }
               }}
             >
               <SheetContent finalFocus={finalFocus}>
@@ -381,7 +385,7 @@ beforeEach(() => {
     addEventListener() {},
     removeEventListener() {},
   }));
-  vi.spyOn(window, "scrollBy").mockImplementation(() => undefined);
+  vi.spyOn(window, "scrollBy").mockReturnValue(undefined);
 });
 
 afterEach(() => {
@@ -452,8 +456,9 @@ class NarrowGridObserver {
   ) {}
   observe(target: Element) {
     // Only the grid's panel asks; its columns no longer fit beside the pane.
-    if (target.tagName === "SECTION")
+    if (target.tagName === "SECTION") {
       this.callback([{ target, contentRect: { width: 320 } }]);
+    }
   }
   unobserve() {}
   disconnect() {}

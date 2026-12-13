@@ -102,7 +102,9 @@ function renderedAccept(): string {
   render(<DonorSettingsPage />, { wrapper: DraftTestProvider });
   const input = document.querySelector<HTMLInputElement>('input[type="file"]');
 
-  if (!input) throw new Error("no input[type=file] rendered by the page");
+  if (!input) {
+    throw new Error("no input[type=file] rendered by the page");
+  }
 
   return input.getAttribute("accept") ?? "";
 }

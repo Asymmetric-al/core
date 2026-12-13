@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const read = (name: string) =>
   readFileSync(
     new URL(`../../../supabase/migrations/${name}`, import.meta.url),
-    "utf8",
+    "utf-8",
   );
 
 const migrationSql = read("20261025100000_donations_composite_donor_fk.sql");
@@ -17,8 +17,8 @@ const rollbackSql = read(
 /** Executable SQL only, whitespace-normalized. */
 const executable = (sql: string) =>
   sql
-    .replace(/--[^\n]*/g, " ")
-    .replace(/\s+/g, " ")
+    .replaceAll(/--[^\n]*/g, " ")
+    .replaceAll(/\s+/g, " ")
     .trim();
 
 const between = (sql: string, from: string, to: string) =>
@@ -80,11 +80,13 @@ describe("donations composite donor FK migration (#2252)", () => {
     for (const name of [
       "donations_donor_same_tenant_fk",
       "donations_donor_requires_tenant",
-    ])
+    ]) {
       expect(
         rollback.indexOf(`DROP CONSTRAINT IF EXISTS ${name}`),
         name,
       ).toBeGreaterThan(revalidated);
+    }
+
     expect(rollbackSql).toMatch(/^-- Rollback for 20261025100000_/);
   });
 

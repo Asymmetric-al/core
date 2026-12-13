@@ -1,4 +1,5 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { FIXTURE } from "./helpers";
 
@@ -32,7 +33,7 @@ async function holdRead(page: Page, path: string) {
 }
 
 async function position(locator: Locator) {
-  return locator.evaluate((element) => {
+  return await locator.evaluate((element) => {
     const bounds = element.getBoundingClientRect();
 
     return {
@@ -55,8 +56,8 @@ test("cold Factory overview places panels after the first observation", async ({
   try {
     await snapshot.observed;
     await expect(factory).toBeVisible();
-    await expect(needs).toHaveCount(0, { timeout: 1_000 });
-    await expect(running).toHaveCount(0, { timeout: 1_000 });
+    await expect(needs).toHaveCount(0, { timeout: 1000 });
+    await expect(running).toHaveCount(0, { timeout: 1000 });
     const before = await position(factory);
     snapshot.release();
     await expect(needs).toBeVisible();
@@ -193,7 +194,7 @@ test("Samson's conversation list keeps the same space when an age gains a digit"
   await expect(age).toBeVisible();
   const updatedAt = Date.parse((await age.getAttribute("datetime")) ?? "");
   expect(Number.isFinite(updatedAt)).toBe(true);
-  await page.clock.setFixedTime(new Date(updatedAt + 1_000));
+  await page.clock.setFixedTime(new Date(updatedAt + 1000));
   await expect(age).toHaveText("1s ago");
   const before = await position(ageSlot);
   await page.clock.setFixedTime(new Date(updatedAt + 10_000));

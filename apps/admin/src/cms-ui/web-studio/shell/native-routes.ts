@@ -43,22 +43,33 @@ function isEnabledNativeCollection(
 export function isWebStudioNativeTemplateRoute(pathname: string): boolean {
   const segments = segmentsAfterAdmin(pathname);
 
-  if (!segments) return false;
+  if (!segments) {
+    return false;
+  }
 
-  if (segments.length === 0) return true;
+  if (segments.length === 0) {
+    return true;
+  }
 
-  if (segments.length === 1 && segments[0] === "account") return true;
+  if (segments.length === 1 && segments[0] === "account") {
+    return true;
+  }
+
   const [area, collection, documentId, ...rest] = segments;
 
   if (area !== "collections" || !isEnabledNativeCollection(collection)) {
     return false;
   }
 
-  if (documentId === undefined) return true;
+  if (documentId === undefined) {
+    return true;
+  }
 
   // The trash list renders the native list view itself; a trashed document
   // (`trash/<id>`) keeps Payload's restore / delete-permanently view.
-  if (documentId === "trash") return rest.length === 0;
+  if (documentId === "trash") {
+    return rest.length === 0;
+  }
 
   return rest.length === 0;
 }
@@ -122,7 +133,7 @@ export function describeWebStudioStockRoute(
  * has set the trail.
  */
 export function documentCrumbFromStepNav(
-  stepNav: ReadonlyArray<{ label?: unknown; url?: string }>,
+  stepNav: readonly { label?: unknown; url?: string }[],
   pathname: string,
 ): { label: string; href: string } | null {
   const [area, collection, documentId, subView] =

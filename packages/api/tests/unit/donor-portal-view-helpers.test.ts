@@ -184,8 +184,8 @@ describe("mapRecurringGiftToPledgeView", () => {
     nextChargeAt: "2026-08-01",
     stripeSubscriptionId: "sub_1",
     paymentMethodLabel: "Visa ····4242",
-    totalPaidCents: 30000,
-    totalExpectedCents: 60000,
+    totalPaidCents: 30_000,
+    totalExpectedCents: 60_000,
     paymentsCompleted: 6,
     paymentsRemaining: 6,
     designation: {

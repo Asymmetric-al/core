@@ -97,7 +97,7 @@ const WORKER = "21000000-0000-0000-0000-000000000001";
 const PARTY = "21000000-0000-0000-0000-000000000002";
 const DONOR_PARTY = "21000000-0000-0000-0000-000000000003";
 const FILE_ID = "81000000-0000-0000-0000-000000000001";
-const FILE_KEY = TENANT + "/" + FILE_ID + ".pdf";
+const FILE_KEY = `${TENANT}/${FILE_ID}.pdf`;
 const PDF = new TextEncoder().encode("%PDF-1.7 stored schedule fixture");
 
 const digest = (input: string | Uint8Array) =>
@@ -120,9 +120,9 @@ function recordingClient(
     answers?: Record<string, Record<string, unknown>>;
   } = {},
 ) {
-  const rpcs: Array<[string, Record<string, unknown>]> = [];
-  const reads: Array<{ table: string; calls: Array<[string, unknown[]]> }> = [];
-  const objectReads: Array<[string, string, string]> = [];
+  const rpcs: [string, Record<string, unknown>][] = [];
+  const reads: { table: string; calls: [string, unknown[]][] }[] = [];
+  const objectReads: [string, string, string][] = [];
 
   const tableRows: Record<string, unknown> = {
     tenant_email_settings: {
@@ -193,7 +193,7 @@ function recordingClient(
       byte_size: overrides.file === "bigint" ? String(PDF.length) : PDF.length,
       storage_key:
         overrides.file === "foreign key"
-          ? OTHER_DONOR + "/" + FILE_ID + ".pdf"
+          ? `${OTHER_DONOR}/${FILE_ID}.pdf`
           : FILE_KEY,
     },
     funds: [{ id: FUND, missionary_id: WORKER }],
@@ -263,14 +263,18 @@ function recordingClient(
     rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
       rpcs.push([fn, args]);
 
-      if (fn === "mail_suppression_key")
+      if (fn === "mail_suppression_key") {
         return { data: String(args.raw).trim().toLowerCase(), error: null };
+      }
 
-      if (fn === "mail_read_tenant_sender")
+      if (fn === "mail_read_tenant_sender") {
         return { data: tableRows.tenant_email_settings ?? null, error: null };
+      }
 
-      if (fn === "record_mail_suppression_audit")
+      if (fn === "record_mail_suppression_audit") {
         return { data: "audit", error: null };
+      }
+
       const data = answers[fn];
 
       return data
@@ -278,7 +282,7 @@ function recordingClient(
         : { data: null, error: { message: "unexpected" } };
     }),
     from: vi.fn((table: string) => {
-      const read = { table, calls: [] as Array<[string, unknown[]]> };
+      const read = { table, calls: [] as [string, unknown[]][] };
       reads.push(read);
       const answer = { data: tableRows[table] ?? null, error: null };
 
@@ -286,8 +290,9 @@ function recordingClient(
         {},
         {
           get: (_target, name) => {
-            if (name === "then")
+            if (name === "then") {
               return (resolve: (value: unknown) => void) => resolve(answer);
+            }
 
             return (...args: unknown[]) => {
               read.calls.push([String(name), args]);
@@ -437,7 +442,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       expired: 0,
       listed: 0,
     });
-    expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledOnce();
   });
 
   it("its default run asks the sweep for a bounded list with the workflow's admin client and calls nothing when the list is empty", async () => {
@@ -562,7 +567,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       expect(reached).not.toContain(id);
     }
 
-    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    expect(sendEmailMock).toHaveBeenCalledOnce();
     expect(sendEmailMock.mock.calls[0]![1]).toMatchObject({
       idempotencyKey: KEY,
       tags: [{ name: "asym_record", value: "1" }],
@@ -609,7 +614,10 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     });
 
     sendEmailMock.mockClear();
-    expect(await underAdmin(client)).toMatchObject({ called: 0, failures: 1 });
+    await expect(underAdmin(client)).resolves.toMatchObject({
+      called: 0,
+      failures: 1,
+    });
     expect(client.rpcs).toContainEqual([
       "mail_delivery_settle_anchored",
       expect.objectContaining({
@@ -646,7 +654,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     });
 
     sendEmailMock.mockClear();
-    expect(await underAdmin(client)).toMatchObject({
+    await expect(underAdmin(client)).resolves.toMatchObject({
       called: 0,
       withheld: 1,
       failures: 0,
@@ -774,11 +782,13 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     async (problem) => {
       const { client, result } = await allowedRun(problem);
 
-      if (problem === "private")
+      if (problem === "private") {
         expect(client.reads.flatMap((read) => read.calls)).not.toContainEqual([
           "select",
           ["receipt_file_frozen_projection"],
         ]);
+      }
+
       expect(sendEmailMock).not.toHaveBeenCalled();
       expect(result).toMatchObject({ called: 0, sent: 0 });
       expect(client.objectReads).toEqual(
@@ -859,9 +869,9 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
           "../../../../../docs/security/service-role-client-allowlist.json",
           import.meta.url,
         ),
-        "utf8",
+        "utf-8",
       ),
-    ) as { entries: Array<{ file: string; reason: string }> };
+    ) as { entries: { file: string; reason: string }[] };
 
     const reason = entries.find(
       (entry) =>
@@ -877,7 +887,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
   });
 
   it("a notice or an updated receipt is not taken up in P3, and a receipt whose source cannot be read stays for the next run: nothing is called or changed", async () => {
-    const calls: Array<[string, unknown]> = [];
+    const calls: [string, unknown][] = [];
 
     const client = {
       rpc: vi.fn(async (fn: string, args: unknown) => {

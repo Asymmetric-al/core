@@ -22,7 +22,7 @@ const names = [
 function git(cwd: string, args: string[]) {
   const result = spawnSync("git", args, {
     cwd,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: Object.fromEntries(
       Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
     ),
@@ -49,7 +49,7 @@ async function fixture(unreconciledVerify = false) {
   });
 
   const manifest = JSON.parse(
-    await readFile(path.join(repoRoot, "package.json"), "utf8"),
+    await readFile(path.join(repoRoot, "package.json"), "utf-8"),
   );
 
   const version = manifest.devDependencies["@fission-ai/openspec"];
@@ -203,7 +203,7 @@ Use the repository's bun run openspec wrapper.
   git(upstream, ["tag", `@fission-ai/openspec@${version}`]);
   const fixtureCommit = git(upstream, ["rev-parse", "HEAD"]);
   const scriptPath = path.join(root, "scripts/refresh-upstream-skills.mjs");
-  const script = await readFile(scriptPath, "utf8");
+  const script = await readFile(scriptPath, "utf-8");
   const sourceRepo = 'repo: "https://github.com/Fission-AI/OpenSpec.git"';
   expect(script).toContain(sourceRepo);
   await writeFile(
@@ -229,7 +229,7 @@ function refresh(root: string, expectedStatus = 0) {
     ["scripts/refresh-upstream-skills.mjs", "--only=Fission-AI/OpenSpec"],
     {
       cwd: root,
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 30_000,
       env: Object.fromEntries(
         Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
@@ -252,12 +252,12 @@ describe("OpenSpec skill refresh", () => {
   it("rejects an upstream archive verdict that bypasses Core's verification scope", async () => {
     const root = await fixture(true);
     const lock = path.join(root, "skills-lock.json");
-    const before = await readFile(lock, "utf8");
+    const before = await readFile(lock, "utf-8");
     const result = refresh(root, 1);
     expect(result.stderr).toContain(
       "Unsupported OpenSpec completion guidance in openspec-verify-change",
     );
-    expect(await readFile(lock, "utf8")).toBe(before);
+    await expect(readFile(lock, "utf-8")).resolves.toBe(before);
   });
 
   it("retains Core wrapper permission, upstream permissions, overlays and final-byte hashes on repeated refresh", async () => {
@@ -266,13 +266,13 @@ describe("OpenSpec skill refresh", () => {
     const first: string[] = [];
 
     const lock = JSON.parse(
-      await readFile(path.join(root, "skills-lock.json"), "utf8"),
+      await readFile(path.join(root, "skills-lock.json"), "utf-8"),
     );
 
     for (const name of names) {
       const content = await readFile(
         path.join(root, "docs/ai/skills", name, "SKILL.md"),
-        "utf8",
+        "utf-8",
       );
 
       first.push(content);
@@ -306,7 +306,7 @@ describe("OpenSpec skill refresh", () => {
         for (const refName of ["answers.md", "where-things-stand.md"]) {
           const refContent = await readFile(
             path.join(root, "docs/ai/skills/openspec/references", refName),
-            "utf8",
+            "utf-8",
           );
 
           expect(refContent, refName).toContain("bun run openspec --");
@@ -372,7 +372,7 @@ describe("OpenSpec skill refresh", () => {
 
     const second = await Promise.all(
       names.map((name) =>
-        readFile(path.join(root, "docs/ai/skills", name, "SKILL.md"), "utf8"),
+        readFile(path.join(root, "docs/ai/skills", name, "SKILL.md"), "utf-8"),
       ),
     );
 

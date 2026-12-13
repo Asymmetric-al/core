@@ -10,10 +10,10 @@ interface RoundRobinInput {
   /** Agents to skip (e.g. furlough, off-duty, current assignee). */
   excludeAgentIds?: string[];
   /** Statuses that count toward an agent's load. Defaults to active states. */
-  loadStatuses?: ReadonlyArray<SupportConversation["status"]>;
+  loadStatuses?: readonly SupportConversation["status"][];
 }
 
-const DEFAULT_LOAD_STATUSES: ReadonlyArray<SupportConversation["status"]> = [
+const DEFAULT_LOAD_STATUSES: readonly SupportConversation["status"][] = [
   "open",
   "pending",
 ];
@@ -38,7 +38,9 @@ export function selectNextRoundRobinAgent({
   const excludeSet = new Set(excludeAgentIds);
   const eligibleAgents = agents.filter((agent) => !excludeSet.has(agent.id));
 
-  if (eligibleAgents.length === 0) return null;
+  if (eligibleAgents.length === 0) {
+    return null;
+  }
 
   const loadCounts = computeLoadCounts(
     conversations,
@@ -51,7 +53,9 @@ export function selectNextRoundRobinAgent({
     const leftLoad = loadCounts.get(left.id) ?? 0;
     const rightLoad = loadCounts.get(right.id) ?? 0;
 
-    if (leftLoad !== rightLoad) return leftLoad - rightLoad;
+    if (leftLoad !== rightLoad) {
+      return leftLoad - rightLoad;
+    }
 
     return left.id.localeCompare(right.id);
   });
@@ -62,23 +66,35 @@ export function selectNextRoundRobinAgent({
 function computeLoadCounts(
   conversations: SupportConversation[],
   inboxId: string | null,
-  loadStatuses: ReadonlyArray<SupportConversation["status"]>,
+  loadStatuses: readonly SupportConversation["status"][],
   eligibleAgents: SupportAssignee[],
 ): Map<string, number> {
   const statusSet = new Set(loadStatuses);
   const counts = new Map<string, number>();
 
-  for (const agent of eligibleAgents) counts.set(agent.id, 0);
+  for (const agent of eligibleAgents) {
+    counts.set(agent.id, 0);
+  }
 
   for (const conversation of conversations) {
-    if (inboxId !== null && conversation.inboxId !== inboxId) continue;
+    if (inboxId !== null && conversation.inboxId !== inboxId) {
+      continue;
+    }
 
-    if (!statusSet.has(conversation.status)) continue;
+    if (!statusSet.has(conversation.status)) {
+      continue;
+    }
+
     const assigneeId = conversation.assignee?.id;
 
-    if (!assigneeId) continue;
+    if (!assigneeId) {
+      continue;
+    }
 
-    if (!counts.has(assigneeId)) continue;
+    if (!counts.has(assigneeId)) {
+      continue;
+    }
+
     counts.set(assigneeId, (counts.get(assigneeId) ?? 0) + 1);
   }
 

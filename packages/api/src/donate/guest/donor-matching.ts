@@ -97,9 +97,13 @@ function addressSimilar(
   a: NormalizedAddress | null | undefined,
   b: NormalizedAddress | null | undefined,
 ): boolean {
-  if (!a || !b) return false;
+  if (!a || !b) {
+    return false;
+  }
 
-  if (norm(a.line1) === "" || norm(a.line1) !== norm(b.line1)) return false;
+  if (norm(a.line1) === "" || norm(a.line1) !== norm(b.line1)) {
+    return false;
+  }
 
   return (
     (norm(a.postalCode) !== "" && norm(a.postalCode) === norm(b.postalCode)) ||
@@ -111,14 +115,17 @@ function phoneExact(
   a: string | null | undefined,
   b: string | null | undefined,
 ): boolean {
-  const da = (a ?? "").replace(/\D/g, "");
-  const db = (b ?? "").replace(/\D/g, "");
+  const da = (a ?? "").replaceAll(/\D/g, "");
+  const db = (b ?? "").replaceAll(/\D/g, "");
 
   return da.length >= 7 && da === db;
 }
 
 function createdAtTime(candidate: DonorMatchCandidate): number | null {
-  if (!candidate.createdAt) return null;
+  if (!candidate.createdAt) {
+    return null;
+  }
+
   const time = Date.parse(candidate.createdAt);
 
   return Number.isFinite(time) ? time : null;
@@ -127,13 +134,15 @@ function createdAtTime(candidate: DonorMatchCandidate): number | null {
 function orderByUniqueOldestCreatedAt(
   candidates: DonorMatchCandidate[],
 ): DonorMatchCandidate[] | null {
-  const comparable: Array<{ candidate: DonorMatchCandidate; time: number }> =
-    [];
+  const comparable: { candidate: DonorMatchCandidate; time: number }[] = [];
 
   for (const candidate of candidates) {
     const time = createdAtTime(candidate);
 
-    if (time === null) return null;
+    if (time === null) {
+      return null;
+    }
+
     comparable.push({ candidate, time });
   }
 
@@ -153,14 +162,17 @@ function pairSignals(
 ): DonorMatchSignal[] {
   const signals: DonorMatchSignal[] = [];
 
-  if (sameName(incoming, c)) signals.push("name_exact");
-
-  if (addressSimilar(incoming.address, c.address)) {
-    signals.push("address_similar");
-    signals.push("household_similar");
+  if (sameName(incoming, c)) {
+    signals.push("name_exact");
   }
 
-  if (phoneExact(incoming.phone, c.phone)) signals.push("phone_exact");
+  if (addressSimilar(incoming.address, c.address)) {
+    signals.push("address_similar", "household_similar");
+  }
+
+  if (phoneExact(incoming.phone, c.phone)) {
+    signals.push("phone_exact");
+  }
 
   return signals;
 }
@@ -180,9 +192,13 @@ function confidenceFromSignals(
     signals.includes("address_similar") ||
     signals.includes("household_similar");
 
-  if (hasName && hasAddress) return "possible";
+  if (hasName && hasAddress) {
+    return "possible";
+  }
 
-  if (signals.length > 0) return "low";
+  if (signals.length > 0) {
+    return "low";
+  }
 
   return "none";
 }

@@ -12,9 +12,9 @@ const held = (subject: keyof typeof ROLE_DEFAULT_BUNDLES) =>
     ),
   );
 
-const SUBJECTS = Object.keys(ROLE_DEFAULT_BUNDLES) as Array<
-  keyof typeof ROLE_DEFAULT_BUNDLES
->;
+const SUBJECTS = Object.keys(
+  ROLE_DEFAULT_BUNDLES,
+) as (keyof typeof ROLE_DEFAULT_BUNDLES)[];
 
 const MEMBER = SUBJECTS.filter((subject) => subject.startsWith("member:"));
 const STAFF = SUBJECTS.filter((subject) => !subject.startsWith("member:"));

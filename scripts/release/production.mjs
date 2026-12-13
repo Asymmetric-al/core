@@ -16,7 +16,7 @@ const DIFF_MAX_BUFFER_BYTES = 256 * 1024 * 1024;
 
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, {
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: options.inherit ? "inherit" : ["ignore", "pipe", "pipe"],
     env: options.env ?? process.env,
     ...(options.maxBuffer === undefined
@@ -95,7 +95,9 @@ function assertCleanWorktree() {
 }
 
 function assertReleaseSourceBranch(branch) {
-  if (branch === TARGET_BRANCH || branch === DEVELOPMENT_BRANCH) return;
+  if (branch === TARGET_BRANCH || branch === DEVELOPMENT_BRANCH) {
+    return;
+  }
 
   throw new Error(
     `production release must run from ${DEVELOPMENT_BRANCH} or ${TARGET_BRANCH}; current branch is ${branch}`,
@@ -175,7 +177,9 @@ function assertCheckoutIsStill(commit) {
   const head = run("git", ["rev-parse", "HEAD"]);
   const changed = run("git", ["status", "--porcelain", "--untracked-files=no"]);
 
-  if (head === commit && changed.length === 0) return;
+  if (head === commit && changed.length === 0) {
+    return;
+  }
 
   const found =
     head === commit
@@ -273,7 +277,7 @@ async function main() {
   console.log(`- bun run verify:vercel-production -- --commit ${commit}`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (process.argv[1] && import.meta.filename === process.argv[1]) {
   main().catch((error) => {
     console.error(`release:production failed: ${error.message}`);
     process.exitCode = 1;

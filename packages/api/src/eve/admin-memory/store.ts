@@ -92,7 +92,9 @@ export async function loadEveAdminMemoryEntryById(input: {
 }): Promise<EveAdminMemoryEntry | null> {
   const client = input.sessionClient ?? input.supabaseAdmin;
 
-  if (!client) throw new Error("Eve admin memory store client is unavailable.");
+  if (!client) {
+    throw new Error("Eve admin memory store client is unavailable.");
+  }
 
   const { data, error } = await client
     .from("eve_admin_memory_entries")
@@ -105,7 +107,9 @@ export async function loadEveAdminMemoryEntryById(input: {
     .eq("scope_type", "admin_private")
     .maybeSingle();
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 
   return data ? toEntry(data) : null;
 }
@@ -120,7 +124,9 @@ export async function loadEveAdminMemoryAdminView(input: {
 }): Promise<EveAdminMemoryAdminView> {
   const client = input.sessionClient ?? input.supabaseAdmin;
 
-  if (!client) throw new Error("Eve admin memory store client is unavailable.");
+  if (!client) {
+    throw new Error("Eve admin memory store client is unavailable.");
+  }
 
   let entriesQuery = client
     .from("eve_admin_memory_entries")
@@ -133,14 +139,16 @@ export async function loadEveAdminMemoryAdminView(input: {
     .order("updated_at", { ascending: false })
     .limit(100);
 
-  if (input.includeDeleted === false)
+  if (input.includeDeleted === false) {
     entriesQuery = entriesQuery.eq("is_deleted", false);
+  }
 
-  if (input.query)
+  if (input.query) {
     entriesQuery = entriesQuery.textSearch("search_vector", input.query, {
       config: "simple",
       type: "websearch",
     });
+  }
 
   const [entriesResult, historyResult, settingsResult] = await Promise.all([
     entriesQuery,
@@ -161,7 +169,9 @@ export async function loadEveAdminMemoryAdminView(input: {
   ]);
 
   for (const result of [entriesResult, historyResult, settingsResult]) {
-    if (result.error) throw new Error(result.error.message);
+    if (result.error) {
+      throw new Error(result.error.message);
+    }
   }
 
   const storedSettings = new Map(

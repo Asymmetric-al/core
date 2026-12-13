@@ -65,10 +65,15 @@ export async function withTenant<T>(
   const tenant = canonicalTenantId(tenantId);
 
   const resolveClient = (): AdminSupabaseClient => {
-    if (client) return client;
+    if (client) {
+      return client;
+    }
+
     const admin = getAdminClient();
 
-    if (!admin.client) throw new TenantGuardError(admin.error);
+    if (!admin.client) {
+      throw new TenantGuardError(admin.error);
+    }
 
     return admin.client;
   };
@@ -91,7 +96,9 @@ export async function withTenant<T>(
         p_tenant_id: tenant,
       });
 
-      if (error) throw new Error(error.message);
+      if (error) {
+        throw new Error(error.message);
+      }
 
       const payload = (data ?? null) as Record<string, unknown> | null;
 
@@ -103,5 +110,5 @@ export async function withTenant<T>(
     },
   };
 
-  return fn(guarded);
+  return await fn(guarded);
 }

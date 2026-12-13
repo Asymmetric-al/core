@@ -39,7 +39,7 @@ async function cacheRules(mode: string, keeps: (value: string) => boolean) {
 }
 
 async function yearLongRules(mode: string) {
-  const rules = await cacheRules(mode, (value) => /immutable/.test(value));
+  const rules = await cacheRules(mode, (value) => value.includes("immutable"));
   expect(rules.count).toBe(3);
 
   return rules.matches;
@@ -148,7 +148,7 @@ describe.each([
       "the day-long rule still matches %s",
       async (path) => {
         const rules = await cacheRules(mode, (value) =>
-          /max-age=86400/.test(value),
+          value.includes("max-age=86400"),
         );
 
         expect(rules.matches(path)).toBe(true);

@@ -30,11 +30,14 @@ type Supabase = Parameters<
   typeof supabaseCollectionOptions<typeof rowSchema>
 >[0]["supabase"];
 
-const cleanups: Array<() => Promise<void>> = [];
+const cleanups: (() => Promise<void>)[] = [];
 let tableSequence = 0;
 
 afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+  for (const cleanup of cleanups.splice(0).reverse()) {
+    await cleanup();
+  }
+
   vi.restoreAllMocks();
 });
 
@@ -53,11 +56,11 @@ type RealtimeEvent = "INSERT" | "UPDATE" | "DELETE";
 type RealtimePayload = { new?: unknown; old?: unknown };
 
 function fakeChannel() {
-  const listeners: Array<{
+  const listeners: {
     event: RealtimeEvent;
     filter?: string;
     callback: (payload: RealtimePayload) => void | Promise<void>;
-  }> = [];
+  }[] = [];
 
   const channel = {
     on: (
@@ -106,8 +109,8 @@ function table(
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
 
-  const requests: Array<{ url: URL; method: string }> = [];
-  const channels: Array<ReturnType<typeof fakeChannel>> = [];
+  const requests: { url: URL; method: string }[] = [];
+  const channels: ReturnType<typeof fakeChannel>[] = [];
 
   const transport = {
     rows: [...initialRows],
@@ -472,7 +475,7 @@ describe("published Supabase adapter compatibility with TanStack DB", () => {
       { new: { ...row("existing"), name: 42 } },
       true,
     );
-    expect(report).toHaveBeenCalledTimes(1);
+    expect(report).toHaveBeenCalledOnce();
     expect(collection.get("existing")?.name).toBe("existing");
 
     const failure = new Error("Realtime delete acceptance rejected");

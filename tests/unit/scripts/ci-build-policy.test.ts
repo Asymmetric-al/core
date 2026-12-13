@@ -35,9 +35,8 @@ import {
   needsList,
   renderStepText,
   scenarioContext,
-  type EventScenario,
-  type WorkflowJob,
 } from "../helpers/workflow-yaml";
+import type { EventScenario, WorkflowJob } from "../helpers/workflow-yaml";
 
 describe("development compilation policy", () => {
   const development = { event: "pull_request", baseBranch: "develop" };
@@ -362,22 +361,24 @@ describe("operator Console compilation policy", () => {
       "factory-console",
     ]);
 
-    for (const invalid of ["[]", '["unknown"]', '"admin"', "{}", "not json"])
+    for (const invalid of ["[]", '["unknown"]', '"admin"', "{}", "not json"]) {
       expect(() => parseBuildSelection(invalid)).toThrow(
         "Invalid compilation app selection",
       );
+    }
   });
 
   it("gives every compilation target a root build script and a ci-build entry", () => {
-    const scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts;
+    const scripts = JSON.parse(readFileSync("package.json", "utf-8")).scripts;
     expect(NEXT_APPS.map((app: { id: string }) => app.id)).toEqual(
       COMPILATION_APPS,
     );
 
-    for (const app of COMPILATION_APPS)
+    for (const app of COMPILATION_APPS) {
       expect(scripts[`build:${app}`]).toBe(
         `node scripts/verify/ci-build.mjs --app ${app}`,
       );
+    }
   });
 });
 

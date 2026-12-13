@@ -79,8 +79,9 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
 
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 it("binds record reconciliation to trusted executor, round identity and engine artifacts", async () => {

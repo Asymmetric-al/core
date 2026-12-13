@@ -14,7 +14,9 @@ const ORACLE_FAMILY = /\.oracle\.[^./\\]+(?:\.[^./\\]+)*$/;
 const posix = (file) => file.split(path.sep).join("/");
 
 function filesUnder(directory) {
-  if (!existsSync(directory)) return [];
+  if (!existsSync(directory)) {
+    return [];
+  }
 
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const full = path.join(directory, entry.name);
@@ -27,7 +29,9 @@ export function oracleWorkspaces(root) {
   return WORKSPACE_PARENTS.flatMap((parent) => {
     const parentDirectory = path.join(root, parent);
 
-    if (!existsSync(parentDirectory)) return [];
+    if (!existsSync(parentDirectory)) {
+      return [];
+    }
 
     return readdirSync(parentDirectory, { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
@@ -56,15 +60,20 @@ export const runsOracles = (workspace) =>
   workspace.hasConfig || workspace.oracleFiles.length > 0;
 
 function valueOf(property, name) {
-  if (ts.isShorthandPropertyAssignment(property) && property.name.text === name)
+  if (
+    ts.isShorthandPropertyAssignment(property) &&
+    property.name.text === name
+  ) {
     return property.name;
+  }
 
   if (
     ts.isPropertyAssignment(property) &&
     (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
     property.name.text === name
-  )
+  ) {
     return property.initializer;
+  }
 
   return undefined;
 }
@@ -85,7 +94,7 @@ function replaceable(object, names) {
       (property) => valueOf(property, name) !== undefined,
     );
 
-    return set >= 0 && set < lastSpread;
+    return set !== -1 && set < lastSpread;
   });
 }
 
@@ -96,10 +105,12 @@ function objectProblems(line, object, fields, where) {
     object.properties.some(
       (property) => property.name && ts.isComputedPropertyName(property.name),
     )
-  )
+  ) {
     problems.push(
       `line ${line}: a computed key in ${where} can replace a validated field; use a literal key`,
     );
+  }
+
   const names = replaceable(object, fields);
 
   if (names.length > 0) {
@@ -113,15 +124,37 @@ function objectProblems(line, object, fields, where) {
 }
 
 function textOf(node, constants) {
-  if (node === undefined) return undefined;
+  if (node === undefined) {
+    return undefined;
+  }
 
-  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node))
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
     return node.text;
+  }
 
-  if (ts.isParenthesizedExpression(node))
+  if (ts.isTemplateExpression(node)) {
+    let result = node.head.text;
+
+    for (const span of node.templateSpans) {
+      const part = textOf(span.expression, constants);
+
+      if (part === undefined) {
+        return undefined;
+      }
+
+      result += part + span.literal.text;
+    }
+
+    return result;
+  }
+
+  if (ts.isParenthesizedExpression(node)) {
     return textOf(node.expression, constants);
+  }
 
-  if (ts.isIdentifier(node)) return constants.read(node);
+  if (ts.isIdentifier(node)) {
+    return constants.read(node);
+  }
 
   if (
     ts.isBinaryExpression(node) &&
@@ -158,11 +191,17 @@ const nameOf = (node) =>
   node !== undefined && ts.isIdentifier(node) ? node.text : null;
 
 function historySource(node) {
-  if (node === undefined) return null;
+  if (node === undefined) {
+    return null;
+  }
 
-  if (ts.isIdentifier(node)) return node.text;
+  if (ts.isIdentifier(node)) {
+    return node.text;
+  }
 
-  if (!ts.isObjectLiteralExpression(node)) return null;
+  if (!ts.isObjectLiteralExpression(node)) {
+    return null;
+  }
 
   return (
     nameOf(propertyOf(node, "arbitrary")) ??
@@ -188,14 +227,17 @@ const opensBlockScope = (node) =>
 function enclosing(node, opensScope) {
   let current = node.parent;
 
-  while (current !== undefined && !opensScope(current))
+  while (current !== undefined && !opensScope(current)) {
     current = current.parent;
+  }
 
   return current;
 }
 
 function boundNames(name) {
-  if (ts.isIdentifier(name)) return [name.text];
+  if (ts.isIdentifier(name)) {
+    return [name.text];
+  }
 
   return name.elements.flatMap((element) =>
     ts.isOmittedExpression(element) ? [] : boundNames(element.name),
@@ -206,14 +248,19 @@ function innerBindings(sourceFile) {
   const bindings = [];
 
   const bind = (name, scope) => {
-    if (scope === undefined || ts.isSourceFile(scope)) return;
+    if (scope === undefined || ts.isSourceFile(scope)) {
+      return;
+    }
 
-    for (const text of boundNames(name)) bindings.push({ name: text, scope });
+    for (const text of boundNames(name)) {
+      bindings.push({ name: text, scope });
+    }
   };
 
   const visit = (node) => {
-    if (ts.isParameter(node)) bind(node.name, node.parent);
-    else if (ts.isVariableDeclaration(node)) {
+    if (ts.isParameter(node)) {
+      bind(node.name, node.parent);
+    } else if (ts.isVariableDeclaration(node)) {
       const blockScoped =
         ts.isCatchClause(node.parent) ||
         (node.parent.flags & ts.NodeFlags.BlockScoped) !== 0;
@@ -225,13 +272,15 @@ function innerBindings(sourceFile) {
     } else if (
       (ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) &&
       node.name !== undefined
-    )
+    ) {
       bind(node.name, enclosing(node, opensBlockScope));
-    else if (
+    } else if (
       (ts.isFunctionExpression(node) || ts.isClassExpression(node)) &&
       node.name !== undefined
-    )
+    ) {
       bind(node.name, node);
+    }
+
     ts.forEachChild(node, visit);
   };
 
@@ -257,16 +306,24 @@ function topLevelTextConstants(sourceFile) {
   };
 
   for (const statement of sourceFile.statements) {
-    if (!ts.isVariableStatement(statement)) continue;
+    if (!ts.isVariableStatement(statement)) {
+      continue;
+    }
 
-    if ((statement.declarationList.flags & ts.NodeFlags.Const) === 0) continue;
+    if ((statement.declarationList.flags & ts.NodeFlags.Const) === 0) {
+      continue;
+    }
 
     for (const declaration of statement.declarationList.declarations) {
-      if (!ts.isIdentifier(declaration.name) || !declaration.initializer)
+      if (!ts.isIdentifier(declaration.name) || !declaration.initializer) {
         continue;
+      }
+
       const text = textOf(declaration.initializer, constants);
 
-      if (text !== undefined) values.set(declaration.name.text, text);
+      if (text !== undefined) {
+        values.set(declaration.name.text, text);
+      }
     }
   }
 
@@ -280,20 +337,23 @@ function readProperty(call, sourceFile, constants) {
 
   const options = call.arguments[0];
 
-  if (options === undefined || !ts.isObjectLiteralExpression(options))
+  if (options === undefined || !ts.isObjectLiteralExpression(options)) {
     return {
       line,
       problems: [`line ${line}: oracleProperty needs an object literal`],
     };
+  }
+
   const problems = [];
 
   const required = (label, node) => {
     const text = textOf(node, constants);
 
-    if (text === undefined || text.trim() === "")
+    if (text === undefined || text.trim() === "") {
       problems.push(
         `line ${line}: ${label} must be a non-empty string the check can read (a literal, a joined list of literals, or a top-level constant)`,
       );
+    }
 
     return text ?? "";
   };
@@ -303,8 +363,10 @@ function readProperty(call, sourceFile, constants) {
   const lawObject =
     law !== undefined && ts.isObjectLiteralExpression(law) ? law : undefined;
 
-  if (lawObject === undefined)
+  if (lawObject === undefined) {
     problems.push(`line ${line}: law must be an object literal`);
+  }
+
   problems.push(
     ...objectProblems(
       line,
@@ -328,10 +390,11 @@ function readProperty(call, sourceFile, constants) {
       ? ownsNode.elements.map((element) => textOf(element, constants))
       : [];
 
-  if (owns.length === 0 || owns.includes(undefined))
+  if (owns.length === 0 || owns.includes(undefined)) {
     problems.push(
       `line ${line}: owns must be a non-empty list of string literals`,
     );
+  }
 
   return {
     line,
@@ -373,8 +436,10 @@ export function parseOracleSource(text, fileName = "oracle.ts") {
       ts.isCallExpression(node) &&
       ts.isIdentifier(node.expression) &&
       node.expression.text === "oracleProperty"
-    )
+    ) {
       properties.push(readProperty(node, sourceFile, constants));
+    }
+
     ts.forEachChild(node, visit);
   };
 
@@ -386,7 +451,7 @@ export function parseOracleSource(text, fileName = "oracle.ts") {
 export function readOracleFile(root, workspaceDir, file) {
   const absolute = path.join(root, workspaceDir, file);
 
-  return parseOracleSource(readFileSync(absolute, "utf8"), absolute);
+  return parseOracleSource(readFileSync(absolute, "utf-8"), absolute);
 }
 
 export const ownedSource = (entry) => entry.split("#")[0];

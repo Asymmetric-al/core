@@ -35,16 +35,15 @@ import {
   When,
   useConsole,
 } from "./shared";
-import {
-  EVIDENCE_CATEGORIES,
-  HISTORY_KINDS,
-  type Currency,
-  type EvidenceCategory,
-  type EvidenceRow,
-  type HistoryEvent,
-  type HistoryKind,
-  type LedgerPage,
-  type LedgerQuery,
+import { EVIDENCE_CATEGORIES, HISTORY_KINDS } from "../lib/ledger";
+import type {
+  Currency,
+  EvidenceCategory,
+  EvidenceRow,
+  HistoryEvent,
+  HistoryKind,
+  LedgerPage,
+  LedgerQuery,
 } from "../lib/ledger";
 
 export const LEDGER_PAGE_SIZE = 25;
@@ -118,7 +117,9 @@ function SearchForm({
           onChange={(event) => {
             setText(event.target.value);
 
-            if (!event.target.value) onSearch("");
+            if (!event.target.value) {
+              onSearch("");
+            }
           }}
         />
         <Button type="submit" variant="outline">
@@ -153,8 +154,9 @@ function FilterSelect<Value extends string>({
         items={items}
         value={value}
         onValueChange={(next) => {
-          if (typeof next === "string" && next in items)
+          if (typeof next === "string" && next in items) {
             onChange(next as Value);
+          }
         }}
       >
         <SelectTrigger id={id} aria-labelledby={labelId} className="w-full">
@@ -354,9 +356,9 @@ function PageState({
         children(page)
       ) : query.isPending && query.fetchStatus !== "idle" ? (
         <LoadingRows label={`Loading ${label}…`} rows={5} />
-      ) : !query.isError ? (
+      ) : query.isError ? null : (
         <Unavailable>The {label} has not been read yet.</Unavailable>
-      ) : null}
+      )}
     </>
   );
 }

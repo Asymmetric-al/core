@@ -40,7 +40,10 @@ export function RatingCell<TData extends RowData>({
 
   const handleClick = useCallback(
     (index: number) => {
-      if (disabled || !isEditing) return;
+      if (disabled || !isEditing) {
+        return;
+      }
+
       const newValue = index + 1;
       onValueChange?.(newValue === value ? 0 : newValue);
       onEditComplete?.();
@@ -50,7 +53,10 @@ export function RatingCell<TData extends RowData>({
 
   const handleMouseEnter = useCallback(
     (index: number) => {
-      if (disabled || !isEditing) return;
+      if (disabled || !isEditing) {
+        return;
+      }
+
       setHoverValue(() => index + 1);
     },
     [disabled, isEditing],

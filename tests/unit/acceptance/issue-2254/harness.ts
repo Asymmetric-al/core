@@ -30,7 +30,7 @@ export const V2 = "repository-supplement-v2-donor-identity.json";
 
 export const read = (rel: string) =>
   existsSync(path.join(ROOT, rel))
-    ? readFileSync(path.join(ROOT, rel), "utf8")
+    ? readFileSync(path.join(ROOT, rel), "utf-8")
     : "";
 
 export const sha256 = (data: string | Buffer) =>
@@ -53,7 +53,7 @@ export function migrationFile(): string {
 
 /** The new migration with SQL line comments removed. */
 export const migrationSql = () =>
-  read(`${MIGRATIONS}/${migrationFile()}`).replace(/--[^\n]*/g, "");
+  read(`${MIGRATIONS}/${migrationFile()}`).replaceAll(/--[^\n]*/g, "");
 
 /** Q1 ruling: the pre-check's inlined `btrim(lower(normalize(<col>, NFKC)), E'…')`. */
 export const INLINE =
@@ -75,8 +75,8 @@ export const FIXTURE: [string, string | null][] = [
   ["' Foo@Bar.COM '", "foo@bar.com"],
   ["'ＦＯＯ@ＢＡＲ.ＣＯＭ'", "foo@bar.com"],
   ["U&'\\00A0a@x.com\\3000'", "a@x.com"],
-  ["U&'jos\\00E9@x.com'", "jos\u00e9@x.com"],
-  ["U&'jose\\0301@x.com'", "jos\u00e9@x.com"],
+  ["U&'jos\\00E9@x.com'", "jos\u00E9@x.com"],
+  ["U&'jose\\0301@x.com'", "jos\u00E9@x.com"],
   ["'ﬁ@x.com'", "fi@x.com"],
   ["'A+Tag@X.com'", "a+tag@x.com"],
   ["'A.B@Gmail.com'", "a.b@gmail.com"],
@@ -123,7 +123,7 @@ export function psql(url: string, sql: string, file?: string) {
     file
       ? [...args, "-v", "VERBOSITY=verbose", "-f", file]
       : [...args, "-v", "VERBOSITY=verbose"],
-    { cwd: ROOT, encoding: "utf8", env, input: file ? undefined : sql },
+    { cwd: ROOT, encoding: "utf-8", env, input: file ? undefined : sql },
   );
 
   const sqlstate = /ERROR:\s+([0-9A-Z]{5}):/.exec(r.stderr ?? "")?.[1];

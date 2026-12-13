@@ -39,7 +39,10 @@ export const REVIEW_LATER = [
 ].sort();
 
 export function reviewKey(failure: GateFailure) {
-  if (failure.function) return `${failure.code}|${failure.function}`;
+  if (failure.function) {
+    return `${failure.code}|${failure.function}`;
+  }
+
   const policy = /policy "([^"]+)"/.exec(failure.detail ?? "")?.[1] ?? "";
 
   return `${failure.code}|${failure.table ?? ""}|${policy}`;

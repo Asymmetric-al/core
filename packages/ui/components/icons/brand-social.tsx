@@ -2,7 +2,8 @@
  * Social brand icons removed from lucide-react v1.
  * Paths match lucide-react@0.575.0 so visuals stay stable across the v1 migration.
  */
-import { createLucideIcon, type IconNode } from "lucide-react";
+import { createLucideIcon } from "lucide-react";
+import type { IconNode } from "lucide-react";
 
 const facebookIconNode: IconNode = [
   [

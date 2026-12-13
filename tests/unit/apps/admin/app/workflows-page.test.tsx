@@ -104,15 +104,16 @@ describe("Workflow runs page", () => {
     expect(screen.queryByText("No workflow runs to compare yet.")).toBeNull();
     expect(screen.queryByText(/0 in progress;/)).toBeNull();
   });
+
   it("scopes summary figures to the returned runs without repeating them in a chart", async () => {
     respond(
       [run("a", "failed", "urgent"), run("b", "completed", "visible")],
       1,
     );
     render(<WorkflowsPageClient />);
-    expect(
-      await screen.findByText(/Showing the latest 2 runs, up to 50/),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText(/Showing the latest 2 runs, up to 50/),
+    ).resolves.toBeTruthy();
     expect(
       screen.queryByRole("heading", { name: "Recent runs by outcome" }),
     ).toBeNull();
@@ -134,7 +135,7 @@ describe("Workflow runs page", () => {
       2,
     );
     render(<WorkflowsPageClient />);
-    expect(await screen.findByText("2 urgent runs")).toBeTruthy();
+    await expect(screen.findByText("2 urgent runs")).resolves.toBeTruthy();
 
     // The callout must not give held emails as a reason for urgency.
     const callout = screen
@@ -165,7 +166,7 @@ describe("Workflow runs page", () => {
       1,
     );
     render(<WorkflowsPageClient />);
-    expect(await screen.findByText("Refund notice")).toBeTruthy();
+    await expect(screen.findByText("Refund notice")).resolves.toBeTruthy();
     expect(screen.queryByText("Year-end statement")).toBeNull();
   });
 
@@ -294,7 +295,10 @@ describe("Workflow runs page", () => {
     const observer = new MutationObserver(() => {
       const retry = screen.queryByRole("button", { name: "Retry" });
 
-      if (!retry) return;
+      if (!retry) {
+        return;
+      }
+
       observer.disconnect();
       retry.focus();
       fireEvent.click(retry);
@@ -312,7 +316,7 @@ describe("Workflow runs page", () => {
         new Promise<never>((_, reject) => {
           timer = setTimeout(
             () => reject(new Error("Retry did not appear within 5 s")),
-            5_000,
+            5000,
           );
         }),
       ]);
@@ -389,7 +393,9 @@ describe("The workflow runs page reads the summaries through the route's schema"
   }
 
   async function expectUnread() {
-    expect(await screen.findByText("Couldn't load workflow runs")).toBeTruthy();
+    await expect(
+      screen.findByText("Couldn't load workflow runs"),
+    ).resolves.toBeTruthy();
     expect(screen.getByText(UNREAD)).toBeTruthy();
     expect(screen.queryByText(/Showing the latest/)).toBeNull();
     expect(

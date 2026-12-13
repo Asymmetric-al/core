@@ -65,7 +65,7 @@ function applyChain(url: string, args: string[] = []) {
     process.execPath,
     ["scripts/verify/supabase-migrations.mjs", ...args],
     {
-      encoding: "utf8",
+      encoding: "utf-8",
       shell: false,
       env: { ...process.env, DATABASE_URL: url },
     },
@@ -89,17 +89,23 @@ function replay(label: string, args: string[] = []) {
 let flagged = "";
 
 function flaggedReplay() {
-  if (!flagged) flagged = replay("fp_hosted", ["--hosted-defaults"]);
+  if (!flagged) {
+    flagged = replay("fp_hosted", ["--hosted-defaults"]);
+  }
 
   return flagged;
 }
 
 afterAll(() => {
-  for (const name of created) dropDatabase(name);
+  for (const name of created) {
+    dropDatabase(name);
+  }
 
   // The throwaway role of review L4's cases, once its databases are gone.
-  if (adminDatabaseUrl)
+  if (adminDatabaseUrl) {
     psql(adminDatabaseUrl, `DROP ROLE IF EXISTS ${FP_ROLE};`);
+  }
+
   rmSync(scratch, { recursive: true, force: true });
 });
 
@@ -185,7 +191,7 @@ describe.skipIf(!adminDatabaseUrl)(
       const compare = spawnSync(
         process.execPath,
         ["scripts/release/schema-fingerprint.mjs", "compare", fileA, fileB],
-        { encoding: "utf8", shell: false },
+        { encoding: "utf-8", shell: false },
       );
 
       expect(compare.status).toBe(1);
@@ -226,7 +232,7 @@ describe.skipIf(!adminDatabaseUrl)(
           created.push(db.name);
           psql(
             db.url,
-            `${readFileSync("scripts/sql/supabase-compat-bootstrap.sql", "utf8")}
+            `${readFileSync("scripts/sql/supabase-compat-bootstrap.sql", "utf-8")}
              CREATE SCHEMA IF NOT EXISTS fpcase;`,
           );
 
@@ -252,7 +258,7 @@ describe.skipIf(!adminDatabaseUrl)(
         created.push(db.name);
         psql(
           db.url,
-          readFileSync("scripts/sql/supabase-compat-bootstrap.sql", "utf8"),
+          readFileSync("scripts/sql/supabase-compat-bootstrap.sql", "utf-8"),
         );
 
         return db;
@@ -490,7 +496,7 @@ describe.skipIf(!adminDatabaseUrl || !harnessAdminUrl)(
         process.execPath,
         ["scripts/verify/supabase-migrations.mjs", "--hosted-default"],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
           shell: false,
           env: { ...process.env, DATABASE_URL: db.url },
         },
@@ -639,7 +645,7 @@ describe.skipIf(!adminDatabaseUrl)(
       created.push(db.name);
       psql(
         db.url,
-        readFileSync("scripts/sql/supabase-compat-bootstrap.sql", "utf8"),
+        readFileSync("scripts/sql/supabase-compat-bootstrap.sql", "utf-8"),
       );
       const before = psql(db.url, PUBLIC_DEFAULTS_SQL);
       const root = mkdtempSync(path.join(tmpdir(), "defaults-root-"));
@@ -648,7 +654,7 @@ describe.skipIf(!adminDatabaseUrl)(
         mkdirSync(path.join(root, "scripts", "sql"), { recursive: true });
         writeFileSync(
           path.join(root, HOSTED_DEFAULT_PRIVILEGES),
-          `${readFileSync(HOSTED_DEFAULT_PRIVILEGES, "utf8")}\nSELECT 1 / 0;\n`,
+          `${readFileSync(HOSTED_DEFAULT_PRIVILEGES, "utf-8")}\nSELECT 1 / 0;\n`,
         );
         expect(() =>
           restoreHostedDefaultPrivileges({
@@ -693,13 +699,15 @@ describe.skipIf(!adminDatabaseUrl)(
         created.push(db.name);
         psql(
           db.url,
-          readFileSync("scripts/sql/supabase-compat-bootstrap.sql", "utf8"),
+          readFileSync("scripts/sql/supabase-compat-bootstrap.sql", "utf-8"),
         );
         psql(db.url, plant);
         const before = psql(db.url, POSTGRES_DEFAULTS_SQL);
 
-        if (_case === "an empty global tables ACL")
+        if (_case === "an empty global tables ACL") {
           expect(before).toContain("/r={}");
+        }
+
         expect(() =>
           restoreHostedDefaultPrivileges({
             settings: loopbackSettings(db.url),
@@ -715,7 +723,7 @@ describe.skipIf(!adminDatabaseUrl)(
       created.push(db.name);
       psql(
         db.url,
-        readFileSync("scripts/sql/supabase-compat-bootstrap.sql", "utf8"),
+        readFileSync("scripts/sql/supabase-compat-bootstrap.sql", "utf-8"),
       );
       restoreHostedDefaultPrivileges({
         settings: loopbackSettings(db.url),
@@ -749,7 +757,7 @@ describe.skipIf(!adminDatabaseUrl)(
 
     const migratePayload = (url: string) => {
       const result = spawnSync("bun", ["run", "cms:migrate"], {
-        encoding: "utf8",
+        encoding: "utf-8",
         env: {
           ...process.env,
           PAYLOAD_MIGRATION_DATABASE_URI: "",
@@ -795,7 +803,10 @@ describe.skipIf(!adminDatabaseUrl)(
 
         const settings = readReleaseSettings(env);
 
-        if (open) restoreHostedDefaultPrivileges({ settings, log: silent });
+        if (open) {
+          restoreHostedDefaultPrivileges({ settings, log: silent });
+        }
+
         expect(fixtures(url)).toBe("0|1|0");
         expect(readReleaseHealth({ databaseUrl: url })).toEqual({
           environment: "disposable",
@@ -812,8 +823,9 @@ describe.skipIf(!adminDatabaseUrl)(
           if (
             target.username !== "cms_owner" &&
             target.username !== "cms_runtime"
-          )
+          ) {
             return queryJson(request);
+          }
 
           return queryJson({
             ...request,
@@ -831,17 +843,18 @@ describe.skipIf(!adminDatabaseUrl)(
           args: string[],
           options: Parameters<typeof spawnSync>[2] & { input?: string },
         ) => {
-          if (command === "supabase" && args[0] === "--version")
+          if (command === "supabase" && args[0] === "--version") {
             return { status: 0, stdout: pinnedSupabaseCliVersion() };
+          }
 
           if (
             command === "bun" &&
             args[0] === "scripts/cms/sweep-site-presentations.mjs"
           ) {
-            const sites = JSON.parse(options?.input ?? "[]") as Array<{
+            const sites = JSON.parse(options?.input ?? "[]") as {
               id: string;
               tenantId: string;
-            }>;
+            }[];
 
             for (const site of sites) {
               psql(
@@ -863,8 +876,9 @@ describe.skipIf(!adminDatabaseUrl)(
             applyChain(url);
             installLedger(url);
 
-            if (seedEnabled)
-              psql(url, readFileSync("supabase/seed.sql", "utf8"));
+            if (seedEnabled) {
+              psql(url, readFileSync("supabase/seed.sql", "utf-8"));
+            }
 
             return { status: 0 };
           }

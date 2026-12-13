@@ -44,7 +44,7 @@ describe("#2308 C15 createBearerSupabaseClient (B)", () => {
     const client = createBearerSupabaseClient("caller-token");
 
     expect(client).toBe(mocks.createClient.mock.results[0]!.value);
-    expect(mocks.createClient).toHaveBeenCalledTimes(1);
+    expect(mocks.createClient).toHaveBeenCalledOnce();
     expect(mocks.createClient).toHaveBeenCalledWith(
       "https://example.supabase.co",
       "unit-anon-key",

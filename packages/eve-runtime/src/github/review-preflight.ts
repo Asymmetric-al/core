@@ -26,7 +26,10 @@ function changedFileIsSafe(file: EveGithubReviewFile): boolean {
     return false;
   }
 
-  if (typeof file.patch !== "string") return false;
+  if (typeof file.patch !== "string") {
+    return false;
+  }
+
   const paths = [file.filename];
 
   if (file.status === "renamed" || file.status === "copied") {
@@ -66,12 +69,19 @@ export async function preflightEveGithubReview(input: {
         path: `/repos/${encodeURIComponent(input.owner)}/${encodeURIComponent(input.repo)}/pulls/${input.pullRequestNumber}/files?per_page=${FILES_PER_PAGE}&page=${page}`,
       });
 
-      if (!Array.isArray(response.body)) return false;
+      if (!Array.isArray(response.body)) {
+        return false;
+      }
+
       const files = response.body as EveGithubReviewFile[];
 
-      if (!files.every(changedFileIsSafe)) return false;
+      if (!files.every(changedFileIsSafe)) {
+        return false;
+      }
 
-      if (files.length < FILES_PER_PAGE) return true;
+      if (files.length < FILES_PER_PAGE) {
+        return true;
+      }
     }
   } catch {
     return false;

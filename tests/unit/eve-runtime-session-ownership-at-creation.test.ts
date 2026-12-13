@@ -122,7 +122,7 @@ const storeState = vi.hoisted(() => ({
   selectCalls: 0,
   operatorLevels: new Map<string, "aal1" | "aal2">(),
   operatorCheckFailure: null as "error" | "throw" | null,
-  operatorChecks: [] as Array<string | null>,
+  operatorChecks: [] as (string | null)[],
 }));
 
 function createFakeAdminClient() {
@@ -406,8 +406,8 @@ vi.mock("@supabase/supabase-js", () => ({
 import {
   claimEveSessionFromAuthSnapshot,
   EveRouteAuthError,
-  type EveSessionAuthSnapshot,
 } from "../../packages/api/src/eve/session-ownership";
+import type { EveSessionAuthSnapshot } from "../../packages/api/src/eve/session-ownership";
 import { ApiHttpError } from "../../packages/api/src/shared/api-http-error";
 import eveChannelDefault from "../../packages/eve-runtime/agent/channels/eve";
 import {
@@ -476,10 +476,10 @@ function createFakeArgs(options: {
     sendOptions: SendOptionsArg,
   ) => Promise<SessionResult>;
 }) {
-  const sendCalls: Array<{
+  const sendCalls: {
     input: Parameters<SendFn>[0];
     options: SendOptionsArg;
-  }> = [];
+  }[] = [];
 
   const getEventStreamMock = vi.fn(async () => emptyEventStream());
 
@@ -499,7 +499,7 @@ function createFakeArgs(options: {
     sendCalls.push({ input, options: sendOptions });
 
     if (options.onSend) {
-      return options.onSend(input, sendOptions);
+      return await options.onSend(input, sendOptions);
     }
 
     return makeSession("session-1", sendOptions.continuationToken);
@@ -788,7 +788,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
     );
 
     expect(firstStreamResponse.status).toBe(200);
-    expect(firstStreamFake.getEventStreamMock).toHaveBeenCalledTimes(1);
+    expect(firstStreamFake.getEventStreamMock).toHaveBeenCalledOnce();
 
     await expect(
       invokeTurnStarted("session-1", sentAuth),
@@ -807,7 +807,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
     );
 
     expect(secondStreamResponse.status).toBe(200);
-    expect(secondStreamFake.getEventStreamMock).toHaveBeenCalledTimes(1);
+    expect(secondStreamFake.getEventStreamMock).toHaveBeenCalledOnce();
 
     expect(storeState.rows.size).toBe(1);
     expect(storeState.rows.get("session-1")).toMatchObject({
@@ -859,12 +859,12 @@ describe("Eve session ownership at creation (AL-2796)", () => {
     ] as const;
 
     async function probeAllUnauthorized() {
-      const observations: Array<{
+      const observations: {
         caller: string;
         route: string;
         status: number;
         error: string;
-      }> = [];
+      }[] = [];
 
       for (const caller of unauthorizedCallers) {
         const streamFake = createFakeArgs({
@@ -1112,7 +1112,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
     );
 
     expect(streamResponse.status).toBe(200);
-    expect(streamFake.getEventStreamMock).toHaveBeenCalledTimes(1);
+    expect(streamFake.getEventStreamMock).toHaveBeenCalledOnce();
   });
 
   describe("Test 5: a failed claim on POST /eve/v1/session rejects and returns no id", () => {
@@ -1350,7 +1350,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       const createFake = createFakeArgs({ params: {} });
       await wrappedCreate.handler(createReq, createFake.args);
 
-      expect(createHandler).toHaveBeenCalledTimes(1);
+      expect(createHandler).toHaveBeenCalledOnce();
       const [passedCreateReq, passedCreateArgs] = createHandler.mock.calls[0]!;
       expect(passedCreateReq).toBe(createReq);
       expect(passedCreateArgs.send).not.toBe(createFake.args.send);
@@ -1360,7 +1360,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       expect(passedCreateArgs.params).toBe(createFake.args.params);
       expect(passedCreateArgs.waitUntil).toBe(createFake.args.waitUntil);
       expect(passedCreateArgs.requestIp).toBe(createFake.args.requestIp);
-      expect(createFake.send).toHaveBeenCalledTimes(1);
+      expect(createFake.send).toHaveBeenCalledOnce();
 
       const continueReq = new Request(
         "https://admin.example.test/eve/v1/session/session-1",
@@ -1373,7 +1373,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
 
       await wrappedContinue.handler(continueReq, continueFake.args);
 
-      expect(continueHandler).toHaveBeenCalledTimes(1);
+      expect(continueHandler).toHaveBeenCalledOnce();
 
       const [passedContinueReq, passedContinueArgs] =
         continueHandler.mock.calls[0]!;
@@ -1386,7 +1386,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       expect(passedContinueArgs.params).toBe(continueFake.args.params);
       expect(passedContinueArgs.waitUntil).toBe(continueFake.args.waitUntil);
       expect(passedContinueArgs.requestIp).toBe(continueFake.args.requestIp);
-      expect(continueFake.send).toHaveBeenCalledTimes(1);
+      expect(continueFake.send).toHaveBeenCalledOnce();
     });
 
     it("pin: exported eve channel has expected kind, five routes, and adapter turn.started handler", () => {
@@ -1407,7 +1407,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
         unknown
       >;
 
-      expect(typeof adapter["turn.started"]).toBe("function");
+      expect(adapter["turn.started"]).toBeTypeOf("function");
     });
   });
 
@@ -1456,7 +1456,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       );
 
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         ok: true,
         sessionId: "session-2",
       });
@@ -1480,7 +1480,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       );
 
       expect(pStreamRes.status).toBe(200);
-      expect(pStreamFake.getEventStreamMock).toHaveBeenCalledTimes(1);
+      expect(pStreamFake.getEventStreamMock).toHaveBeenCalledOnce();
 
       const qStreamFake = createFakeArgs({
         params: { sessionId: "session-2" },
@@ -1625,7 +1625,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       );
 
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         ok: true,
         sessionId: "session-1",
       });
@@ -1766,7 +1766,7 @@ describe("AL-2910 fix round H6: every Eve channel route is a verified AAL2 platf
       storeState.operatorLevels.delete(USER_P);
       const { response, reached } = await run(probe);
       expect(response.status).toBe(403);
-      expect(await errorOf(response)).toBe(NOT_AN_OPERATOR);
+      await expect(errorOf(response)).resolves.toBe(NOT_AN_OPERATOR);
       expect(storeState.operatorChecks).toEqual([USER_P]);
       expectNothingCreatedOrRead(reached);
     },
@@ -1778,7 +1778,7 @@ describe("AL-2910 fix round H6: every Eve channel route is a verified AAL2 platf
       storeState.operatorLevels.set(USER_P, "aal1");
       const { response, reached } = await run(probe);
       expect(response.status).toBe(403);
-      expect(await errorOf(response)).toBe(NOT_AN_OPERATOR);
+      await expect(errorOf(response)).resolves.toBe(NOT_AN_OPERATOR);
       expectNothingCreatedOrRead(reached);
     },
   );
@@ -1789,7 +1789,7 @@ describe("AL-2910 fix round H6: every Eve channel route is a verified AAL2 platf
       storeState.operatorCheckFailure = "error";
       const { response, reached } = await run(probe);
       expect(response.status).toBe(403);
-      expect(await errorOf(response)).toBe(UNAVAILABLE);
+      await expect(errorOf(response)).resolves.toBe(UNAVAILABLE);
       expect(storeState.operatorChecks).toEqual([USER_P]);
       expectNothingCreatedOrRead(reached);
     },
@@ -1801,7 +1801,7 @@ describe("AL-2910 fix round H6: every Eve channel route is a verified AAL2 platf
       storeState.operatorCheckFailure = "throw";
       const { response, reached } = await run(probe);
       expect(response.status).toBe(403);
-      expect(await errorOf(response)).toBe(UNAVAILABLE);
+      await expect(errorOf(response)).resolves.toBe(UNAVAILABLE);
       expectNothingCreatedOrRead(reached);
     },
   );
@@ -1812,7 +1812,7 @@ describe("AL-2910 fix round H6: every Eve channel route is a verified AAL2 platf
       storeState.adminClientAvailable = false;
       const { response, reached } = await run(probe);
       expect(response.status).toBe(403);
-      expect(await errorOf(response)).toBe(UNAVAILABLE);
+      await expect(errorOf(response)).resolves.toBe(UNAVAILABLE);
       expect(storeState.operatorChecks).toEqual([]);
       expectNothingCreatedOrRead(reached);
     },
@@ -1826,7 +1826,7 @@ describe("AL-2910 fix round H6: every Eve channel route is a verified AAL2 platf
       expect(response.status).toBe(probe.admitted.status);
 
       if (probe.admitted.body) {
-        expect(await response.json()).toEqual(probe.admitted.body);
+        await expect(response.json()).resolves.toEqual(probe.admitted.body);
       }
 
       expect(reached()).toBeGreaterThan(0);

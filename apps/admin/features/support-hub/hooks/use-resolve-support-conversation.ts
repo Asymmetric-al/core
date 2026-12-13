@@ -15,8 +15,9 @@ export function useResolveSupportConversation() {
       !conversation ||
       conversation.status === "resolved" ||
       setStatus.isPending
-    )
+    ) {
       return;
+    }
 
     const previous = {
       conversationId: conversation.id,

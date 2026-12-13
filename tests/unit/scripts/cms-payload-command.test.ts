@@ -41,7 +41,7 @@ const HOSTED_MIGRATION_URL =
 const CA_FILE = path.resolve("tests/unit/scripts/release/fixtures/ca/ca.crt");
 
 const CA_ENV = {
-  PAYLOAD_DATABASE_SSL_CA: readFileSync(CA_FILE, "utf8"),
+  PAYLOAD_DATABASE_SSL_CA: readFileSync(CA_FILE, "utf-8"),
   PGSSLROOTCERT: CA_FILE,
 };
 
@@ -91,7 +91,7 @@ syncBuiltinESMExports();
     ],
     {
       cwd: process.cwd(),
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 15_000,
       env: {
         ...process.env,
@@ -111,7 +111,7 @@ syncBuiltinESMExports();
   );
 
   const spawns: SpawnRecord[] = existsSync(marker)
-    ? readFileSync(marker, "utf8")
+    ? readFileSync(marker, "utf-8")
         .trim()
         .split(/\r?\n/)
         .map((line) => JSON.parse(line) as SpawnRecord)

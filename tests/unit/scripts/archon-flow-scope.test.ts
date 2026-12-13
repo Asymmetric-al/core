@@ -103,11 +103,12 @@ describe("acceptance-only scope", () => {
       { source_paths: [], test_paths: [] },
       { source_paths: [], test_paths: ["../outside/**"] },
       { source_paths: ["/absolute/**"], test_paths: ACCEPTANCE },
-    ])
+    ]) {
       expect(validateScope(scope(paths)), JSON.stringify(paths)).toMatchObject({
         ok: false,
         blocked: { code: "scope-paths" },
       });
+    }
   });
 
   it("still guards protected paths in an acceptance-only scope", () => {
@@ -320,12 +321,14 @@ describe("protected paths (boundary-shell-secrets#11)", () => {
       }),
     ).toMatchObject({ ok: false, blocked: { code: "protected-path" } });
 
-    for (const invalid of [false, "yes", 1, {}, null])
+    for (const invalid of [false, "yes", 1, {}, null]) {
       expect(
         validateScope(scope({ source_paths: [".github/x"] }), {
           allowProtected: invalid,
         }),
       ).toMatchObject({ ok: false });
+    }
+
     expect(PROTECTED_GLOBS).toEqual(
       expect.arrayContaining([
         ".github/**",
@@ -431,7 +434,10 @@ describe("shared-area reservations (I4)", () => {
           value: unknown,
           options: { ifRevision: number },
         ) {
-          if (failures-- > 0) throw new StateConflict("conflict", null);
+          if (failures-- > 0) {
+            throw new StateConflict("conflict", null);
+          }
+
           writes.push({ name, value, options });
 
           return { name, revision: options.ifRevision + 1, value };

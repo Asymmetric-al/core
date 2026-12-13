@@ -51,7 +51,7 @@ function literalStartSources(): string[] {
       "--",
       ...LITERAL_START_SOURCES.map((spec) => `:(glob)${spec}`),
     ],
-    { cwd: ROOT, encoding: "utf8" },
+    { cwd: ROOT, encoding: "utf-8" },
   )
     .split("\0")
     .filter(Boolean);
@@ -61,7 +61,7 @@ function loopbackBinds(text: string): string[] {
   return [...text.matchAll(BOUND_BY_A_FLAG)].map((match) => {
     const line = text.slice(0, match.index).split("\n").length;
 
-    return `${line}: ${match[0].replace(/\s+/g, " ")}`;
+    return `${line}: ${match[0].replaceAll(/\s+/g, " ")}`;
   });
 }
 
@@ -76,7 +76,7 @@ async function resolvedPlaywrightStarts(): Promise<Start[]> {
 
   async function readStarts(file: string) {
     const config = (await import(path.join(ROOT, file))).default as {
-      webServer?: { command: string } | Array<{ command: string }>;
+      webServer?: { command: string } | { command: string }[];
     };
 
     const servers = Array.isArray(config.webServer)
@@ -85,11 +85,15 @@ async function resolvedPlaywrightStarts(): Promise<Start[]> {
         ? [config.webServer]
         : [];
 
-    for (const server of servers)
+    for (const server of servers) {
       starts.push({ where: file, command: server.command });
+    }
   }
 
-  for (const file of PLAYWRIGHT_CONFIGS) await readStarts(file);
+  for (const file of PLAYWRIGHT_CONFIGS) {
+    await readStarts(file);
+  }
+
   vi.stubEnv("CMS_LOCAL_STRICT", "1");
   vi.stubEnv("PLAYWRIGHT_BASE_URL", "http://localhost:3005");
   vi.stubEnv("PLAYWRIGHT_MISSIONARY_BASE_URL", "http://localhost:4000");
@@ -106,11 +110,12 @@ async function resolvedPlaywrightStarts(): Promise<Start[]> {
   ]) {
     const server = shared.defineBoneyardConfig(surface, process.env).webServer;
 
-    if (server)
+    if (server) {
       starts.push({
         where: `tests/e2e/playwright-shared.ts (${surface.app})`,
         command: server.command,
       });
+    }
   }
 
   return starts;
@@ -141,7 +146,7 @@ describe("no start command binds a product app to a loopback IP literal, where N
     const found = literalStartSources()
       .filter((file) => !BOUND_SO_ON_PURPOSE.has(file))
       .flatMap((file) =>
-        loopbackBinds(readFileSync(path.join(ROOT, file), "utf8")).map(
+        loopbackBinds(readFileSync(path.join(ROOT, file), "utf-8")).map(
           (bind) => `${file}:${bind}`,
         ),
       );
@@ -154,7 +159,7 @@ describe("no start command binds a product app to a loopback IP literal, where N
     (file) => {
       expect(literalStartSources()).toContain(file);
       expect(
-        loopbackBinds(readFileSync(path.join(ROOT, file), "utf8")),
+        loopbackBinds(readFileSync(path.join(ROOT, file), "utf-8")),
       ).not.toEqual([]);
     },
   );
@@ -176,7 +181,10 @@ describe("no start command binds a product app to a loopback IP literal, where N
   ] as const)(
     "on %s, no server a Playwright config starts resolves to a loopback IP literal",
     async (_label, env) => {
-      for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+      for (const [key, value] of Object.entries(env)) {
+        vi.stubEnv(key, value);
+      }
+
       const starts = await resolvedPlaywrightStarts();
       expect(starts).toEqual(
         expect.arrayContaining([

@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import { waitForOverlayOpen } from "./helpers/overlay";
 
@@ -30,7 +31,7 @@ type SiteRow = {
 };
 
 async function sitesOf(tenant: string): Promise<SiteRow[]> {
-  return withOwner(
+  return await withOwner(
     env!,
     async (db) =>
       (
@@ -43,7 +44,7 @@ async function sitesOf(tenant: string): Promise<SiteRow[]> {
 }
 
 async function brandOf(tenant: string): Promise<string | null> {
-  return withOwner(env!, async (db) => {
+  return await withOwner(env!, async (db) => {
     const { rows } = await db.query(
       "select display_name from public.donor_account_brands where tenant_id = $1",
       [tenant],
@@ -54,7 +55,7 @@ async function brandOf(tenant: string): Promise<string | null> {
 }
 
 async function statusOf(siteId: string): Promise<string | null> {
-  return withOwner(env!, async (db) => {
+  return await withOwner(env!, async (db) => {
     const { rows } = await db.query(
       "select status from public.sites where id = $1",
       [siteId],
@@ -78,8 +79,13 @@ const FILED_SHELL_CONTROLS = [
 async function seriousViolations(page: Page, include?: string) {
   const builder = new AxeBuilder({ page });
 
-  if (include) builder.include(include);
-  else for (const control of FILED_SHELL_CONTROLS) builder.exclude(control);
+  if (include) {
+    builder.include(include);
+  } else {
+    for (const control of FILED_SHELL_CONTROLS) {
+      builder.exclude(control);
+    }
+  }
 
   const results = await builder
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
@@ -95,7 +101,10 @@ async function tabUntilFocused(
   target: ReturnType<Page["locator"]>,
 ) {
   for (let step = 0; step < 15; step += 1) {
-    if (await target.evaluate((el) => el === document.activeElement)) return;
+    if (await target.evaluate((el) => el === document.activeElement)) {
+      return;
+    }
+
     await page.keyboard.press("Tab");
   }
 
@@ -132,7 +141,10 @@ test.describe("Mission Control's Sites settings on real sessions (AL-2676 WP3b p
   });
 
   test.afterAll(async () => {
-    if (!env?.dbUrl || !fixtureSiteId) return;
+    if (!env?.dbUrl || !fixtureSiteId) {
+      return;
+    }
+
     await withOwner(env, async (db) => {
       await db.query("delete from public.sites where id = $1", [fixtureSiteId]);
     });
@@ -264,11 +276,12 @@ test.describe("Mission Control's Sites settings on real sessions (AL-2676 WP3b p
           [DEMO, name],
         );
 
-        if (originalBrand !== null)
+        if (originalBrand !== null) {
           await db.query(
             "update public.donor_account_brands set display_name = $1 where tenant_id = $2",
             [originalBrand, DEMO],
           );
+        }
       });
     }
   });
@@ -392,13 +405,15 @@ test.describe("Mission Control's Sites settings on real sessions (AL-2676 WP3b p
 
     await expect(table).toBeVisible();
 
-    for (const site of await sitesOf(SECOND))
+    for (const site of await sitesOf(SECOND)) {
       await expect(
         table.getByRole("cell", { name: site.name, exact: true }),
       ).toBeVisible();
+    }
 
-    for (const site of demoSites)
+    for (const site of demoSites) {
       await expect(page.getByText(site.name, { exact: true })).toHaveCount(0);
+    }
 
     const reply = await page.request.post("/api/admin/sites/status", {
       headers: {

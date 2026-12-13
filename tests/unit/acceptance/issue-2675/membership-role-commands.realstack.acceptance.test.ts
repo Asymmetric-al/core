@@ -77,6 +77,7 @@ describe.skipIf(!ADMIN_URL)(
     let id: Record<string, string> = {};
 
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     /**
@@ -88,15 +89,25 @@ describe.skipIf(!ADMIN_URL)(
     async function tx(fn: () => Promise<void>) {
       id = fixtureIds();
 
-      for (const k of ["UD1", "ADM2", "OPR", "mD1", "mAdm2", "mOpr", "mDevFin"])
+      for (const k of [
+        "UD1",
+        "ADM2",
+        "OPR",
+        "mD1",
+        "mAdm2",
+        "mOpr",
+        "mDevFin",
+      ]) {
         id[k] = randomUUID();
+      }
+
       await db.query("begin");
 
       try {
         await db.query(fixtureSql(id));
         await db.query(
           `insert into auth.users (id) values ($1), ($2), ($3);
-           delete from authz.memberships where user_id in ($1, $2, $3);`.replace(
+           delete from authz.memberships where user_id in ($1, $2, $3);`.replaceAll(
             /\$(\d)/g,
             (_m, n: string) => `'${[id.UD1, id.ADM2, id.OPR][Number(n) - 1]}'`,
           ),
@@ -163,16 +174,16 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("release savepoint call");
 
         return { rows: r.rows, code: null, message: "" };
-      } catch (e) {
+      } catch (error) {
         await db.query("rollback to savepoint call");
-        const err = e as { code?: string; message?: string };
+        const err = error as { code?: string; message?: string };
 
         return { rows: [], code: err.code ?? "?", message: err.message ?? "" };
       }
     }
 
     const lit = (v: string | null) =>
-      v === null ? "null" : `'${v.replace(/'/g, "''")}'`;
+      v === null ? "null" : `'${v.replaceAll("'", "''")}'`;
 
     async function tokenOf(row: string) {
       const r = await db.query(
@@ -197,7 +208,7 @@ describe.skipIf(!ADMIN_URL)(
       const tenant = id[opts.tenant ?? "TA"]!;
       const target = id[row] ?? row;
 
-      return call(
+      return await call(
         who,
         `select public.change_membership_role('${tenant}', '${target}', ${lit(to.role)}, ${lit(to.staff ?? null)}, ${to.admin ?? false}, ${lit(reason)}, ${await tokenOf(target)}) as r`,
         { "x-asym-tenant": tenant },
@@ -239,7 +250,7 @@ describe.skipIf(!ADMIN_URL)(
         [id[user], id.TA],
       );
 
-      return r.rows as Array<Record<string, unknown>>;
+      return r.rows as Record<string, unknown>[];
     }
 
     async function audits(tenant = "TA") {
@@ -250,7 +261,7 @@ describe.skipIf(!ADMIN_URL)(
         [id[tenant]],
       );
 
-      return r.rows as Array<Record<string, unknown>>;
+      return r.rows as Record<string, unknown>[];
     }
 
     it("keeps membership audit writes exclusive to the commands on the joined chain", () =>
@@ -269,7 +280,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(direct.code, direct.message).toBe("42501");
         }
 
-        expect(await audits()).toEqual([]);
+        await expect(audits()).resolves.toEqual([]);
 
         const changed = await change("UADM", "mDev", {
           role: "staff",
@@ -328,12 +339,12 @@ describe.skipIf(!ADMIN_URL)(
           const granted = String(r.membership_id);
           expect(granted).not.toBe(id.mDev);
           expect(granted).not.toBe(id.mDevFin);
-          expect(await membership(id.mDev)).toMatchObject({
+          await expect(membership(id.mDev)).resolves.toMatchObject({
             is_active: false,
             revoked: true,
             staff_role: "development",
           });
-          expect(await membership(granted)).toMatchObject({
+          await expect(membership(granted)).resolves.toMatchObject({
             user_id: id.UDEV,
             tenant_id: id.TA,
             role: "staff",
@@ -343,7 +354,7 @@ describe.skipIf(!ADMIN_URL)(
             revoked: false,
             granted_by: id.UADM,
           });
-          expect(await audits()).toEqual([
+          await expect(audits()).resolves.toEqual([
             {
               user_id: id.UADM,
               action: "membership_role_changed",
@@ -368,7 +379,7 @@ describe.skipIf(!ADMIN_URL)(
               },
             },
           ]);
-          expect(await profileRole()).toEqual(profileBefore);
+          await expect(profileRole()).resolves.toEqual(profileBefore);
         }));
 
       it("makes a staff member an administrator on the same row, and demotes them again, each with an audit row", () =>
@@ -386,7 +397,7 @@ describe.skipIf(!ADMIN_URL)(
             previous_membership_id: id.mDev,
             is_tenant_admin: true,
           });
-          expect(await membership(id.mDev)).toMatchObject({
+          await expect(membership(id.mDev)).resolves.toMatchObject({
             is_tenant_admin: true,
             is_active: true,
           });
@@ -399,7 +410,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(down.code, down.message).toBeNull();
-          expect(await membership(id.mDev)).toMatchObject({
+          await expect(membership(id.mDev)).resolves.toMatchObject({
             is_tenant_admin: false,
             is_active: true,
           });
@@ -432,11 +443,11 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           expect(out.code, out.message).toBeNull();
-          expect(await membership(id.mAdm2)).toMatchObject({
+          await expect(membership(id.mAdm2)).resolves.toMatchObject({
             is_tenant_admin: false,
             is_active: true,
           });
-          expect(await audits()).toHaveLength(1);
+          await expect(audits()).resolves.toHaveLength(1);
         }));
 
       it("changes nothing and writes nothing when the row already is what is asked", () =>
@@ -474,7 +485,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0];
 
           expect(after).toEqual(before);
-          expect(await audits()).toEqual([]);
+          await expect(audits()).resolves.toEqual([]);
         }));
 
       it("moves a staff member to another sub-role by reviving the row they held before, not by a second row", () =>
@@ -489,16 +500,16 @@ describe.skipIf(!ADMIN_URL)(
             membership_id: id.mDevFin,
             previous_membership_id: id.mDev,
           });
-          expect(await membership(id.mDevFin)).toMatchObject({
+          await expect(membership(id.mDevFin)).resolves.toMatchObject({
             is_active: true,
             revoked: false,
             granted_by: id.UADM,
           });
-          expect(await membership(id.mDev)).toMatchObject({
+          await expect(membership(id.mDev)).resolves.toMatchObject({
             is_active: false,
             revoked: true,
           });
-          expect(await liveRows("UDEV")).toEqual([
+          await expect(liveRows("UDEV")).resolves.toEqual([
             {
               id: id.mDevFin,
               role: "staff",
@@ -529,12 +540,12 @@ describe.skipIf(!ADMIN_URL)(
             membership_id: id.mAdm2,
             user_id: id.ADM2,
           });
-          expect(await membership(id.mAdm2)).toMatchObject({
+          await expect(membership(id.mAdm2)).resolves.toMatchObject({
             is_active: false,
             revoked: true,
             is_tenant_admin: false,
           });
-          expect(await audits()).toEqual([
+          await expect(audits()).resolves.toEqual([
             {
               user_id: id.UADM,
               action: "membership_revoked",
@@ -591,26 +602,28 @@ describe.skipIf(!ADMIN_URL)(
         tx(async () => {
           const out = await revoke("UADM", "mDonA");
           expect(out.code, out.message).toBeNull();
-          expect(await membership(id.mDonA)).toMatchObject({
+          await expect(membership(id.mDonA)).resolves.toMatchObject({
             is_active: false,
           });
-          expect(await membership(id.mDonB)).toMatchObject({ is_active: true });
+          await expect(membership(id.mDonB)).resolves.toMatchObject({
+            is_active: true,
+          });
         }));
     });
 
     describe("refusals, each changing nothing and writing no audit row", () => {
       async function unchanged() {
-        expect(await audits()).toEqual([]);
-        expect(await audits("TB")).toEqual([]);
-        expect(await membership(id.mD1)).toMatchObject({
+        await expect(audits()).resolves.toEqual([]);
+        await expect(audits("TB")).resolves.toEqual([]);
+        await expect(membership(id.mD1)).resolves.toMatchObject({
           role: "donor",
           is_active: true,
         });
-        expect(await membership(id.mDev)).toMatchObject({
+        await expect(membership(id.mDev)).resolves.toMatchObject({
           is_tenant_admin: false,
           is_active: true,
         });
-        expect(await membership(id.mAdm)).toMatchObject({
+        await expect(membership(id.mAdm)).resolves.toMatchObject({
           is_tenant_admin: true,
           is_active: true,
         });
@@ -667,7 +680,7 @@ describe.skipIf(!ADMIN_URL)(
           expect([a.code, a.message]).toEqual(["42501", PROTECTED]);
           const b = await revoke("UADM", "mOpr");
           expect([b.code, b.message]).toEqual(["42501", PROTECTED]);
-          expect(await membership(id.mOpr)).toMatchObject({
+          await expect(membership(id.mOpr)).resolves.toMatchObject({
             is_active: true,
             is_tenant_admin: false,
           });
@@ -707,7 +720,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(c.code).toBe("42501");
           const d = await revoke("UADM", "mB", { tenant: "TB" });
           expect(d.code).toBe("42501");
-          expect(await membership(id.mB)).toMatchObject({
+          await expect(membership(id.mB)).resolves.toMatchObject({
             role: "staff",
             is_active: true,
           });
@@ -727,17 +740,17 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           expect(out.code, out.message).toBeNull();
-          expect(await membership(id.mDevFin)).toMatchObject({
+          await expect(membership(id.mDevFin)).resolves.toMatchObject({
             is_active: true,
             staff_role: "finance",
           });
-          expect(await membership(other.rows[0].id)).toMatchObject({
+          await expect(membership(other.rows[0].id)).resolves.toMatchObject({
             is_active: true,
             role: "donor",
             tenant_id: id.TB,
           });
-          expect(await audits()).toHaveLength(1);
-          expect(await audits("TB")).toEqual([]);
+          await expect(audits()).resolves.toHaveLength(1);
+          await expect(audits("TB")).resolves.toEqual([]);
         }));
 
       // Review of WP2c part 1, WC5 (the coordinator's ruling): the command
@@ -763,7 +776,7 @@ describe.skipIf(!ADMIN_URL)(
             ]);
           }
 
-          expect(await liveRows("UD1")).toEqual([
+          await expect(liveRows("UD1")).resolves.toEqual([
             {
               id: id.mD1,
               role: "donor",
@@ -794,8 +807,10 @@ describe.skipIf(!ADMIN_URL)(
             expect([out.code, out.message]).toEqual(["23505", ALREADY_HELD]);
           }
 
-          expect(await membership(id.mCare)).toMatchObject({ is_active: true });
-          expect(await membership(id.mFin)).toMatchObject({
+          await expect(membership(id.mCare)).resolves.toMatchObject({
+            is_active: true,
+          });
+          await expect(membership(id.mFin)).resolves.toMatchObject({
             is_active: true,
             is_tenant_admin: false,
           });
@@ -943,7 +958,7 @@ describe.skipIf(!ADMIN_URL)(
           expect([out.code, out.message]).toEqual(["42501", LAST_ADMIN]);
         }
 
-        expect(await membership(id.mAdm)).toMatchObject({
+        await expect(membership(id.mAdm)).resolves.toMatchObject({
           is_tenant_admin: true,
           is_active: true,
         });
@@ -1247,9 +1262,9 @@ describe.skipIf(!ADMIN_URL)(
         )
         .then(
           () => ({ code: null as string | null, message: "" }),
-          (e: { code?: string; message?: string }) => ({
-            code: e.code ?? "?",
-            message: e.message ?? "",
+          (error: { code?: string; message?: string }) => ({
+            code: error.code ?? "?",
+            message: error.message ?? "",
           }),
         );
 
@@ -1264,7 +1279,9 @@ describe.skipIf(!ADMIN_URL)(
 
         waiting = r.rows[0]?.wait_event_type === "Lock";
 
-        if (!waiting) await new Promise((resolve) => setTimeout(resolve, 50));
+        if (!waiting) {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
       }
 
       expect(waiting).toBe(true);

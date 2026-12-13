@@ -7,7 +7,7 @@ const migrationSql = readFileSync(
     "../../../supabase/migrations/20260710170000_contribution_refund_attempts.sql",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 describe("contribution refund attempts migration", () => {

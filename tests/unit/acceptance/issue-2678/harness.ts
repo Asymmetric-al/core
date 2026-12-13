@@ -21,16 +21,21 @@ export function migration(suffix: string) {
     (f) => /^\d{14}_/.test(f) && f.endsWith(`${suffix}.sql`),
   );
 
-  if (!name) throw new Error(`no migration ends with ${suffix}.sql`);
+  if (!name) {
+    throw new Error(`no migration ends with ${suffix}.sql`);
+  }
 
   return `${MIG}/${name}`;
 }
 
 export function preflight(file: string, tag: string) {
-  const text = readFileSync(file, "utf8");
+  const text = readFileSync(file, "utf-8");
   const start = text.indexOf(`DO $$\n-- preflight: ${tag}\n`);
 
-  if (start < 0) throw new Error(`${file} has no preflight "${tag}"`);
+  if (start === -1) {
+    throw new Error(`${file} has no preflight "${tag}"`);
+  }
+
   const end = text.indexOf("$$;", start + "DO $$".length);
 
   return text.slice(start, end + "$$;".length);
@@ -223,14 +228,14 @@ export function keepAs(db: pg.Client, id: Record<string, string>) {
         code: null,
         message: "",
       };
-    } catch (e) {
+    } catch (error) {
       await db.query("rollback to savepoint keep_as");
-      const err = e as { code?: string; message?: string };
+      const err = error as { code?: string; message?: string };
 
       return {
         rows: [],
         code: err.code ?? "?",
-        message: err.message ?? String(e),
+        message: err.message ?? String(error),
       };
     }
   };
@@ -257,12 +262,16 @@ export async function waitsOn(
   for (;;) {
     const r = await observer.query(BLOCKED, [waiter, holder]);
 
-    if (r.rows[0].blocked) return;
+    if (r.rows[0].blocked) {
+      return;
+    }
 
-    if (Date.now() > end)
+    if (Date.now() > end) {
       throw new Error(
         `backend ${waiter} was never seen waiting on backend ${holder} within ${ms} ms`,
       );
+    }
+
     await tick();
   }
 }
@@ -286,15 +295,22 @@ export async function waitsOrSettles(
   const end = Date.now() + ms;
 
   for (;;) {
-    if (settled) return "settled" as const;
+    if (settled) {
+      return "settled" as const;
+    }
+
     const r = await observer.query(BLOCKED, [waiter, holder]);
 
-    if (r.rows[0].blocked) return "waiting" as const;
+    if (r.rows[0].blocked) {
+      return "waiting" as const;
+    }
 
-    if (Date.now() > end)
+    if (Date.now() > end) {
       throw new Error(
         `backend ${waiter} neither waited on backend ${holder} nor settled within ${ms} ms`,
       );
+    }
+
     await tick();
   }
 }
@@ -316,14 +332,20 @@ export async function settlesWithoutWaiting<T>(
   const end = Date.now() + ms;
 
   for (;;) {
-    if (settled) return tracked;
+    if (settled) {
+      return await tracked;
+    }
+
     const r = await observer.query(BLOCKED, [waiter, holder]);
 
-    if (r.rows[0].blocked)
+    if (r.rows[0].blocked) {
       throw new Error(`backend ${waiter} waited on backend ${holder}`);
+    }
 
-    if (Date.now() > end)
+    if (Date.now() > end) {
       throw new Error(`backend ${waiter} did not settle within ${ms} ms`);
+    }
+
     await tick();
   }
 }

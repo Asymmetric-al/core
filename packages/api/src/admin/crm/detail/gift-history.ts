@@ -1,11 +1,11 @@
 import { buildContributionActionAvailability } from "../../contribution-operations/action-availability";
 import { buildInlineContributionActions } from "../../contribution-operations/inline-actions";
-import {
-  buildSharedContributionRowFields,
-  type BuildSharedContributionRowFieldsInput,
-  type SharedContributionCorrectionInput,
-  type SharedContributionDonationInput,
-  type SharedContributionDonorInput,
+import { buildSharedContributionRowFields } from "../../contribution-shared/row-contract";
+import type {
+  BuildSharedContributionRowFieldsInput,
+  SharedContributionCorrectionInput,
+  SharedContributionDonationInput,
+  SharedContributionDonorInput,
 } from "../../contribution-shared/row-contract";
 
 import type { CorrectionApprovalPolicy } from "../../contribution-operations/approval-policy";

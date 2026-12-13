@@ -5,7 +5,7 @@ const TA = "00000000-0000-4000-8000-00000000000a";
 const TB = "00000000-0000-4000-8000-00000000000b";
 const NOT_THEIRS = "00000000-0000-4000-8000-0000000000ff";
 
-let next = 0x200;
+let next = 0x2_00;
 
 function row(
   tenant: string,
@@ -45,7 +45,9 @@ function supabaseClient() {
   return {
     auth: { getSession: mocks.getSession, getUser: mocks.getUser },
     from: (table: string) => {
-      if (table !== "profiles") throw new Error(`unexpected table ${table}`);
+      if (table !== "profiles") {
+        throw new Error(`unexpected table ${table}`);
+      }
 
       return {
         select: () => ({ eq: () => ({ single: mocks.profile }) }),
@@ -120,7 +122,7 @@ function sessionRequest(scope: Record<string, string> = {}): Request {
 async function refusal(request: Request) {
   const error = await authorizeEveAdminRouteRequest(request).then(
     () => null,
-    (caught: unknown) => caught,
+    (error_: unknown) => error_,
   );
 
   expect(error).toBeInstanceOf(EveRouteAuthError);

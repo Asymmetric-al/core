@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import { listEveNotificationRecipients } from "../../../../packages/api/src/eve/notifications/store";
 import {
   DATA_API_MAX_ROWS,
-  type FakeMembership,
   fakeServiceClient,
 } from "../../../fixtures/fake-service-client";
+import type { FakeMembership } from "../../../fixtures/fake-service-client";
 
 /**
  * AL-2675 (WP2c, part 1): the Eve notification recipient PATCH opens to
@@ -45,13 +45,15 @@ function tenantWithManyPreferenceRows() {
 
   // Rows left by people who are administrators no longer; their profile ids
   // sort before the administrator's.
-  for (let n = 1; n <= STALE; n += 1)
+  for (let n = 1; n <= STALE; n += 1) {
     preferences.push({
       tenant_id: TENANT,
       profile_id: uuid("bbbbbbbb", n),
       enabled: false,
       opted_out: true,
     });
+  }
+
   preferences.push({
     tenant_id: TENANT,
     profile_id: ADMIN.profile,

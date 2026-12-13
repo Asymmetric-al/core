@@ -19,15 +19,17 @@ async function handle(request: Request) {
 
   const denial = authorize(request, config);
 
-  if (denial) return denial;
+  if (denial) {
+    return denial;
+  }
 
-  return dispatch(request, createFactory(config));
+  return await dispatch(request, createFactory(config));
 }
 
 export async function GET(request: Request) {
-  return handle(request);
+  return await handle(request);
 }
 
 export async function POST(request: Request) {
-  return handle(request);
+  return await handle(request);
 }

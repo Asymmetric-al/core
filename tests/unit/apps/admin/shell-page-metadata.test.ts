@@ -28,7 +28,7 @@ describe("shell-owned page metadata", () => {
     ["(auth)/no-access/page.tsx", "No access"],
     ["(auth)/login/page.tsx", "Sign in"],
   ])("gives %s a page-specific history and tab title", (path, title) => {
-    const source = readFileSync(new URL(path, root), "utf8");
+    const source = readFileSync(new URL(path, root), "utf-8");
 
     const metadata = source.match(
       /export const metadata:\s*Metadata\s*=\s*\{([\s\S]*?)\};/,

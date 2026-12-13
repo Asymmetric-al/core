@@ -5,11 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { repositoryGitEnvironment } from "../git/environment.mjs";
 
-const repoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-);
+const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
 export const LEGACY_COLUMNS = Object.freeze({
   donors: ["profile_id"],
@@ -123,11 +119,11 @@ const ROW_COLUMN =
   /(?:\b(new|old)|\(\s*(new|old)\s*\))\s*\.\s*(profile_id|role|tenant_id)\b/gi;
 
 const QUOTED_NAME =
-  /(?<![A-Za-z0-9_$\u0080-\uffff])[uU]&"((?:[^"]|"")*)"(?:\s*[uU][eE][sS][cC][aA][pP][eE]\s*'((?:[^']|'')*)')?|"([a-z_][a-z0-9_$]*)"/g;
+  /(?<![A-Za-z0-9_$\u0080-\uFFFF])[uU]&"((?:[^"]|"")*)"(?:\s*[uU][eE][sS][cC][aA][pP][eE]\s*'((?:[^']|'')*)')?|"([a-z_][a-z0-9_$]*)"/g;
 
 const LOWER_NAME = /^[a-z_][a-z0-9_$]*$/;
-const IDENT_CHAR = /[A-Za-z0-9_$\u0080-\uffff]/;
-const DOLLAR_TAG = /\$(?:[A-Za-z_\u0080-\uffff][A-Za-z0-9_\u0080-\uffff]*)?\$/y;
+const IDENT_CHAR = /[A-Za-z0-9_$\u0080-\uFFFF]/;
+const DOLLAR_TAG = /\$(?:[A-Za-z_\u0080-\uFFFF][A-Za-z0-9_\u0080-\uFFFF]*)?\$/y;
 const LEXEME_START = /--|\/\*|[$'"]|[eEbBxXnN]'|[uU]&['"]/;
 const ESCAPE_BYTE = /^(?:([0-7]{1,3})|x([0-9a-fA-F]{1,2}))/;
 const UESCAPE_WORD = /\s*uescape\b/iy;
@@ -343,8 +339,11 @@ function lineFinder(text) {
     while (low < high) {
       const middle = (low + high + 1) >> 1;
 
-      if (starts[middle] <= index) low = middle;
-      else high = middle - 1;
+      if (starts[middle] <= index) {
+        low = middle;
+      } else {
+        high = middle - 1;
+      }
     }
 
     return low + 1;
@@ -358,7 +357,9 @@ function identifierStarts(
   starts = new Set(),
 ) {
   for (const lexeme of sqlLexemes(text, from, limit)) {
-    if (lexeme.kind === "identifier") starts.add(lexeme.start);
+    if (lexeme.kind === "identifier") {
+      starts.add(lexeme.start);
+    }
 
     if (lexeme.kind === "dollar") {
       identifierStarts(text, lexeme.contentStart, lexeme.contentEnd, starts);
@@ -386,16 +387,23 @@ export function dequoteIdentifiers(text, sql = false) {
   };
 
   for (const match of text.matchAll(QUOTED_NAME)) {
-    if (code && !code.has(match.index)) continue;
+    if (code && !code.has(match.index)) {
+      continue;
+    }
+
     const name = match[3] ?? unicodeName(match[1], match[2]);
 
-    if (name === null) continue;
+    if (name === null) {
+      continue;
+    }
 
     if (pad > 0) {
       CHAIN_REST.lastIndex = chainFrom;
       const reach = chainFrom + CHAIN_REST.exec(text)[0].length;
 
-      if (reach < match.index) flush();
+      if (reach < match.index) {
+        flush();
+      }
     }
 
     parts.push(text.slice(last, match.index), name);
@@ -404,14 +412,17 @@ export function dequoteIdentifiers(text, sql = false) {
     pad += match[0].length - name.length;
   }
 
-  if (pad > 0) flush();
+  if (pad > 0) {
+    flush();
+  }
+
   parts.push(text.slice(last));
 
   return parts.join("");
 }
 
 function blank(segment) {
-  return segment.replace(/[^\n]/g, " ");
+  return segment.replaceAll(/[^\n]/g, " ");
 }
 
 function quotedEnd(text, from, quote, backslash, limit) {
@@ -445,7 +456,9 @@ function nestedCommentEnd(text, from, limit) {
       depth -= 1;
       i += 2;
 
-      if (depth === 0) return { closed: true, end: i };
+      if (depth === 0) {
+        return { closed: true, end: i };
+      }
     } else {
       i += 1;
     }
@@ -458,11 +471,17 @@ function stringPrefix(text, i) {
   const char = text[i];
   const next = text[i + 1];
 
-  if (/[eE]/.test(char) && next === "'") return { length: 1, mode: "escape" };
+  if (/[eE]/.test(char) && next === "'") {
+    return { length: 1, mode: "escape" };
+  }
 
-  if (/[bBxX]/.test(char) && next === "'") return { length: 1, mode: "bit" };
+  if (/[bBxX]/.test(char) && next === "'") {
+    return { length: 1, mode: "bit" };
+  }
 
-  if (/[nN]/.test(char) && next === "'") return { length: 1, mode: "plain" };
+  if (/[nN]/.test(char) && next === "'") {
+    return { length: 1, mode: "plain" };
+  }
 
   if (/[uU]/.test(char) && next === "&" && /['"]/.test(text[i + 2] ?? "")) {
     return { length: 2, mode: "unicode" };
@@ -475,7 +494,9 @@ function sqlLexemeAt(text, i, limit = text.length) {
   if (text.startsWith("--", i)) {
     let end = i;
 
-    while (end < limit && text[end] !== "\n" && text[end] !== "\r") end += 1;
+    while (end < limit && text[end] !== "\n" && text[end] !== "\r") {
+      end += 1;
+    }
 
     return { closed: true, end, kind: "comment", start: i };
   }
@@ -487,14 +508,20 @@ function sqlLexemeAt(text, i, limit = text.length) {
   const after = i > 0 && IDENT_CHAR.test(text[i - 1]);
 
   if (text[i] === "$") {
-    if (after) return null;
+    if (after) {
+      return null;
+    }
+
     DOLLAR_TAG.lastIndex = i;
     const tag = DOLLAR_TAG.exec(text)?.[0];
 
-    if (!tag) return null;
+    if (!tag) {
+      return null;
+    }
+
     const contentStart = i + tag.length;
     const close = text.indexOf(tag, contentStart);
-    const closed = close >= 0 && close + tag.length <= limit;
+    const closed = close !== -1 && close + tag.length <= limit;
 
     return {
       closed,
@@ -511,7 +538,10 @@ function sqlLexemeAt(text, i, limit = text.length) {
   const at = i + (prefix?.length ?? 0);
   const quote = text[at];
 
-  if (quote !== "'" && quote !== '"') return null;
+  if (quote !== "'" && quote !== '"') {
+    return null;
+  }
+
   const mode = prefix?.mode ?? "plain";
 
   const { closed, end } = quotedEnd(
@@ -586,20 +616,25 @@ function rewriteSql(text, replace, from = 0, limit = text.length) {
 }
 
 function codePoint(value, pending) {
-  if (value >= 0xd800 && value <= 0xdbff)
+  if (value >= 0xd8_00 && value <= 0xdb_ff) {
     return pending === null ? { high: value } : null;
+  }
 
-  if (value >= 0xdc00 && value <= 0xdfff) {
-    if (pending === null) return null;
+  if (value >= 0xdc_00 && value <= 0xdf_ff) {
+    if (pending === null) {
+      return null;
+    }
 
     return {
       text: String.fromCodePoint(
-        0x10000 + ((pending - 0xd800) << 10) + (value - 0xdc00),
+        0x1_00_00 + ((pending - 0xd8_00) << 10) + (value - 0xdc_00),
       ),
     };
   }
 
-  if (pending !== null || value === 0 || value > 0x10ffff) return null;
+  if (pending !== null || value === 0 || value > 0x10_ff_ff) {
+    return null;
+  }
 
   return { text: String.fromCodePoint(value) };
 }
@@ -612,7 +647,10 @@ function decodeEscapeString(raw) {
     const char = raw[i];
 
     if (char !== "\\") {
-      if (high !== null) return null;
+      if (high !== null) {
+        return null;
+      }
+
       out += char;
       i += char === "'" ? 2 : 1;
       continue;
@@ -620,7 +658,10 @@ function decodeEscapeString(raw) {
 
     const next = raw[i + 1];
 
-    if (next === undefined) return null;
+    if (next === undefined) {
+      return null;
+    }
+
     const byte = ESCAPE_BYTE.exec(raw.slice(i + 1, i + 4));
 
     const unicode =
@@ -636,19 +677,31 @@ function decodeEscapeString(raw) {
         byte[1] === undefined ? 16 : 8,
       );
 
-      if (high !== null || value === 0 || value > 0x7f) return null;
+      if (high !== null || value === 0 || value > 0x7f) {
+        return null;
+      }
+
       out += String.fromCharCode(value);
       i += 1 + byte[0].length;
     } else if (next === "u" || next === "U") {
-      if (!unicode) return null;
+      if (!unicode) {
+        return null;
+      }
+
       const point = codePoint(Number.parseInt(unicode[0], 16), high);
 
-      if (!point) return null;
+      if (!point) {
+        return null;
+      }
+
       high = point.high ?? null;
       out += point.text ?? "";
       i += 2 + unicode[0].length;
     } else {
-      if (high !== null) return null;
+      if (high !== null) {
+        return null;
+      }
+
       out += SQL_ESCAPES[next] ?? next;
       i += 2;
     }
@@ -658,9 +711,14 @@ function decodeEscapeString(raw) {
 }
 
 function decodeUnicodeString(raw, escape = "\\", quote = "'") {
-  if (typeof escape !== "string" || escape.length !== 1) return null;
+  if (typeof escape !== "string" || escape.length !== 1) {
+    return null;
+  }
 
-  if (/[0-9a-f+'"\s]/i.test(escape)) return null;
+  if (/[0-9a-f+'"\s]/i.test(escape)) {
+    return null;
+  }
+
   let out = "";
   let high = null;
 
@@ -668,14 +726,20 @@ function decodeUnicodeString(raw, escape = "\\", quote = "'") {
     const char = raw[i];
 
     if (char !== escape) {
-      if (high !== null) return null;
+      if (high !== null) {
+        return null;
+      }
+
       out += char;
       i += char === quote ? 2 : 1;
       continue;
     }
 
     if (raw[i + 1] === escape) {
-      if (high !== null) return null;
+      if (high !== null) {
+        return null;
+      }
+
       out += escape;
       i += 2;
       continue;
@@ -687,10 +751,16 @@ function decodeUnicodeString(raw, escape = "\\", quote = "'") {
       raw.slice(i + (wide ? 2 : 1), i + 8),
     );
 
-    if (!digits) return null;
+    if (!digits) {
+      return null;
+    }
+
     const point = codePoint(Number.parseInt(digits[0], 16), high);
 
-    if (!point) return null;
+    if (!point) {
+      return null;
+    }
+
     high = point.high ?? null;
     out += point.text ?? "";
     i += (wide ? 2 : 1) + digits[0].length;
@@ -702,19 +772,22 @@ function decodeUnicodeString(raw, escape = "\\", quote = "'") {
 function uescapeAt(text, at) {
   UESCAPE_WORD.lastIndex = gapEnd(text, at);
 
-  if (!UESCAPE_WORD.test(text)) return { end: at, escape: "\\" };
+  if (!UESCAPE_WORD.test(text)) {
+    return { end: at, escape: "\\" };
+  }
+
   UESCAPE.lastIndex = gapEnd(text, UESCAPE_WORD.lastIndex);
   const clause = UESCAPE.exec(text);
 
   return clause
-    ? { end: UESCAPE.lastIndex, escape: clause[1].replace(/''/g, "'") }
+    ? { end: UESCAPE.lastIndex, escape: clause[1].replaceAll("''", "'") }
     : { end: at, escape: null };
 }
 
 function unicodeName(raw, escape) {
   const name = decodeUnicodeString(
     raw,
-    escape === undefined ? "\\" : escape.replace(/''/g, "'"),
+    escape === undefined ? "\\" : escape.replaceAll("''", "'"),
     '"',
   );
 
@@ -751,7 +824,10 @@ export function blankComments(text, sql) {
       let j = i + 1;
 
       while (j < text.length && text[j] !== char) {
-        if (!sql && text[j] === "\\") j += 1;
+        if (!sql && text[j] === "\\") {
+          j += 1;
+        }
+
         j += 1;
       }
 
@@ -777,7 +853,10 @@ function chainFrom(text, start) {
       let j = i + 1;
 
       while (j < text.length && text[j] !== char) {
-        if (text[j] === "\\") j += 1;
+        if (text[j] === "\\") {
+          j += 1;
+        }
+
         j += 1;
       }
 
@@ -785,15 +864,22 @@ function chainFrom(text, start) {
       continue;
     }
 
-    if ("([{".includes(char)) depth += 1;
+    if ("([{".includes(char)) {
+      depth += 1;
+    }
 
     if (")]}".includes(char)) {
       depth -= 1;
 
-      if (depth < 0) break;
+      if (depth < 0) {
+        break;
+      }
     }
 
-    if (depth === 0 && (char === ";" || char === ",")) break;
+    if (depth === 0 && (char === ";" || char === ",")) {
+      break;
+    }
+
     i += 1;
   }
 
@@ -823,7 +909,10 @@ function chainCalls(chain) {
       let j = i + 1;
 
       while (j < chain.length && chain[j] !== char) {
-        if (chain[j] === "\\") j += 1;
+        if (chain[j] === "\\") {
+          j += 1;
+        }
+
         j += 1;
       }
 
@@ -831,9 +920,13 @@ function chainCalls(chain) {
       continue;
     }
 
-    if ("([{".includes(char)) depth += 1;
+    if ("([{".includes(char)) {
+      depth += 1;
+    }
 
-    if (")]}".includes(char)) depth -= 1;
+    if (")]}".includes(char)) {
+      depth -= 1;
+    }
 
     if (depth === 0 && char === "." && i > start) {
       calls.push(chain.slice(start, i));
@@ -857,12 +950,18 @@ function chainUses(chain, table) {
     const found = new Set();
 
     for (const literal of call.match(CHAIN_LITERAL) ?? []) {
-      for (const match of literal.matchAll(column)) found.add(match[1]);
+      for (const match of literal.matchAll(column)) {
+        found.add(match[1]);
+      }
     }
 
-    for (const match of call.matchAll(keyed)) found.add(match[1]);
+    for (const match of call.matchAll(keyed)) {
+      found.add(match[1]);
+    }
 
-    for (const name of found) uses.push(`${method}:${name}`);
+    for (const name of found) {
+      uses.push(`${method}:${name}`);
+    }
   }
 
   return uses;
@@ -901,7 +1000,7 @@ function chainFindings(text) {
 
   for (const root of helperRoots(text)) {
     const call = new RegExp(
-      `\\b${root.name.replace(/\$/g, "\\$")}\\(\\s*\\)`,
+      `\\b${root.name.replaceAll("$", "\\$")}\\(\\s*\\)`,
       "g",
     );
 
@@ -975,7 +1074,10 @@ function setTargets(text, start, end) {
 }
 
 function excludedUses(table, body, start, end) {
-  if (!table) return [];
+  if (!table) {
+    return [];
+  }
+
   const uses = [];
 
   const field = new RegExp(
@@ -1023,7 +1125,10 @@ function writeHeads(parsed) {
       const insert = /^insert/i.test(match[1]);
       const tail = match[3] ?? "";
 
-      if (!insert && !/set$/i.test(tail)) continue;
+      if (!insert && !/set$/i.test(tail)) {
+        continue;
+      }
+
       const end = match.index + match[0].length;
 
       const write = {
@@ -1034,7 +1139,9 @@ function writeHeads(parsed) {
         targets: [],
       };
 
-      if (!insert) read(write, end, setClauseEnd(body, end));
+      if (!insert) {
+        read(write, end, setClauseEnd(body, end));
+      }
 
       if (insert && tail.endsWith("(")) {
         const list = [offset + end, offset + closingParen(body, end - 1)];
@@ -1042,11 +1149,17 @@ function writeHeads(parsed) {
         write.targets.push(list);
       }
 
-      if (insert) inserts.set(match.index, write);
+      if (insert) {
+        inserts.set(match.index, write);
+      }
+
       writes.push(write);
     }
 
-    if (inserts.size === 0) continue;
+    if (inserts.size === 0) {
+      continue;
+    }
+
     const words = [...body.matchAll(INSERT_WORD)].map((word) => word.index);
 
     const owner = (index) =>
@@ -1055,7 +1168,10 @@ function writeHeads(parsed) {
     for (const match of body.matchAll(CONFLICT_TARGET)) {
       const write = owner(match.index);
 
-      if (!write) continue;
+      if (!write) {
+        continue;
+      }
+
       const open = match.index + match[0].length - 1;
       write.conflict = [offset + open + 1, offset + closingParen(body, open)];
       write.targets.push(write.conflict);
@@ -1064,7 +1180,10 @@ function writeHeads(parsed) {
     for (const match of body.matchAll(DO_UPDATE_SET)) {
       const write = owner(match.index);
 
-      if (!write) continue;
+      if (!write) {
+        continue;
+      }
+
       const start = match.index + match[0].length;
       const end = setClauseEnd(body, start, /^(?:where|returning)\b/i);
       read(write, start, end);
@@ -1079,7 +1198,10 @@ function writeFindings(parsed, writes) {
   const findings = [];
 
   for (const write of writes) {
-    if (!write.table) continue;
+    if (!write.table) {
+      continue;
+    }
+
     const uses = new Set();
 
     for (const [start, end] of write.checked) {
@@ -1140,8 +1262,10 @@ function sqlFindings(text, parsedText, writes, bareText, columns, quotedText) {
         !item.schema &&
         !retiredTable(item) &&
         !columns?.has(item.name)
-      )
+      ) {
         continue;
+      }
+
       const relation = cte || tableRelation(item.name, columns, item.schema);
 
       if (item.renamed && item.alias) {
@@ -1160,7 +1284,9 @@ function sqlFindings(text, parsedText, writes, bareText, columns, quotedText) {
 
       bind(item.name, item.index, relation);
 
-      if (item.alias) bind(item.alias, item.index, relation);
+      if (item.alias) {
+        bind(item.alias, item.index, relation);
+      }
     }
 
     for (const derived of derivedTables(parsed, scopes)) {
@@ -1174,7 +1300,10 @@ function sqlFindings(text, parsedText, writes, bareText, columns, quotedText) {
     for (const match of body.matchAll(QUALIFIED_COLUMN)) {
       const bindings = qualifiers.get(match[1].toLowerCase());
 
-      if (!bindings) continue;
+      if (!bindings) {
+        continue;
+      }
+
       const chain = scopeChain(scopes, match.index);
 
       const tables = nearestBindings(bindings, chain).flatMap(({ relation }) =>
@@ -1211,7 +1340,9 @@ function embedParent(text, index) {
   for (let i = index - 1; i >= 0; i -= 1) {
     const char = text[i];
 
-    if (char === ")") depth += 1;
+    if (char === ")") {
+      depth += 1;
+    }
 
     if (char === "(") {
       if (depth === 0) {
@@ -1225,7 +1356,9 @@ function embedParent(text, index) {
       depth -= 1;
     }
 
-    if (`"'\``.includes(char)) return null;
+    if (`"'\``.includes(char)) {
+      return null;
+    }
   }
 
   return null;
@@ -1292,7 +1425,10 @@ function blankStrings(text) {
 }
 
 function quotedSkip(text, i) {
-  if (!/['"eEbBxXnNuU]/.test(text[i])) return i;
+  if (!/['"eEbBxXnNuU]/.test(text[i])) {
+    return i;
+  }
+
   const lexeme = sqlLexemeAt(text, i);
 
   return lexeme && (lexeme.kind === "string" || lexeme.kind === "identifier")
@@ -1305,7 +1441,10 @@ function blankRanges(text, ranges) {
   let last = 0;
 
   for (const [start, end] of [...ranges].sort((a, b) => a[0] - b[0])) {
-    if (end <= last) continue;
+    if (end <= last) {
+      continue;
+    }
+
     const from = Math.max(start, last);
     parts.push(text.slice(last, from), blank(text.slice(from, end)));
     last = end;
@@ -1327,12 +1466,16 @@ function closingParen(text, open) {
       continue;
     }
 
-    if (text[i] === "(") depth += 1;
+    if (text[i] === "(") {
+      depth += 1;
+    }
 
     if (text[i] === ")") {
       depth -= 1;
 
-      if (depth === 0) return i;
+      if (depth === 0) {
+        return i;
+      }
     }
   }
 
@@ -1354,9 +1497,13 @@ function splitTopLevel(text) {
       continue;
     }
 
-    if (text[i] === "(" || text[i] === "[") depth += 1;
+    if (text[i] === "(" || text[i] === "[") {
+      depth += 1;
+    }
 
-    if (text[i] === ")" || text[i] === "]") depth -= 1;
+    if (text[i] === ")" || text[i] === "]") {
+      depth -= 1;
+    }
 
     if (text[i] === "," && depth === 0) {
       parts.push(text.slice(start, i));
@@ -1387,20 +1534,27 @@ function routineHeads(code) {
         .split(/\s+/)
         .filter(Boolean);
 
-      if (/^(?:in|out|inout|variadic)$/i.test(words[0] ?? "")) words.shift();
+      if (/^(?:in|out|inout|variadic)$/i.test(words[0] ?? "")) {
+        words.shift();
+      }
 
       const type = (words.length > 1 ? words.slice(1) : words)
         .join(" ")
         .toLowerCase()
-        .replace(/"/g, "")
+        .replaceAll('"', "")
         .replace(/%rowtype$/, "")
         .replace(/\[\]$/, "")
         .replace(new RegExp(`^${IDENT}\\.`), "");
 
-      if (!isLegacyTable(type)) continue;
+      if (!isLegacyTable(type)) {
+        continue;
+      }
+
       rows.set(`$${position + 1}`, type);
 
-      if (words.length > 1) rows.set(words[0].toLowerCase(), type);
+      if (words.length > 1) {
+        rows.set(words[0].toLowerCase(), type);
+      }
     }
 
     heads.push({ start: match.index, end, rows });
@@ -1415,16 +1569,24 @@ function setClauseEnd(text, start, boundary = /^(?:where|from|returning)\b/i) {
   for (let i = start; i < text.length; i += 1) {
     const char = text[i];
 
-    if (char === "(") depth += 1;
-    else if (char === ")") {
-      if (depth === 0) return i;
+    if (char === "(") {
+      depth += 1;
+    } else if (char === ")") {
+      if (depth === 0) {
+        return i;
+      }
+
       depth -= 1;
-    } else if (depth === 0 && char === ";") return i;
-    else if (depth === 0 && !/[\w$]/.test(text[i - 1] ?? "")) {
+    } else if (depth === 0 && char === ";") {
+      return i;
+    } else if (depth === 0 && !/[\w$]/.test(text[i - 1] ?? "")) {
       DISTINCT_COMPARISON.lastIndex = i;
 
-      if (DISTINCT_COMPARISON.test(text)) i = DISTINCT_COMPARISON.lastIndex - 1;
-      else if (boundary.test(text.slice(i, i + 10))) return i;
+      if (DISTINCT_COMPARISON.test(text)) {
+        i = DISTINCT_COMPARISON.lastIndex - 1;
+      } else if (boundary.test(text.slice(i, i + 10))) {
+        return i;
+      }
     }
   }
 
@@ -1472,9 +1634,13 @@ function literalText(code) {
         let k = j + 1;
 
         for (; k < code.length; k += 1) {
-          if (code[k] === "{") depth += 1;
+          if (code[k] === "{") {
+            depth += 1;
+          }
 
-          if (code[k] === "}" && --depth === 0) break;
+          if (code[k] === "}" && --depth === 0) {
+            break;
+          }
         }
 
         content += blank(code.slice(j, k + 1));
@@ -1487,8 +1653,8 @@ function literalText(code) {
 
     const literal = blankComments(content.slice(0, j - i - 1), true);
     const end = j < code.length ? ";" : "";
-    quoted += ";" + literal + end;
-    parsed += ";" + blankStrings(dequoteIdentifiers(literal, true)) + end;
+    quoted += `;${literal}${end}`;
+    parsed += `;${blankStrings(dequoteIdentifiers(literal, true))}${end}`;
     i = j + 1;
   }
 
@@ -1496,15 +1662,17 @@ function literalText(code) {
 }
 
 function relationHeads(text) {
-  return text.replace(
+  return text.replaceAll(
     JOIN_PARENS,
     (head, parens) =>
-      head.slice(0, head.length - parens.length) + parens.replace(/\(/g, " "),
+      head.slice(0, head.length - parens.length) + parens.replaceAll("(", " "),
   );
 }
 
 function sourceCte(ctes, item, offset = 0) {
-  if (item.schema || item.target) return undefined;
+  if (item.schema || item.target) {
+    return undefined;
+  }
 
   return ctes.get(item.name, offset + item.index);
 }
@@ -1532,14 +1700,20 @@ function namedItems(statement, quoted = statement) {
     const named = relationName(text);
     const before = statement.slice(0, match.index);
 
-    if (keyword === "into" && !/\b(?:insert|merge)\s+$/i.test(before)) continue;
+    if (keyword === "into" && !/\b(?:insert|merge)\s+$/i.test(before)) {
+      continue;
+    }
 
-    if (keyword === "from" && /\bdistinct\s+$/i.test(before)) continue;
+    if (keyword === "from" && /\bdistinct\s+$/i.test(before)) {
+      continue;
+    }
 
-    if (NOT_A_RELATION.has(named.name)) continue;
+    if (NOT_A_RELATION.has(named.name)) {
+      continue;
+    }
 
     if (call && keyword !== "into") {
-      items.push({ index: match.index, name: named.name + "()" });
+      items.push({ index: match.index, name: `${named.name}()` });
       continue;
     }
 
@@ -1590,7 +1764,10 @@ function queryScopes(statement, quoted = statement) {
     } else if (statement[i] === ")") {
       const scope = open.pop();
 
-      if (!scope?.query) continue;
+      if (!scope?.query) {
+        continue;
+      }
+
       scopes.push({ start: scope.start, end: i });
       const parent = open.at(-1);
       QUERY_TAIL.lastIndex = i + 1;
@@ -1602,7 +1779,9 @@ function queryScopes(statement, quoted = statement) {
   }
 
   for (const scope of open) {
-    if (scope.query) scopes.push({ start: scope.start, end: statement.length });
+    if (scope.query) {
+      scopes.push({ start: scope.start, end: statement.length });
+    }
   }
 
   const splits = new Map();
@@ -1610,7 +1789,10 @@ function queryScopes(statement, quoted = statement) {
   for (const operator of keywordMatches(statement, SET_OPERATOR, quoted)) {
     const scope = scopeChain(scopes, operator.index)[0];
 
-    if (!splits.has(scope)) splits.set(scope, []);
+    if (!splits.has(scope)) {
+      splits.set(scope, []);
+    }
+
     splits.get(scope).push(operator.index);
   }
 
@@ -1635,9 +1817,11 @@ function scopeChain(scopes, index) {
 
 function owns(columns, name, column, schema) {
   const known =
-    (schema && columns?.get(schema + "." + name)) || columns?.get(name);
+    (schema && columns?.get(`${schema}.${name}`)) || columns?.get(name);
 
-  if (known) return known.has(column);
+  if (known) {
+    return known.has(column);
+  }
 
   if (isLegacyTable(name)) {
     return (
@@ -1688,10 +1872,13 @@ function cteRelations(
       let best;
 
       for (const entry of entries) {
-        if (entry.name !== name) continue;
+        if (entry.name !== name) {
+          continue;
+        }
 
-        if (index === undefined) best = entry;
-        else if (
+        if (index === undefined) {
+          best = entry;
+        } else if (
           inScope(entry.scope, index) &&
           (entry.recursive || index > entry.end) &&
           (!best || entry.scope.start >= best.scope.start)
@@ -1714,7 +1901,10 @@ function cteRelations(
       CTE_HEAD.lastIndex = at;
       const cte = CTE_HEAD.exec(statement);
 
-      if (!cte) break;
+      if (!cte) {
+        break;
+      }
+
       const start = cte.index + cte[0].length - 1;
       const end = closingParen(statement, start);
 
@@ -1740,7 +1930,10 @@ function cteRelations(
       });
       LIST_COMMA.lastIndex = end + 1;
 
-      if (!LIST_COMMA.test(statement)) break;
+      if (!LIST_COMMA.test(statement)) {
+        break;
+      }
+
       at = LIST_COMMA.lastIndex;
     }
   }
@@ -1752,7 +1945,9 @@ function nearestBindings(bindings, chain) {
   for (const scope of chain) {
     const here = bindings.filter((binding) => binding.scope === scope);
 
-    if (here.length > 0) return here;
+    if (here.length > 0) {
+      return here;
+    }
   }
 
   return bindings.filter(
@@ -1766,9 +1961,13 @@ function inFromList(statement, index) {
   for (let i = index - 1; i >= 0; i -= 1) {
     const char = statement[i];
 
-    if (char === ")") depth += 1;
-    else if (char === "(") {
-      if (depth === 0) return false;
+    if (char === ")") {
+      depth += 1;
+    } else if (char === "(") {
+      if (depth === 0) {
+        return false;
+      }
+
       depth -= 1;
     } else if (
       depth === 0 &&
@@ -1778,7 +1977,9 @@ function inFromList(statement, index) {
       CLAUSE_WORD.lastIndex = i;
       const word = CLAUSE_WORD.exec(statement)?.[1].toLowerCase();
 
-      if (word) return word === "from" || word === "join";
+      if (word) {
+        return word === "from" || word === "join";
+      }
     }
   }
 
@@ -1789,10 +1990,15 @@ function derivedTables(statement, scopes) {
   const derived = [];
 
   for (const scope of scopes) {
-    if (scope.parent) continue;
+    if (scope.parent) {
+      continue;
+    }
+
     const before = statement.slice(0, scope.start).trimEnd();
 
-    if (!DERIVED_BEFORE.test(before)) continue;
+    if (!DERIVED_BEFORE.test(before)) {
+      continue;
+    }
 
     if (before.trimEnd().endsWith(",") && !inFromList(statement, scope.start)) {
       continue;
@@ -1800,7 +2006,10 @@ function derivedTables(statement, scopes) {
 
     const match = DERIVED_ALIAS.exec(statement.slice(scope.end + 1));
 
-    if (!match) continue;
+    if (!match) {
+      continue;
+    }
+
     const after = scope.end + 1 + match[0].length;
     const list = /^\s*(\([^()]*\))/.exec(statement.slice(after));
     derived.push({
@@ -1819,10 +2028,15 @@ function topLevel(text, pattern, quoted) {
   let depth = 0;
 
   for (let i = 0; i < text.length; i += 1) {
-    if (text[i] === "(") depth += 1;
+    if (text[i] === "(") {
+      depth += 1;
+    }
+
     depths[i] = depth;
 
-    if (text[i] === ")") depth -= 1;
+    if (text[i] === ")") {
+      depth -= 1;
+    }
   }
 
   const matches = keywordMatches(text, pattern, quoted);
@@ -1833,18 +2047,27 @@ function topLevel(text, pattern, quoted) {
 function mainStatement(query) {
   BODY_WITH.lastIndex = 0;
 
-  if (!BODY_WITH.test(query)) return 0;
+  if (!BODY_WITH.test(query)) {
+    return 0;
+  }
+
   let at = BODY_WITH.lastIndex;
 
   for (;;) {
     CTE_HEAD.lastIndex = at;
     const cte = CTE_HEAD.exec(query);
 
-    if (!cte) return -1;
+    if (!cte) {
+      return -1;
+    }
+
     const end = closingParen(query, cte.index + cte[0].length - 1);
     LIST_COMMA.lastIndex = end + 1;
 
-    if (!LIST_COMMA.test(query)) return end + 1;
+    if (!LIST_COMMA.test(query)) {
+      return end + 1;
+    }
+
     at = LIST_COMMA.lastIndex;
   }
 }
@@ -1852,14 +2075,19 @@ function mainStatement(query) {
 function queryBranches(query, quoted, offset = 0) {
   const start = mainStatement(query);
 
-  if (start < 0) return [{ unread: true, start: -1 }];
+  if (start < 0) {
+    return [{ unread: true, start: -1 }];
+  }
+
   const main = query.slice(start);
   const base = offset + start;
   BODY_TARGET.lastIndex = 0;
   const head = BODY_TARGET.exec(main);
 
-  if (head && head[1].toLowerCase() !== "table")
+  if (head && head[1].toLowerCase() !== "table") {
     return [{ unread: true, start: base }];
+  }
+
   const operators = topLevel(main, SET_OPERATOR, quoted.slice(base));
   const branches = [];
   let from = 0;
@@ -1875,7 +2103,10 @@ function queryBranches(query, quoted, offset = 0) {
     } else if (!operand[1]) {
       const close = closingParen(main, at - 1);
 
-      if (close >= end) return [{ unread: true, start: -1 }];
+      if (close >= end) {
+        return [{ unread: true, start: -1 }];
+      }
+
       branches.push(...queryBranches(main.slice(at, close), quoted, base + at));
     } else if (operand[1].toLowerCase() === "values") {
       const row = main.slice(at, end);
@@ -1903,7 +2134,9 @@ function queryBranches(query, quoted, offset = 0) {
       });
     }
 
-    if (operator) from = operator.index + operator[0].length;
+    if (operator) {
+      from = operator.index + operator[0].length;
+    }
   }
 
   return branches;
@@ -1921,10 +2154,16 @@ function unreadBody(query, from, columns, ctes, at, star) {
   BODY_TARGET.lastIndex = Math.max(from, 0);
   const head = from < 0 ? null : BODY_TARGET.exec(query);
 
-  if (!head) return everyRetired;
+  if (!head) {
+    return everyRetired;
+  }
+
   const keyword = head[1].toLowerCase().split(/\s/)[0];
 
-  if (keyword === "update") return star(head.index);
+  if (keyword === "update") {
+    return star(head.index);
+  }
+
   const rest = query.slice(BODY_TARGET.lastIndex);
 
   if (keyword === "delete" && topLevel(rest, /\busing\b/gi).length > 0) {
@@ -1934,7 +2173,9 @@ function unreadBody(query, from, columns, ctes, at, star) {
   const target = relationName(head[2]);
   const physical = tableRelation(target.name, columns, target.schema);
 
-  if (keyword !== "table" || target.schema) return physical.resolve;
+  if (keyword !== "table" || target.schema) {
+    return physical.resolve;
+  }
 
   return (column) =>
     (ctes.get(target.name, at + head.index) ?? physical).resolve(column);
@@ -1951,10 +2192,15 @@ function outerStar(name, statement, columns, ctes, index) {
   const bindings = [];
 
   for (const item of namedItems(statement, ctes.quoted)) {
-    if ((item.alias ?? item.name) !== name) continue;
+    if ((item.alias ?? item.name) !== name) {
+      continue;
+    }
+
     const scope = scopeChain(ctes.scopes, item.index)[0];
 
-    if (!enclosing.includes(scope)) continue;
+    if (!enclosing.includes(scope)) {
+      continue;
+    }
 
     const relation =
       sourceCte(ctes, item) || tableRelation(item.name, columns, item.schema);
@@ -1962,7 +2208,9 @@ function outerStar(name, statement, columns, ctes, index) {
     bindings.push({ scope, relation });
   }
 
-  if (!bindings.length) return [{ resolve: unresolved }];
+  if (!bindings.length) {
+    return [{ resolve: unresolved }];
+  }
 
   return nearestBindings(bindings, enclosing).map(({ relation }) => relation);
 }
@@ -1982,9 +2230,8 @@ function projectionRelation(statement, body, columns, ctes) {
   const branches = queryBranches(query, quoted);
   const [branch] = branches;
 
-  const unread = !branches.some((part) => part.unread)
-    ? null
-    : branches.length === 1
+  const unread = branches.some((part) => part.unread)
+    ? branches.length === 1
       ? unreadBody(
           query,
           branch.start,
@@ -1997,7 +2244,8 @@ function projectionRelation(statement, body, columns, ctes) {
               column,
             ),
         )
-      : everyRetired;
+      : everyRetired
+    : null;
 
   const aliases = body.aliases
     ?.slice(1, -1)
@@ -2016,22 +2264,33 @@ function projectionRelation(statement, body, columns, ctes) {
   const lookup = (column) => {
     projectionLookups += 1;
 
-    if (unread) return unread(column);
+    if (unread) {
+      return unread(column);
+    }
 
-    if (aliases)
+    if (aliases) {
       return {
         legacy: [],
         owned: Boolean(explicit && aliases.includes(column)),
       };
+    }
+
     let owned = false;
     const legacy = new Set();
     branches.forEach((each, position) => {
-      if (each.values) return;
+      if (each.values) {
+        return;
+      }
+
       const found = branchLookup(each, column);
 
-      for (const table of found.legacy) legacy.add(table);
+      for (const table of found.legacy) {
+        legacy.add(table);
+      }
 
-      if (position === 0 && found.owned) owned = true;
+      if (position === 0 && found.owned) {
+        owned = true;
+      }
     });
 
     return { legacy: [...legacy], owned: owned || legacy.size > 0 };
@@ -2062,7 +2321,9 @@ function projectionRelation(statement, body, columns, ctes) {
     }
 
     for (const derived of derivedTables(from, scopes)) {
-      if (scopeChain(scopes, derived.start)[0] !== ROOT_SCOPE) continue;
+      if (scopeChain(scopes, derived.start)[0] !== ROOT_SCOPE) {
+        continue;
+      }
 
       const relation = projectionRelation(
         statement,
@@ -2082,7 +2343,7 @@ function projectionRelation(statement, body, columns, ctes) {
       const item = raw
         .trim()
         .toLowerCase()
-        .replace(/\s*\.\s*/g, ".");
+        .replaceAll(/\s*\.\s*/g, ".");
 
       const star = new RegExp(`^(?:${IDENT}\\.)??(?:(${IDENT})\\.)?\\*$`).exec(
         item,
@@ -2093,22 +2354,29 @@ function projectionRelation(statement, body, columns, ctes) {
           new RegExp(`\\bas\\s+(${IDENT})$`).exec(item)?.[1] ??
           new RegExp(`^(?:${IDENT}\\.)*(${IDENT})$`).exec(item)?.[1];
 
-        if (name === column) owned = true;
+        if (name === column) {
+          owned = true;
+        }
+
         continue;
       }
 
-      const sources = !star[1]
-        ? tables
-        : byAlias.has(star[1])
+      const sources = star[1]
+        ? byAlias.has(star[1])
           ? [byAlias.get(star[1])]
-          : outerStar(star[1], statement, columns, ctes, at - 1);
+          : outerStar(star[1], statement, columns, ctes, at - 1)
+        : tables;
 
       for (const source of sources) {
         const found = source.resolve(column);
 
-        for (const table of found.legacy) legacy.add(table);
+        for (const table of found.legacy) {
+          legacy.add(table);
+        }
 
-        if (found.owned) owned = true;
+        if (found.owned) {
+          owned = true;
+        }
       }
     }
 
@@ -2119,9 +2387,14 @@ function projectionRelation(statement, body, columns, ctes) {
   const pending = new Set();
 
   const answer = (column) => {
-    if (answers.has(column)) return answers.get(column);
+    if (answers.has(column)) {
+      return answers.get(column);
+    }
 
-    if (pending.has(column)) return { legacy: [], owned: undefined };
+    if (pending.has(column)) {
+      return { legacy: [], owned: undefined };
+    }
+
     pending.add(column);
     const result = lookup(column);
     pending.delete(column);
@@ -2147,7 +2420,10 @@ function bareFindings(offset, statement, columns, quoted) {
     relations.set(scope, [...(relations.get(scope) ?? []), { relation, body }]);
 
   for (const item of namedItems(statement)) {
-    if (item.renamed) continue;
+    if (item.renamed) {
+      continue;
+    }
+
     add(
       scopeChain(scopes, item.index)[0],
       sourceCte(ctes, item) || tableRelation(item.name, columns, item.schema),
@@ -2158,7 +2434,10 @@ function bareFindings(offset, statement, columns, quoted) {
   const derivedRelations = derivedTables(statement, scopes);
 
   for (const derived of derivedRelations) {
-    if (derived.declaration) declarations.push(derived.declaration);
+    if (derived.declaration) {
+      declarations.push(derived.declaration);
+    }
+
     add(
       scopeChain(scopes, derived.start)[0],
       projectionRelation(statement, derived, columns, ctes),
@@ -2166,11 +2445,16 @@ function bareFindings(offset, statement, columns, quoted) {
     );
   }
 
-  if (relations.size === 0) return [];
+  if (relations.size === 0) {
+    return [];
+  }
+
   const findings = [];
 
   for (const body of [...ctes.bodies, ...derivedRelations]) {
-    if (!body.aliases) continue;
+    if (!body.aliases) {
+      continue;
+    }
 
     if (body.relation?.unread) {
       for (const column of BARE_COLUMNS) {
@@ -2190,10 +2474,13 @@ function bareFindings(offset, statement, columns, quoted) {
     );
 
     for (const branch of branches) {
-      if (branch.unread || branch.values) continue;
-
-      if (!branch.items.some((item) => /(?:^|\.)\*\s*$/.test(item.trim())))
+      if (branch.unread || branch.values) {
         continue;
+      }
+
+      if (!branch.items.some((item) => /(?:^|\.)\*\s*$/.test(item.trim()))) {
+        continue;
+      }
 
       for (const source of namedItems(branch.from)) {
         const cte = sourceCte(ctes, source, body.start + 1 + branch.fromAt);
@@ -2218,8 +2505,10 @@ function bareFindings(offset, statement, columns, quoted) {
       declarations.some(
         ([start, end]) => start <= match.index && match.index < end,
       )
-    )
+    ) {
       continue;
+    }
+
     const column = match[1].toLowerCase();
 
     for (const scope of scopeChain(scopes, match.index)) {
@@ -2229,8 +2518,9 @@ function bareFindings(offset, statement, columns, quoted) {
             body.scope === (scope.parent ?? scope) &&
             inScope(body, match.index),
         )
-      )
+      ) {
         continue;
+      }
 
       const present = (relations.get(scope) ?? [])
         .filter(({ body }) => !body || !inScope(body, match.index))
@@ -2267,9 +2557,13 @@ function statementRangeAt(statements, index) {
     const middle = (low + high) >> 1;
     const { offset, body } = statements[middle];
 
-    if (index < offset) high = middle - 1;
-    else if (index > offset + body.length) low = middle + 1;
-    else return statements[middle];
+    if (index < offset) {
+      high = middle - 1;
+    } else if (index > offset + body.length) {
+      low = middle + 1;
+    } else {
+      return statements[middle];
+    }
   }
 
   return undefined;
@@ -2286,7 +2580,9 @@ function declareSections(bare) {
   for (const match of bare.matchAll(DECLARE_OR_BEGIN)) {
     const word = match[1].toLowerCase();
 
-    if (word === "declare" && open < 0) open = match.index + match[0].length;
+    if (word === "declare" && open < 0) {
+      open = match.index + match[0].length;
+    }
 
     if (word === "begin" && open >= 0) {
       sections.push(bare.slice(open, match.index));
@@ -2306,12 +2602,18 @@ function wholeRowTables(statement) {
     .map((item) => item.name)
     .filter(isLegacyTable);
 
-  if (WHOLE_ROW.test(statement)) for (const table of legacy) tables.add(table);
+  if (WHOLE_ROW.test(statement)) {
+    for (const table of legacy) {
+      tables.add(table);
+    }
+  }
 
   for (const star of statement.matchAll(ROW_STAR)) {
     const alias = star[1].toLowerCase();
 
-    if (isLegacyTable(alias)) tables.add(alias);
+    if (isLegacyTable(alias)) {
+      tables.add(alias);
+    }
 
     const bound = new RegExp(
       `\\b(?:from|join)\\s+${RELATION}\\s+(?:as\\s+)?${alias}\\b`,
@@ -2320,7 +2622,9 @@ function wholeRowTables(statement) {
 
     const name = bound && relationName(bound[1]).name;
 
-    if (name && isLegacyTable(name)) tables.add(name);
+    if (name && isLegacyTable(name)) {
+      tables.add(name);
+    }
   }
 
   return [...tables];
@@ -2335,7 +2639,9 @@ function rowVariables(bare, heads, statements) {
   };
 
   for (const head of heads) {
-    for (const [name, table] of head.rows) add(name, table);
+    for (const [name, table] of head.rows) {
+      add(name, table);
+    }
   }
 
   for (const section of declareSections(bare)) {
@@ -2347,14 +2653,20 @@ function rowVariables(bare, heads, statements) {
   for (const { body } of statements) {
     const legacy = wholeRowTables(body);
 
-    if (legacy.length === 0) continue;
+    if (legacy.length === 0) {
+      continue;
+    }
 
     for (const target of body.matchAll(RECORD_TARGET)) {
       const before = body.slice(Math.max(0, target.index - 12), target.index);
 
-      if (target[1] && /\b(?:insert|merge)\s+$/i.test(before)) continue;
+      if (target[1] && /\b(?:insert|merge)\s+$/i.test(before)) {
+        continue;
+      }
 
-      for (const table of legacy) add(target[1] ?? target[2], table);
+      for (const table of legacy) {
+        add(target[1] ?? target[2], table);
+      }
     }
   }
 
@@ -2365,7 +2677,7 @@ function rowVariableFindings(bare, rows, statements) {
   const findings = [];
 
   for (const [name, tables] of rows) {
-    const escaped = name.replace(/\$/g, "\\$");
+    const escaped = name.replaceAll("$", "\\$");
 
     const read = new RegExp(
       `(?<![\\w.$])${escaped}\\s*\\.\\s*(${BARE_COLUMNS.join("|")})\\b`,
@@ -2389,8 +2701,9 @@ function rowVariableFindings(bare, rows, statements) {
             (binding) =>
               enclosing.includes(scopeChain(scopes, binding.index)[0]),
           )
-        )
+        ) {
           continue;
+        }
       }
 
       const column = match[1].toLowerCase();
@@ -2410,23 +2723,29 @@ function openingParen(text, close) {
   let depth = 0;
 
   for (let i = close; i >= 0; i -= 1) {
-    if (text[i] === ")") depth += 1;
+    if (text[i] === ")") {
+      depth += 1;
+    }
 
-    if (text[i] === "(" && --depth === 0) return i;
+    if (text[i] === "(" && --depth === 0) {
+      return i;
+    }
   }
 
   return -1;
 }
 
 function boundTables(name, statement) {
-  const escaped = name.replace(/\$/g, "\\$");
+  const escaped = name.replaceAll("$", "\\$");
 
   const bound = new RegExp(
     `\\b(?:from|join)\\s+${RELATION}\\s+(?:as\\s+)?${escaped}\\b`,
     "i",
   ).exec(statement);
 
-  if (bound) return [relationName(bound[1]).name];
+  if (bound) {
+    return [relationName(bound[1]).name];
+  }
 
   const named = new RegExp(
     `\\b(?:from|join)\\s+(?:only(?:\\s+|\\s*\\(\\s*))?(?:${IDENT}\\s*\\.\\s*)?${escaped}\\b`,
@@ -2445,7 +2764,9 @@ function compositeSource(inner, statement, rows) {
 
   const field = new RegExp(`^${IDENT}\\.(${IDENT})$`).exec(inner)?.[1];
 
-  if (!field) return null;
+  if (!field) {
+    return null;
+  }
 
   const source = new RegExp(`\\b(${IDENT})\\s+as\\s+${field}\\b`, "i").exec(
     statement,
@@ -2466,7 +2787,9 @@ function compositeFindings(bare, rows, statements) {
       .trim()
       .toLowerCase();
 
-    if (open < 0 || /^(?:new|old)$/.test(inner)) continue;
+    if (open < 0 || /^(?:new|old)$/.test(inner)) {
+      continue;
+    }
 
     const tables =
       compositeSource(inner, statementAt(statements, match.index), rows) ??
@@ -2496,15 +2819,15 @@ function typeReferenceFindings(bare) {
 }
 
 function quoteSqlLiteral(text) {
-  const quoted = text.replace(/'/g, "''");
+  const quoted = text.replaceAll("'", "''");
 
   return text.includes("\\")
-    ? `E'${quoted.replace(/\\/g, "\\\\")}'`
+    ? `E'${quoted.replaceAll("\\", "\\\\")}'`
     : `'${quoted}'`;
 }
 
 function quoteSqlIdent(text) {
-  return SAFE_IDENT.test(text) ? text : `"${text.replace(/"/g, '""')}"`;
+  return SAFE_IDENT.test(text) ? text : `"${text.replaceAll('"', '""')}"`;
 }
 
 function dynamicValue(parts) {
@@ -2525,7 +2848,7 @@ function formatCall(args) {
   let constant = args.every((arg) => arg.constant);
   let next = 0;
 
-  const text = template.text.replace(
+  const text = template.text.replaceAll(
     FORMAT_SPEC,
     (spec, position, minus, width, type) => {
       if (type === undefined) {
@@ -2534,7 +2857,9 @@ function formatCall(args) {
         return spec;
       }
 
-      if (type === "%") return "%";
+      if (type === "%") {
+        return "%";
+      }
 
       if (width.startsWith("*")) {
         constant = false;
@@ -2552,7 +2877,9 @@ function formatCall(args) {
         return DYNAMIC_PART;
       }
 
-      if (!value.constant || (value.nulled && type === "I")) constant = false;
+      if (!value.constant || (value.nulled && type === "I")) {
+        constant = false;
+      }
 
       const quoted =
         type === "L"
@@ -2579,15 +2906,22 @@ function formatCall(args) {
 }
 
 function sqlCall(name, args) {
-  if (name === "format") return formatCall(args);
+  if (name === "format") {
+    return formatCall(args);
+  }
+
   const constant = args.every((arg) => arg.constant);
   const kept = args.filter((arg) => !arg.nulled).map((arg) => arg.text);
 
-  if (name === "concat")
+  if (name === "concat") {
     return { constant, nulled: false, text: kept.join("") };
+  }
+
   const [first] = args;
 
-  if (!first) return dynamicValue([]);
+  if (!first) {
+    return dynamicValue([]);
+  }
 
   if (name === "concat_ws") {
     return {
@@ -2601,16 +2935,21 @@ function sqlCall(name, args) {
     };
   }
 
-  if (args.length !== 1) return dynamicValue(args.map((arg) => arg.text));
+  if (args.length !== 1) {
+    return dynamicValue(args.map((arg) => arg.text));
+  }
 
   if (name === "quote_ident") {
     return first.nulled ? first : { ...first, text: quoteSqlIdent(first.text) };
   }
 
-  if (!first.nulled) return { ...first, text: quoteSqlLiteral(first.text) };
+  if (!first.nulled) {
+    return { ...first, text: quoteSqlLiteral(first.text) };
+  }
 
-  if (name === "quote_nullable")
+  if (name === "quote_nullable") {
     return { ...first, nulled: false, text: "NULL" };
+  }
 
   return first;
 }
@@ -2658,10 +2997,15 @@ function readLiteral(text, from, conforming, limit = text.length) {
   while (closed) {
     SQL_CONTINUATION.lastIndex = end;
 
-    if (!SQL_CONTINUATION.test(text)) break;
+    if (!SQL_CONTINUATION.test(text)) {
+      break;
+    }
+
     const next = SQL_CONTINUATION.lastIndex;
 
-    if (next >= limit) break;
+    if (next >= limit) {
+      break;
+    }
 
     if (text[next] !== "'") {
       const prefixed = sqlLexemeAt(text, next, limit);
@@ -2693,7 +3037,9 @@ function readLiteral(text, from, conforming, limit = text.length) {
     if (mode === "escape") {
       const decoded = pieces.map(decodeEscapeString);
 
-      if (!decoded.includes(null)) value = decoded.join("");
+      if (!decoded.includes(null)) {
+        value = decoded.join("");
+      }
     }
 
     if (mode === "unicode" && conforming) {
@@ -2701,7 +3047,7 @@ function readLiteral(text, from, conforming, limit = text.length) {
     }
 
     if (mode === "plain" && (conforming || !raw.includes("\\"))) {
-      value = raw.replace(/''/g, "'");
+      value = raw.replaceAll("''", "'");
     }
   }
 
@@ -2715,7 +3061,9 @@ function sqlExpression(source, conforming) {
     pattern.lastIndex = gapEnd(source, at);
     const match = pattern.exec(source);
 
-    if (match) at = pattern.lastIndex;
+    if (match) {
+      at = pattern.lastIndex;
+    }
 
     return match;
   };
@@ -2725,7 +3073,9 @@ function sqlExpression(source, conforming) {
   const literal = () => {
     const found = readLiteral(source, gapEnd(source, at), conforming);
 
-    if (found) at = found.end;
+    if (found) {
+      at = found.end;
+    }
 
     return found;
   };
@@ -2747,24 +3097,36 @@ function sqlExpression(source, conforming) {
     while (at < source.length) {
       const char = source[at];
 
-      if (depth === 0 && source.startsWith("||", at)) break;
+      if (depth === 0 && source.startsWith("||", at)) {
+        break;
+      }
 
-      if (depth === 0 && nested && (char === "," || char === ")")) break;
+      if (depth === 0 && nested && (char === "," || char === ")")) {
+        break;
+      }
+
       const lexeme = LEXEME_FIRST.test(char) ? sqlLexemeAt(source, at) : null;
 
       if (lexeme) {
         const found = readLiteral(source, at, conforming);
 
-        if (found && found.value !== null) literals.push(found.value);
+        if (found && found.value !== null) {
+          literals.push(found.value);
+        }
+
         at = found?.end ?? lexeme.end;
         continue;
       }
 
       at += 1;
 
-      if (char === "(") depth += 1;
+      if (char === "(") {
+        depth += 1;
+      }
 
-      if (char === ")") depth = Math.max(0, depth - 1);
+      if (char === ")") {
+        depth = Math.max(0, depth - 1);
+      }
     }
 
     return dynamicValue(literals);
@@ -2775,10 +3137,15 @@ function sqlExpression(source, conforming) {
   const callValue = (name) => {
     const args = [];
 
-    if (read(SQL_CLOSE)) return sqlCall(name, args);
+    if (read(SQL_CLOSE)) {
+      return sqlCall(name, args);
+    }
+
     args.push(concatenation(true));
 
-    while (read(SQL_COMMA)) args.push(concatenation(true));
+    while (read(SQL_COMMA)) {
+      args.push(concatenation(true));
+    }
 
     return read(SQL_CLOSE) ? sqlCall(name, args) : null;
   };
@@ -2786,18 +3153,30 @@ function sqlExpression(source, conforming) {
   const primary = () => {
     const found = literal();
 
-    if (found)
+    if (found) {
       return found.value === null ? dynamicValue([]) : known(found.value);
+    }
+
     const number = read(SQL_NUMBER);
 
-    if (number) return known(number[0].replace(/^0+(?=\d)/, ""));
+    if (number) {
+      return known(number[0].replace(/^0+(?=\d)/, ""));
+    }
 
-    if (read(SQL_NULL)) return { constant: true, nulled: true, text: "" };
+    if (read(SQL_NULL)) {
+      return { constant: true, nulled: true, text: "" };
+    }
+
     const call = read(SQL_CALL);
 
-    if (call) return callValue(call[1].toLowerCase());
+    if (call) {
+      return callValue(call[1].toLowerCase());
+    }
 
-    if (!read(SQL_OPEN)) return null;
+    if (!read(SQL_OPEN)) {
+      return null;
+    }
+
     const inner = concatenation(true);
 
     return read(SQL_CLOSE) ? inner : null;
@@ -2813,7 +3192,10 @@ function sqlExpression(source, conforming) {
       }
     }
 
-    if (result && atBoundary(nested)) return result;
+    if (result && atBoundary(nested)) {
+      return result;
+    }
+
     at = start;
 
     return skip(nested);
@@ -2822,7 +3204,9 @@ function sqlExpression(source, conforming) {
   concatenation = (nested) => {
     const parts = [operand(nested)];
 
-    while (read(SQL_CONCAT)) parts.push(operand(nested));
+    while (read(SQL_CONCAT)) {
+      parts.push(operand(nested));
+    }
 
     return {
       constant: parts.every((part) => part.constant),
@@ -2837,10 +3221,13 @@ function sqlExpression(source, conforming) {
 }
 
 function conformingStrings(text) {
-  if (!SCS_SETTING.test(text)) return true;
+  if (!SCS_SETTING.test(text)) {
+    return true;
+  }
+
   const code = blankComments(text, true);
 
-  const rest = code.replace(
+  const rest = code.replaceAll(
     /\bSET\s+(?:(?:local|session)\s+)?standard_conforming_strings\s*(?:=|to\b)\s*(?:'on'|on\b|'true'|true\b|'1'|1\b)/gi,
     "",
   );
@@ -2887,8 +3274,9 @@ function executeSites(text, conforming, depth = 0) {
         /\bcreate\s+(?:or\s+replace\s+)?(?:(?:constraint|event)\s+)?trigger\b/i.test(
           before,
         )
-      )
+      ) {
         return false;
+      }
 
       return !(/^\s+on\b/i.test(after) && /\b(?:grant|revoke)\b/i.test(before));
     })
@@ -2916,7 +3304,9 @@ function dynamicFindings(text, columns, conforming) {
   const findings = [];
 
   for (const site of executeSites(text, conforming)) {
-    if (site.text.trim() === "") continue;
+    if (site.text.trim() === "") {
+      continue;
+    }
 
     for (const finding of sqlScan(site.text, columns, conforming)) {
       findings.push({
@@ -2931,7 +3321,10 @@ function dynamicFindings(text, columns, conforming) {
 }
 
 function catalogColumns(input) {
-  if (!input) return null;
+  if (!input) {
+    return null;
+  }
+
   const entries = input instanceof Map ? [...input] : Object.entries(input);
 
   const catalog = new Map(
@@ -2939,7 +3332,10 @@ function catalogColumns(input) {
   );
 
   for (const [table, names] of entries) {
-    if (!table.includes(".")) continue;
+    if (!table.includes(".")) {
+      continue;
+    }
+
     const name = table.slice(table.lastIndexOf(".") + 1);
     const seen = catalog.get(name);
     catalog.set(
@@ -2980,16 +3376,25 @@ export function scanText(relativePath, text, options = {}) {
     findings.push({ index: match.index, kind: "fk-hint", table: match[1] });
   }
 
-  if (!sql) findings.push(...columnHintFindings(code));
+  if (!sql) {
+    findings.push(...columnHintFindings(code));
+  }
 
-  if (!sql) findings.push(...chainFindings(code));
-  findings.push(...sqlFindings(sqlCode, parsed, writes, bare, columns, quoted));
-  findings.push(...compositeFindings(bare, rows, statements));
+  if (!sql) {
+    findings.push(...chainFindings(code));
+  }
+
+  findings.push(
+    ...sqlFindings(sqlCode, parsed, writes, bare, columns, quoted),
+    ...compositeFindings(bare, rows, statements),
+  );
 
   if (sql) {
-    findings.push(...dynamicFindings(text, columns, conformingStrings(text)));
-    findings.push(...rowVariableFindings(bare, rows, statements));
-    findings.push(...typeReferenceFindings(bare));
+    findings.push(
+      ...dynamicFindings(text, columns, conformingStrings(text)),
+      ...rowVariableFindings(bare, rows, statements),
+      ...typeReferenceFindings(bare),
+    );
   }
 
   const seen = new Set();
@@ -3013,7 +3418,10 @@ export function scanText(relativePath, text, options = {}) {
     .filter((finding) => {
       const key = `${finding.line}:${finding.kind}:${finding.table}:${finding.uses.join(",")}`;
 
-      if (seen.has(key)) return false;
+      if (seen.has(key)) {
+        return false;
+      }
+
       seen.add(key);
 
       return true;
@@ -3033,15 +3441,23 @@ function expressionEnd(code, start) {
       continue;
     }
 
-    if (char === "(") depth += 1;
+    if (char === "(") {
+      depth += 1;
+    }
 
-    if (char === ")") depth -= 1;
+    if (char === ")") {
+      depth -= 1;
+    }
+
     EXPRESSION_KEYWORD_END.lastIndex = i;
 
     const keyword =
       !/[\w$]/.test(code[i - 1] ?? "") && EXPRESSION_KEYWORD_END.test(code);
 
-    if (depth === 0 && (char === ";" || keyword)) return i;
+    if (depth === 0 && (char === ";" || keyword)) {
+      return i;
+    }
+
     i += 1;
   }
 
@@ -3065,7 +3481,10 @@ function callView(text, conforming) {
   const key = `${conforming ? "1" : "0"}${text}`;
   const cached = CALL_VIEWS.get(key);
 
-  if (cached) return cached;
+  if (cached) {
+    return cached;
+  }
+
   const parts = [];
   const nested = [];
   let refused = 0;
@@ -3092,7 +3511,7 @@ function callView(text, conforming) {
         end = clause?.end ?? end;
         name = clause ? decodeUnicodeString(raw, clause.escape, '"') : null;
       } else if (lexeme.closed) {
-        name = raw.replace(/""/g, '"');
+        name = raw.replaceAll('""', '"');
       }
 
       shown = name === null ? UNREAD_NAME : LOWER_NAME.test(name) ? name : "x";
@@ -3103,9 +3522,13 @@ function callView(text, conforming) {
       end = found.end;
       shown = "0";
 
-      if (found.value !== null) nested.push(found.value);
-      else if (!found.closed) nested.push(found.raw);
-      else if (found.mode !== "bit") refused += 1;
+      if (found.value !== null) {
+        nested.push(found.value);
+      } else if (!found.closed) {
+        nested.push(found.raw);
+      } else if (found.mode !== "bit") {
+        refused += 1;
+      }
     }
 
     parts.push(
@@ -3120,13 +3543,18 @@ function callView(text, conforming) {
 
   if (/\bexecute\b/i.test(text)) {
     for (const site of executeSites(text, conforming)) {
-      if (site.constant && !nested.includes(site.text)) nested.push(site.text);
+      if (site.constant && !nested.includes(site.text)) {
+        nested.push(site.text);
+      }
     }
   }
 
   const view = { code: parts.join(""), nested, refused };
 
-  if (CALL_VIEWS.size >= 64) CALL_VIEWS.clear();
+  if (CALL_VIEWS.size >= 64) {
+    CALL_VIEWS.clear();
+  }
+
   CALL_VIEWS.set(key, view);
 
   return view;
@@ -3140,28 +3568,41 @@ function argumentCount(code, open) {
   for (let i = open + 1; i < code.length; i += 1) {
     const char = code[i];
 
-    if (char === ")" && closes.length === 0)
+    if (char === ")" && closes.length === 0) {
       return empty ? (commas ? null : 0) : commas + 1;
+    }
 
-    if (char === "(" || char === "[") closes.push(char === "(" ? ")" : "]");
+    if (char === "(" || char === "[") {
+      closes.push(char === "(" ? ")" : "]");
+    }
 
-    if ((char === ")" || char === "]") && closes.pop() !== char) return null;
+    if ((char === ")" || char === "]") && closes.pop() !== char) {
+      return null;
+    }
 
     if (char === "," && closes.length === 0) {
-      if (empty) return null;
+      if (empty) {
+        return null;
+      }
+
       commas += 1;
       empty = true;
       continue;
     }
 
-    if (!/\s/.test(char)) empty = false;
+    if (!/\s/.test(char)) {
+      empty = false;
+    }
   }
 
   return null;
 }
 
 function callsIn(text, call, conforming, depth) {
-  if (depth > CALL_DEPTH) return [null];
+  if (depth > CALL_DEPTH) {
+    return [null];
+  }
+
   const view = callView(text, conforming);
 
   const arities = [...view.code.matchAll(call)].map((match) =>
@@ -3172,14 +3613,18 @@ function callsIn(text, call, conforming, depth) {
     arities.push(...callsIn(value, call, conforming, depth + 1));
   }
 
-  for (let i = 0; i < view.refused; i += 1) arities.push(null);
+  for (let i = 0; i < view.refused; i += 1) {
+    arities.push(null);
+  }
 
   return arities;
 }
 
 export function callArities(text, schema, name, conforming = true) {
-  if ((!conforming || !conformingStrings(text)) && text.includes("\\"))
+  if ((!conforming || !conformingStrings(text)) && text.includes("\\")) {
     return [null];
+  }
+
   const word = (value) => `(?:${value.toLowerCase()}|${UNREAD_NAME})`;
 
   const call = new RegExp(
@@ -3220,7 +3665,9 @@ export function evaluate(
         usesOf(candidate) === usesOf(finding),
     );
 
-    if (reference) used.add(reference);
+    if (reference) {
+      used.add(reference);
+    }
 
     return !reference;
   });
@@ -3234,7 +3681,7 @@ function trackedFiles(root) {
   const result = spawnSync("git", ["ls-files", "-z"], {
     cwd: root,
     env: repositoryGitEnvironment(),
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer: 256 * 1024 * 1024,
     shell: false,
   });
@@ -3262,7 +3709,7 @@ function namingFiles(root) {
     {
       cwd: root,
       env: repositoryGitEnvironment(),
-      encoding: "utf8",
+      encoding: "utf-8",
       maxBuffer: 256 * 1024 * 1024,
       shell: false,
     },
@@ -3280,8 +3727,11 @@ export function scanRepository(root = repoRoot) {
   const naming = namingFiles(root);
 
   for (const relativePath of trackedFiles(root).filter(isScanned)) {
-    if (!relativePath.endsWith(".sql") && !naming.has(relativePath)) continue;
-    const text = readFileSync(path.join(root, relativePath), "utf8");
+    if (!relativePath.endsWith(".sql") && !naming.has(relativePath)) {
+      continue;
+    }
+
+    const text = readFileSync(path.join(root, relativePath), "utf-8");
     findings.push(...scanText(relativePath, text));
   }
 
@@ -3321,9 +3771,6 @@ function main() {
   );
 }
 
-if (
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-) {
+if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
   main();
 }

@@ -72,16 +72,25 @@ function normalizeLinkStatus(
   linkStatus: string | null,
 ): SharedContributionCrmPostStatus | null {
   switch (linkStatus) {
-    case "active":
+    case "active": {
       return "posted";
-    case "queued":
+    }
+
+    case "queued": {
       return "queued";
-    case "failed":
+    }
+
+    case "failed": {
       return "failed";
-    case "archived":
+    }
+
+    case "archived": {
       return "not_required";
-    default:
+    }
+
+    default: {
       return normalizeSharedCrmPostStatus(linkStatus);
+    }
   }
 }
 

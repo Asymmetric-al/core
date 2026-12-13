@@ -110,9 +110,9 @@ function jsonReq(
     method,
     headers: {
       authorization: "Bearer test-jwt-token",
-      ...(body !== undefined ? { "content-type": "application/json" } : {}),
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
     },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 }
 
@@ -181,7 +181,7 @@ describe("AL-2680 publish API routes & fulfilment", () => {
       contentDigest: "a".repeat(64),
     });
 
-    expect(mocks.adminRpc).toHaveBeenCalledTimes(1);
+    expect(mocks.adminRpc).toHaveBeenCalledOnce();
     expect(mocks.adminRpc).toHaveBeenCalledWith("fulfil_site_publish", {
       p_intent_id: intentA.toLowerCase(),
       p_page_doc_id: pageDocA.toLowerCase(),
@@ -215,7 +215,7 @@ describe("AL-2680 publish API routes & fulfilment", () => {
   });
 
   it("fulfilSitePublish maps SQLSTATE codes to 403, 400, 404, 409 and unknown failures to 503", async () => {
-    const cases: Array<[string | undefined, number]> = [
+    const cases: [string | undefined, number][] = [
       ["42501", 403],
       ["22023", 400],
       ["22004", 400],
@@ -334,7 +334,7 @@ describe("AL-2680 publish API routes & fulfilment", () => {
 
     expect(ok.status).toBe(200);
     expect(ok.headers.get("cache-control")).toBe("private, no-store");
-    expect(await ok.json()).toEqual({
+    await expect(ok.json()).resolves.toEqual({
       assetId: assetA,
       status: "contained",
       containedAt,
@@ -379,7 +379,7 @@ describe("AL-2680 publish API routes & fulfilment", () => {
 
     expect(getRes.status).toBe(200);
     expect(getRes.headers.get("cache-control")).toBe("private, no-store");
-    expect(await getRes.json()).toEqual({
+    await expect(getRes.json()).resolves.toEqual({
       defaultReach: "link_only",
       reason: "Sensitive region organization",
       setAt: "2026-12-01T07:00:00.000Z",
@@ -443,7 +443,7 @@ describe("AL-2680 publish API routes & fulfilment", () => {
 
     expect(putRes.status).toBe(200);
     expect(putRes.headers.get("cache-control")).toBe("private, no-store");
-    expect(await putRes.json()).toEqual({
+    await expect(putRes.json()).resolves.toEqual({
       defaultReach: "listed",
       setAt,
     });

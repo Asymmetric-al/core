@@ -77,11 +77,17 @@ function uncodedFailureClass(error: object): ReadFailureClass {
   const name = "name" in error ? error.name : undefined;
   const message = "message" in error ? error.message : undefined;
 
-  if (name === "AbortError" || name === "TimeoutError") return "timeout";
+  if (name === "AbortError" || name === "TimeoutError") {
+    return "timeout";
+  }
 
-  if (name === "TypeError" && message === "fetch failed") return "connection";
+  if (name === "TypeError" && message === "fetch failed") {
+    return "connection";
+  }
 
-  if (typeof message !== "string") return "other";
+  if (typeof message !== "string") {
+    return "other";
+  }
 
   if (
     message.startsWith("AbortError: ") ||
@@ -135,7 +141,9 @@ export function reportAccessDiagnostic(
   kind: keyof typeof DIAGNOSTICS,
   error?: unknown,
 ): void {
-  if (kind === "membership_query_failed") reportMembershipReadFailure(error);
+  if (kind === "membership_query_failed") {
+    reportMembershipReadFailure(error);
+  }
 
   try {
     const environment = {

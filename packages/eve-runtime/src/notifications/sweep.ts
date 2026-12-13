@@ -34,7 +34,9 @@ export async function runEveNotificationSweep() {
   const { getAdminClient } = await import("@asym/database/supabase/admin");
   const admin = getAdminClient();
 
-  if (!admin.client) throw new Error("Eve notification store is unavailable.");
+  if (!admin.client) {
+    throw new Error("Eve notification store is unavailable.");
+  }
 
   const {
     failed: claimFailures,
@@ -88,9 +90,14 @@ export async function runEveNotificationSweep() {
 
       config = workerCtx?.channelConfig ?? undefined;
 
-      if (!governance) throw new Error("Eve governance state is unavailable.");
+      if (!governance) {
+        throw new Error("Eve governance state is unavailable.");
+      }
 
-      if (!config) throw new Error("Eve notification channel is unavailable.");
+      if (!config) {
+        throw new Error("Eve notification channel is unavailable.");
+      }
+
       await deliverEveNotificationRecord({
         config,
         consultPolicy: (targetKey) =>
@@ -119,8 +126,9 @@ export async function runEveNotificationSweep() {
         error instanceof EveNotificationDeliveredUnrecorded ||
         error instanceof EveNotificationDeferralUnrecorded ||
         error instanceof EveNotificationReportRefusal
-      )
+      ) {
         continue;
+      }
 
       if (!config) {
         const workerCtx = await loadEveNotificationWorkerContext({
@@ -151,7 +159,9 @@ export async function runEveNotificationSweep() {
     }
   }
 
-  if (refusal) throw new Error(`Eve notification sweep stopped: ${refusal}`);
+  if (refusal) {
+    throw new Error(`Eve notification sweep stopped: ${refusal}`);
+  }
 
   return {
     claimed: records.length,

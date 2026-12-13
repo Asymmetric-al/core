@@ -290,10 +290,11 @@ describe("evaluateTenantRlsCatalog: the staff-read helper (AL-2675, WP2c rest B;
       `((${T} AND ${STAFF}) AND (system_purpose IS NULL))`,
       `(${T} AND (${STAFF} OR ${DONOR_OWN}))`,
       `(${T} AND ( SELECT authz.assignment_is('staff'::authz.membership_role, NULL::authz.staff_role[]) AS assignment_is))`,
-    ])
+    ]) {
       expect(codes(run([policy("funds", using)])), using).toEqual([
         "STAFF_READ_ON_BARE_STAFF_CHECK funds",
       ]);
+    }
   });
 
   it("fails a write policy that calls the helper, for every command that writes", () => {
@@ -304,11 +305,13 @@ describe("evaluateTenantRlsCatalog: the staff-read helper (AL-2675, WP2c rest B;
       ["UPDATE", bound, bound],
       ["DELETE", bound, null],
       ["ALL", bound, bound],
-    ] as const)
+    ] as const) {
       expect(
         codes(run([policy("donors", using, { policy: "w", cmd, check })])),
         cmd,
       ).toEqual(["STAFF_READ_HELPER_IN_WRITE donors"]);
+    }
+
     expect(
       run([
         policy("crm_notes", null, {
@@ -447,17 +450,19 @@ describe("evaluateTenantRlsCatalog: blind spots (b), (c) and (e) (record D-82, D
       root: false,
     });
 
-    for (const path of ["public", "private, public", '"$user", public'])
+    for (const path of ["public", "private, public", '"$user", public']) {
       expect(
         codes(run([], { helpers: [...HELPERS, UID, reached(path)] })),
         path,
       ).toEqual(["TENANT_HELPER_SEARCH_PATH private.tenant_lookup()"]);
+    }
 
-    for (const path of [null, '""'])
+    for (const path of [null, '""']) {
       expect(
         run([], { helpers: [...HELPERS, UID, reached(path)] }).failures,
         String(path),
       ).toEqual([]);
+    }
   });
 
   it("(c) ties a claim key to the claims value: a read of another key through another JSON form fails beside a read of 'sub' elsewhere", () => {
@@ -530,7 +535,7 @@ describe("reviewed staff session claim reader", () => {
   const claim =
     "NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb ->> 'session_id'";
 
-  const source = "SELECT " + claim;
+  const source = `SELECT ${claim}`;
 
   const caller = {
     function: "authz.request_assignment()",
@@ -578,7 +583,7 @@ describe("reviewed staff session claim reader", () => {
     };
 
     expect(evaluate([reader, root])).toContain(
-      "SESSION_CLAIM_CALLER_UNREVIEWED " + root.function,
+      `SESSION_CLAIM_CALLER_UNREVIEWED ${root.function}`,
     );
   });
 
@@ -589,7 +594,7 @@ describe("reviewed staff session claim reader", () => {
     };
 
     expect(evaluate([reader], { entries: [changed] })).toContain(
-      "SESSION_CLAIM_CALLER_CHANGED " + caller.function,
+      `SESSION_CLAIM_CALLER_CHANGED ${caller.function}`,
     );
 
     const stale = {
@@ -607,7 +612,7 @@ describe("reviewed staff session claim reader", () => {
       evaluate([reader], {
         entries: [{ ...entry, callers: [...entry.callers, ...entry.callers] }],
       }),
-    ).toContain("SESSION_CLAIM_REVIEW_MALFORMED " + signature);
+    ).toContain(`SESSION_CLAIM_REVIEW_MALFORMED ${signature}`);
   });
 
   it.each([
@@ -616,43 +621,47 @@ describe("reviewed staff session claim reader", () => {
     { execute_grants: ["authenticated", "postgres", "tenant_guard"] },
   ])("pins the reader's owner, security mode and grants", (change) => {
     expect(evaluate([{ ...reader, ...change }])).toContain(
-      "SESSION_CLAIM_READER_CHANGED " + signature,
+      `SESSION_CLAIM_READER_CHANGED ${signature}`,
     );
   });
 
   it("admits only the reviewed body", () => {
     expect(evaluate([reader])).toEqual([]);
-    expect(evaluate([{ ...reader, body: source + " " }])).toContain(
-      "SESSION_CLAIM_READER_CHANGED " + signature,
+    expect(evaluate([{ ...reader, body: `${source} ` }])).toContain(
+      `SESSION_CLAIM_READER_CHANGED ${signature}`,
     );
   });
+
   it.each(["app_metadata", "role", "tenant_id", "assignment_id", "sub"])(
     "still judges a second claims read of %s",
     (key) => {
-      const body =
-        source +
-        ", jsonb_extract_path_text(current_setting('request.jwt.claims')::jsonb, '" +
-        key +
-        "')";
+      const body = `${
+        source
+      }, jsonb_extract_path_text(current_setting('request.jwt.claims')::jsonb, '${
+        key
+      }')`;
 
       expect(evaluate([{ ...reader, body }])).toContain(
-        "TENANT_HELPER_READS_CLAIM " + signature,
+        `TENANT_HELPER_READS_CLAIM ${signature}`,
       );
     },
   );
+
   it("refuses the session key in another function or an overload", () => {
     for (const fn of [
       "private.other_reader()",
       "private.staff_request_session_id(uuid)",
     ]) {
       expect(evaluate([reader, { ...reader, function: fn }])).toEqual([
-        "TENANT_HELPER_READS_CLAIM " + fn,
+        `TENANT_HELPER_READS_CLAIM ${fn}`,
       ]);
     }
   });
+
   it("requires the listed reader to remain reachable", () => {
-    expect(evaluate([])).toContain("SESSION_CLAIM_READER_STALE " + signature);
+    expect(evaluate([])).toContain(`SESSION_CLAIM_READER_STALE ${signature}`);
   });
+
   it("rejects a malformed review or a second exception", () => {
     for (const entries of [
       [{ ...entry, reason: "" }],

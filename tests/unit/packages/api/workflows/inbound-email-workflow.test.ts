@@ -12,8 +12,8 @@ import {
   recordInboundProcessingFailure,
   retrieveInboundBody,
   routeReadyInboundEmail,
-  type InboundEmailRow,
 } from "../../../../../packages/api/src/workflows/adapters/inbound-email";
+import type { InboundEmailRow } from "../../../../../packages/api/src/workflows/adapters/inbound-email";
 
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
@@ -94,7 +94,7 @@ function createInboundClientMock(
   row: InboundEmailRow | null,
   options: InboundClientMockOptions = {},
 ) {
-  const updates: Array<{ values: Record<string, unknown> }> = [];
+  const updates: { values: Record<string, unknown> }[] = [];
 
   const tenants = strictTableClient({
     tenants: [
@@ -125,9 +125,13 @@ function createInboundClientMock(
   });
 
   const from = vi.fn((table: string) => {
-    if (table === "tenants") return tenants.from(table);
+    if (table === "tenants") {
+      return tenants.from(table);
+    }
 
-    if (table === "workflow_dispatch_requests") return inbox.from(table);
+    if (table === "workflow_dispatch_requests") {
+      return inbox.from(table);
+    }
 
     if (table === "support_messages") {
       const limit = vi.fn().mockResolvedValue({
@@ -186,7 +190,9 @@ function createInboundClientMock(
 
           return Promise.resolve(query)
             .then(({ data }) => {
-              if (Array.isArray(data) && data.length) updates.push({ values });
+              if (Array.isArray(data) && data.length) {
+                updates.push({ values });
+              }
 
               return { data: null, error: options.updateError ?? null };
             })
@@ -263,12 +269,12 @@ function createInboundClientMock(
           values: {
             attachment_retrieval_status: args.p_status,
             attachment_retrieval_attempts: args.p_attempts,
-            ...(args.p_count !== null
-              ? { attachment_count: args.p_count }
-              : {}),
-            ...(args.p_error !== null
-              ? { attachment_retrieval_error: args.p_error }
-              : {}),
+            ...(args.p_count === null
+              ? {}
+              : { attachment_count: args.p_count }),
+            ...(args.p_error === null
+              ? {}
+              : { attachment_retrieval_error: args.p_error }),
           },
         });
       }
@@ -447,7 +453,7 @@ describe("inbound email workflow adapter (#294)", () => {
       );
 
       expect(response.status).toBe(404);
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         error: "Inbound email not found.",
       });
       expect(mock.rpc).toHaveBeenCalledWith("support_request_inbound_retry", {
@@ -500,7 +506,7 @@ describe("inbound email workflow adapter (#294)", () => {
     ).rejects.toThrow(
       "inbound_body_retrieval_failed: inbound_email_connection_unavailable",
     );
-    expect(fetchReceivedEmail).toHaveBeenCalledTimes(1);
+    expect(fetchReceivedEmail).toHaveBeenCalledOnce();
   });
 
   it("retrieves the body and marks the placeholder available", async () => {

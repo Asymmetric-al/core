@@ -17,8 +17,8 @@ import {
   parseWorkflowSource,
   resolveRunSettings,
   workflowJobs,
-  type WorkflowStep,
 } from "../helpers/workflow-yaml";
+import type { WorkflowStep } from "../helpers/workflow-yaml";
 import {
   aptFixture,
   endLockHolder,
@@ -39,7 +39,7 @@ function fixture() {
   mkdirSync(bin);
 
   const command = (name: string, body: string) =>
-    writeFileSync(join(bin, name), "#!/bin/bash\nset -eu\n" + body, {
+    writeFileSync(join(bin, name), `#!/bin/bash\nset -eu\n${body}`, {
       mode: 0o755,
     });
 
@@ -50,7 +50,7 @@ function fixture() {
   ) {
     return spawnSync("bash", [resolve("scripts/github", script), ...args], {
       cwd: root,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         PATH: `${bin}:${process.env.PATH}`,
         HOME: root,
@@ -64,8 +64,9 @@ function fixture() {
 }
 
 afterEach(() => {
-  for (const path of scratch.splice(0))
+  for (const path of scratch.splice(0)) {
     rmSync(path, { recursive: true, force: true });
+  }
 });
 
 const installerJobs = [
@@ -92,7 +93,7 @@ function directInstallerJobs(directory: string) {
 
     for (const [name, job] of Object.entries(jobs ?? {})) {
       if (job.steps?.some((step) => legacyInstaller.test(step.run ?? ""))) {
-        found.push(file + ": " + name);
+        found.push(`${file}: ${name}`);
       }
     }
   }
@@ -116,7 +117,7 @@ it.each([
     join(directory, file),
     `jobs:\n  seventh:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          echo setup\n          ${command}\n`,
   );
-  expect(directInstallerJobs(directory)).toEqual([file + ": seventh"]);
+  expect(directInstallerJobs(directory)).toEqual([`${file}: seventh`]);
 });
 
 const verifyCommand = "bash scripts/github/canvas-prebuild.sh verify";
@@ -127,11 +128,12 @@ function expectInstallCommands(installSteps: WorkflowStep[]) {
     verifyCommand,
   ]);
 
-  if (installSteps.length === 1)
+  if (installSteps.length === 1) {
     expect(
       [undefined, "bash", "sh"],
       "combined install shell must stop on failure",
     ).toContain(resolveRunSettings(installSteps[0]!).shell.value);
+  }
 }
 
 it.each([
@@ -151,7 +153,7 @@ it.each([
   (_, anchor, replacement) => {
     const original = readFileSync(
       ".github/workflows/ci-integration.yml",
-      "utf8",
+      "utf-8",
     );
 
     const changed = original.replace(anchor, replacement);
@@ -183,8 +185,10 @@ it.each(installerJobs)(
 
     const installSteps = [install];
 
-    if (steps[index + 1]?.run === verifyCommand)
+    if (steps[index + 1]?.run === verifyCommand) {
       installSteps.push(steps[index + 1]!);
+    }
+
     expect(index).toBeGreaterThan(0);
     expect(stage).toBeDefined();
     expect(steps.indexOf(stage!)).toBeLessThan(index);
@@ -233,16 +237,16 @@ exit "$2"`,
       );
 
       const uptime = () =>
-        Math.floor(Number(readFileSync("/proc/uptime", "utf8").split(" ")[0]));
+        Math.floor(Number(readFileSync("/proc/uptime", "utf-8").split(" ")[0]));
 
       const before = uptime();
       expect(run("install-chromium.sh").status).toBe(status);
       const after = uptime();
       expect(
-        readFileSync(join(root, "attempts"), "utf8").trim().split("\n"),
+        readFileSync(join(root, "attempts"), "utf-8").trim().split("\n"),
       ).toHaveLength(attempts);
 
-      const deadlines = readFileSync(join(root, "apt.deadlines"), "utf8")
+      const deadlines = readFileSync(join(root, "apt.deadlines"), "utf-8")
         .trim()
         .split("\n")
         .map(Number);
@@ -254,7 +258,7 @@ exit "$2"`,
         expect(deadline).toBeLessThanOrEqual(after + 90);
       }
 
-      const calls = readFileSync(join(root, "apt.calls"), "utf8")
+      const calls = readFileSync(join(root, "apt.calls"), "utf-8")
         .trim()
         .split("\n");
 
@@ -347,10 +351,10 @@ exit "$2"`,
       const result = run("install-chromium.sh");
       expect(result.status, result.stderr).toBe(status);
       expect(
-        readFileSync(join(root, "attempts"), "utf8").trim().split("\n"),
+        readFileSync(join(root, "attempts"), "utf-8").trim().split("\n"),
       ).toHaveLength(2);
       expect(
-        readFileSync(join(root, "apt.calls"), "utf8").trim().split("\n"),
+        readFileSync(join(root, "apt.calls"), "utf-8").trim().split("\n"),
       ).toEqual(expectedCalls);
       expect(result.stderr).toMatch(reported);
     },
@@ -408,11 +412,11 @@ ${lockCheck}exit 0`,
 
       try {
         const result = run("install-chromium.sh");
-        holder = Number.parseInt(readFileSync(join(root, "holder"), "utf8"));
+        holder = Number.parseInt(readFileSync(join(root, "holder"), "utf-8"));
         expect(
           {
             status: result.status,
-            attempts: readFileSync(join(root, "attempts"), "utf8")
+            attempts: readFileSync(join(root, "attempts"), "utf-8")
               .trim()
               .split("\n").length,
             holderRunning: lockHolderRunning(holder),
@@ -474,10 +478,10 @@ cp fixture.tgz "$2"`,
     command("sha256sum", "cat >/dev/null");
     command("node", "exit 0");
     expect(run("canvas-prebuild.sh", ["stage"]).status).toBe(0);
-    expect(readFileSync(join(root, "curl.args"), "utf8")).toMatch(
+    expect(readFileSync(join(root, "curl.args"), "utf-8")).toMatch(
       /--retry [12] /,
     );
-    expect(readFileSync(join(root, "curl.args"), "utf8")).toMatch(
+    expect(readFileSync(join(root, "curl.args"), "utf-8")).toMatch(
       /--retry-max-time [1-9]\d* /,
     );
     const installed = join(root, "node_modules/canvas");
@@ -492,13 +496,14 @@ cp fixture.tgz "$2"`,
   });
 
   it("names the active release installer and its recovery in operational guidance", () => {
-    expect(readFileSync("docs/ops/release-job.md", "utf8")).toContain(
+    expect(readFileSync("docs/ops/release-job.md", "utf-8")).toContain(
       "Stage verified canvas prebuild",
     );
-    expect(readFileSync("docs/ai/rules/general.md", "utf8")).toContain(
+    expect(readFileSync("docs/ai/rules/general.md", "utf-8")).toContain(
       "canvas-prebuild.sh",
     );
   });
+
   it("requires the pinned installed binary before a job uses canvas", () => {
     const { root, run } = fixture();
     mkdirSync(join(root, "node_modules/canvas/build/Release"), {

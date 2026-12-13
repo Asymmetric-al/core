@@ -404,7 +404,7 @@ describe("useProfilePageView", () => {
 
     const avatarUrl = "/api/media/11111111-1111-4111-8111-111111111110";
     const displayName = "New name";
-    const patchResolvers: Array<(value: Response) => void> = [];
+    const patchResolvers: ((value: Response) => void)[] = [];
     fetchMock.mockImplementation((input, init) => {
       if (
         typeof init === "object" &&
@@ -462,7 +462,7 @@ describe("useProfilePageView", () => {
     expect(result.current.hasChanges).toBe(false);
     expect(patchInits()[0]?.signal?.aborted).toBe(false);
     expect(patchInits()[1]?.signal?.aborted).toBe(false);
-    expect(toast.success).toHaveBeenCalledTimes(1);
+    expect(toast.success).toHaveBeenCalledOnce();
     expect(toast.success).toHaveBeenCalledWith("Profile saved");
   });
 
@@ -536,7 +536,7 @@ describe("useProfilePageView", () => {
 
     const avatarUrl = "/api/media/11111111-1111-4111-8111-111111111110";
     const displayName = "New name";
-    const patchResolvers: Array<(value: Response) => void> = [];
+    const patchResolvers: ((value: Response) => void)[] = [];
     fetchMock.mockImplementation((input, init) => {
       if (
         typeof init === "object" &&
@@ -608,7 +608,7 @@ describe("useProfilePageView", () => {
 
     const firstAvatar = "/api/media/11111111-1111-4111-8111-111111111112";
     const secondAvatar = "/api/media/11111111-1111-4111-8111-111111111113";
-    const patchResolvers: Array<(value: Response) => void> = [];
+    const patchResolvers: ((value: Response) => void)[] = [];
     fetchMock.mockImplementation((input, init) => {
       if (
         typeof init === "object" &&
@@ -676,7 +676,7 @@ describe("useProfilePageView", () => {
 
     const avatarUrl = "/api/media/11111111-1111-4111-8111-111111111110";
     const displayName = "New name";
-    const patchResolvers: Array<(value: Response) => void> = [];
+    const patchResolvers: ((value: Response) => void)[] = [];
     fetchMock.mockImplementation((input, init) => {
       if (
         typeof init === "object" &&

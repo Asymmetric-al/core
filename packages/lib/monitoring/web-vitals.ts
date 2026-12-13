@@ -1,6 +1,7 @@
 "use client";
 
-import { onCLS, onINP, onLCP, onFCP, onTTFB, type Metric } from "web-vitals";
+import { onCLS, onINP, onLCP, onFCP, onTTFB } from "web-vitals";
+import type { Metric } from "web-vitals";
 
 const LCP_THRESHOLD = 2500;
 const FCP_THRESHOLD = 1800;
@@ -16,18 +17,29 @@ interface WebVitalsOptions {
 
 function getThreshold(name: string): number {
   switch (name) {
-    case "LCP":
+    case "LCP": {
       return LCP_THRESHOLD;
-    case "FCP":
+    }
+
+    case "FCP": {
       return FCP_THRESHOLD;
-    case "CLS":
+    }
+
+    case "CLS": {
       return CLS_THRESHOLD;
-    case "INP":
+    }
+
+    case "INP": {
       return INP_THRESHOLD;
-    case "TTFB":
+    }
+
+    case "TTFB": {
       return TTFB_THRESHOLD;
-    default:
+    }
+
+    default: {
       return Infinity;
+    }
   }
 }
 

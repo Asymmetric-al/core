@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const read = (file: string) =>
-  readFileSync(path.join(process.cwd(), file), "utf8");
+  readFileSync(path.join(process.cwd(), file), "utf-8");
 
 async function parseEnvWith(overrides: Record<string, string>) {
   vi.resetModules();
@@ -22,7 +22,7 @@ async function parseEnvWith(overrides: Record<string, string>) {
     vi.stubEnv(key, value);
   }
 
-  return import("../../../../packages/env/src/schema");
+  return await import("../../../../packages/env/src/schema");
 }
 
 describe("AL-2675 WP2c part 2a, T7: OPERATIONS_NAMES in the @asym/env schema", () => {
@@ -109,7 +109,7 @@ describe("AL-2675 WP2c part 2a, T7: OPERATIONS_NAMES in the @asym/env schema", (
     "ops.example.",
     "a.example,",
   ])("refuses %s at start-up", async (value) => {
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockReturnValue(undefined);
     await expect(parseEnvWith({ OPERATIONS_NAMES: value })).rejects.toThrow();
   });
 });

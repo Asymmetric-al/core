@@ -30,7 +30,7 @@ const STEP_DOC = "docs/database/email-normalization.md";
 const REALSTACK =
   "tests/unit/acceptance/issue-2254/identity.realstack.acceptance.test.ts";
 
-const flat = (s: string) => s.replace(/\s+/g, " ");
+const flat = (s: string) => s.replaceAll(/\s+/g, " ");
 
 /** Lists the patterns missing from text (keeps failure output short). */
 const missing = (text: string, pats: (string | RegExp)[]) =>
@@ -76,6 +76,7 @@ describe("#2254 migration text", () => {
       "pre-check groups duplicates",
     ).toBe(true);
   });
+
   it("criterion 1 + Q9: normalizer signature, attributes and exact body", () => {
     const sql = flat(migrationSql());
     expect(sql).toMatch(
@@ -88,12 +89,15 @@ describe("#2254 migration text", () => {
       /\bSTRICT\b/i,
       /PARALLEL SAFE/i,
       /SET search_path\s*(?:=|TO)\s*''/i,
-    ])
+    ]) {
       expect(sql).toMatch(attr);
+    }
+
     expect(sql.toLowerCase()).toContain(
       "nullif(btrim(lower(normalize(raw, nfkc)), e' \\t\\r\\n'), '')",
     );
   });
+
   it("criteria 3 + 4: generated column; email_verified_at has no default, trigger or write", () => {
     const sql = flat(migrationSql());
     expect(sql).toMatch(
@@ -110,6 +114,7 @@ describe("#2254 migration text", () => {
     );
     expect(sql).not.toMatch(/SET\s+email_verified_at|email_verified_at\s*=/i);
   });
+
   it("criterion 4: no write to email_verified_at in supabase/migrations, seed, packages or apps", () => {
     const own = `${MIGRATIONS}/${migrationFile()}`;
 
@@ -124,7 +129,7 @@ describe("#2254 migration text", () => {
         "packages",
         "apps",
       ],
-      { encoding: "utf8" },
+      { encoding: "utf-8" },
     )
       .stdout.split("\n")
       .filter((f) => /\.(sql|ts|tsx|js|mjs|cjs)$/.test(f));
@@ -138,19 +143,21 @@ describe("#2254 migration text", () => {
 
     expect(hits).toEqual([]);
   });
+
   it("criterion 11 + Q7: no receipt table, no donations trigger, no merged_into_donor_id (merge-candidates test byte pin retired per #2706)", () => {
     expect(migrationSql(), migrationFile()).not.toMatch(
       /CREATE\s+TABLE|\breceipt|\bdonations\b|merged_into_donor_id/i,
     );
     expect(migrationSql()).not.toMatch(/donor_merge_(?:redirects|candidates)/i);
   });
+
   it("criterion 12: grep gate, no lower(email)/toLowerCase email normalization in new identity code", () => {
     const files = [
       `${MIGRATIONS}/${migrationFile()}`,
       ...spawnSync(
         "git",
         ["ls-files", "-co", "--exclude-standard", "packages/api/src/identity"],
-        { encoding: "utf8" },
+        { encoding: "utf-8" },
       )
         .stdout.split("\n")
         .filter(Boolean),
@@ -172,6 +179,7 @@ describe("#2254 migration text", () => {
 
 describe("#2254 criterion 9: census evidence", () => {
   const census = () => JSON.parse(read(`${FP}/census-v1.json`));
+
   it("census-v1.json: 171 live / 176 candidate / 880 rows, v1, v2 then v3 supplement", () => {
     const c = census();
     expect([
@@ -196,6 +204,7 @@ describe("#2254 criterion 9: census evidence", () => {
       "0ab1165501bf059ba12c71898cb9597725282be458ab0c71e6280c1064e4736a",
     );
   });
+
   // AL-2674 (plan 7.1): the census script no longer reads the capture or the
   // supplements; the manifest carries their classification and pins the v1
   // and v2 source migrations by SHA-256. The v1 and v2 artifacts stay as
@@ -248,6 +257,7 @@ describe("#2254 criterion 9: census evidence", () => {
       V2,
     ).toEqual([]);
   });
+
   // AL-2674 (plan 7.1): the SQL test no longer holds a literal copy of the
   // capture or its counts, which let no classified column be dropped. Exact
   // parity, including the v2 columns' 10 rows, is the manifest gate's (the
@@ -275,6 +285,7 @@ describe("#2254 criterion 8: CI migrate step (Samson clarification)", () => {
     expect(step, "a migrate step runs issue-2254 files").toBeDefined();
     expectRealstackStep(step!.name!, [REALSTACK]);
   });
+
   it("amendment 6384990496: docs/database/email-normalization.md documents the step's name, check and failure", () => {
     const step = identityStep();
     const text = flat(read(STEP_DOC));
@@ -296,6 +307,7 @@ describe("#2254 criterion 8: CI migrate step (Samson clarification)", () => {
 
 describe("#2254 criteria 12 + 13: docs", () => {
   const doc = () => flat(read(DOC));
+
   it.each([
     [
       "normalizer contract (criterion 1) and parity fixture",
@@ -306,7 +318,7 @@ describe("#2254 criteria 12 + 13: docs", () => {
         "PARALLEL SAFE",
         "search_path",
         "NFKC",
-        "UTF8",
+        /\bUTF8\b/,
         "foo@bar.com",
         "a@x.com",
         "fi@x.com",
@@ -355,6 +367,7 @@ describe("#2254 criteria 12 + 13: docs", () => {
   ] as const)("%s", (_t, pats) => {
     expect(missing(doc(), [...pats]), `${DOC} (In 5)`).toEqual([]);
   });
+
   it("publishes a read-only ```sql Q10 preflight with the inlined expression (criterion 7, Q2)", () => {
     const q = [...read(DOC).matchAll(/```sql\n([\s\S]*?)```/gi)]
       .map((m) => m[1]!)
@@ -368,6 +381,7 @@ describe("#2254 criteria 12 + 13: docs", () => {
       "read-only",
     ).toBe(false);
   });
+
   it("README states 176 candidate columns / 880 rows and the v2 supplement", () => {
     const readme = flat(read(`${FP}/README.md`));
     expect(missing(readme, ["176 candidate columns", "880 rows", V2])).toEqual(

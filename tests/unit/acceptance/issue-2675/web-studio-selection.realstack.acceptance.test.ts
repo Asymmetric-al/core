@@ -61,7 +61,10 @@ describe.skipIf(!ADMIN_URL)(
 
     // UWS: development staff in TA (wsA) and finance staff in TB (wsB), and a
     // donor in TB (wsDon). UB, from the shared fixture, is finance staff in TB.
-    for (const key of ["UWS", "wsA", "wsB", "wsDon"]) id[key] = randomUUID();
+    for (const key of ["UWS", "wsA", "wsB", "wsDon"]) {
+      id[key] = randomUUID();
+    }
+
     const as = asRole(db, id);
 
     beforeAll(async () => {
@@ -71,6 +74,7 @@ describe.skipIf(!ADMIN_URL)(
       vi.stubEnv("E2E_AUTH_BYPASS", "");
       await db.connect();
     });
+
     afterAll(async () => {
       vi.unstubAllEnvs();
       await db.end();
@@ -104,7 +108,9 @@ describe.skipIf(!ADMIN_URL)(
           "select a.*, to_json(a.updated_at) #>> '{}' as updated_at from public.current_user_assignments() a",
         );
 
-        if (r.code) throw new Error(r.message);
+        if (r.code) {
+          throw new Error(r.message);
+        }
 
         return r.rows as never;
       },
@@ -135,7 +141,9 @@ describe.skipIf(!ADMIN_URL)(
           }),
         },
         rpc: async (fn: string) => {
-          if (fn !== "current_user_assignments") throw new Error(fn);
+          if (fn !== "current_user_assignments") {
+            throw new Error(fn);
+          }
 
           try {
             return { data: await reader.listActiveAssignments(), error: null };
@@ -212,7 +220,9 @@ describe.skipIf(!ADMIN_URL)(
     async function decide(value: string | null) {
       const read = await readActiveAssignments(id.UWS!, reader);
 
-      if (!read.ok) throw new Error("rows unreadable");
+      if (!read.ok) {
+        throw new Error("rows unreadable");
+      }
 
       const decision = decideWebStudioAccess({
         assignments: read.assignments,
@@ -228,11 +238,11 @@ describe.skipIf(!ADMIN_URL)(
 
     it("acts in the tenant the cookie selects, and in neither without a choice", () =>
       tx(async () => {
-        expect(await signIn(await cookie("TA", "wsA"))).toBe("TA");
-        expect(await signIn(await cookie("TB", "wsB"))).toBe("TB");
-        expect(await signIn(null)).toBe("refused: no_selection");
-        expect(await decide(null)).toBe("choose");
-        expect(await decide(await cookie("TB", "wsB"))).toBe("wsB");
+        await expect(signIn(await cookie("TA", "wsA"))).resolves.toBe("TA");
+        await expect(signIn(await cookie("TB", "wsB"))).resolves.toBe("TB");
+        await expect(signIn(null)).resolves.toBe("refused: no_selection");
+        await expect(decide(null)).resolves.toBe("choose");
+        await expect(decide(await cookie("TB", "wsB"))).resolves.toBe("wsB");
       }));
 
     it.each(["suspended", "closed"])(
@@ -240,38 +250,38 @@ describe.skipIf(!ADMIN_URL)(
       (status) =>
         tx(async () => {
           const selected = await cookie("TB", "wsB");
-          expect(await signIn(selected)).toBe("TB");
+          await expect(signIn(selected)).resolves.toBe("TB");
           await db.query("update public.tenants set status=$1 where id=$2", [
             status,
             id.TB,
           ]);
-          expect(await signIn(selected)).toBe("refused: no_selection");
-          expect(await decide(selected)).toBe("choose");
+          await expect(signIn(selected)).resolves.toBe("refused: no_selection");
+          await expect(decide(selected)).resolves.toBe("choose");
         }),
     );
 
     it("denies the revoked row at the next resolution, and falls back to nothing", () =>
       tx(async () => {
         const selected = await cookie("TB", "wsB");
-        expect(await signIn(selected)).toBe("TB");
+        await expect(signIn(selected)).resolves.toBe("TB");
 
         await db.query(
           "update authz.memberships set is_active = false, revoked_at = now() where id = $1",
           [id.wsB],
         );
 
-        expect(await signIn(selected)).toBe("refused: no_selection");
+        await expect(signIn(selected)).resolves.toBe("refused: no_selection");
         // The person still holds wsA; the stale cookie selects nothing, and
         // they choose again.
-        expect(await decide(selected)).toBe("choose");
+        await expect(decide(selected)).resolves.toBe("choose");
 
         await db.query(
           "update authz.memberships set is_active = false, revoked_at = now() where id = $1",
           [id.wsA],
         );
-        expect(await decide(selected)).toBe("refuse");
-        expect(await decide(null)).toBe("refuse");
-        expect(await signIn(null)).toBe("refused: no_selection");
+        await expect(decide(selected)).resolves.toBe("refuse");
+        await expect(decide(null)).resolves.toBe("refuse");
+        await expect(signIn(null)).resolves.toBe("refused: no_selection");
       }));
 
     it("selects nothing with a cookie naming another person's row, the person's donor row, the wrong tenant, or another key", () =>
@@ -283,7 +293,7 @@ describe.skipIf(!ADMIN_URL)(
           await cookie("TB", "wsA"),
           await cookie("TB", "wsB", "another-key"),
         ]) {
-          expect(await signIn(value)).toBe("refused: no_selection");
+          await expect(signIn(value)).resolves.toBe("refused: no_selection");
         }
 
         for (const value of [
@@ -292,7 +302,7 @@ describe.skipIf(!ADMIN_URL)(
           await cookie("TB", "wsA"),
           await cookie("TB", "wsB", "another-key"),
         ]) {
-          expect(await decide(value)).toBe("choose");
+          await expect(decide(value)).resolves.toBe("choose");
         }
       }));
   },

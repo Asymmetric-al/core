@@ -8,10 +8,15 @@ export function formatSupportDuration(minutes: number | null | undefined) {
     return "—";
   }
 
-  if (minutes < 60) return `${Math.round(minutes)} min`;
+  if (minutes < 60) {
+    return `${Math.round(minutes)} min`;
+  }
+
   const hours = minutes / 60;
 
-  if (hours < 24) return `${Math.round(hours * 10) / 10} h`;
+  if (hours < 24) {
+    return `${Math.round(hours * 10) / 10} h`;
+  }
 
   return `${Math.round((hours / 24) * 10) / 10} d`;
 }

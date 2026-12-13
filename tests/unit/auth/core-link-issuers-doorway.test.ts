@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
-  after: [] as Array<() => Promise<void> | void>,
+  after: [] as (() => Promise<void> | void)[],
   sender: vi.fn(),
   deliver: vi.fn(),
   refuse: vi.fn(),
@@ -107,12 +107,14 @@ function request(
   return new Request(`https://${host}${path}`, {
     method: init.method ?? "GET",
     headers: { host, ...init.headers },
-    ...(init.body !== undefined ? { body: init.body } : {}),
+    ...(init.body === undefined ? {} : { body: init.body }),
   });
 }
 
 async function settle() {
-  while (h.after.length) await h.after.shift()!();
+  while (h.after.length) {
+    await h.after.shift()!();
+  }
 }
 
 describe.each([
@@ -123,8 +125,12 @@ describe.each([
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
     h.after.length = 0;
 
-    for (const fn of Object.values(h))
-      if (typeof fn === "function" && "mockReset" in fn) fn.mockReset();
+    for (const fn of Object.values(h)) {
+      if (typeof fn === "function" && "mockReset" in fn) {
+        fn.mockReset();
+      }
+    }
+
     h.sender.mockResolvedValue(SENDER);
     h.deliver.mockResolvedValue({ status: "sent" });
     h.refuse.mockResolvedValue(null);

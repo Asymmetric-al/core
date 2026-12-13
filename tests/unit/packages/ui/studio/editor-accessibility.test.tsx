@@ -1,10 +1,7 @@
 /** @vitest-environment jsdom */
 
-import {
-  PdfEditor,
-  type PdfEditorRef,
-  ReactEmailStarterKitReference,
-} from "@asym/pdf-editor";
+import { PdfEditor, ReactEmailStarterKitReference } from "@asym/pdf-editor";
+import type { PdfEditorRef } from "@asym/pdf-editor";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -29,7 +26,9 @@ async function renderEditor() {
   await waitFor(() => expect(reference?.editor).toBeDefined());
   const editor = reference?.editor;
 
-  if (!editor) throw new Error("Public editor did not become ready");
+  if (!editor) {
+    throw new Error("Public editor did not become ready");
+  }
 
   return editor;
 }

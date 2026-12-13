@@ -33,13 +33,13 @@ const loadComposerModules = async () => ({
 type ComposerModules = Awaited<ReturnType<typeof loadComposerModules>>;
 
 const agentState = vi.hoisted(() => ({
-  agents: [] as Array<{
+  agents: [] as {
     id: string;
     name: string;
     email: string;
     title: null;
     avatarUrl: null;
-  }>,
+  }[],
 }));
 
 vi.mock(
@@ -265,6 +265,7 @@ describe("Composer initiating action through the real mutation hooks", () => {
     expect(request.payload.text).toContain("Current agent");
     expect(request.payload.text).not.toContain("Other agent");
   });
+
   it("starts only one mutation when send is invoked twice in one event", async () => {
     const fetchMock = vi.fn(() => new Promise<Response>(() => undefined));
     vi.stubGlobal("fetch", fetchMock);
@@ -280,8 +281,9 @@ describe("Composer initiating action through the real mutation hooks", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Send twice" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
+
   it.each([
     {
       mode: "reply",
@@ -329,10 +331,12 @@ describe("Composer initiating action through the real mutation hooks", () => {
         </QueryProvider>,
       );
 
-      if (mode === "note")
+      if (mode === "note") {
         fireEvent.click(
           screen.getByRole("button", { name: "Use internal note" }),
         );
+      }
+
       const body = screen.getByRole("textbox", { name: "Composer body" });
       fireEvent.change(body, { target: { value: bodyJson } });
 
@@ -366,7 +370,7 @@ describe("Composer initiating action through the real mutation hooks", () => {
       }
 
       fireEvent.click(initiator);
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledOnce();
       const [url, request] = fetchMock.mock.calls[0] ?? [];
       expect(url).toBe(
         `/api/admin/support/conversations/conversation-1/${endpoint}`,
@@ -378,7 +382,7 @@ describe("Composer initiating action through the real mutation hooks", () => {
         authorAgentId: "agent-1",
       });
 
-      if (mutationMode)
+      if (mutationMode) {
         expect(payload).toMatchObject({
           mode: mutationMode,
           payload: {
@@ -387,11 +391,13 @@ describe("Composer initiating action through the real mutation hooks", () => {
             attachments: [],
           },
         });
-      else
+      } else {
         expect(payload).toMatchObject({
           bodyText: "A held response",
           bodyHtml: "<p>A held response</p>",
         });
+      }
+
       expect((body as HTMLInputElement).value).toBe(bodyJson);
       await act(async () =>
         finish?.(

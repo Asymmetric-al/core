@@ -4,14 +4,15 @@ import "./ui-sdk-strict";
 
 import { setPlatform } from "@ui-sdk/core/testing";
 import { cleanup, render, screen } from "@testing-library/react";
-import { useRef, type ReactNode, type RefObject } from "react";
+import { useRef } from "react";
+import type { ReactNode, RefObject } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   listShortcuts,
   useShortcut,
-  type ShortcutOptions,
 } from "../../../../../../packages/ui/components/primitives/shortcut";
+import type { ShortcutOptions } from "../../../../../../packages/ui/components/primitives/shortcut";
 import {
   Dialog,
   DialogContent,
@@ -49,11 +50,13 @@ afterEach(() => {
 
 /** UI SDK wraps hints in left-to-right isolates so a right-to-left page never reorders them. */
 const plain = (text: string | null | undefined) =>
-  (text ?? "").replace(/[⁦⁩]/g, "");
+  (text ?? "").replaceAll(/[⁦⁩]/g, "");
 
 /** A real key press goes to the focused element, so focus first. */
 function press(target: Element | null, init: KeyboardEventInit) {
-  if (target instanceof HTMLElement) target.focus();
+  if (target instanceof HTMLElement) {
+    target.focus();
+  }
 
   const event = new KeyboardEvent("keydown", {
     bubbles: true,
@@ -114,11 +117,11 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
     expect(press(origin, { key: "k", ctrlKey: true }).defaultPrevented).toBe(
       true,
     );
-    expect(onRun).toHaveBeenCalledTimes(1);
+    expect(onRun).toHaveBeenCalledOnce();
 
     setPlatform("apple");
     press(origin, { key: "k", ctrlKey: true });
-    expect(onRun).toHaveBeenCalledTimes(1);
+    expect(onRun).toHaveBeenCalledOnce();
     press(origin, { key: "k", metaKey: true });
     expect(onRun).toHaveBeenCalledTimes(2);
   });
@@ -162,7 +165,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
       key: "Enter",
       ctrlKey: true,
     });
-    expect(onTyping).toHaveBeenCalledTimes(1);
+    expect(onTyping).toHaveBeenCalledOnce();
   });
 
   it("treats only text entry as typing: a slider, checkbox or button input does not block a shortcut", () => {
@@ -252,7 +255,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
     expect(
       press(origin, { key: "s", ctrlKey: true, repeat: true }).defaultPrevented,
     ).toBe(true);
-    expect(onRun).toHaveBeenCalledTimes(1);
+    expect(onRun).toHaveBeenCalledOnce();
 
     // A held key the shortcut would not take stays the browser's.
     expect(
@@ -309,7 +312,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
 
     press(canvas, { key: "s", ctrlKey: true });
     press(canvas, { key: "s", ctrlKey: true, repeat: true });
-    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave).toHaveBeenCalledOnce();
 
     // Its guards still hold while the key is held.
     press(screen.getByRole("textbox", { name: "Name" }), {
@@ -371,7 +374,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
       key: "b",
       ctrlKey: true,
     });
-    expect(onRun).toHaveBeenCalledTimes(1);
+    expect(onRun).toHaveBeenCalledOnce();
   });
 
   it("keeps a shortcut the page must always own running inside any dialog", async () => {
@@ -399,7 +402,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
     );
 
     expect(event.defaultPrevented).toBe(true);
-    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave).toHaveBeenCalledOnce();
   });
 
   it("scopes a shortcut to one region, including a region inside a dialog", async () => {
@@ -419,7 +422,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
     press(screen.getByRole("button", { name: "Outside" }), { key: "j" });
     expect(onRun).not.toHaveBeenCalled();
     press(screen.getByRole("button", { name: "Inside list" }), { key: "j" });
-    expect(onRun).toHaveBeenCalledTimes(1);
+    expect(onRun).toHaveBeenCalledOnce();
     cleanup();
 
     render(
@@ -471,14 +474,14 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
       key: "k",
       ctrlKey: true,
     });
-    expect(onRegion).toHaveBeenCalledTimes(1);
+    expect(onRegion).toHaveBeenCalledOnce();
     expect(onPage).not.toHaveBeenCalled();
     press(screen.getByRole("button", { name: "On page" }), {
       key: "k",
       ctrlKey: true,
     });
-    expect(onPage).toHaveBeenCalledTimes(1);
-    expect(onRegion).toHaveBeenCalledTimes(1);
+    expect(onPage).toHaveBeenCalledOnce();
+    expect(onRegion).toHaveBeenCalledOnce();
   });
 
   it("matches a region's claim whatever order the modifiers are written in", () => {
@@ -507,7 +510,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
       ctrlKey: true,
       shiftKey: true,
     });
-    expect(onRegion).toHaveBeenCalledTimes(1);
+    expect(onRegion).toHaveBeenCalledOnce();
     expect(onPage).not.toHaveBeenCalled();
   });
 
@@ -536,7 +539,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
       key: "Escape",
       ctrlKey: true,
     });
-    expect(onRegion).toHaveBeenCalledTimes(1);
+    expect(onRegion).toHaveBeenCalledOnce();
     expect(onPage).not.toHaveBeenCalled();
   });
 
@@ -592,7 +595,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
       key: "k",
       ctrlKey: true,
     });
-    expect(onRun).toHaveBeenCalledTimes(1);
+    expect(onRun).toHaveBeenCalledOnce();
 
     // Another dialog still pauses it.
     view.rerender(
@@ -615,7 +618,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
       key: "k",
       ctrlKey: true,
     });
-    expect(onRun).toHaveBeenCalledTimes(1);
+    expect(onRun).toHaveBeenCalledOnce();
   });
 
   it("runs in the text field of the overlay it opens, so the same keys close it", async () => {
@@ -643,7 +646,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
     expect(press(query, { key: "k", ctrlKey: true }).defaultPrevented).toBe(
       true,
     );
-    expect(onRun).toHaveBeenCalledTimes(1);
+    expect(onRun).toHaveBeenCalledOnce();
   });
 
   it("still leaves a page text field alone when the shortcut opens an overlay", () => {
@@ -682,7 +685,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
     expect(press(origin, { key: "s", ctrlKey: true }).defaultPrevented).toBe(
       true,
     );
-    expect(onRun).toHaveBeenCalledTimes(1);
+    expect(onRun).toHaveBeenCalledOnce();
   });
 
   it("registers nothing for null keys and unregisters on unmount", () => {

@@ -7,7 +7,8 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { type ReactNode, useRef } from "react";
+import { useRef } from "react";
+import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import {
@@ -47,7 +48,13 @@ function Page({
       <h1>Partners</h1>
       <button type="button">Elsewhere</button>
       <div role="tabpanel" aria-label="Partner list" tabIndex={-1}>
-        {retry.error != null ? (
+        {retry.error == null ? (
+          load.loading ? (
+            <p role="status">Loading partners</p>
+          ) : (
+            loaded
+          )
+        ) : (
           <div ref={retry.failureView}>
             <p key={retry.failedRetries} role="alert">
               {retry.error}
@@ -56,10 +63,6 @@ function Page({
               {retry.retrying ? "Trying again…" : "Try again"}
             </button>
           </div>
-        ) : load.loading ? (
-          <p role="status">Loading partners</p>
-        ) : (
-          loaded
         )}
       </div>
     </main>
@@ -94,7 +97,9 @@ function failToLoad(page: ReactNode, { focus = true } = {}) {
   const view = render(page);
   const button = screen.getByRole("button", { name: "Try again" });
 
-  if (focus) act(() => button.focus());
+  if (focus) {
+    act(() => button.focus());
+  }
 
   return { view, button, alert: screen.getByRole("alert") };
 }
@@ -117,7 +122,7 @@ it("keeps the failure view and its busy Try again up while a retry runs, and ign
   expect(document.activeElement).toBe(button);
 
   fireEvent.click(button);
-  expect(onRetry).toHaveBeenCalledTimes(1);
+  expect(onRetry).toHaveBeenCalledOnce();
 });
 
 // 2. A retry that fails again.
@@ -400,7 +405,7 @@ it("waits a task for a result that says the retry worked while the error still s
   // A query store renders a settled refetch a task later.
   const onRetry = () =>
     Promise.resolve({ isError: false }).finally(() =>
-      setTimeout(() => (load.error = null)),
+      setTimeout(() => (load.error = null), 0),
     );
 
   const { button } = failToLoad(<Page onRetry={onRetry} />);
@@ -487,7 +492,7 @@ it("takes false for no failure, so a page can pass whether its load failed", () 
   view.rerender(<FailedFlagPage failed onRetry={onRetry} />);
   screen.getByText("Could not load");
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  expect(onRetry).toHaveBeenCalledTimes(1);
+  expect(onRetry).toHaveBeenCalledOnce();
   screen.getByRole("button", { name: "Trying again…" });
 
   view.rerender(<FailedFlagPage failed={false} onRetry={onRetry} />);
@@ -538,16 +543,16 @@ function ReplacedPage() {
     <main>
       <h1>Partners</h1>
       {/* The recovered list replaces the failure view's container too. */}
-      {retry.error != null ? (
+      {retry.error == null ? (
+        <section key="loaded" aria-label="Loaded">
+          <p>Partners loaded</p>
+        </section>
+      ) : (
         <section key="failed" aria-label="Failed">
           <div ref={retry.failureView}>
             <p role="alert">{retry.error}</p>
             <button type="button">Try again</button>
           </div>
-        </section>
-      ) : (
-        <section key="loaded" aria-label="Loaded">
-          <p>Partners loaded</p>
         </section>
       )}
     </main>

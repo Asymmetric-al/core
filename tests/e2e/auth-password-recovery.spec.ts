@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import {
   AUTH_MAIL_TENANT_ID,
@@ -9,8 +10,8 @@ import {
   uniqueTestEmail,
   waitForHydratedForm,
   warmUpRoutes,
-  type AuthMailMembership,
 } from "./helpers/auth-mail";
+import type { AuthMailMembership } from "./helpers/auth-mail";
 import { coreMailFor, pressCoreLink } from "./helpers/auth-mail-core";
 import { buildTenantPrefix } from "../../packages/auth/tenant-address";
 
@@ -50,7 +51,10 @@ const env = readAuthMailEnv();
 const mail = coreMailFor(env, () => [AUTH_MAIL_TENANT_ID]);
 
 async function expectTenantPage(page: Page, homePath: string) {
-  if (homePath !== TENANT_HOME) return;
+  if (homePath !== TENANT_HOME) {
+    return;
+  }
+
   await expect(page.locator("[data-tenant-scope]")).toHaveCount(1);
   await expect(page.locator("[data-tenant-scope]")).toHaveAttribute(
     "data-tenant-scope",
@@ -80,7 +84,9 @@ test("a recovery link mailed by the organization ends signed in with the new pas
   test.skip(!surface, "Runs only under playwright.auth-mail.config.ts.");
   test.skip(!env, "Needs a local Supabase stack.");
 
-  if (!surface || !env || !baseURL) return;
+  if (!surface || !env || !baseURL) {
+    return;
+  }
 
   const email = uniqueTestEmail(`wp0b-recovery-${surface.membership.role}`);
   const oldPassword = "old recovery phrase";

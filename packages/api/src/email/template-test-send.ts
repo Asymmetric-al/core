@@ -63,7 +63,7 @@ async function sendTemplateTestEmail(input: {
   replyToEmail?: string | null;
   sampleMergeTags?: Record<string, string>;
 }) {
-  return deliverAuthorizedTestSend({
+  return await deliverAuthorizedTestSend({
     tenantId: input.ctx.tenantId,
     membershipId: input.ctx.assignment?.assignmentId,
     actorUserId: input.ctx.userId,
@@ -129,7 +129,7 @@ export const POST = withOperation(
       );
     }
 
-    return sendTemplateTestEmail({
+    return await sendTemplateTestEmail({
       request,
       ctx: auth,
       templateId: null,
@@ -185,7 +185,7 @@ export const POST_STORED_TEMPLATE = withOperation<{
       );
     }
 
-    return sendTemplateTestEmail({
+    return await sendTemplateTestEmail({
       request,
       ctx: auth,
       templateId: template.id,

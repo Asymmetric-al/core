@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { type MembershipRevokeAnswer } from "./command-answers";
+import type { MembershipRevokeAnswer } from "./command-answers";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import {
   ApiHttpError,
@@ -75,7 +75,9 @@ export const POST = withOperation(
     if (error || !data) {
       const staffRefusal = databaseStaffRefusal(error);
 
-      if (staffRefusal) return staffRefusal;
+      if (staffRefusal) {
+        return staffRefusal;
+      }
 
       if (error?.code === "42501") {
         const isLastAdminRefusal =

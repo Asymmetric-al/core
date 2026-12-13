@@ -2,10 +2,10 @@
 
 import { forwardRef } from "react";
 
-import {
-  LegacyUnlayerEmailEditor,
-  type LegacyUnlayerEmailEditorProps,
-  type LegacyUnlayerEditorHandle,
+import { LegacyUnlayerEmailEditor } from "./UnlayerEmailEditor";
+import type {
+  LegacyUnlayerEmailEditorProps,
+  LegacyUnlayerEditorHandle,
 } from "./UnlayerEmailEditor";
 
 export type LegacyUnlayerDocumentEditorHandle = LegacyUnlayerEditorHandle;

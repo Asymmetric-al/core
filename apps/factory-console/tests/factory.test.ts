@@ -23,8 +23,10 @@ describe("factory snapshot", () => {
     if (
       snapshot.factory.state !== "available" ||
       snapshot.engine.state !== "available"
-    )
+    ) {
       throw new Error("expected both sections available");
+    }
+
     const issues = snapshot.factory.data.issues;
     expect(issues.map((issue) => `${issue.issue}:${issue.status}`)).toEqual([
       "101:active",
@@ -117,8 +119,10 @@ describe("factory snapshot", () => {
     state.set("core/issues/108", { v: 1, issue: 108, status: "exploded" });
     const snapshot = await factory.snapshot();
 
-    if (snapshot.factory.state !== "available")
+    if (snapshot.factory.state !== "available") {
       throw new Error("expected available");
+    }
+
     expect(snapshot.factory.data.malformed).toEqual([
       expect.objectContaining({ name: "core/issues/108" }),
     ]);
@@ -713,7 +717,7 @@ describe("review regressions", () => {
 
   it("reports a proposal older than the retained request window as unknown and needs confirmation", async () => {
     const { factory, state, control } = harness();
-    const item = state.value<Record<string, unknown>>("core/issues/102") ?? {};
+    const item = state.value("core/issues/102") ?? {};
     const later = new Date().toISOString();
     state.set("core/issues/102", {
       ...item,
@@ -818,7 +822,10 @@ describe("review regressions", () => {
     const { factory, engine } = harness();
     const run = engine.runs.get(RUN.review);
 
-    if (!run) throw new Error("fixture run missing");
+    if (!run) {
+      throw new Error("fixture run missing");
+    }
+
     run.nodes = [
       ...run.nodes,
       { node_id: "freeze", state: "failed", error: "E".repeat(5000) },
@@ -874,8 +881,9 @@ describe("proposal history window", () => {
 describe("owners and admission limit come from core-factory.json", () => {
   const folders: string[] = [];
   afterEach(() => {
-    for (const folder of folders.splice(0))
+    for (const folder of folders.splice(0)) {
       rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   function configured(content: unknown) {
@@ -883,7 +891,9 @@ describe("owners and admission limit come from core-factory.json", () => {
     folders.push(folder);
     const file = path.join(folder, "core-factory.json");
 
-    if (content !== undefined) writeFileSync(file, JSON.stringify(content));
+    if (content !== undefined) {
+      writeFileSync(file, JSON.stringify(content));
+    }
 
     return { file, ...harness({ env: { FACTORY_CONFIG_FILE: file } }) };
   }

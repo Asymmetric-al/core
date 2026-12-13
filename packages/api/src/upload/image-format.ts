@@ -42,18 +42,25 @@ export function matchesImageSignature(
   type: ProfileImageType,
 ): boolean {
   switch (type) {
-    case "image/jpeg":
+    case "image/jpeg": {
       return startsWith(bytes, [0xff, 0xd8, 0xff]);
-    case "image/png":
+    }
+
+    case "image/png": {
       return startsWith(bytes, PNG_SIGNATURE);
-    case "image/gif":
+    }
+
+    case "image/gif": {
       return (
         startsWith(bytes, ascii("GIF87a")) || startsWith(bytes, ascii("GIF89a"))
       );
-    case "image/webp":
+    }
+
+    case "image/webp": {
       return (
         startsWith(bytes, ascii("RIFF")) && startsWith(bytes, ascii("WEBP"), 8)
       );
+    }
   }
 }
 
@@ -72,7 +79,10 @@ function assertDeclaredLengthWithinCap(request: Request) {
 async function readCappedBody(
   request: Request,
 ): Promise<Uint8Array<ArrayBuffer>> {
-  if (!request.body) return new Uint8Array(0);
+  if (!request.body) {
+    return new Uint8Array(0);
+  }
+
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -81,7 +91,10 @@ async function readCappedBody(
     for (;;) {
       const { done, value } = await reader.read();
 
-      if (done) break;
+      if (done) {
+        break;
+      }
+
       total += value.byteLength;
 
       if (total > MAX_UPLOAD_BODY_BYTES) {
@@ -92,7 +105,10 @@ async function readCappedBody(
       chunks.push(value);
     }
   } catch (error) {
-    if (error instanceof ApiHttpError) throw error;
+    if (error instanceof ApiHttpError) {
+      throw error;
+    }
+
     throw new ApiHttpError(400, "Invalid form data.");
   } finally {
     reader.releaseLock();

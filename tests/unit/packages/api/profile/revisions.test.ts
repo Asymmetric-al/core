@@ -18,7 +18,7 @@ const state = vi.hoisted(() => ({
   auth: {} as Record<string, unknown>,
   revisions: [] as ProfileRevision[],
   policyMode: "review" as "review" | "automatic",
-  rpcCalls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
+  rpcCalls: [] as { fn: string; args: Record<string, unknown> }[],
   rpcError: null as { code?: string; message?: string; hint?: string } | null,
   profileRow: {} as Record<string, unknown>,
   missionaryRow: {} as Record<string, unknown>,
@@ -79,7 +79,9 @@ vi.mock(
     >()),
     createRequestSessionClient: async () => ({
       from: (table: string) => {
-        if (table === "field_policies") return fieldPoliciesQuery();
+        if (table === "field_policies") {
+          return fieldPoliciesQuery();
+        }
 
         if (table === "profiles") {
           return {
@@ -626,7 +628,7 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
       );
 
       expect(response.status).toBe(400);
-      expect(await response.json()).toMatchObject({ error: reason });
+      await expect(response.json()).resolves.toMatchObject({ error: reason });
       expect(state.missionaryPatches).toEqual([]);
       expect(state.profileUpdates).toEqual([]);
     },

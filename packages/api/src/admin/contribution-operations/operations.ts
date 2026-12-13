@@ -29,8 +29,8 @@ import {
   isCountedIntake,
   loadGiftHolds,
   loadLineBasedGiftLines,
-  type LineBasedGiftLine,
 } from "../../shared/line-based-gifts";
+import type { LineBasedGiftLine } from "../../shared/line-based-gifts";
 import { missionariesWithLoginProfiles } from "../../shared/queries";
 import { tenantMemberProfileIds } from "../../shared/tenant-members";
 import {
@@ -40,8 +40,8 @@ import {
 import {
   asPostedContributionRowsClient,
   loadStaffPostedContributionRows,
-  type PostedContributionRowsSourceClient,
 } from "../contribution-shared/posted-rows";
+import type { PostedContributionRowsSourceClient } from "../contribution-shared/posted-rows";
 import { resolveContributionProfileLabel } from "../contribution-shared/profile-label";
 
 import type { CrmPostLinkInput } from "./crm-post-state";
@@ -161,11 +161,15 @@ export async function findPostedGiftId(input: {
 
   assertNoError(error, "Failed to verify posted gift status.");
 
-  if (data === null || (Array.isArray(data) && data.length === 0)) return null;
+  if (data === null || (Array.isArray(data) && data.length === 0)) {
+    return null;
+  }
+
   const id = isRecord(data) ? asString(data.id) : null;
 
-  if (!id)
+  if (!id) {
     throw new ApiHttpError(500, "Could not confirm the posted gift identity.");
+  }
 
   return id;
 }
@@ -261,7 +265,7 @@ async function maybeFetchTenantRow(input: {
   return isRecord(data) ? data : null;
 }
 
-function uniqueReferenceIds(ids: Array<string | null | undefined>): string[] {
+function uniqueReferenceIds(ids: (string | null | undefined)[]): string[] {
   return Array.from(
     new Set(
       ids.filter((id): id is string => typeof id === "string" && id !== ""),
@@ -274,12 +278,12 @@ export async function loadDesignationSetData(input: {
   tenantId: string;
   stagedGiftId: string | null;
   donationFundId: string | null;
-  extraFundIds: Array<string | null | undefined>;
-  extraMissionaryIds: Array<string | null | undefined>;
+  extraFundIds: (string | null | undefined)[];
+  extraMissionaryIds: (string | null | undefined)[];
 }): Promise<{
   allocations: DesignationAllocationInput[];
   funds: DesignationFundInput[];
-  missionaries: Array<{ id: string; display_name: string | null }>;
+  missionaries: { id: string; display_name: string | null }[];
 }> {
   const allocationsResult = input.stagedGiftId
     ? await input.supabaseAdmin
@@ -376,12 +380,12 @@ function collectEffectiveReferenceIds(input: {
   effective: { fundId: string | null; missionaryId: string | null };
   effectiveDesignationLines: EffectiveContributionDesignationLines | null;
 }): {
-  fundIds: Array<string | null | undefined>;
-  missionaryIds: Array<string | null | undefined>;
+  fundIds: (string | null | undefined)[];
+  missionaryIds: (string | null | undefined)[];
 } {
-  const fundIds: Array<string | null | undefined> = [input.effective.fundId];
+  const fundIds: (string | null | undefined)[] = [input.effective.fundId];
 
-  const missionaryIds: Array<string | null | undefined> = [
+  const missionaryIds: (string | null | undefined)[] = [
     input.effective.missionaryId,
   ];
 
@@ -809,12 +813,12 @@ async function loadContributionOperationDetail(input: {
       : null;
 
   const primaryFund =
-    donation.fundId !== null
-      ? (designationData.funds.find((fund) => fund.id === donation.fundId) ?? {
+    donation.fundId === null
+      ? null
+      : (designationData.funds.find((fund) => fund.id === donation.fundId) ?? {
           id: donation.fundId,
           name: null,
-        })
-      : null;
+        });
 
   const primaryMissionary = effectivePreview.effective.missionaryId
     ? (designationData.missionaries.find(
@@ -973,7 +977,7 @@ export async function loadContributionDetailFromSupabase(input: {
   contributionId: string;
   postedClient?: PostedContributionRowsSourceClient;
 }): Promise<ContributionDetail> {
-  return loadContributionOperationDetail(input);
+  return await loadContributionOperationDetail(input);
 }
 
 function isUuid(value: string): boolean {
@@ -1024,7 +1028,9 @@ async function findMissingReferenceIds(input: {
 }): Promise<string[]> {
   const queryableIds = input.ids.filter(isUuid);
 
-  if (!queryableIds.length) return input.ids;
+  if (!queryableIds.length) {
+    return input.ids;
+  }
 
   const query = input.supabaseAdmin
     .from(input.table)
@@ -1041,7 +1047,7 @@ async function findMissingReferenceIds(input: {
   }
 
   const found = new Set(
-    ((data ?? []) as Array<{ id: string }>).map((row) => row.id),
+    ((data ?? []) as { id: string }[]).map((row) => row.id),
   );
 
   return input.ids.filter((id) => !found.has(id));
@@ -1054,7 +1060,9 @@ async function findUnavailableNewFundIds(input: {
 }): Promise<string[]> {
   const ids = input.ids.filter(isUuid);
 
-  if (ids.length === 0) return [];
+  if (ids.length === 0) {
+    return [];
+  }
 
   const { data, error } = await input.supabaseAdmin
     .from("funds")
@@ -1067,11 +1075,11 @@ async function findUnavailableNewFundIds(input: {
   }
 
   return (
-    (data ?? []) as Array<{
+    (data ?? []) as {
       id: string;
       is_active: boolean | null;
       public_visibility: string | null;
-    }>
+    }[]
   )
     .filter(
       (fund) => fund.is_active === false || fund.public_visibility === "hidden",
@@ -1387,8 +1395,9 @@ export async function applyContributionCorrection(input: {
       idempotencyKey: input.idempotencyKey,
     });
 
-    if (keyed && keyed.donationId !== input.contributionId)
+    if (keyed && keyed.donationId !== input.contributionId) {
       refuseKeyOfAnotherGift();
+    }
   }
 
   if (!keyed && revisionChanged) {
@@ -1434,11 +1443,11 @@ export async function applyContributionCorrection(input: {
 
   const decision: ReceiptDecision | null = keyed
     ? keyed.receiptDecision
-    : !dueBeforeAndAfter
-      ? "not_due"
-      : firstReceiptNotGone(before.shared.receiptStatus)
+    : dueBeforeAndAfter
+      ? firstReceiptNotGone(before.shared.receiptStatus)
         ? "replace_first"
-        : "follow_up";
+        : "follow_up"
+      : "not_due";
 
   const receiptAffected =
     decision === "replace_first" || decision === "follow_up";
@@ -1468,7 +1477,7 @@ export async function applyContributionCorrection(input: {
   };
 
   if (keyed && !input.correctionRequestApproval) {
-    return replay(keyed.id);
+    return await replay(keyed.id);
   }
 
   const rpcResult = await (

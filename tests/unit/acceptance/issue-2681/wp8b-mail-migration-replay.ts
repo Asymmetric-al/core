@@ -10,8 +10,10 @@ import {
 } from "../../../../scripts/lib/psql.mjs";
 
 export async function openMailReplay(adminUrl: string, stopBefore?: string) {
-  if (!isLoopbackDatabaseUrl(adminUrl))
+  if (!isLoopbackDatabaseUrl(adminUrl)) {
     throw new Error("A local database is required for mail migration replay");
+  }
+
   const directory = path.resolve("supabase/migrations");
 
   const files = readdirSync(directory)
@@ -23,29 +25,35 @@ export async function openMailReplay(adminUrl: string, stopBefore?: string) {
   const stop =
     stopBefore === undefined ? files.length : files.indexOf(stopBefore);
 
-  if (foundation < 0 || stop <= foundation)
+  if (foundation === -1 || stop <= foundation) {
     throw new Error("Missing mail migration replay boundary");
+  }
+
   const url = new URL(adminUrl);
 
   const prefix = url.pathname
     .slice(1)
-    .replace(/[^a-zA-Z0-9-]/g, "")
+    .replaceAll(/[^a-zA-Z0-9-]/g, "")
     .slice(0, 16);
 
   const name = `${prefix}-mail-${randomUUID()}`;
-  url.pathname = "/" + name;
+  url.pathname = `/${name}`;
   const { connection, env } = psqlConnection(url.href);
 
   const run = (...args: string[]) => {
     const result = spawnSync(
       process.env.PSQL_BIN || "psql",
       [connection, "-Xq", "-v", "ON_ERROR_STOP=1", ...args],
-      { encoding: "utf8", env },
+      { encoding: "utf-8", env },
     );
 
-    if (result.error) throw result.error;
+    if (result.error) {
+      throw result.error;
+    }
 
-    if (result.status !== 0) throw new Error(result.stderr);
+    if (result.status !== 0) {
+      throw new Error(result.stderr);
+    }
 
     return result.stderr;
   };
@@ -59,7 +67,9 @@ export async function openMailReplay(adminUrl: string, stopBefore?: string) {
 
   const close = async () => {
     try {
-      if (created) await admin.query(`DROP DATABASE "${name}"`);
+      if (created) {
+        await admin.query(`DROP DATABASE "${name}"`);
+      }
     } finally {
       await admin.end();
     }

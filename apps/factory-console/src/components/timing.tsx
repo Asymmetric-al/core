@@ -20,7 +20,8 @@ import {
   useConsole,
 } from "./shared";
 import { duration } from "../lib/contracts";
-import { finishedAt, issueTiming, type AttemptState } from "../lib/timing";
+import { finishedAt, issueTiming } from "../lib/timing";
+import type { AttemptState } from "../lib/timing";
 
 import type { IssueDetailView, WorkItem } from "../lib/factory";
 
@@ -46,7 +47,9 @@ export function IssueTiming({
 }) {
   const { now } = useConsole();
 
-  if (!now) return <EmptyNote>Measuring…</EmptyNote>;
+  if (!now) {
+    return <EmptyNote>Measuring…</EmptyNote>;
+  }
 
   const timing = issueTiming({
     assignedAt: item.assignment.assignedAt,

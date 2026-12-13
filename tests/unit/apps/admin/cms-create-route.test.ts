@@ -78,7 +78,7 @@ describe("Web Studio create routes (D-18: WP6 part 2b leaves pages the one colle
         process.cwd(),
         "apps/admin/app/(payload)/web-studio/importMap.js",
       ),
-      "utf8",
+      "utf-8",
     );
 
     for (const component of Object.values(CREATE_FLOWS)) {

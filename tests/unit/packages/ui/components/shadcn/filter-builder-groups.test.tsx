@@ -14,9 +14,11 @@ import {
   createEmptyFilterState,
   filterGroupsOf,
   filterStateOfGroups,
-  type AdvancedFilterState,
-  type FilterCondition,
-  type FilterFieldDefinition,
+} from "../../../../../../packages/ui/components/shadcn/data-table/filters/types";
+import type {
+  AdvancedFilterState,
+  FilterCondition,
+  FilterFieldDefinition,
 } from "../../../../../../packages/ui/components/shadcn/data-table/filters/types";
 
 const fields: FilterFieldDefinition[] = [

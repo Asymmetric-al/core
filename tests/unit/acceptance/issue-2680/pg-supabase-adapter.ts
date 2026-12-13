@@ -164,11 +164,11 @@ export function createRealPgSupabaseClient(
                 : "";
 
             const limitSql =
-              limitCount !== null
-                ? ` limit ${limitCount}`
-                : singleMode === "maybeSingle"
+              limitCount === null
+                ? singleMode === "maybeSingle"
                   ? " limit 2"
-                  : "";
+                  : ""
+                : ` limit ${limitCount}`;
 
             const sql = `select ${selectCols.join(", ")} from public.${safeTable}${whereSql}${limitSql}`;
             const res = await pgClient.query(sql, values);

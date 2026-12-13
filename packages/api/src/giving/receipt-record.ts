@@ -52,13 +52,21 @@ export function deriveGiftReceiptStatus(input: {
 }): GiftReceiptStatus {
   const status = input.donationStatus.trim().toLowerCase();
 
-  if (SETTLED_DONATION_STATUSES.has(status)) return "paid";
+  if (SETTLED_DONATION_STATUSES.has(status)) {
+    return "paid";
+  }
 
-  if (status === "refunded") return "refunded";
+  if (status === "refunded") {
+    return "refunded";
+  }
 
-  if (FAILED_DONATION_STATUSES.has(status)) return "failed";
+  if (FAILED_DONATION_STATUSES.has(status)) {
+    return "failed";
+  }
 
-  if (status === "processing") return "processing";
+  if (status === "processing") {
+    return "processing";
+  }
 
   // pending, or anything unrecognized → conservative "pending" (never silently paid).
   return "pending";
@@ -67,22 +75,31 @@ export function deriveGiftReceiptStatus(input: {
 /** Honest donor-facing status language. Delayed rails read as provisional. */
 export function receiptStatusLanguage(status: GiftReceiptStatus): string {
   switch (status) {
-    case "paid":
+    case "paid": {
       return "Payment received in full.";
-    case "processing":
+    }
+
+    case "processing": {
       return "Payment processing — for bank-based methods (e.g. ACH) this receipt is provisional until settlement clears.";
-    case "pending":
+    }
+
+    case "pending": {
       return "Payment pending — this receipt is not yet final.";
-    case "failed":
+    }
+
+    case "failed": {
       return "Payment did not complete — no receipt is due for this gift.";
-    case "refunded":
+    }
+
+    case "refunded": {
       return "This gift was refunded.";
+    }
   }
 }
 
 function toReceiptDateStamp(giftDate: string): string {
   // Deterministic YYYYMMDD stamp from an ISO date (YYYY-MM-DD...).
-  return giftDate.slice(0, 10).replace(/-/g, "");
+  return giftDate.slice(0, 10).replaceAll("-", "");
 }
 
 /** Deterministic, human-referenceable receipt number, stable per gift. */
@@ -91,7 +108,7 @@ export function buildReceiptNumber(input: {
   donationId: string;
 }): string {
   const stamp = toReceiptDateStamp(input.giftDate);
-  const suffix = input.donationId.replace(/-/g, "").slice(0, 8).toUpperCase();
+  const suffix = input.donationId.replaceAll("-", "").slice(0, 8).toUpperCase();
 
   return `RCPT-${stamp}-${suffix}`;
 }

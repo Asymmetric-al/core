@@ -20,8 +20,9 @@ const classifier = "scripts/ci/review-class.mjs";
 type Files = Record<string, string | Buffer | null>;
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function fixture(before: Files, after: Files) {
@@ -40,7 +41,7 @@ function fixture(before: Files, after: Files) {
         "commit.gpgsign=false",
         ...args,
       ],
-      { cwd, encoding: "utf8" },
+      { cwd, encoding: "utf-8" },
     ).trim();
 
   function write(files: Files) {
@@ -48,8 +49,11 @@ function fixture(before: Files, after: Files) {
       const file = path.join(cwd, name);
       mkdirSync(path.dirname(file), { recursive: true });
 
-      if (content === null) rmSync(file, { force: true });
-      else writeFileSync(file, content);
+      if (content === null) {
+        rmSync(file, { force: true });
+      } else {
+        writeFileSync(file, content);
+      }
     }
   }
 
@@ -74,7 +78,7 @@ function classify(repo: ReturnType<typeof fixture>, base = repo.base) {
     [path.resolve(classifier), "--base", base, "--head", "HEAD"],
     {
       cwd: repo.cwd,
-      encoding: "utf8",
+      encoding: "utf-8",
     },
   );
 
@@ -104,7 +108,7 @@ it.each([
   );
 
   expect(result[0]).toBe(expected);
-  expect(result.slice(1).join()).toContain(file);
+  expect(result.slice(1).join(",")).toContain(file);
 });
 
 it("reads the protected terms from the trusted policy and checks removed prose too", () => {
@@ -114,7 +118,7 @@ it("reads the protected terms from the trusted policy and checks removed prose t
       fixture({ [file]: "A payment guide." }, { [file]: "An overview." }),
     )[0],
   ).toBe("HIGH");
-  const source = JSON.parse(readFileSync(policy, "utf8"));
+  const source = JSON.parse(readFileSync(policy, "utf-8"));
   source.guardedTerms.push("newly-protected");
   expect(
     classify(
@@ -254,7 +258,7 @@ function runReportStep(
     ["-e", "-o", "pipefail", "-c", String(step.run)],
     {
       cwd: event.cwd,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         ...process.env,
         BASE_REF: baseRef,
@@ -279,12 +283,14 @@ function expectReport(
   options?: Parameters<typeof runReportStep>[1],
 ) {
   const notice = runReportStep(event, options);
-  expect(notice).toBe("::notice title=PR review class::" + message);
-  const summary = readFileSync(path.join(event.cwd, "summary"), "utf8");
+  expect(notice).toBe(`::notice title=PR review class::${message}`);
+  const summary = readFileSync(path.join(event.cwd, "summary"), "utf-8");
   const [level, reason] = message.split(" — ");
-  expect(summary).toContain("### Review class: " + level);
+  expect(summary).toContain(`### Review class: ${level}`);
 
-  if (reason) expect(summary).toContain(reason);
+  if (reason) {
+    expect(summary).toContain(reason);
+  }
 }
 
 it.each(["stack", "production", ""])(
@@ -329,11 +335,11 @@ function expectWorkflowRevert(event: MergeEvent, eventBase: string) {
   expectReport(event, "HIGH", { eventBase });
 
   const git = (...args: string[]) =>
-    execFileSync("git", args, { cwd: event.cwd, encoding: "utf8" }).trim();
+    execFileSync("git", args, { cwd: event.cwd, encoding: "utf-8" }).trim();
 
   expect(git("rev-parse", "--is-shallow-repository")).toBe("true");
   expect(git("rev-parse", "FETCH_HEAD")).toBe(event.merge);
-  expect(git("rev-parse", event.merge + "^1")).toBe(event.develop);
+  expect(git("rev-parse", `${event.merge}^1`)).toBe(event.develop);
   expect(git("merge-base", event.develop, event.merge)).toBe(event.develop);
   expect(
     git("diff", "--name-only", event.develop, event.merge).split("\n"),
@@ -358,8 +364,10 @@ it("finds a workflow revert after develop merges the intervening change", () => 
 it("finds a workflow revert across a 35-commit side and a short path back to the older develop tree", () => {
   const remote = revertedWorkflow();
 
-  for (let i = 1; i < 35; i++)
+  for (let i = 1; i < 35; i++) {
     remote.git("commit", "--allow-empty", "-qm", "Continue the long side");
+  }
+
   const side = remote.git("rev-parse", "HEAD");
   remote.git("checkout", "-q", "--detach", remote.base);
   remote.git(
@@ -393,7 +401,7 @@ it("fetches the test merge by hash and classifies a simple guide LIGHT", () => {
   expect(
     execFileSync("git", ["rev-parse", "FETCH_HEAD"], {
       cwd: event.cwd,
-      encoding: "utf8",
+      encoding: "utf-8",
     }).trim(),
   ).toBe(event.merge);
 });
@@ -408,23 +416,29 @@ it.each(["absent", "one parent", "wrong second parent", "three parents"])(
 
     const event = checkoutForEvent(remote);
 
-    if (kind === "absent") event.merge = "f".repeat(40);
+    if (kind === "absent") {
+      event.merge = "f".repeat(40);
+    }
 
-    if (kind === "one parent") event.merge = event.head;
+    if (kind === "one parent") {
+      event.merge = event.head;
+    }
 
-    if (kind === "wrong second parent") event.head = event.develop;
+    if (kind === "wrong second parent") {
+      event.head = event.develop;
+    }
 
     if (kind === "three parents") {
       const extra = remote.git(
         "commit-tree",
-        event.head + "^{tree}",
+        `${event.head}^{tree}`,
         "-m",
         "Extra parent",
       );
 
       event.merge = remote.git(
         "commit-tree",
-        event.merge + "^{tree}",
+        `${event.merge}^{tree}`,
         "-p",
         event.develop,
         "-p",
@@ -439,10 +453,11 @@ it.each(["absent", "one parent", "wrong second parent", "three parents"])(
 
     expectReport(
       event,
-      "HIGH — " +
-        (kind === "absent"
+      `HIGH — ${
+        kind === "absent"
           ? "the test merge was not fetched"
-          : "the test merge is not of this head"),
+          : "the test merge is not of this head"
+      }`,
     );
   },
 );
@@ -474,9 +489,10 @@ it.each([
 
     expectReport(event, String(expected));
 
-    for (const destination of ["", event.cwd])
+    for (const destination of ["", event.cwd]) {
       expect(runReportStep(event, { destination })).toContain(
-        "::notice title=PR review class::" + expected,
+        `::notice title=PR review class::${expected}`,
       );
+    }
   },
 );

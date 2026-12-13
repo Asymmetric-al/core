@@ -31,11 +31,14 @@ export function coreSurfaceOrigin(
 
   const origin = canonicalUpstreamOrigin(configured?.replace(/\/$/, ""));
 
-  if (!origin) return null;
+  if (!origin) {
+    return null;
+  }
+
   const url = new URL(origin);
   const admission = surfaces[surface];
 
-  if (isCoreDevelopmentHost(url.hostname.replace(/^\[|\]$/g, ""))) {
+  if (isCoreDevelopmentHost(url.hostname.replaceAll(/^\[|\]$/g, ""))) {
     return url.hostname !== "0.0.0.0" &&
       env.NODE_ENV !== "production" &&
       !env.VERCEL_ENV &&
@@ -46,11 +49,13 @@ export function coreSurfaceOrigin(
       : null;
   }
 
-  if (url.protocol !== "https:" || url.port) return null;
+  if (url.protocol !== "https:" || url.port) {
+    return null;
+  }
 
   if (
     admission.labels.some((label) =>
-      CORE_SUFFIXES.some((suffix) => url.hostname === label + "." + suffix),
+      CORE_SUFFIXES.some((suffix) => url.hostname === `${label}.${suffix}`),
     )
   ) {
     return origin;

@@ -6,7 +6,8 @@
  * No test here talks to GitHub. Module tests inject a fake `run`; CLI tests
  * put a fake `gh` (and a fake `bun`) first on PATH in a throwaway git repo.
  */
-import { spawnSync, type SpawnSyncReturns } from "node:child_process";
+import { spawnSync } from "node:child_process";
+import type { SpawnSyncReturns } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -21,10 +22,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../../../..",
-);
+export const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 
 export const SPEC_BASE_SHA = "02bd6e661ad8a94ccaf97111942658982cb6fe78";
 export const MODULE_PATH = "scripts/release/release-blockers.mjs";
@@ -61,9 +59,11 @@ export const passLine = (stage: string) =>
 export const read = (relativePath: string) => {
   const absolute = path.join(REPO_ROOT, relativePath);
 
-  if (!existsSync(absolute)) throw new Error(`missing file: ${relativePath}`);
+  if (!existsSync(absolute)) {
+    throw new Error(`missing file: ${relativePath}`);
+  }
 
-  return readFileSync(absolute, "utf8");
+  return readFileSync(absolute, "utf-8");
 };
 
 export type Blocker = { number: number; title: string; url: string };
@@ -88,7 +88,9 @@ export interface ReleaseBlockersModule {
 export async function loadModule(): Promise<ReleaseBlockersModule> {
   const absolute = path.join(REPO_ROOT, MODULE_PATH);
 
-  if (!existsSync(absolute)) throw new Error(`missing module: ${MODULE_PATH}`);
+  if (!existsSync(absolute)) {
+    throw new Error(`missing module: ${MODULE_PATH}`);
+  }
 
   return (await import(pathToFileURL(absolute).href)) as ReleaseBlockersModule;
 }
@@ -162,9 +164,13 @@ export function fakeRun(replies: Reply[]) {
     const reply =
       replies[calls.length - 1] ?? [LABEL_OK, ok("")][calls.length - 1];
 
-    if (!reply) throw new Error(`unexpected gh call #${calls.length}`);
+    if (!reply) {
+      throw new Error(`unexpected gh call #${calls.length}`);
+    }
 
-    if (reply === THROWS) throw enoent().error;
+    if (reply === THROWS) {
+      throw enoent().error;
+    }
 
     return { pid: 1, output: [], signal: null, error: undefined, ...reply };
   };
@@ -204,7 +210,9 @@ function which(name: string): string {
   for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
     const candidate = path.join(dir, name);
 
-    if (dir && existsSync(candidate)) return candidate;
+    if (dir && existsSync(candidate)) {
+      return candidate;
+    }
   }
 
   throw new Error(`${name} not found on PATH`);
@@ -218,8 +226,9 @@ function cleanEnv(extra: Record<string, string>) {
       value !== undefined &&
       !key.startsWith("GIT_") &&
       !key.startsWith("ASYM_")
-    )
+    ) {
       env[key] = value;
+    }
   }
 
   return { ...env, ...extra };
@@ -262,9 +271,11 @@ export function makeSandbox(scenario: GhScenario | false) {
   });
 
   const git = (cwd: string, ...args: string[]) => {
-    const r = spawnSync("git", args, { cwd, env, encoding: "utf8" });
+    const r = spawnSync("git", args, { cwd, env, encoding: "utf-8" });
 
-    if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+    if (r.status !== 0) {
+      throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+    }
 
     return r.stdout.trim();
   };
@@ -284,7 +295,7 @@ export function makeSandbox(scenario: GhScenario | false) {
 
   const lines = (file: string) =>
     existsSync(file)
-      ? readFileSync(file, "utf8")
+      ? readFileSync(file, "utf-8")
           .split("\n")
           .filter(Boolean)
           .map((l) => JSON.parse(l) as string[])
@@ -295,7 +306,7 @@ export function makeSandbox(scenario: GhScenario | false) {
       const r = spawnSync(
         process.execPath,
         [path.join(REPO_ROOT, PRODUCTION_PATH), ...args],
-        { cwd: work, env, encoding: "utf8", timeout: 60_000 },
+        { cwd: work, env, encoding: "utf-8", timeout: 60_000 },
       );
 
       return {

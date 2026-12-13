@@ -37,18 +37,24 @@ function formatDataGridDisplayValue(
   formatDate: (value: string) => string,
 ): string {
   switch (cellType) {
-    case "number":
+    case "number": {
       return typeof value === "number"
         ? value.toLocaleString()
         : String(value ?? "");
-    case "date":
+    }
+
+    case "date": {
       return value ? formatDate(String(value)) : String(value ?? "");
+    }
+
     case "text":
     case "select":
     case "checkbox":
     case "file":
-    case "readonly":
+    case "readonly": {
       return String(value ?? "");
+    }
+
     default: {
       const _exhaustive: never = cellType;
 
@@ -61,16 +67,22 @@ function dataGridInputType(
   cellType: DataGridCellType,
 ): "number" | "date" | "text" {
   switch (cellType) {
-    case "number":
+    case "number": {
       return "number";
-    case "date":
+    }
+
+    case "date": {
       return "date";
+    }
+
     case "text":
     case "select":
     case "checkbox":
     case "file":
-    case "readonly":
+    case "readonly": {
       return "text";
+    }
+
     default: {
       const _exhaustive: never = cellType;
 
@@ -158,7 +170,10 @@ function DataGridSelectCell({
       }))}
       value={String(value ?? "")}
       onValueChange={(val) => {
-        if (val === null) return;
+        if (val === null) {
+          return;
+        }
+
         onChange(val);
         onEndEdit();
       }}

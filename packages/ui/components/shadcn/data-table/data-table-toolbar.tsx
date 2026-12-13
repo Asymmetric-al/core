@@ -49,7 +49,9 @@ export function DataTableToolbar<TData extends RowData>({
     }
   }, [urlStatePending, resetRequested]);
   React.useEffect(() => {
-    if (urlStatePending || !resetRequested) return;
+    if (urlStatePending || !resetRequested) {
+      return;
+    }
 
     if (sawUrlStatePendingRef.current) {
       sawUrlStatePendingRef.current = false;
@@ -60,7 +62,9 @@ export function DataTableToolbar<TData extends RowData>({
 
     // Give the parent URL transition one macrotask to publish pending.
     const timeout = window.setTimeout(() => {
-      if (!urlStatePendingRef.current) setResetRequested(false);
+      if (!urlStatePendingRef.current) {
+        setResetRequested(false);
+      }
     }, 1);
 
     return () => window.clearTimeout(timeout);
@@ -93,7 +97,9 @@ export function DataTableToolbar<TData extends RowData>({
           {filterFields.map((field) => {
             const column = table.getColumn(String(field.id));
 
-            if (!column || !field.options) return null;
+            if (!column || !field.options) {
+              return null;
+            }
 
             return (
               <DataTableFacetedFilter

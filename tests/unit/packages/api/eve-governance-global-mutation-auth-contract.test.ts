@@ -3,10 +3,8 @@ import { readFileSync } from "node:fs";
 import { NextRequest, NextResponse } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  withPlatformOperation,
-  type OperationOptions,
-} from "../../../../packages/api/src/shared/with-operation";
+import { withPlatformOperation } from "../../../../packages/api/src/shared/with-operation";
+import type { OperationOptions } from "../../../../packages/api/src/shared/with-operation";
 
 import type { AuthContext } from "@asym/auth/context";
 
@@ -47,7 +45,7 @@ const routeSource = readFileSync(
     "../../../../packages/api/src/eve/governance/route.ts",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 function readHandlerSource(
@@ -229,7 +227,7 @@ describe("Eve governance global mutation authorization contract", () => {
     const response = await patch(createRequest("PATCH"));
 
     expect(response.status).toBe(200);
-    expect(setEveKillSwitch).toHaveBeenCalledTimes(1);
+    expect(setEveKillSwitch).toHaveBeenCalledOnce();
   });
 
   it("admits GET and POST for a confirmed platform operator only (ADR-0241)", async () => {

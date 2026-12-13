@@ -373,7 +373,7 @@ describe("Eve final launch readiness", () => {
   });
 
   it("loads the view when an older stored manifest carries a token in a runbook path, withholding that path", async () => {
-    const token = ["eyJ" + "a".repeat(12), "b".repeat(12), "c".repeat(12)].join(
+    const token = [`eyJ${"a".repeat(12)}`, "b".repeat(12), "c".repeat(12)].join(
       ".",
     );
 
@@ -447,7 +447,7 @@ describe("Eve final launch readiness", () => {
     ).toBe(false);
   });
 
-  it.each([" ", "\t\n", "\u00a0"])(
+  it.each([" ", "\t\n", "\u00A0"])(
     "rejects a whitespace-only runbook path at submission (%j)",
     (path) => {
       const document = validManifest();
@@ -455,12 +455,14 @@ describe("Eve final launch readiness", () => {
       const result = eveLaunchManifestDocumentSchema.safeParse(document);
       expect(result.success).toBe(false);
 
-      if (!result.success)
+      if (!result.success) {
         expect(result.error.issues.map((issue) => issue.path)).toContainEqual([
           "runbooks",
           0,
           "path",
         ]);
+      }
+
       const projected = eveLaunchStoredManifestDocumentSchema.parse(document);
       expect(projected.runbooks[0]?.path).toBe("withheld");
       expect(eveLaunchManifestDocumentSchema.safeParse(projected).success).toBe(
@@ -472,7 +474,7 @@ describe("Eve final launch readiness", () => {
   it("rejects a runbook path that carries a compact token", () => {
     const tokenPath = validManifest();
     tokenPath.runbooks[0]!.path = `docs/guides/operations/eve-launch.md?t=${[
-      "eyJ" + "a".repeat(12),
+      `eyJ${"a".repeat(12)}`,
       "b".repeat(12),
       "c".repeat(12),
     ].join(".")}`;

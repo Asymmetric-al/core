@@ -27,10 +27,12 @@ import {
   workerError,
   workersFailure,
   workersOutcomeUnknown,
-  type RpcError,
-  type WorkerRow,
-  type WorkersOperation,
-  type WorkersRpcClient,
+} from "./contract";
+import type {
+  RpcError,
+  WorkerRow,
+  WorkersOperation,
+  WorkersRpcClient,
 } from "./contract";
 import { normalizesToNothing } from "./safety-text";
 import {
@@ -80,27 +82,37 @@ async function prepare<T extends { reason: string }>(
 ): Promise<Prepared<T>> {
   const assignmentId = await assignmentIdOf(input.context);
 
-  if (!assignmentId) return { ok: false, response: workerError("NOT_FOUND") };
+  if (!assignmentId) {
+    return { ok: false, response: workerError("NOT_FOUND") };
+  }
+
   const body = await readBody(input.request, schema);
 
-  if (!body.ok) return body;
+  if (!body.ok) {
+    return body;
+  }
 
-  if (isBlank(body.data.reason))
+  if (isBlank(body.data.reason)) {
     return { ok: false, response: workerError("REASON_REQUIRED") };
+  }
+
   const client = rpcClient(input.sessionClient);
   const read = await readWorkerRows(client, assignmentId);
 
-  if (!read.ok)
+  if (!read.ok) {
     return {
       ok: false,
       response:
         databaseStaffRefusal(read.error) ??
         (await workersFailure(operation, codeOf(read.error), input.requestId)),
     };
+  }
+
   const [row] = read.rows;
 
-  if (!row || read.rows.length !== 1)
+  if (!row || read.rows.length !== 1) {
     return { ok: false, response: workerError("NOT_FOUND") };
+  }
 
   return { ok: true, client, assignmentId, row, body: body.data };
 }
@@ -112,23 +124,35 @@ async function answerAfterCommand(
   requestId: string,
   result: { data: unknown; error: RpcError | null },
 ): Promise<NextResponse> {
-  if (result.error) return refusal(operation, result.error, requestId);
+  if (result.error) {
+    return await refusal(operation, result.error, requestId);
+  }
+
   const parsed = commandResultSchema.safeParse(result.data);
 
   if (
     !parsed.success ||
     !sameId(parsed.data.tenant_id, tenantId) ||
     !sameId(parsed.data.party_id, prepared.row.party_id)
-  )
-    return workersOutcomeUnknown(operation, null, requestId);
+  ) {
+    return await workersOutcomeUnknown(operation, null, requestId);
+  }
+
   const reread = await readWorkerRows(prepared.client, prepared.assignmentId);
 
-  if (!reread.ok)
-    return workersOutcomeUnknown(operation, codeOf(reread.error), requestId);
+  if (!reread.ok) {
+    return await workersOutcomeUnknown(
+      operation,
+      codeOf(reread.error),
+      requestId,
+    );
+  }
+
   const [row] = reread.rows;
 
-  if (!row || reread.rows.length !== 1)
-    return workersOutcomeUnknown(operation, null, requestId);
+  if (!row || reread.rows.length !== 1) {
+    return await workersOutcomeUnknown(operation, null, requestId);
+  }
 
   return NextResponse.json({ worker: toWorker(row) });
 }
@@ -142,7 +166,10 @@ export const POST_RESTRICT = withWorkersWrite(
         restrictBodySchema,
       );
 
-      if (!prepared.ok) return prepared.response;
+      if (!prepared.ok) {
+        return prepared.response;
+      }
+
       const { alias, level, doNotPublish, reason } = prepared.body;
 
       const result = await prepared.client.rpc("restrict_worker_publication", {
@@ -155,7 +182,7 @@ export const POST_RESTRICT = withWorkersWrite(
         p_reason: reason,
       });
 
-      return answerAfterCommand(
+      return await answerAfterCommand(
         "restrict",
         prepared,
         auth.tenantId,
@@ -176,7 +203,10 @@ export const POST_LIFT = withWorkersWrite(
         liftBodySchema,
       );
 
-      if (!prepared.ok) return prepared.response;
+      if (!prepared.ok) {
+        return prepared.response;
+      }
+
       const { level, clearDoNotPublish, reason } = prepared.body;
 
       const result = await prepared.client.rpc("lift_worker_restriction", {
@@ -187,7 +217,7 @@ export const POST_LIFT = withWorkersWrite(
         p_reason: reason,
       });
 
-      return answerAfterCommand(
+      return await answerAfterCommand(
         "lift",
         prepared,
         auth.tenantId,
@@ -208,14 +238,18 @@ export const POST_CONFIRM = withWorkersWrite(
         confirmBodySchema,
       );
 
-      if (!prepared.ok) return prepared.response;
+      if (!prepared.ok) {
+        return prepared.response;
+      }
+
       const { level, reason } = prepared.body;
 
       if (
         prepared.row.security_level_source !== "unreviewed_default" ||
         prepared.row.security_level !== level
-      )
+      ) {
         return workerError("LEVEL_CHANGED");
+      }
 
       const result = await prepared.client.rpc(
         "confirm_worker_security_level",
@@ -228,7 +262,7 @@ export const POST_CONFIRM = withWorkersWrite(
         },
       );
 
-      return answerAfterCommand(
+      return await answerAfterCommand(
         "confirm",
         prepared,
         auth.tenantId,
@@ -249,7 +283,9 @@ export const POST_REVEAL = withWorkersWrite(
         revealBodySchema,
       );
 
-      if (!prepared.ok) return prepared.response;
+      if (!prepared.ok) {
+        return prepared.response;
+      }
 
       const { data, error } = await prepared.client.rpc(
         "reveal_worker_identity",
@@ -260,14 +296,18 @@ export const POST_REVEAL = withWorkersWrite(
         },
       );
 
-      if (error) return refusal("reveal", error, requestId);
+      if (error) {
+        return await refusal("reveal", error, requestId);
+      }
+
       const parsed = revealResultSchema.safeParse(data);
 
       if (
         !parsed.success ||
         !sameId(parsed.data.party_id, prepared.row.party_id)
-      )
-        return workersOutcomeUnknown("reveal", null, requestId);
+      ) {
+        return await workersOutcomeUnknown("reveal", null, requestId);
+      }
 
       return NextResponse.json({
         legalName: parsed.data.legal_name,
@@ -283,7 +323,9 @@ export const POST_CREATE = withWorkersWrite(
   withOperation(async ({ auth, request, sessionClient, requestId }) => {
     const body = await readBody(request, createBodySchema);
 
-    if (!body.ok) return body.response;
+    if (!body.ok) {
+      return body.response;
+    }
 
     const {
       displayName,
@@ -296,7 +338,10 @@ export const POST_CREATE = withWorkersWrite(
       reason,
     } = body.data;
 
-    if (isBlank(reason)) return workerError("REASON_REQUIRED");
+    if (isBlank(reason)) {
+      return workerError("REASON_REQUIRED");
+    }
+
     const client = rpcClient(sessionClient);
 
     const result = await client.rpc("create_worker", {
@@ -312,19 +357,31 @@ export const POST_CREATE = withWorkersWrite(
       p_reason: reason,
     });
 
-    if (result.error) return refusal("create", result.error, requestId);
+    if (result.error) {
+      return await refusal("create", result.error, requestId);
+    }
+
     const parsed = createResultSchema.safeParse(result.data);
 
-    if (!parsed.success || !sameId(parsed.data.tenant_id, auth.tenantId))
-      return workersOutcomeUnknown("create", null, requestId);
+    if (!parsed.success || !sameId(parsed.data.tenant_id, auth.tenantId)) {
+      return await workersOutcomeUnknown("create", null, requestId);
+    }
+
     const reread = await readWorkerRows(client, parsed.data.assignment_id);
 
-    if (!reread.ok)
-      return workersOutcomeUnknown("create", codeOf(reread.error), requestId);
+    if (!reread.ok) {
+      return await workersOutcomeUnknown(
+        "create",
+        codeOf(reread.error),
+        requestId,
+      );
+    }
+
     const [row] = reread.rows;
 
-    if (!row || reread.rows.length !== 1)
-      return workersOutcomeUnknown("create", null, requestId);
+    if (!row || reread.rows.length !== 1) {
+      return await workersOutcomeUnknown("create", null, requestId);
+    }
 
     return NextResponse.json({ worker: toWorker(row) }, { status: 201 });
   }, WRITE),
@@ -337,7 +394,9 @@ export const POST_INVITE = withWorkersWrite(
         (capability) => !hasContextCapability(auth, capability),
       );
 
-      if (missing.length > 0) return inviteNotPermitted(missing);
+      if (missing.length > 0) {
+        return inviteNotPermitted(missing);
+      }
 
       const prepared = await prepare(
         "invite",
@@ -345,17 +404,23 @@ export const POST_INVITE = withWorkersWrite(
         inviteBodySchema,
       );
 
-      if (!prepared.ok) return prepared.response;
+      if (!prepared.ok) {
+        return prepared.response;
+      }
 
-      if (prepared.row.has_login) return workerError("HAS_LOGIN");
+      if (prepared.row.has_login) {
+        return workerError("HAS_LOGIN");
+      }
+
       const { email, reason } = prepared.body;
       const ready = await readyToInvite(request, auth.tenantId, "missionary");
 
-      if ("refusal" in ready)
+      if ("refusal" in ready) {
         return NextResponse.json(ready.refusal.body satisfies WorkerRefusal, {
           status: ready.refusal.status,
           headers: INVITATION_HEADERS,
         });
+      }
 
       const { data, error } = await prepared.client.rpc("invite_worker", {
         p_tenant_id: auth.tenantId,
@@ -371,19 +436,27 @@ export const POST_INVITE = withWorkersWrite(
 
       const staffRefusal = databaseStaffRefusal(error);
 
-      if (staffRefusal) return staffRefusal;
+      if (staffRefusal) {
+        return staffRefusal;
+      }
 
-      if (codeOf(error) === "42501") return inviteNotPermitted([]);
+      if (codeOf(error) === "42501") {
+        return inviteNotPermitted([]);
+      }
 
-      if (error) return refusal("invite", error, requestId);
+      if (error) {
+        return await refusal("invite", error, requestId);
+      }
+
       const parsed = inviteResultSchema.safeParse(data);
 
       if (
         !parsed.success ||
         !sameId(parsed.data.tenant_id, auth.tenantId) ||
         !sameId(parsed.data.party_id, prepared.row.party_id)
-      )
-        return workersOutcomeUnknown("invite", null, requestId);
+      ) {
+        return await workersOutcomeUnknown("invite", null, requestId);
+      }
 
       const invitation = {
         invitationId: parsed.data.invitation_id,

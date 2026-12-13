@@ -32,18 +32,23 @@ const finalizeBody = z
   .strict();
 
 function refused(error: CommandRefusal): never {
-  if (isWorkerRecordNotSetUp(error))
+  if (isWorkerRecordNotSetUp(error)) {
     throw new ApiHttpError(
       409,
       WORKER_RECORD_NOT_SET_UP_MESSAGE,
       undefined,
       WORKER_RECORD_NOT_SET_UP,
     );
+  }
 
-  if (error.code === "22023")
+  if (error.code === "22023") {
     throw new ApiHttpError(400, error.message ?? NOT_STORED);
+  }
 
-  if (error.code === "42501") throw new ApiHttpError(403, "Forbidden");
+  if (error.code === "42501") {
+    throw new ApiHttpError(403, "Forbidden");
+  }
+
   throw new ApiHttpError(500, NOT_STORED);
 }
 
@@ -53,7 +58,9 @@ function startedAsset(data: unknown): string {
       ? data.asset_id
       : null;
 
-  if (typeof assetId !== "string") throw new ApiHttpError(500, NOT_STORED);
+  if (typeof assetId !== "string") {
+    throw new ApiHttpError(500, NOT_STORED);
+  }
 
   return assetId;
 }
@@ -71,7 +78,9 @@ export const startPOST = withOperation(
       },
     );
 
-    if (error) refused(error);
+    if (error) {
+      refused(error);
+    }
 
     const signed = await issueSignedUpload(auth, {
       assetId: startedAsset(data),
@@ -94,7 +103,9 @@ export const finalizePOST = withOperation(
       { p_tenant_id: auth.tenantId, p_asset_id: assetId },
     );
 
-    if (error) refused(error);
+    if (error) {
+      refused(error);
+    }
 
     const asset = await finalizeMediaUpload(auth, {
       assetId,

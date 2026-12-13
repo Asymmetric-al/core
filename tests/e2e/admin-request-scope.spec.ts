@@ -1,11 +1,5 @@
-import {
-  expect as baseExpect,
-  test,
-  type Page,
-  type Request,
-  type Response,
-  type Route,
-} from "@playwright/test";
+import { expect as baseExpect, test } from "@playwright/test";
+import type { Page, Request, Response, Route } from "@playwright/test";
 
 import {
   documentScope,
@@ -89,12 +83,12 @@ async function serveScopedMemberCare(
   scopes: Record<string, CareScope>,
   hold?: { path: RegExp; until: Promise<void> },
 ) {
-  const seen: Array<{
+  const seen: {
     path: string;
     tenant?: string;
     assignment?: string;
     refused?: boolean;
-  }> & {
+  }[] & {
     heldSettled?: Promise<"delivered" | "failed">;
   } = [];
 
@@ -113,14 +107,17 @@ async function serveScopedMemberCare(
 
     seen.push(call);
 
-    if (hold && hold.path.test(url.pathname)) await hold.until;
+    if (hold && hold.path.test(url.pathname)) {
+      await hold.until;
+    }
+
     // Read when the request is answered: a row revoked meanwhile is refused.
     const scope = assignment ? scopes[assignment] : undefined;
 
     if (!scope || scope.tenant !== tenant) {
       call.refused = Boolean(tenant || assignment);
 
-      return route.fulfill({
+      return await route.fulfill({
         status: 401,
         json: { error: "Unauthorized" },
         headers: call.refused
@@ -130,11 +127,11 @@ async function serveScopedMemberCare(
     }
 
     if (!scope.rows) {
-      return route.fulfill({ status: 403, json: { error: "Forbidden" } });
+      return await route.fulfill({ status: 403, json: { error: "Forbidden" } });
     }
 
     if (url.pathname.endsWith("/dashboard")) {
-      return route.fulfill({
+      return await route.fulfill({
         json: {
           lastContacts: {},
           personnelTotal: scope.rows.length,
@@ -149,7 +146,7 @@ async function serveScopedMemberCare(
     const id = url.pathname.split("/").pop();
     const person = scope.rows.find((row) => row.id === id) ?? null;
 
-    return route.fulfill({
+    return await route.fulfill({
       status: person ? 200 : 404,
       json: {
         personnel: person,
@@ -414,18 +411,18 @@ async function signedInUser(route: Route): Promise<string | null> {
 
 async function serveCareBySession(
   page: Page,
-  people: Array<{
+  people: {
     userId: string;
-    memberships: Array<{ id: string; tenantId: string }>;
-  }>,
+    memberships: { id: string; tenantId: string }[];
+  }[],
   rows: Record<string, ReturnType<typeof personnel> | null>,
 ) {
-  const calls: Array<{
+  const calls: {
     request: Request;
     signedIn: string | null;
     tenant?: string;
     assignment?: string;
-  }> = [];
+  }[] = [];
 
   await page.route("**/api/admin/member-care/**", async (route) => {
     const headers = route.request().headers();
@@ -456,7 +453,7 @@ async function serveCareBySession(
         : undefined;
 
     if (!row) {
-      return route.fulfill({
+      return await route.fulfill({
         status: 401,
         json: { error: "Unauthorized" },
         headers: named
@@ -468,10 +465,10 @@ async function serveCareBySession(
     const care = rows[row.id];
 
     if (!care) {
-      return route.fulfill({ status: 403, json: { error: "Forbidden" } });
+      return await route.fulfill({ status: 403, json: { error: "Forbidden" } });
     }
 
-    return route.fulfill({
+    return await route.fulfill({
       json: {
         lastContacts: {},
         personnelTotal: care.length,
@@ -561,11 +558,13 @@ test("two tabs, every run: after a second-tab sign-in, the first tab sends its o
   });
 
   let heldDocuments = 0;
-  const viewsWhileHeld: Array<{ people: boolean; notice: boolean }> = [];
+  const viewsWhileHeld: { people: boolean; notice: boolean }[] = [];
   await page.exposeBinding(
     "reportRequestScopeView",
     (_source, view: { people: boolean; notice: boolean }) => {
-      if (heldDocuments > 0) viewsWhileHeld.push(view);
+      if (heldDocuments > 0) {
+        viewsWhileHeld.push(view);
+      }
     },
   );
   await page.evaluate(() => {
@@ -590,7 +589,10 @@ test("two tabs, every run: after a second-tab sign-in, the first tab sends its o
   const replacement = (url: URL) => url.pathname === directory;
 
   const holdDocument = async (route: Route) => {
-    if (!route.request().isNavigationRequest()) return route.fallback();
+    if (!route.request().isNavigationRequest()) {
+      return await route.fallback();
+    }
+
     heldDocuments += 1;
     await documentHeld;
     await route.fallback();

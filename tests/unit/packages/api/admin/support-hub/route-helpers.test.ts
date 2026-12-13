@@ -34,7 +34,10 @@ describe("requireSupportHubAccess", () => {
     const result = await requireSupportHubAccess(authRequest);
     expect(result.ok).toBe(false);
 
-    if (result.ok) return;
+    if (result.ok) {
+      return;
+    }
+
     expect(result.response.status).toBe(401);
     expect(getAuthContextMock).toHaveBeenCalledWith(authRequest);
   });
@@ -51,7 +54,10 @@ describe("requireSupportHubAccess", () => {
     const result = await requireSupportHubAccess(authRequest);
     expect(result.ok).toBe(false);
 
-    if (result.ok) return;
+    if (result.ok) {
+      return;
+    }
+
     expect(result.response.status).toBe(403);
   });
 
@@ -68,7 +74,10 @@ describe("requireSupportHubAccess", () => {
     const result = await requireSupportHubAccess(authRequest);
     expect(result.ok).toBe(true);
 
-    if (!result.ok) return;
+    if (!result.ok) {
+      return;
+    }
+
     expect(result.context).toEqual({
       tenantId: "tenant-1",
       userId: "user-1",
@@ -89,7 +98,10 @@ describe("requireSupportHubAccess", () => {
     const result = await requireSupportHubAccess(authRequest);
     expect(result.ok).toBe(true);
 
-    if (!result.ok) return;
+    if (!result.ok) {
+      return;
+    }
+
     expect(result.context).not.toHaveProperty("isSuperAdmin");
     expect(result.context.canManageAll).toBe(false);
   });
@@ -107,7 +119,10 @@ describe("requireSupportHubAccess", () => {
     const result = await requireSupportHubAccess(authRequest);
     expect(result.ok).toBe(true);
 
-    if (!result.ok) return;
+    if (!result.ok) {
+      return;
+    }
+
     expect(result.context.canManageAll).toBe(true);
   });
 });
@@ -123,7 +138,10 @@ describe("readJsonBody", () => {
     const result = await readJsonBody(request);
     expect(result.ok).toBe(false);
 
-    if (result.ok) return;
+    if (result.ok) {
+      return;
+    }
+
     expect(result.response.status).toBe(400);
   });
 
@@ -142,7 +160,10 @@ describe("readJsonBody", () => {
     const result = await readJsonBody(request, saveLabelSchema);
     expect(result.ok).toBe(false);
 
-    if (result.ok) return;
+    if (result.ok) {
+      return;
+    }
+
     expect(result.response.status).toBe(422);
   });
 });

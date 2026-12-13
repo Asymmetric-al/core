@@ -237,7 +237,7 @@ it.each(exportCases)(
             "await import(process.argv[1]); console.log(import.meta.resolve(process.argv[1]));",
             source,
           ],
-          { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+          { cwd: dir, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] },
         ).trim();
 
       if (expected === null) {
@@ -246,8 +246,9 @@ it.each(exportCases)(
       } else {
         expect((await resolved)?.id).toBe(path.join(dir, expected));
 
-        if (exports !== undefined)
+        if (exports !== undefined) {
           expect(fileURLToPath(nodeResolve())).toBe(path.join(dir, expected));
+        }
       }
     } finally {
       await server.close();

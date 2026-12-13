@@ -31,6 +31,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function feeGift() {
@@ -108,7 +109,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(r.ok).toBe(true);
-        expect(await lines(gift.id as string)).toEqual([
+        await expect(lines(gift.id as string)).resolves.toEqual([
           {
             line_number: 1,
             fund_id: fx.A.fund,
@@ -136,7 +137,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    for (const overload of [4, 3] as const)
+    for (const overload of [4, 3] as const) {
       it(
         overload === 4
           ? "through the 4-argument overload, any change to the fee line is 23514: its amount, its removal, its move to a donor fund, a second fee line"
@@ -178,9 +179,10 @@ describe.skipIf(!ADMIN_URL)(
               ]);
             }
 
-            expect(await lines(gift.id as string)).toEqual(before);
+            await expect(lines(gift.id as string)).resolves.toEqual(before);
           }),
       );
+    }
 
     it("a split whose donor lines do not sum to the gift is refused at commit by the balance (23514)", () =>
       inTx(db, async () => {
@@ -234,7 +236,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await replace([fx.A.tenant, giftId, split], 3)).code).toBe(
           "42883",
         );
-        expect(await lines(giftId)).toEqual(
+        await expect(lines(giftId)).resolves.toEqual(
           [
             {
               line_number: null,

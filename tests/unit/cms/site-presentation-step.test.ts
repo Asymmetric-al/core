@@ -69,7 +69,7 @@ describe("AL-2679 WP6 rest: the one CMS step every Site creation path calls", ()
       readSite,
     });
 
-    expect(readSite).toHaveBeenCalledTimes(1);
+    expect(readSite).toHaveBeenCalledOnce();
     expect(readSite).toHaveBeenCalledWith(SITE);
     expect(row).toMatchObject({ id: SITE, tenant: TENANT_A });
     expect([...table.values()]).toEqual([{ id: SITE, tenant: TENANT_A }]);
@@ -110,7 +110,9 @@ describe("AL-2679 WP6 rest: the one CMS step every Site creation path calls", ()
     expect(create).not.toHaveBeenCalled();
     expect(table.size).toBe(0);
 
-    if (siteId === "not-a-uuid") expect(readSite).not.toHaveBeenCalled();
+    if (siteId === "not-a-uuid") {
+      expect(readSite).not.toHaveBeenCalled();
+    }
   });
 
   it("refuses a Site of another organization than the one it acts for, and takes the acting tenant as a UUID", async () => {
@@ -159,7 +161,7 @@ describe("AL-2679 WP6 rest: the one CMS step every Site creation path calls", ()
       readSite: core([{ id: SITE, tenantId: TENANT_A }]),
     });
 
-    expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledOnce();
     expect(row).toMatchObject({ id: SITE, tenant: TENANT_A });
     expect(table.size).toBe(1);
   });
@@ -186,7 +188,7 @@ describe("AL-2679 WP6 rest: the admin app hands a created Site to the step", () 
 
       const readSite = vi.fn();
       await presentCreatedSite({ siteId: SITE, tenantId: TENANT_A, readSite });
-      expect(h.ensure).toHaveBeenCalledTimes(1);
+      expect(h.ensure).toHaveBeenCalledOnce();
       expect(h.ensure).toHaveBeenCalledWith(h.payload, {
         siteId: SITE,
         readSite,

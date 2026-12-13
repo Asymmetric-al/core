@@ -34,14 +34,14 @@ type QueryResult = {
 type QueryCall = {
   table: string;
   selected?: string;
-  filters: Array<[string, string, unknown]>;
+  filters: [string, string, unknown][];
   mutation?: { kind: "insert" | "update"; payload: unknown };
   orderBy?: { column: string; ascending?: boolean };
   limitCount?: number;
 };
 
 class MissionControlAutomationsQueryStub {
-  readonly filters: Array<[string, string, unknown]> = [];
+  readonly filters: [string, string, unknown][] = [];
   selected?: string;
   mutation?: QueryCall["mutation"];
   orderBy?: { column: string; ascending?: boolean };
@@ -144,7 +144,7 @@ function createMissionControlAutomationsSupabaseStub(
   resultsByTable: Record<string, QueryResult | QueryResult[]>,
 ) {
   const calls: QueryCall[] = [];
-  const commands: Array<{ name: string; args: Record<string, unknown> }> = [];
+  const commands: { name: string; args: Record<string, unknown> }[] = [];
   const callsByTable = new Map<string, number>();
 
   const supabaseAdmin = {

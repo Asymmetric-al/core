@@ -29,21 +29,24 @@ describe("PDF package dependency boundaries", () => {
   it("keeps every locked Tiptap package on the consuming UI cohort", () => {
     const parsed = ts.parseConfigFileTextToJson(
       "bun.lock",
-      readFileSync(path.join(root, "bun.lock"), "utf8"),
+      readFileSync(path.join(root, "bun.lock"), "utf-8"),
     );
 
     expect(parsed.error).toBeUndefined();
     const selected = new Set<string>();
 
     for (const row of Object.values(parsed.config.packages)) {
-      if (!Array.isArray(row) || typeof row[0] !== "string") continue;
+      if (!Array.isArray(row) || typeof row[0] !== "string") {
+        continue;
+      }
 
-      if (row[0].startsWith("@tiptap/"))
+      if (row[0].startsWith("@tiptap/")) {
         selected.add(row[0].slice(row[0].lastIndexOf("@") + 1));
+      }
     }
 
     const ui = JSON.parse(
-      readFileSync(path.join(root, "packages/ui/package.json"), "utf8"),
+      readFileSync(path.join(root, "packages/ui/package.json"), "utf-8"),
     );
 
     expect(selected.size).toBeGreaterThan(0);
@@ -134,7 +137,7 @@ describe("PDF package dependency boundaries", () => {
         ["--input-type", mode, "--eval", `${imports}\n${behavior}`],
         {
           cwd: path.join(root, "packages/ui"),
-          encoding: "utf8",
+          encoding: "utf-8",
           env: { ...process.env, NODE_OPTIONS: "" },
         },
       );

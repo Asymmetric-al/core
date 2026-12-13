@@ -36,8 +36,9 @@ export function validateCompilerToolchain(snapshot) {
     );
   }
 
-  if (!workspaces.length)
+  if (!workspaces.length) {
     throw new Error("No product compiler workspaces found");
+  }
 
   for (const workspace of workspaces) {
     if (
@@ -58,16 +59,27 @@ export function validateCompilerToolchain(snapshot) {
 export function resolveRootCompilerCommand(root, platform = process.platform) {
   const bin = path.join(root, "node_modules", ".bin", "tsc");
 
-  if (platform !== "win32") return realpathSync(bin);
+  if (platform !== "win32") {
+    return realpathSync(bin);
+  }
 
-  if (!existsSync(bin + ".exe") || !existsSync(bin + ".bunx")) return null;
-  const shim = readFileSync(bin + ".bunx");
+  if (!existsSync(`${bin}.exe`) || !existsSync(`${bin}.bunx`)) {
+    return null;
+  }
 
-  if (shim.length < 16 || shim.length % 2) return null;
+  const shim = readFileSync(`${bin}.bunx`);
+
+  if (shim.length < 16 || shim.length % 2) {
+    return null;
+  }
+
   const flags = shim.readUInt16LE(shim.length - 2);
 
   // Version 5, Node launcher, shebang present; bit 3 permits absolute targets.
-  if ((flags & ~8) !== ((2739 << 4) | 7)) return null;
+  if ((flags & ~8) !== ((2739 << 4) | 7)) {
+    return null;
+  }
+
   const targetBytes = shim.readUInt32LE(shim.length - 10);
   const launcherBytes = shim.readUInt32LE(shim.length - 6);
 
@@ -76,17 +88,22 @@ export function resolveRootCompilerCommand(root, platform = process.platform) {
     targetBytes % 2 ||
     launcherBytes !== 10 ||
     targetBytes + 4 + launcherBytes + 10 !== shim.length
-  )
+  ) {
     return null;
+  }
 
   if (
     shim.toString("utf16le", targetBytes, targetBytes + 4) !== '\"\0' ||
     shim.toString("utf16le", targetBytes + 4, targetBytes + 14) !== "node "
-  )
+  ) {
     return null;
+  }
+
   const target = shim.toString("utf16le", 0, targetBytes);
 
-  if (target.includes("\0")) return null;
+  if (target.includes("\0")) {
+    return null;
+  }
 
   const resolved = path.resolve(
     root,
@@ -97,7 +114,7 @@ export function resolveRootCompilerCommand(root, platform = process.platform) {
   return existsSync(resolved) ? realpathSync(resolved) : null;
 }
 
-const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
+const readJson = (file) => JSON.parse(readFileSync(file, "utf-8"));
 
 export function verifyLintBackends(root, workspacePaths) {
   const declared = readJson(path.join(root, "package.json")).devDependencies
@@ -107,10 +124,15 @@ export function verifyLintBackends(root, workspacePaths) {
     path.join(root, "node_modules/tsrs/package.json"),
   ).version;
 
-  if (!/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(declared) || declared !== installed)
+  if (
+    !/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(declared) ||
+    declared !== installed
+  ) {
     throw new Error(
       `Expected an exact root tsrs pin matching the installation: declared ${declared}, installed ${installed}`,
     );
+  }
+
   const alternate = "oxlint-tsgolint";
 
   for (const file of ["package.json", ...workspacePaths]) {
@@ -127,10 +149,11 @@ export function verifyLintBackends(root, workspacePaths) {
           name === alternate ||
           name.startsWith(`@${alternate}/`) ||
           /^npm:(?:oxlint-tsgolint(?:@|$)|@oxlint-tsgolint\/)/.test(value)
-        )
+        ) {
           throw new Error(
             `${file}: alternate backend ${alternate} must not be declared`,
           );
+        }
       }
     }
 
@@ -140,8 +163,9 @@ export function verifyLintBackends(root, workspacePaths) {
       [alternate, `@${alternate}`].some((name) =>
         existsSync(path.join(modules, name)),
       )
-    )
+    ) {
       throw new Error(`${alternate} must not be installed in ${modules}`);
+    }
   }
 
   if (
@@ -152,10 +176,11 @@ export function verifyLintBackends(root, workspacePaths) {
       ],
       { cwd: root },
     ).length
-  )
+  ) {
     throw new Error(
       `${alternate} must not be installed in the isolated Bun store`,
     );
+  }
 
   return installed;
 }
@@ -195,7 +220,10 @@ export function verifyCompilerToolchain(root = repoRoot) {
     const declared =
       manifest.devDependencies?.typescript ?? manifest.dependencies?.typescript;
 
-    if (!declared && !manifest.scripts?.typecheck) return [];
+    if (!declared && !manifest.scripts?.typecheck) {
+      return [];
+    }
+
     const workspaceRequire = createRequire(file);
 
     return [

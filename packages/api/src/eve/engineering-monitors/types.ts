@@ -151,7 +151,7 @@ export interface EveEngineeringMonitorGateResult {
 export interface EveEngineeringMonitorAdminView {
   configs: EveEngineeringMonitorConfig[];
   findings: EveEngineeringFinding[];
-  recentRuns: Array<{
+  recentRuns: {
     id: string;
     monitorId: string;
     status: "blocked" | "failed" | "running" | "succeeded" | "suppressed";
@@ -159,5 +159,5 @@ export interface EveEngineeringMonitorAdminView {
     findingCount: number;
     startedAt: string;
     completedAt?: string;
-  }>;
+  }[];
 }

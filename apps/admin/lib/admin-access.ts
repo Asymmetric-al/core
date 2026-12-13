@@ -4,17 +4,15 @@ import {
   hasAnyContextRole,
   hasContextCapability,
   requestScopeOf,
-  type AuthContext,
 } from "@asym/auth/context";
+import type { AuthContext } from "@asym/auth/context";
 import { isE2EAuthBypassEnabled } from "@asym/auth/e2e-auth";
 import { getProtectedAppRedirectPath } from "@asym/auth/redirects";
 import { CHOOSER_PATH } from "@asym/auth/tenant-address";
 import { readDocumentScope, redirectInTenant } from "@asym/auth/tenant-server";
 import { createClient } from "@asym/database/supabase/server";
-import {
-  createMCBootstrapState,
-  type MCBootstrapState,
-} from "@asym/lib/mission-control/bootstrap";
+import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
+import type { MCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import { z } from "zod";
 
 import type { DocumentScope } from "@asym/database/document-scope";
@@ -37,7 +35,9 @@ const adminShellTenantResponseSchema = z.array(adminShellTenantRowSchema);
 function isHermeticPlaceholderSupabaseUrl(
   supabaseUrl: string | undefined,
 ): boolean {
-  if (!supabaseUrl) return false;
+  if (!supabaseUrl) {
+    return false;
+  }
 
   try {
     return (
@@ -66,7 +66,9 @@ function isAuthoritativeAccessError(error: {
   status?: number | null;
   message?: string | null;
 }): boolean {
-  if (error.status === 401 || error.status === 403) return true;
+  if (error.status === 401 || error.status === 403) {
+    return true;
+  }
 
   if (
     error.code === "42501" ||
@@ -105,11 +107,11 @@ export async function requireAdminAccess(pathname: string) {
   );
 
   if (refused || !auth.userId) {
-    return redirectInTenant(refused ?? "/no-access");
+    return await redirectInTenant(refused ?? "/no-access");
   }
 
   if (!auth.tenantId || !hasAnyContextRole(auth, [...ADMIN_ALLOWED_ROLES])) {
-    return redirectInTenant("/no-access");
+    return await redirectInTenant("/no-access");
   }
 
   return { auth, tenantId: auth.tenantId, userId: auth.userId };
@@ -131,7 +133,7 @@ export async function getTenantShell(pathname: string): Promise<{
   const scope = await readDocumentScope(auth);
 
   if (!scope) {
-    return redirectInTenant(
+    return await redirectInTenant(
       `${CHOOSER_PATH}?next=${encodeURIComponent(pathname)}`,
     );
   }
@@ -207,7 +209,7 @@ async function loadShellState(
       (tenantError && isAuthoritativeAccessError(tenantError)) ||
       (profileError && isAuthoritativeAccessError(profileError))
     ) {
-      return redirectInTenant("/no-access");
+      return await redirectInTenant("/no-access");
     }
 
     throw new AdminShellUnavailableError();
@@ -221,7 +223,7 @@ async function loadShellState(
       : null;
 
   if (!tenant || tenant.id !== tenantId) {
-    return redirectInTenant("/no-access");
+    return await redirectInTenant("/no-access");
   }
 
   return createMCBootstrapState({

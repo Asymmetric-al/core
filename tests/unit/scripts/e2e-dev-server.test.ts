@@ -23,7 +23,7 @@ function runScript(
   env: Record<string, string | undefined> = {},
 ) {
   return spawnSync("bash", [SCRIPT, ...args], {
-    encoding: "utf8",
+    encoding: "utf-8",
     env: { ...process.env, ...env },
   });
 }
@@ -32,13 +32,13 @@ describe("e2e-dev-server.sh", () => {
   it("stays executable, as it was before WP7 4d", () => {
     expect(
       spawnSync("git", ["ls-files", "-s", "scripts/github/e2e-dev-server.sh"], {
-        encoding: "utf8",
+        encoding: "utf-8",
       }).stdout,
     ).toMatch(/^100755 /);
   });
 
   it("does not inject per-app Node heap caps (runners sized for default dev memory)", () => {
-    const source = readFileSync(SCRIPT, "utf8");
+    const source = readFileSync(SCRIPT, "utf-8");
     expect(source).not.toContain("--max-old-space-size");
     expect(source).toContain("log_runner_snapshot");
   });
@@ -165,7 +165,7 @@ describe("e2e-dev-server.sh", () => {
 
         const [nodeOptions, command, eveBaseUrl] = readFileSync(
           record,
-          "utf8",
+          "utf-8",
         ).split("\n");
 
         return {
@@ -322,7 +322,7 @@ describe("e2e-dev-server.sh", () => {
     };
 
     it("bounds both readiness probes by the time left before the deadline", () => {
-      const source = readFileSync(SCRIPT, "utf8");
+      const source = readFileSync(SCRIPT, "utf-8");
       // Each probe: --connect-timeout <= min(5, remaining), --max-time <=
       // min(10, remaining), remaining floored at 1s.
       expect(source).toContain(
@@ -351,7 +351,7 @@ describe("e2e-dev-server.sh", () => {
         const sleeper = spawnSync(
           "bash",
           ["-c", "setsid sleep 60 >/dev/null 2>&1 </dev/null & echo $!"],
-          { encoding: "utf8" },
+          { encoding: "utf-8" },
         );
 
         sleeperPid = Number(sleeper.stdout.trim());
@@ -401,7 +401,10 @@ describe("e2e-dev-server.sh", () => {
       const port = await freePort();
       withRunnerTemp((dir) => {
         // A pid that has certainly exited (the spawned shell is gone).
-        const dead = spawnSync("bash", ["-c", "echo $$"], { encoding: "utf8" });
+        const dead = spawnSync("bash", ["-c", "echo $$"], {
+          encoding: "utf-8",
+        });
+
         const pidfile = path.join(dir, "donor-dev.pid");
         writeFileSync(pidfile, dead.stdout.trim());
         writeFileSync(
@@ -436,7 +439,7 @@ describe("e2e-dev-server.sh", () => {
     }, 20_000);
 
     it("keeps pid and log files under RUNNER_TEMP and stops only that process group", async () => {
-      const source = readFileSync(SCRIPT, "utf8");
+      const source = readFileSync(SCRIPT, "utf-8");
       expect(source).toContain('TMP_DIR="${RUNNER_TEMP:-/tmp}"');
       expect(source.match(/\/tmp\//g) ?? []).toEqual([]);
       const dir = mkdtempSync(path.join(tmpdir(), "e2e-dev-server-test-"));
@@ -475,7 +478,9 @@ describe("e2e-dev-server.sh", () => {
     function scriptLogPath(app: string, source: string): string {
       const tmpDir = /^TMP_DIR="([^"]+)"$/m.exec(source)?.[1];
 
-      if (tmpDir === undefined) throw new Error("no TMP_DIR assignment");
+      if (tmpDir === undefined) {
+        throw new Error("no TMP_DIR assignment");
+      }
 
       if (!source.includes('local log="${TMP_DIR}/${APP}-dev.log"')) {
         throw new Error("start_app no longer writes ${TMP_DIR}/${APP}-dev.log");
@@ -534,7 +539,7 @@ describe("e2e-dev-server.sh", () => {
       realJob().steps!.find((step) => step.name === STEP)!.run!;
 
     const startedApps = () => startedAppsOf("test-e2e-smoke");
-    const source = () => readFileSync(SCRIPT, "utf8");
+    const source = () => readFileSync(SCRIPT, "utf-8");
 
     it("each tail is exactly where e2e-dev-server.sh writes that app's log", () => {
       expect(startedApps()).toEqual(["donor", "admin"]);

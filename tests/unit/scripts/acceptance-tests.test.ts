@@ -17,7 +17,9 @@ type Report = (root: string) => string | undefined;
 const roots: string[] = [];
 
 afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true });
+  for (const root of roots.splice(0)) {
+    rmSync(root, { recursive: true });
+  }
 });
 
 /** One Vitest JSON report file entry with the given per-test statuses. */
@@ -70,8 +72,9 @@ function run(
     const output = args.find((arg) => arg.startsWith(flag));
     const text = body(root);
 
-    if (output && text !== undefined)
+    if (output && text !== undefined) {
       writeFileSync(output.slice(flag.length), text);
+    }
 
     return { signal: null, ...result };
   });

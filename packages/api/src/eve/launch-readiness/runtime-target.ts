@@ -2,7 +2,7 @@ import { eveLaunchTargetSchema } from "./schema";
 
 import type { EveActiveModelPolicyBinding, EveLaunchTarget } from "./types";
 
-function configuredValue(...values: Array<string | undefined>) {
+function configuredValue(...values: (string | undefined)[]) {
   return values.map((value) => value?.trim()).find(Boolean);
 }
 
@@ -36,7 +36,9 @@ export function resolveEveLaunchRuntimeTarget(input: {
 
   const parsed = eveLaunchTargetSchema.safeParse(candidate);
 
-  if (!parsed.success || !input.activeModelPolicy) return undefined;
+  if (!parsed.success || !input.activeModelPolicy) {
+    return undefined;
+  }
 
   if (
     parsed.data.policyVersion !== input.activeModelPolicy.version ||

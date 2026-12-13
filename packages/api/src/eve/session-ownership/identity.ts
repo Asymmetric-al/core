@@ -9,10 +9,8 @@ import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { createServerClient } from "@supabase/ssr";
 import { z } from "zod";
 
-import {
-  createBearerSessionClient,
-  type RequestSessionClient,
-} from "../../shared/request-session-client";
+import { createBearerSessionClient } from "../../shared/request-session-client";
+import type { RequestSessionClient } from "../../shared/request-session-client";
 
 import type {
   EveAdminIdentityResolution,
@@ -90,19 +88,24 @@ async function resolveRequestAuthContextWithToken(request: Request): Promise<{
   async function verifySession(candidate: Request, token: string) {
     const auth = await getAuthContext(candidate, EVE_ADMIN_AUTH_OPTIONS);
 
-    if (!auth.isAuthenticated || !auth.userId || !auth.tenantId)
+    if (!auth.isAuthenticated || !auth.userId || !auth.tenantId) {
       return { auth };
+    }
+
     const state = await readBearerStaffSession(token, null, false);
 
-    if (state.state !== "active" || state.userId !== auth.userId)
+    if (state.state !== "active" || state.userId !== auth.userId) {
       return { auth: createUnauthenticatedContext() };
+    }
 
     return { auth, bearerRequest: candidate };
   }
 
   const bearer = getBearerToken(request);
 
-  if (bearer) return verifySession(request, bearer);
+  if (bearer) {
+    return await verifySession(request, bearer);
+  }
 
   const cookieHeader = request.headers.get("cookie");
   const { url, key } = getSupabasePublicConfig();
@@ -143,7 +146,7 @@ async function resolveRequestAuthContextWithToken(request: Request): Promise<{
   const authHeaders = new Headers(request.headers);
   authHeaders.set("authorization", `Bearer ${accessToken}`);
 
-  return verifySession(
+  return await verifySession(
     new Request(request.url, { headers: authHeaders }),
     accessToken,
   );
@@ -230,7 +233,10 @@ export async function resolveAdminEveSessionIdentityWithClient(
 
   const resolved = createAdminEveSessionIdentity(auth);
 
-  if (!resolved.ok) return resolved;
+  if (!resolved.ok) {
+    return resolved;
+  }
+
   let sessionClient: RequestSessionClient | undefined;
 
   if (bearerRequest) {
@@ -263,7 +269,9 @@ export async function resolveAdminEveSessionIdentity(
     dependencies,
   );
 
-  if (!resolved.ok) return resolved;
+  if (!resolved.ok) {
+    return resolved;
+  }
 
   return { ok: true, identity: resolved.identity };
 }

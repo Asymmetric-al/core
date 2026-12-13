@@ -22,12 +22,16 @@ async function callLimits(
 ): Promise<unknown> {
   const { client } = getAdminClient();
 
-  if (!client) throw new SignInLimitsUnavailableError();
+  if (!client) {
+    throw new SignInLimitsUnavailableError();
+  }
 
   try {
     const { data, error } = await client.rpc(name, args);
 
-    if (error) throw new SignInLimitsUnavailableError();
+    if (error) {
+      throw new SignInLimitsUnavailableError();
+    }
 
     return data;
   } catch {
@@ -47,10 +51,13 @@ export async function takeSignInAttempt(
     p_address: key.address,
   });
 
-  if (window === null) return null;
+  if (window === null) {
+    return null;
+  }
 
-  if (typeof window !== "string" || !window)
+  if (typeof window !== "string" || !window) {
     throw new SignInLimitsUnavailableError();
+  }
 
   return { account: key.account, address: key.address, window };
 }

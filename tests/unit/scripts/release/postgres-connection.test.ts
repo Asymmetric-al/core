@@ -16,13 +16,18 @@ describe("the release job's psql connection", () => {
     (mode) => {
       const address = new URL(hosted);
 
-      if (mode === null) address.searchParams.delete("sslmode");
-      else address.searchParams.set("sslmode", mode);
+      if (mode === null) {
+        address.searchParams.delete("sslmode");
+      } else {
+        address.searchParams.set("sslmode", mode);
+      }
+
       expect(() =>
         connectionEnvironment(address.href, { PGSSLMODE: "verify-full" }),
       ).toThrow(/must set sslmode=verify-full/);
     },
   );
+
   it("honours the query password over the login part", () => {
     expect(
       connectionEnvironment(
@@ -31,6 +36,7 @@ describe("the release job's psql connection", () => {
       ).PGPASSWORD,
     ).toBe("query-fixture");
   });
+
   // Review L1: the builder never decodes the host, so an escaped comma or
   // slash can never become a host list or a socket directory.
   it("never decodes the host: an escaped comma is refused, not turned into a list", () => {

@@ -1,8 +1,6 @@
 import { resolveProjection } from "./resolver";
-import {
-  loadFieldPolicies,
-  type FieldPolicySet,
-} from "../field-policies/reader";
+import { loadFieldPolicies } from "../field-policies/reader";
+import type { FieldPolicySet } from "../field-policies/reader";
 
 import type { Surface } from "../field-policies/taxonomy";
 import type { RequestSessionClient } from "../shared/request-session-client";
@@ -56,9 +54,13 @@ export function projectPortalRow<Row extends Readonly<Record<string, unknown>>>(
   const sanitizedRow: Record<string, unknown> = {};
 
   for (const [key, value] of Object.entries(row)) {
-    if (key === "legal_entity_id") continue;
+    if (key === "legal_entity_id") {
+      continue;
+    }
 
-    if (value !== undefined) sanitizedRow[key] = value;
+    if (value !== undefined) {
+      sanitizedRow[key] = value;
+    }
   }
 
   sanitizedRow.id = rawId;
@@ -120,23 +122,25 @@ export function projectPortalRow<Row extends Readonly<Record<string, unknown>>>(
       ownership: NOT_APPLICABLE,
       relationship: NOT_APPLICABLE,
       anonymity:
-        anonymous !== undefined
-          ? {
+        anonymous === undefined
+          ? NOT_APPLICABLE
+          : {
               kind: "applicable",
               intent: anonymous ? "anonymous" : "named",
               audience: "identity_restricted",
               identityFields: [...(identityFields ?? [])],
               identityField: "id",
               identityRequired: false,
-            }
-          : NOT_APPLICABLE,
+            },
       flags: NOT_APPLICABLE,
       state: NOT_APPLICABLE,
       predicates: [],
     },
   });
 
-  if (resolved.kind !== "allowed") return {};
+  if (resolved.kind !== "allowed") {
+    return {};
+  }
 
   return resolved.projection as Partial<Row>;
 }
@@ -146,5 +150,5 @@ export async function loadPortalFieldPolicy(
   surface: Surface,
   recordType: string,
 ): Promise<FieldPolicySet> {
-  return loadFieldPolicies({ sessionClient, surface, recordType });
+  return await loadFieldPolicies({ sessionClient, surface, recordType });
 }

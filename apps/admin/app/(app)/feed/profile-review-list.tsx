@@ -19,11 +19,10 @@ import {
   PublicationPolicyDialog,
   ReasonDialog,
 } from "./update-review-controls";
-import {
-  useModerationActions,
-  useProfileReviews,
-  type ModerationProfile,
-  type PublicationPolicy,
+import { useModerationActions, useProfileReviews } from "./use-moderation-feed";
+import type {
+  ModerationProfile,
+  PublicationPolicy,
 } from "./use-moderation-feed";
 import { WorkerBadges } from "../../../features/mission-control/workers/worker-display";
 
@@ -37,7 +36,9 @@ const states = {
 function workerLabel(revision: ModerationProfile): string {
   const staffName = revision.worker?.display_name?.trim();
 
-  if (staffName) return staffName;
+  if (staffName) {
+    return staffName;
+  }
 
   return `Worker ${revision.ministry_assignment_id.slice(0, 8)}`;
 }

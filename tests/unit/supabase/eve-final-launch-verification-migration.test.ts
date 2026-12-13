@@ -8,7 +8,7 @@ const migrationPath = path.resolve(
   "supabase/migrations/20260718102000_eve_final_launch_verification.sql",
 );
 
-const sql = await readFile(migrationPath, "utf8");
+const sql = await readFile(migrationPath, "utf-8");
 const schemaDdl = sql.split("CREATE OR REPLACE FUNCTION")[0]!;
 
 function functionSql(name: string): string {

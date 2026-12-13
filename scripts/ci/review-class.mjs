@@ -14,7 +14,7 @@ const git = (...args) =>
 const text = (...args) => utf8.decode(git(...args));
 
 const revision = (ref) =>
-  text("rev-parse", "--verify", "--end-of-options", ref + "^{commit}").trim();
+  text("rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`).trim();
 
 const words = (source) => source.match(/[\w@.:/-]+/g) ?? [];
 
@@ -27,32 +27,41 @@ function workflowDependencies(base) {
     for (const word of words(source)) {
       tokens.add(word);
 
-      if (directory) tokens.add(path.join(directory, word));
+      if (directory) {
+        tokens.add(path.join(directory, word));
+      }
     }
   }
 
   for (const file of files) {
     if (/^\.github\/workflows\/[^/]+\.ya?ml$/.test(file)) {
-      add(text("show", base + ":" + file), "");
+      add(text("show", `${base}:${file}`), "");
     } else if (path.basename(file) === "package.json") {
-      const manifest = JSON.parse(text("show", base + ":" + file));
+      const manifest = JSON.parse(text("show", `${base}:${file}`));
 
       for (const [name, body] of Object.entries(manifest.scripts ?? {})) {
-        if (!scripts.has(name)) scripts.set(name, []);
+        if (!scripts.has(name)) {
+          scripts.set(name, []);
+        }
+
         scripts.get(name).push({ body, directory: path.dirname(file) });
       }
     }
   }
 
   for (const name of tokens) {
-    if (!scripts.has(name)) continue;
+    if (!scripts.has(name)) {
+      continue;
+    }
 
-    for (const { body, directory } of scripts.get(name)) add(body, directory);
+    for (const { body, directory } of scripts.get(name)) {
+      add(body, directory);
+    }
   }
 
   return (file) =>
     tokens.has(file) ||
-    tokens.has("./" + file) ||
+    tokens.has(`./${file}`) ||
     tokens.has(path.basename(file));
 }
 
@@ -73,10 +82,13 @@ function pngIllustration(id) {
 }
 
 function classify(file, modes, blobs, policy, dependency) {
-  if (file.startsWith(".github/workflows/"))
+  if (file.startsWith(".github/workflows/")) {
     return ["HIGH", "workflow definition"];
+  }
 
-  if (dependency(file)) return ["HIGH", "base workflow dependency"];
+  if (dependency(file)) {
+    return ["HIGH", "base workflow dependency"];
+  }
 
   const guarded = (value) =>
     policy.guardedTerms.some((term) =>
@@ -125,7 +137,7 @@ function decide(base, head) {
     head,
   ).split("\0");
 
-  const policy = JSON.parse(text("show", base + ":" + policyFile));
+  const policy = JSON.parse(text("show", `${base}:${policyFile}`));
 
   for (const list of [policy.protectedPaths, policy.guardedTerms]) {
     if (
@@ -157,7 +169,7 @@ function decide(base, head) {
       dependency,
     );
 
-    levels[level].push(JSON.stringify(file) + " — " + reason);
+    levels[level].push(`${JSON.stringify(file)} — ${reason}`);
   }
 
   const level = Object.keys(levels).find((key) => levels[key].length) ?? "HIGH";
@@ -181,7 +193,11 @@ try {
 
   console.log(level);
 
-  if (!values["class-only"]) for (const reason of reasons) console.log(reason);
+  if (!values["class-only"]) {
+    for (const reason of reasons) {
+      console.log(reason);
+    }
+  }
 } catch {
   console.log("HIGH");
   console.error(

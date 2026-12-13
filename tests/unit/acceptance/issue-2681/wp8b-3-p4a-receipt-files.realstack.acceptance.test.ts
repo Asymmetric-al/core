@@ -19,11 +19,13 @@ import {
   seedTwoTenants,
   staff,
   worker,
-  type Attempt,
-  type GiftOptions,
-  type Row,
-  type Side,
-  type Staff,
+} from "./wp8a-rest2a-harness";
+import type {
+  Attempt,
+  GiftOptions,
+  Row,
+  Side,
+  Staff,
 } from "./wp8a-rest2a-harness";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
 import {
@@ -56,7 +58,7 @@ type Claimed = {
   attempt: number;
   stored: boolean;
   facts: Record<string, unknown>;
-  lines: Array<Record<string, unknown>>;
+  lines: Record<string, unknown>[];
 };
 
 const STORAGE_DELETE_GUARD = `
@@ -75,7 +77,7 @@ const STORAGE_DELETE_GUARD = `
     FOR EACH STATEMENT EXECUTE FUNCTION storage.p4a_test_protect_delete();`;
 
 function headerDown() {
-  const text = readFileSync(MIGRATION, "utf8");
+  const text = readFileSync(MIGRATION, "utf-8");
   const block = /-- Down \([\s\S]*?\n((?:--   .*\n)+)/.exec(text);
   expect(block, "the migration header holds the Down").not.toBe(null);
 
@@ -96,18 +98,20 @@ function reissueDown() {
       process.cwd(),
       "supabase/migrations/20270121010000_wp8b_3_p6_receipt_reissue.sql",
     ),
-    "utf8",
+    "utf-8",
   );
 
   const body = /^-- BEGIN;\n([\s\S]+?)^-- COMMIT;$/m.exec(text);
 
-  if (!body) throw new Error("Missing receipt reissue Down");
+  if (!body) {
+    throw new Error("Missing receipt reissue Down");
+  }
 
-  return body[1]!.replace(/^-- /gm, "");
+  return body[1]!.replaceAll(/^-- /gm, "");
 }
 
 function operatorReset(fileId: string) {
-  const text = readFileSync(MIGRATION, "utf8");
+  const text = readFileSync(MIGRATION, "utf-8");
   const block = /-- Operator words\.[\s\S]*?\n((?:--   .*\n)+)/.exec(text);
   expect(block, "the migration header holds the operator words").not.toBe(null);
 
@@ -252,7 +256,7 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows[0].updated_at as string;
 
-      return asCaller(
+      return await asCaller(
         db,
         finance,
         "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
@@ -278,7 +282,7 @@ describe.skipIf(!ADMIN_URL)(
             ORDER BY f.facts_version`,
           [giftId],
         )
-      ).rows as Array<{ id: string; tenant_id: string; facts_version: number }>;
+      ).rows as { id: string; tenant_id: string; facts_version: number }[];
     }
 
     async function filesOf(giftId: string) {
@@ -330,7 +334,9 @@ describe.skipIf(!ADMIN_URL)(
       ) {
         const rows = await claim(25, tenant);
 
-        if (rows.length) return rows;
+        if (rows.length) {
+          return rows;
+        }
       }
 
       throw new Error("The tenant's current receipt file was never claimed");
@@ -342,14 +348,14 @@ describe.skipIf(!ADMIN_URL)(
       sha: string,
       size: number,
     ) {
-      return asService(
+      return await asService(
         "SELECT public.gift_receipt_file_finish($1, $2, $3, $4) AS r",
         [id, token, sha, size],
       );
     }
 
     async function fail(id: string, token: string, reason: string) {
-      return asService(
+      return await asService(
         "SELECT public.gift_receipt_file_fail($1, $2, $3) AS r",
         [id, token, reason],
       );
@@ -431,10 +437,10 @@ describe.skipIf(!ADMIN_URL)(
             ORDER BY f.facts_version`,
           [giftId],
         )
-      ).rows as Array<{
+      ).rows as {
         facts_version: number;
-        lines_snapshot: Array<Record<string, unknown>>;
-      }>;
+        lines_snapshot: Record<string, unknown>[];
+      }[];
     }
 
     async function olderVersion(factsId: string, lines: unknown[]) {
@@ -504,7 +510,7 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "posted",
           receipt_eligibility: "eligible",
         });
-        expect(await filesOf(id)).toEqual([
+        await expect(filesOf(id)).resolves.toEqual([
           expect.objectContaining({
             status: "pending",
             pending_reason: "awaiting_render",
@@ -526,7 +532,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const [one] = await claim(1, fx.A.tenant);
         expect(one).toMatchObject({ attempt: 1, stored: false });
-        expect(await claim(1, fx.A.tenant)).toEqual([]);
+        await expect(claim(1, fx.A.tenant)).resolves.toEqual([]);
         await lapse(one!.id);
         const [two] = await claim(1, fx.A.tenant);
         expect(two).toMatchObject({ id: one!.id, attempt: 2, stored: false });
@@ -548,7 +554,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           r(await finish(one!.id, two!.claim_token, HASH_A, 1200)),
         ).toEqual({ outcome: "ready" });
-        expect(await filesOf(id)).toEqual([
+        await expect(filesOf(id)).resolves.toEqual([
           expect.objectContaining({
             status: "ready",
             pending_reason: null,
@@ -570,7 +576,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(frozen).toMatchObject({ ok: false, code: "55000" });
-        expect(await claim(25, fx.A.tenant)).toEqual([]);
+        await expect(claim(25, fx.A.tenant)).resolves.toEqual([]);
       }));
 
     it("(d) finish refuses an object that carries no size: a file is ready only when its size was checked", () =>
@@ -603,7 +609,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           r(await finish(one!.id, one!.claim_token, HASH_A, 1200)),
         ).toEqual({ outcome: "object_mismatch" });
-        expect(await filesOf(id)).toEqual([
+        await expect(filesOf(id)).resolves.toEqual([
           expect.objectContaining({ status: "rendering", sha256: null }),
         ]);
 
@@ -648,8 +654,8 @@ describe.skipIf(!ADMIN_URL)(
           await lapse(again!.id);
         }
 
-        expect(await claim(25, fx.A.tenant)).toEqual([]);
-        expect(await filesOf(id)).toEqual([
+        await expect(claim(25, fx.A.tenant)).resolves.toEqual([]);
+        await expect(filesOf(id)).resolves.toEqual([
           expect.objectContaining({
             status: "pending",
             pending_reason: "render_failed",
@@ -696,9 +702,9 @@ describe.skipIf(!ADMIN_URL)(
             "UPDATE public.gift_receipt_files SET attempts = $2, pending_reason = $3 WHERE id = $1",
             [file!.id, attempts, reason],
           );
-          expect(await claim(25, fx.A.tenant)).toEqual([]);
-          expect(await claim(25, fx.A.tenant)).toEqual([]);
-          expect(await filesOf(id)).toEqual([
+          await expect(claim(25, fx.A.tenant)).resolves.toEqual([]);
+          await expect(claim(25, fx.A.tenant)).resolves.toEqual([]);
+          await expect(filesOf(id)).resolves.toEqual([
             expect.objectContaining({
               status: "pending",
               pending_reason: reason,
@@ -730,7 +736,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           if (expected === "awaiting_render") {
-            expect(await claim(25, fx.A.tenant)).toEqual([]);
+            await expect(claim(25, fx.A.tenant)).resolves.toEqual([]);
             await role(db, null);
             expect(
               (
@@ -743,7 +749,7 @@ describe.skipIf(!ADMIN_URL)(
           }
         }
 
-        expect(await claim(25, fx.A.tenant)).toEqual([]);
+        await expect(claim(25, fx.A.tenant)).resolves.toEqual([]);
         const [file] = await filesOf(id);
         expect(file).toMatchObject({
           status: "pending",
@@ -763,8 +769,8 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.gift_receipt_files SET attempts = 3 WHERE id = $1",
           [back!.id],
         );
-        expect(await claim(25, fx.A.tenant)).toEqual([]);
-        expect(await filesOf(id)).toEqual([
+        await expect(claim(25, fx.A.tenant)).resolves.toEqual([]);
+        await expect(filesOf(id)).resolves.toEqual([
           expect.objectContaining({
             status: "pending",
             pending_reason: "render_failed",
@@ -788,7 +794,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           r(await fail(c!.id, c!.claim_token, "template_unknown")),
         ).toEqual({ outcome: "pending", reason: "template_unknown" });
-        expect(await claim(25, fx.A.tenant)).toEqual([]);
+        await expect(claim(25, fx.A.tenant)).resolves.toEqual([]);
         expect(r(await fail(c!.id, c!.claim_token, "render_failed"))).toEqual({
           outcome: "stale_claim",
         });
@@ -1080,11 +1086,11 @@ describe.skipIf(!ADMIN_URL)(
           await other.query("ROLLBACK");
           await role(db, null);
           await db.query("SET LOCAL statement_timeout = 0");
-          expect(await factsOf(id)).toHaveLength(1);
-          expect(await filesOf(id)).toEqual([]);
+          await expect(factsOf(id)).resolves.toHaveLength(1);
+          await expect(filesOf(id)).resolves.toEqual([]);
 
-          expect(await nextTenantClaim(fx.A.tenant)).toHaveLength(1);
-          expect(await filesOf(id)).toEqual([
+          await expect(nextTenantClaim(fx.A.tenant)).resolves.toHaveLength(1);
+          await expect(filesOf(id)).resolves.toEqual([
             expect.objectContaining({ status: "rendering", attempts: 1 }),
           ]);
         });
@@ -1110,7 +1116,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(held.ok, held.message).toBe(true);
         expect(r(held).held as number).toBeGreaterThanOrEqual(1);
-        expect(await filesOf(id)).toEqual([
+        await expect(filesOf(id)).resolves.toEqual([
           expect.objectContaining({
             status: "pending",
             pending_reason: "renderer_not_configured",
@@ -1119,7 +1125,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         await first(fx.A.tenant);
-        expect(await claim(25, fx.A.tenant)).toHaveLength(1);
+        await expect(claim(25, fx.A.tenant)).resolves.toHaveLength(1);
       }));
 
     it("hold excludes superseded and queued predecessor files while holding current successor files", () =>
@@ -1225,11 +1231,11 @@ describe.skipIf(!ADMIN_URL)(
                JOIN pg_attrdef AS d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
               WHERE a.attrelid = 'public.gift_receipt_files'::regclass AND a.attname = 'storage_key'`,
           )
-        ).rows as Array<{ attgenerated: string; expr: string }>;
+        ).rows as { attgenerated: string; expr: string }[];
 
         expect(key).toHaveLength(1);
         expect(key[0]!.attgenerated).toBe("s");
-        expect(key[0]!.expr.replace(/[()\s]/g, "")).toBe(
+        expect(key[0]!.expr.replaceAll(/[()\s]/g, "")).toBe(
           "tenant_id::text||'/'::text||id::text||'.pdf'::text",
         );
 
@@ -1281,7 +1287,7 @@ describe.skipIf(!ADMIN_URL)(
               ORDER BY 1, 2`,
             [fns, roles],
           )
-        ).rows as Array<{ fn: string; role: string; can: boolean }>;
+        ).rows as { fn: string; role: string; can: boolean }[];
 
         expect(
           exec.filter((e) => e.can).map((e) => `${e.fn} ${e.role}`),
@@ -1306,11 +1312,11 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows;
 
-        expect(await tableGrants()).toEqual([
+        await expect(tableGrants()).resolves.toEqual([
           { grantee: "service_role", privilege_type: "SELECT" },
         ]);
         await db.query("GRANT SELECT ON public.gift_receipt_files TO PUBLIC");
-        expect(await tableGrants()).toEqual([
+        await expect(tableGrants()).resolves.toEqual([
           { grantee: "PUBLIC", privilege_type: "SELECT" },
           { grantee: "service_role", privilege_type: "SELECT" },
         ]);
@@ -1342,17 +1348,20 @@ describe.skipIf(!ADMIN_URL)(
                 signature,
               ])
             ).rows[0].oid
-          )
+          ) {
             await catalog.query(
-              "ALTER FUNCTION " +
-                signature +
-                " RENAME TO test_previous_financial_claim",
+              `ALTER FUNCTION ${
+                signature
+              } RENAME TO test_previous_financial_claim`,
             );
+          }
 
-          if (variant === "changed")
+          if (variant === "changed") {
             await catalog.query(
               "CREATE FUNCTION private.posted_receipt_claim_current(uuid,uuid) RETURNS boolean LANGUAGE sql AS 'SELECT false'",
             );
+          }
+
           expect(() => replay.apply(file)).toThrow(
             /WP8c Piece 7a.*posted_receipt_claim_current/,
           );
@@ -1413,7 +1422,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rowCount,
         ).toBe(1);
-        expect(await scans()).toBe(before);
+        await expect(scans()).resolves.toBe(before);
         expect(
           (
             await db.query(
@@ -1422,7 +1431,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rowCount,
         ).toBe(1);
-        expect(await scans()).toBe(before);
+        await expect(scans()).resolves.toBe(before);
         await withhold(party, "Restricted alias", true);
         expect(
           Number(
@@ -1450,7 +1459,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rowCount,
         ).toBe(1);
-        expect(await scans()).toBe(restrictedScans);
+        await expect(scans()).resolves.toBe(restrictedScans);
       }));
 
     it("reissues a restricted worker-fund receipt once and refuses the previous renderer", () =>
@@ -1487,7 +1496,7 @@ describe.skipIf(!ADMIN_URL)(
           fact_reason: "worker_restricted",
           label: "Project",
         });
-        expect(await filesOf(id)).toHaveLength(2);
+        await expect(filesOf(id)).resolves.toHaveLength(2);
       }));
 
     it("the rollback drains file and facts writers before deciding whether retained work permits any DDL", async () => {
@@ -1503,7 +1512,7 @@ describe.skipIf(!ADMIN_URL)(
           for (const table of ["gift_receipt_files", "gift_receipt_facts"]) {
             const write = await attempt(
               writer,
-              "LOCK TABLE public." + table + " IN ROW EXCLUSIVE MODE NOWAIT",
+              `LOCK TABLE public.${table} IN ROW EXCLUSIVE MODE NOWAIT`,
             );
 
             expect(write).toMatchObject({ ok: false, code: "55P03" });
@@ -1548,8 +1557,10 @@ describe.skipIf(!ADMIN_URL)(
           [fact!.id, before[1]?.id ?? null],
         );
 
-        for (let page = 0; page < 3; page++)
+        for (let page = 0; page < 3; page++) {
           await db.query("SELECT private.scan_receipt_reissue_rollout(1)");
+        }
+
         expect(
           (
             await db.query(
@@ -1564,8 +1575,10 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0].n;
 
-        for (let page = 0; page <= Math.ceil(due / 25); page++)
+        for (let page = 0; page <= Math.ceil(due / 25); page++) {
           await db.query("SELECT private.process_receipt_reissues(25)");
+        }
+
         const facts = await factsOf(gift);
         expect(facts.map((v) => v.facts_version)).toEqual([1, 2]);
 
@@ -1575,14 +1588,14 @@ describe.skipIf(!ADMIN_URL)(
         expect((await db.query(lookup, [fx.A.tenant, fact!.id])).rows).toEqual([
           { successor_facts_id: facts[1]!.id },
         ]);
-        expect(await attempt(db, reissueDown())).toMatchObject({
+        await expect(attempt(db, reissueDown())).resolves.toMatchObject({
           ok: false,
           code: "55000",
         });
         expect((await db.query(lookup, [fx.A.tenant, fact!.id])).rows).toEqual([
           { successor_facts_id: facts[1]!.id },
         ]);
-        expect(await factsOf(gift)).toEqual(facts);
+        await expect(factsOf(gift)).resolves.toEqual(facts);
       }));
 
     it("a ready restriction version overtaken by a financial successor leaves the mail sweep permanently", () =>
@@ -1670,7 +1683,7 @@ describe.skipIf(!ADMIN_URL)(
                 staged_gift_id, recipient_kind, recipient_id, status, consent, request_digest, requested_at)
              VALUES ($1, $2, $2, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'pending',
                      '{"allowed":true}'::jsonb, repeat('a', 64), clock_timestamp() - interval '5 minutes')`,
-            [fx.A.tenant, "ordinary-" + randomUUID(), giftId, donorId],
+            [fx.A.tenant, `ordinary-${randomUUID()}`, giftId, donorId],
           );
         }
 
@@ -1759,7 +1772,7 @@ describe.skipIf(!ADMIN_URL)(
                VALUES ($1, $2, $2, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'submitting',
                        '{"allowed":true}'::jsonb, repeat('b', 64), clock_timestamp())
                RETURNING id`,
-              [fx.A.tenant, "in-flight-" + randomUUID(), giftId, donorId],
+              [fx.A.tenant, `in-flight-${randomUUID()}`, giftId, donorId],
             )
           ).rows[0].id as string;
         };
@@ -1774,7 +1787,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(
-          (firstSweep.reissues as Array<{ staged_gift_id: string }>).filter(
+          (firstSweep.reissues as { staged_gift_id: string }[]).filter(
             (row) =>
               row.staged_gift_id === failedGift ||
               row.staged_gift_id === sentGift,
@@ -1920,7 +1933,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([
-          { public: false, limit: 2097152, types: ["application/pdf"] },
+          { public: false, limit: 2_097_152, types: ["application/pdf"] },
         ]);
         expect(
           (
@@ -1931,7 +1944,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ n: 0 }]);
-        const key = "bucket-check/" + randomUUID() + ".pdf";
+        const key = `bucket-check/${randomUUID()}.pdf`;
         await store(key, 64);
         await db.query(
           "GRANT USAGE ON SCHEMA storage TO anon,authenticated,service_role",
@@ -1959,11 +1972,9 @@ describe.skipIf(!ADMIN_URL)(
     it("refuses bad input: a claim outside 1..25, a hash that is not 64 lower-case hex digits, a size below one byte and a reason it does not know", () =>
       inTx(db, async () => {
         for (const limit of [0, 26]) {
-          expect(
-            await asService("SELECT public.gift_receipt_file_claim($1)", [
-              limit,
-            ]),
-          ).toMatchObject({ ok: false, code: "22023" });
+          await expect(
+            asService("SELECT public.gift_receipt_file_claim($1)", [limit]),
+          ).resolves.toMatchObject({ ok: false, code: "22023" });
         }
 
         const someone = randomUUID();
@@ -1973,16 +1984,20 @@ describe.skipIf(!ADMIN_URL)(
           ["a".repeat(63), 10],
           [HASH_A, 0],
         ] as const) {
-          expect(await finish(someone, someone, sha, size)).toMatchObject({
+          await expect(
+            finish(someone, someone, sha, size),
+          ).resolves.toMatchObject({
             ok: false,
             code: "22023",
           });
         }
 
-        expect(await fail(someone, someone, "anything")).toMatchObject({
-          ok: false,
-          code: "22023",
-        });
+        await expect(fail(someone, someone, "anything")).resolves.toMatchObject(
+          {
+            ok: false,
+            code: "22023",
+          },
+        );
         expect(r(await finish(someone, someone, HASH_A, 10))).toEqual({
           outcome: "not_found",
         });
@@ -1998,27 +2013,29 @@ describe.skipIf(!ADMIN_URL)(
         );
         rollbackDb = new pg.Client({ connectionString: replay.url });
         await rollbackDb.connect();
-      }, 120000);
+      }, 120_000);
+
       afterAll(async () => {
         await rollbackDb?.end();
         await replay?.close();
       });
+
       it("the Down in the header ends where it says under Storage's delete guard: its SQL refuses while a file is stored, otherwise removes the trigger, the functions and the table and leaves the empty bucket, which a step of its own deletes through the Storage API", () =>
         inTx(rollbackDb, async () => {
           const { text, body } = headerDown();
           await role(rollbackDb, null);
           await rollbackDb.query(STORAGE_DELETE_GUARD);
-          expect(
-            await attempt(
+          await expect(
+            attempt(
               rollbackDb,
               "DELETE FROM storage.buckets WHERE id = 'gift-files'",
             ),
-          ).toMatchObject({ ok: false, code: "42501" });
+          ).resolves.toMatchObject({ ok: false, code: "42501" });
 
           await rollbackDb.query("SAVEPOINT p4a_stored");
           await store(`${randomUUID()}/${randomUUID()}.pdf`, 800, rollbackDb);
           await role(rollbackDb, null);
-          expect(await attempt(rollbackDb, body)).toMatchObject({
+          await expect(attempt(rollbackDb, body)).resolves.toMatchObject({
             ok: false,
             code: "55000",
           });

@@ -23,8 +23,9 @@ function focusToolbarEdge(event: KeyboardEvent<HTMLElement>) {
     event.shiftKey ||
     !event.currentTarget.contains(target) ||
     target.closest(TEXT_ENTRY)
-  )
+  ) {
     return;
+  }
 
   const controls = Array.from(
     event.currentTarget.querySelectorAll<HTMLElement>("[tabindex]"),
@@ -36,7 +37,10 @@ function focusToolbarEdge(event: KeyboardEvent<HTMLElement>) {
 
   const edge = event.key === "Home" ? controls[0] : controls.at(-1);
 
-  if (!edge) return;
+  if (!edge) {
+    return;
+  }
+
   event.preventDefault();
   edge.focus();
 }
@@ -56,7 +60,9 @@ function Toolbar({
       onKeyDown={(event) => {
         onKeyDown?.(event);
 
-        if (!event.defaultPrevented) focusToolbarEdge(event);
+        if (!event.defaultPrevented) {
+          focusToolbarEdge(event);
+        }
       }}
       {...props}
     />

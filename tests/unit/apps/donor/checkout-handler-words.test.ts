@@ -3,12 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import {
   CHECKOUT_WORDS,
   intakeRefusalWords,
-  type IntakeRefusal,
 } from "../../../../apps/donor/app/(public)/(solid)/checkout/checkout-words";
-import {
-  createGuestIntakeHandler,
-  type GuestIntakeDeps,
-} from "../../../../packages/api/src/donate/guest/intake-handler";
+import type { IntakeRefusal } from "../../../../apps/donor/app/(public)/(solid)/checkout/checkout-words";
+import { createGuestIntakeHandler } from "../../../../packages/api/src/donate/guest/intake-handler";
+import type { GuestIntakeDeps } from "../../../../packages/api/src/donate/guest/intake-handler";
 
 const FUND = "11111111-1111-4111-8111-111111111111";
 

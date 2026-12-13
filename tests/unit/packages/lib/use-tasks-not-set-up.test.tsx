@@ -3,7 +3,8 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { useTasks, type Task } from "@asym/lib/hooks/use-tasks";
+import { useTasks } from "@asym/lib/hooks/use-tasks";
+import type { Task } from "@asym/lib/hooks/use-tasks";
 
 vi.mock("../../../../packages/lib/hooks/use-auth", () => ({
   useAuth: () => ({ profile: { id: "missionary-test" } }),
@@ -80,15 +81,17 @@ const NOT_SET_UP = () =>
 
 it("WP7 1e, issue 2835 point 2: a read that started before a refusal does not clear the notice when it finishes after it", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
-  const pending: Array<() => void> = [];
+  const pending: (() => void)[] = [];
   vi.stubGlobal(
     "fetch",
     vi.fn(
       (_url: string, init?: RequestInit) =>
         new Promise<Response>((resolve) => {
-          if ((init?.method ?? "GET") === "GET")
+          if ((init?.method ?? "GET") === "GET") {
             pending.push(() => resolve(Response.json({ tasks: [TASK] })));
-          else resolve(NOT_SET_UP());
+          } else {
+            resolve(NOT_SET_UP());
+          }
         }),
     ),
   );
@@ -166,5 +169,5 @@ it("WP7 1e fix round F6: a tasks list told not to ask again does not ask while i
     window.dispatchEvent(new Event("focus"));
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
-  expect(fetch.mock.calls.length).toBe(asked);
+  expect(fetch).toHaveBeenCalledTimes(asked);
 });

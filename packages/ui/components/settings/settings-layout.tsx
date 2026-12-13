@@ -35,7 +35,9 @@ export function SettingsLayout({
     <Tabs
       value={value}
       onValueChange={(next) => {
-        if (typeof next === "string") onValueChange(next);
+        if (typeof next === "string") {
+          onValueChange(next);
+        }
       }}
       orientation={isDesktop ? "vertical" : "horizontal"}
     >

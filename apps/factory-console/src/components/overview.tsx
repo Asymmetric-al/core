@@ -31,13 +31,8 @@ import {
   When,
   useConsole,
 } from "./shared";
-import {
-  deriveLanes,
-  parkedText,
-  type Lane,
-  type RoundStep,
-  type StepRole,
-} from "../lib/round";
+import { deriveLanes, parkedText } from "../lib/round";
+import type { Lane, RoundStep, StepRole } from "../lib/round";
 
 import type { EngineState, Run } from "../lib/contracts";
 import type {
@@ -66,7 +61,10 @@ function time(value: string | null | undefined) {
 }
 
 function scopeLabel(scope: string) {
-  if (scope === "factory") return "Whole factory";
+  if (scope === "factory") {
+    return "Whole factory";
+  }
+
   const match = /^issue:(\d+)$/.exec(scope);
 
   return match ? `Issue #${match[1]}` : scope;
@@ -106,7 +104,7 @@ export function Overview({ loading }: { loading: boolean }) {
             responsesId={responsesId}
           />
         </div>
-        {!awaitingSnapshot ? (
+        {awaitingSnapshot ? null : (
           <>
             <div className="min-w-0">
               <NeedsYou factory={factory} engine={engine} loading={loading} />
@@ -127,7 +125,7 @@ export function Overview({ loading }: { loading: boolean }) {
               <SelectionPanel factory={factory} loading={loading} />
             </div>
           </>
-        ) : null}
+        )}
       </div>
       {hasControls ? (
         <section
@@ -443,13 +441,14 @@ function Lanes({
     engineData?.detailErrors ?? {},
   ).filter((lane) => lane.runId !== null);
 
-  if (!lanes.length)
+  if (!lanes.length) {
     return (
       <>
         <EmptyNote>No delivery round is running.</EmptyNote>
         <Observed what="Work items" at={observedAt} />
       </>
     );
+  }
 
   return (
     <>
@@ -538,7 +537,7 @@ function LaneItem({ lane, engineUp }: { lane: Lane; engineUp: boolean }) {
 }
 
 function RunningSteps({ lane }: { lane: Lane }) {
-  if (!lane.detail)
+  if (!lane.detail) {
     return (
       <p className="break-words text-sm text-muted-foreground">
         {lane.detailError
@@ -546,14 +545,17 @@ function RunningSteps({ lane }: { lane: Lane }) {
           : "Step progress was not read for this run in this observation."}
       </p>
     );
+  }
+
   const running = lane.steps.filter((step) => step.state === "running");
 
-  if (!running.length)
+  if (!running.length) {
     return (
       <p className="text-sm text-muted-foreground">
         The engine reports no step running at this instant.
       </p>
     );
+  }
 
   return (
     <ul
@@ -631,7 +633,9 @@ function RoleLine({ role }: { role: StepRole }) {
 // ---------------------------------------------------------------------------
 
 function isNext(issue: IssueSummary) {
-  if (issue.status === "queued") return true;
+  if (issue.status === "queued") {
+    return true;
+  }
 
   return (
     (issue.status === "pending" || issue.status === "waiting") &&
@@ -667,17 +671,21 @@ function NextPanel({
 }
 
 function intakeNote(doc: FactoryDoc | null) {
-  if (!doc)
+  if (!doc) {
     return "The factory document is not installed, so nothing is admitted.";
+  }
 
-  if (doc.mode === "stop")
+  if (doc.mode === "stop") {
     return "The factory is stopped: nothing is admitted and no new round starts; a round already past its context check runs to its end without merging. After Resume, intake stays paused until you also choose Resume intake.";
+  }
 
-  if (doc.mode === "drain")
+  if (doc.mode === "drain") {
     return "The factory is draining: admitted issues continue without merging, and nothing new is admitted.";
+  }
 
-  if (doc.intake !== "open")
+  if (doc.intake !== "open") {
     return "Intake is paused: nothing new is admitted until it resumes.";
+  }
 
   return null;
 }
@@ -846,7 +854,7 @@ function issueNeeds(issues: IssueSummary[]): Need[] {
       <IssueButton issue={issue.issue}>Open issue #{issue.issue}</IssueButton>
     );
 
-    if (issue.control === "hold")
+    if (issue.control === "hold") {
       needs.push({
         key: `hold-${issue.issue}`,
         badge: { value: "hold", label: "held" },
@@ -854,8 +862,9 @@ function issueNeeds(issues: IssueSummary[]): Need[] {
         todo: "Release it from the issue view when it may continue; the next claim refuses while it is held.",
         action: open,
       });
+    }
 
-    if (issue.status === "stopped" || issue.control === "stop")
+    if (issue.status === "stopped" || issue.control === "stop") {
       needs.push({
         key: `stop-${issue.issue}`,
         badge: { value: "stopped", label: "stopped" },
@@ -863,8 +872,9 @@ function issueNeeds(issues: IssueSummary[]): Need[] {
         todo: "A stopped issue stays stopped until an operator reopens it from the issue view.",
         action: open,
       });
+    }
 
-    if (issue.status === "BLOCKED")
+    if (issue.status === "BLOCKED") {
       needs.push({
         key: `blocked-${issue.issue}`,
         badge: { value: "BLOCKED", label: "blocked" },
@@ -874,6 +884,7 @@ function issueNeeds(issues: IssueSummary[]): Need[] {
           "No recovery was recorded; open the issue to read its history.",
         action: open,
       });
+    }
   }
 
   return needs;
@@ -927,7 +938,7 @@ function NeedsYou({
       });
     }
 
-    for (const entry of factoryData.malformed)
+    for (const entry of factoryData.malformed) {
       needs.push({
         key: `malformed-${entry.name}`,
         badge: { value: "failed", label: "malformed" },
@@ -939,25 +950,28 @@ function NeedsYou({
         todo: "Reconcile it from the runbook; the Console ignores it until it parses.",
         action: null,
       });
+    }
   }
 
-  if (engineData) needs.push(...runNeeds(engineData.runs));
+  if (engineData) {
+    needs.push(...runNeeds(engineData.runs));
+  }
 
   return (
     <Panel
       title="Needs you"
       description="Held, stopped and blocked issues, open attention items, flagged or failed runs on the current engine page, and malformed documents."
     >
-      {factory?.state !== "available" ? (
+      {factory?.state === "available" ? null : (
         <Section value={factory} loading={loading} label={FACTORY_LABEL}>
           {() => null}
         </Section>
-      ) : null}
-      {engine?.state !== "available" ? (
+      )}
+      {engine?.state === "available" ? null : (
         <Section value={engine} loading={loading} label="engine">
           {() => null}
         </Section>
-      ) : null}
+      )}
       {needs.length ? (
         <ul className="flex min-w-0 flex-col gap-3">
           {needs.map((need) => (
@@ -1130,8 +1144,10 @@ function SelectionPanel({
 function Selection({ decisions }: { decisions: SelectionDecision[] }) {
   const last = decisions.at(-1);
 
-  if (!last)
+  if (!last) {
     return <EmptyNote>No selection decision has been recorded yet.</EmptyNote>;
+  }
+
   const earlier = decisions.slice(0, -1).slice(-5).reverse();
 
   return (
@@ -1169,7 +1185,9 @@ function Selection({ decisions }: { decisions: SelectionDecision[] }) {
 }
 
 function Frontier({ items }: { items: string[] }) {
-  if (!items.length) return <>Not recorded</>;
+  if (!items.length) {
+    return <>Not recorded</>;
+  }
 
   return (
     <ul

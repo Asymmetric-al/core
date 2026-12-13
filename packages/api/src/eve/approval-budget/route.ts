@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { type EveApprovalBudgetAnswer } from "./answer";
+import type { EveApprovalBudgetAnswer } from "./answer";
 import {
   createEveBudgetEmergencyOverride,
   decideEvePolicyApproval,
@@ -42,13 +42,13 @@ export const POST = withOperation(
 
       let result: unknown;
 
-      if (mutation.action === "execute")
+      if (mutation.action === "execute") {
         result = await executeEvePolicyTracer({
           auth,
           sessionClient,
           ...mutation,
         });
-      else if (mutation.action === "request_approval")
+      } else if (mutation.action === "request_approval") {
         result = {
           approvalId: await requestEvePolicyApproval({
             auth,
@@ -56,7 +56,7 @@ export const POST = withOperation(
             ...mutation,
           }),
         };
-      else if (mutation.action === "decide_approval") {
+      } else if (mutation.action === "decide_approval") {
         await decideEvePolicyApproval({ auth, sessionClient, ...mutation });
         result = { decided: true };
       } else {

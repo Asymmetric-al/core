@@ -18,7 +18,7 @@ import {
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
 function unwrittenBatchFixture(operation: string, ageMinutes: number) {
-  const batchUpdates: Array<Record<string, unknown>> = [];
+  const batchUpdates: Record<string, unknown>[] = [];
 
   const batch = {
     id: "batch_1",
@@ -52,8 +52,9 @@ function unwrittenBatchFixture(operation: string, ageMinutes: number) {
     from(table: string) {
       return Object.assign(reads.from(table), {
         update(payload: Record<string, unknown>) {
-          if (table === "contribution_operation_batches")
+          if (table === "contribution_operation_batches") {
             batchUpdates.push(payload);
+          }
 
           const done = Object.assign(Promise.resolve({ error: null }), {
             eq: () => done,
@@ -138,6 +139,7 @@ describe("bulk contribution preview and execution", () => {
     ]);
     expect(planned.skippedRecords).toEqual([]);
   });
+
   it("uses the same planner for affected and skipped records", () => {
     const preview = createContributionBatchPreview({
       actionType: "resend_receipt",
@@ -504,8 +506,8 @@ describe("bulk contribution preview and execution", () => {
   });
 
   it("executes persisted batches with stored reason and confirmation", async () => {
-    const itemUpdates: Array<Record<string, unknown>> = [];
-    const batchUpdates: Array<Record<string, unknown>> = [];
+    const itemUpdates: Record<string, unknown>[] = [];
+    const batchUpdates: Record<string, unknown>[] = [];
 
     const supabaseAdmin = {
       from(table: string) {
@@ -576,7 +578,7 @@ describe("bulk contribution preview and execution", () => {
           },
           then<TResult>(
             onfulfilled: (value: {
-              data?: Array<Record<string, unknown>>;
+              data?: Record<string, unknown>[];
               error: null;
             }) => TResult,
           ): Promise<TResult> {
@@ -652,8 +654,8 @@ describe("bulk contribution preview and execution", () => {
   });
 
   it("retires persisted crm_repost batches without claiming items into the executor", async () => {
-    const itemUpdates: Array<Record<string, unknown>> = [];
-    const batchUpdates: Array<Record<string, unknown>> = [];
+    const itemUpdates: Record<string, unknown>[] = [];
+    const batchUpdates: Record<string, unknown>[] = [];
     let openItemsFailed = false;
 
     const supabaseAdmin = {
@@ -701,7 +703,7 @@ describe("bulk contribution preview and execution", () => {
           },
           then<TResult>(
             onfulfilled: (value: {
-              data?: Array<Record<string, unknown>>;
+              data?: Record<string, unknown>[];
               error: null;
             }) => TResult,
           ): Promise<TResult> {
@@ -855,7 +857,7 @@ describe("bulk contribution preview and execution", () => {
           },
           then<TResult>(
             onfulfilled: (value: {
-              data?: Array<Record<string, unknown>>;
+              data?: Record<string, unknown>[];
               error: null;
             }) => TResult,
           ): Promise<TResult> {
@@ -929,10 +931,10 @@ describe("bulk contribution preview and execution", () => {
   });
 
   it("updates persisted duplicate contribution rows by batch item id", async () => {
-    const itemUpdates: Array<{
+    const itemUpdates: {
       id: string;
       payload: Record<string, unknown>;
-    }> = [];
+    }[] = [];
 
     let activeItemUpdate: Record<string, unknown> | null = null;
 
@@ -1018,7 +1020,7 @@ describe("bulk contribution preview and execution", () => {
           },
           then<TResult>(
             onfulfilled: (value: {
-              data?: Array<Record<string, unknown>>;
+              data?: Record<string, unknown>[];
               error: null;
             }) => TResult,
           ): Promise<TResult> {
@@ -1091,7 +1093,7 @@ describe("bulk contribution preview and execution", () => {
   });
 
   it("does not mark successful actions failed when result persistence fails", async () => {
-    const itemUpdates: Array<Record<string, unknown>> = [];
+    const itemUpdates: Record<string, unknown>[] = [];
     let activeItemUpdate: Record<string, unknown> | null = null;
 
     const supabaseAdmin = {
@@ -1192,7 +1194,7 @@ describe("bulk contribution preview and execution", () => {
       }),
     ).rejects.toThrow("result persistence failed");
 
-    expect(executeContributionAction).toHaveBeenCalledTimes(1);
+    expect(executeContributionAction).toHaveBeenCalledOnce();
     expect(itemUpdates.map((update) => update.status)).toEqual([
       "running",
       "succeeded",
@@ -1343,7 +1345,7 @@ describe("bulk contribution preview and execution", () => {
   });
 
   it("finalizes the batch when no pending rows are claimed", async () => {
-    const batchUpdates: Array<Record<string, unknown>> = [];
+    const batchUpdates: Record<string, unknown>[] = [];
 
     const supabaseAdmin = {
       from(table: string) {
@@ -1394,7 +1396,7 @@ describe("bulk contribution preview and execution", () => {
           },
           then<TResult>(
             onfulfilled: (value: {
-              data?: Array<Record<string, unknown>>;
+              data?: Record<string, unknown>[];
               error: null;
             }) => TResult,
           ): Promise<TResult> {
@@ -1446,9 +1448,9 @@ describe("bulk contribution preview and execution", () => {
 
   it("uses immediate-mode terminal status semantics for persisted finalization", async () => {
     async function finalizeWithSummaryRows(
-      summaryRows: Array<Record<string, unknown>>,
+      summaryRows: Record<string, unknown>[],
     ) {
-      const batchUpdates: Array<Record<string, unknown>> = [];
+      const batchUpdates: Record<string, unknown>[] = [];
 
       const supabaseAdmin = {
         from(table: string) {
@@ -1494,7 +1496,7 @@ describe("bulk contribution preview and execution", () => {
             },
             then<TResult>(
               onfulfilled: (value: {
-                data?: Array<Record<string, unknown>>;
+                data?: Record<string, unknown>[];
                 error: null;
               }) => TResult,
             ): Promise<TResult> {
@@ -1559,7 +1561,7 @@ describe("bulk contribution preview and execution", () => {
   });
 
   it("does not complete the batch while claimed rows are still running", async () => {
-    const batchUpdates: Array<Record<string, unknown>> = [];
+    const batchUpdates: Record<string, unknown>[] = [];
 
     const supabaseAdmin = {
       from(table: string) {
@@ -1605,7 +1607,7 @@ describe("bulk contribution preview and execution", () => {
           },
           then<TResult>(
             onfulfilled: (value: {
-              data?: Array<Record<string, unknown>>;
+              data?: Record<string, unknown>[];
               error: null;
             }) => TResult,
           ): Promise<TResult> {
@@ -1719,8 +1721,8 @@ describe("bulk contribution preview and execution", () => {
   );
 
   it("fails stale running rows before finalizing an otherwise empty claim", async () => {
-    const batchUpdates: Array<Record<string, unknown>> = [];
-    const itemUpdates: Array<Record<string, unknown>> = [];
+    const batchUpdates: Record<string, unknown>[] = [];
+    const itemUpdates: Record<string, unknown>[] = [];
     let summaryReads = 0;
     const staleUpdatedAt = new Date(Date.now() - 10 * 60 * 1000).toISOString();
 
@@ -1781,7 +1783,7 @@ describe("bulk contribution preview and execution", () => {
           },
           then<TResult>(
             onfulfilled: (value: {
-              data?: Array<Record<string, unknown>>;
+              data?: Record<string, unknown>[];
               error: null;
             }) => TResult,
           ): Promise<TResult> {
@@ -1854,8 +1856,8 @@ describe("bulk contribution preview and execution", () => {
   });
 
   it("fails stale open items before processing an abandoned persisted batch", async () => {
-    const batchUpdates: Array<Record<string, unknown>> = [];
-    const itemUpdates: Array<Record<string, unknown>> = [];
+    const batchUpdates: Record<string, unknown>[] = [];
+    const itemUpdates: Record<string, unknown>[] = [];
     let summaryReads = 0;
     const staleCreatedAt = new Date(Date.now() - 60 * 60 * 1000).toISOString();
 
@@ -1900,7 +1902,7 @@ describe("bulk contribution preview and execution", () => {
           },
           then<TResult>(
             onfulfilled: (value: {
-              data?: Array<Record<string, unknown>>;
+              data?: Record<string, unknown>[];
               error: null;
             }) => TResult,
           ): Promise<TResult> {
@@ -1975,8 +1977,8 @@ describe("bulk contribution preview and execution", () => {
   });
 
   it("marks a batch failed so persistence/processing errors never strand it as running", async () => {
-    const batchUpdates: Array<Record<string, unknown>> = [];
-    const itemUpdates: Array<Record<string, unknown>> = [];
+    const batchUpdates: Record<string, unknown>[] = [];
+    const itemUpdates: Record<string, unknown>[] = [];
 
     const supabaseAdmin = {
       from(table: string) {
@@ -2029,11 +2031,9 @@ describe("bulk contribution preview and execution", () => {
   });
 
   it("still marks the batch failed when open item cleanup fails", async () => {
-    const batchUpdates: Array<Record<string, unknown>> = [];
+    const batchUpdates: Record<string, unknown>[] = [];
 
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const consoleError = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     const supabaseAdmin = {
       from(table: string) {
@@ -2088,9 +2088,7 @@ describe("bulk contribution preview and execution", () => {
   });
 
   it("never throws while marking a batch failed (best-effort cleanup)", async () => {
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const consoleError = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     const supabaseAdmin = {
       from() {

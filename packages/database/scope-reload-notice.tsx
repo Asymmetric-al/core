@@ -31,7 +31,7 @@ import type { ReactElement } from "react";
  */
 
 /** How long the notice waits for the reload before offering a way out. */
-export const STUCK_AFTER_MS = 6_000;
+export const STUCK_AFTER_MS = 6000;
 
 export interface ScopeReloadViewProps {
   /** The reload was refused by its bound or has not happened: offer a way out. */
@@ -131,7 +131,9 @@ function PlainScopeReloadView({
 }: ScopeReloadViewProps) {
   const reloadButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (stuck) reloadButton.current?.focus();
+    if (stuck) {
+      reloadButton.current?.focus();
+    }
   }, [stuck]);
 
   return (

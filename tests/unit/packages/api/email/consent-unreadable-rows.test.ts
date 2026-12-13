@@ -11,7 +11,9 @@ function database(answers: Answers) {
         return { data: String(args.raw).trim().toLowerCase(), error: null };
       }
 
-      if (name === "login_ids_at_address") return { data: [], error: null };
+      if (name === "login_ids_at_address") {
+        return { data: [], error: null };
+      }
 
       return { data: null, error: { message: `unexpected ${name}` } };
     },

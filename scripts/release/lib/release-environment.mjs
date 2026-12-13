@@ -30,25 +30,29 @@ export function readDatabaseCa(
   { now = new Date(), name = "RELEASE_DATABASE_SSL_CA" } = {},
 ) {
   const text = String(pem ?? "")
-    .replace(/\r\n/g, "\n")
+    .replaceAll("\r\n", "\n")
     .trim();
 
   const blocks = text.match(PEM_CERTIFICATE) ?? [];
 
-  if (blocks.length === 0)
+  if (blocks.length === 0) {
     stop(
       `${name} holds no PEM certificate. Set it to the project's CA certificate, the PEM from its Database settings.`,
     );
+  }
 
-  if (blocks.length > 1)
+  if (blocks.length > 1) {
     stop(
       `${name} holds ${blocks.length} certificates; it must hold exactly one, the project's CA.`,
     );
+  }
 
-  if (text !== blocks[0])
+  if (text !== blocks[0]) {
     stop(
       `${name} holds something besides one certificate. It must hold the project's CA certificate and nothing else.`,
     );
+  }
+
   let certificate;
 
   try {
@@ -59,22 +63,25 @@ export function readDatabaseCa(
     );
   }
 
-  const found = `subject ${certificate.subject.replace(/\n/g, ", ")}, SHA-256 ${certificate.fingerprint256}`;
+  const found = `subject ${certificate.subject.replaceAll("\n", ", ")}, SHA-256 ${certificate.fingerprint256}`;
 
-  if (!certificate.ca)
+  if (!certificate.ca) {
     stop(
       `${name} holds a certificate that is not a CA (${found}). Set it to the project's CA certificate from its Database settings.`,
     );
+  }
 
-  if (now < new Date(certificate.validFrom))
+  if (now < new Date(certificate.validFrom)) {
     stop(
       `${name}'s CA is not valid until ${certificate.validFrom} (${found}).`,
     );
+  }
 
-  if (now > new Date(certificate.validTo))
+  if (now > new Date(certificate.validTo)) {
     stop(
       `${name}'s CA expired on ${certificate.validTo} (${found}). Take the current CA from the project's Database settings and follow "If the CA is rotated or expires" in docs/ops/release-job.md.`,
     );
+  }
 
   return `${blocks[0]}\n`;
 }

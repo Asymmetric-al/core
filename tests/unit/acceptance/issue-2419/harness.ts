@@ -61,8 +61,9 @@ export type RunResult = {
 const tempDirs: string[] = [];
 
 export const removeTempDirs = () => {
-  for (const dir of tempDirs.splice(0))
+  for (const dir of tempDirs.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
+  }
 };
 
 type RunOptions = {
@@ -107,21 +108,30 @@ export async function runScript(opts: RunOptions): Promise<RunResult> {
   const cwd = mkdtempSync(path.join(tmpdir(), "issue-2419-"));
   tempDirs.push(cwd);
 
-  for (const [name, content] of Object.entries(opts.files ?? {}))
+  for (const [name, content] of Object.entries(opts.files ?? {})) {
     writeFileSync(path.join(cwd, name), content);
+  }
 
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? "",
     HOME: cwd,
   };
 
-  if (process.env.TMPDIR) env.TMPDIR = process.env.TMPDIR;
+  if (process.env.TMPDIR) {
+    env.TMPDIR = process.env.TMPDIR;
+  }
 
-  if (opts.withUrl !== false) env[URL_VAR] = `http://127.0.0.1:${port}`;
+  if (opts.withUrl !== false) {
+    env[URL_VAR] = `http://127.0.0.1:${port}`;
+  }
 
-  for (const [k, v] of Object.entries(opts.env))
-    if (v === undefined) delete env[k];
-    else env[k] = v;
+  for (const [k, v] of Object.entries(opts.env)) {
+    if (v === undefined) {
+      delete env[k];
+    } else {
+      env[k] = v;
+    }
+  }
 
   try {
     return await new Promise<RunResult>((resolve, reject) => {
@@ -134,8 +144,8 @@ export async function runScript(opts: RunOptions): Promise<RunResult> {
 
       let stdout = "";
       let stderr = "";
-      child.stdout.on("data", (d: Buffer) => (stdout += d.toString("utf8")));
-      child.stderr.on("data", (d: Buffer) => (stderr += d.toString("utf8")));
+      child.stdout.on("data", (d: Buffer) => (stdout += d.toString("utf-8")));
+      child.stderr.on("data", (d: Buffer) => (stderr += d.toString("utf-8")));
       const timer = setTimeout(() => child.kill("SIGKILL"), 45_000);
       child.on("error", (error) => {
         clearTimeout(timer);

@@ -48,12 +48,19 @@ export function CareStatusBadge({ status }: { status: CarePriority }) {
 export function formatLastContact(lastCheckIn: string | null): string {
   const elapsed = getDaysSince(lastCheckIn);
 
-  if (elapsed === null) return "No check-in yet";
+  if (elapsed === null) {
+    return "No check-in yet";
+  }
+
   const days = Math.max(0, elapsed);
 
-  if (days === 0) return "Today";
+  if (days === 0) {
+    return "Today";
+  }
 
-  if (days === 1) return "Yesterday";
+  if (days === 1) {
+    return "Yesterday";
+  }
 
   return `${days} days ago`;
 }

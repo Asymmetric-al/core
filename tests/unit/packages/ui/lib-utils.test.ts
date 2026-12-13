@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { cn, type ClassValue } from "../../../../packages/ui/lib/utils";
+import { cn } from "../../../../packages/ui/lib/utils";
+import type { ClassValue } from "../../../../packages/ui/lib/utils";
 
 describe("packages/ui cn helper", () => {
   it("keeps the standard cn variadic API while merging Tailwind conflicts", () => {

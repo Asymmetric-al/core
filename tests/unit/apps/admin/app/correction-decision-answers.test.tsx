@@ -61,7 +61,7 @@ const request: ContributionCorrectionRequestView = {
 };
 
 function reads() {
-  const answers: Array<(isSuccess: boolean) => void> = [];
+  const answers: ((isSuccess: boolean) => void)[] = [];
 
   const refetch = vi.fn(
     () =>
@@ -112,7 +112,7 @@ function panel(
 function answerDecision(answer: () => Promise<Response>) {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => answer()),
+    vi.fn(async () => await answer()),
   );
 }
 
@@ -201,7 +201,7 @@ describe("A correction decision reads its route's answer (rule A)", () => {
         expect(buttons(view).approve).toHaveProperty("disabled", true),
       );
       expect(buttons(view).reject).toHaveProperty("disabled", true);
-      expect(read.refetch).toHaveBeenCalledTimes(1);
+      expect(read.refetch).toHaveBeenCalledOnce();
 
       await read.answerLatest(true);
 

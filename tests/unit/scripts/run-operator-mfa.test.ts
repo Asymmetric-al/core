@@ -33,7 +33,10 @@ describe("run-operator-mfa", () => {
     const timeouts = spawn.mock.calls.map(([, , options]) => options.timeout);
     expect(timeouts).toHaveLength(2);
 
-    for (const timeout of timeouts) expect(timeout).toBeGreaterThan(0);
+    for (const timeout of timeouts) {
+      expect(timeout).toBeGreaterThan(0);
+    }
+
     expect(timeouts[0] + timeouts[1]).toBeLessThan(600_000);
   });
 
@@ -58,6 +61,7 @@ describe("run-operator-mfa", () => {
       error.mockRestore();
     }
   });
+
   it("hands the suite the stack's values and requires them", () => {
     expect(operatorMfaEnvFromStatus(STATUS)).toEqual({
       OPERATOR_MFA_API_URL: "http://127.0.0.1:26321",
@@ -111,7 +115,7 @@ describe("run-operator-mfa", () => {
       "tests/unit/acceptance/issue-2675/operator-mfa.localstack.test.ts",
     );
     expect(SUITE).not.toMatch(/\.realstack\.acceptance\.test\.ts$/);
-    const suite = readFileSync(SUITE, "utf8");
+    const suite = readFileSync(SUITE, "utf-8");
     expect(suite).toContain('process.env.OPERATOR_MFA_REQUIRED === "1"');
     expect(suite).toMatch(/it\.runIf\(REQUIRED && !READY\)/);
   });
@@ -137,7 +141,8 @@ describe("run-operator-mfa", () => {
       "scripts/platform/**",
       "packages/api/src/shared/platform-operator.ts",
       "tests/unit/acceptance/issue-2675/operator-mfa.localstack.test.ts",
-    ])
+    ]) {
       expect(localSupabaseStarts(path), path).toBe(true);
+    }
   });
 });

@@ -8,9 +8,8 @@ import {
   IN_MIGRATE_JOB,
   bootCmsStack,
   withRole,
-  type CmsStack,
-  type Doc,
 } from "./cms-harness";
+import type { CmsStack, Doc } from "./cms-harness";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import { runCatalogGates } from "../../../../scripts/release/catalog-gates.mjs";
 import {
@@ -73,15 +72,19 @@ const databases: string[] = [];
 function psql(url: string, sql: string, role?: string) {
   const { connection, env } = psqlConnection(url);
 
-  if (role) env.PGOPTIONS = `-c role=${role}`;
+  if (role) {
+    env.PGOPTIONS = `-c role=${role}`;
+  }
 
   const result = spawnSync(
     "psql",
     [connection, "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-f", "-"],
-    { input: sql, encoding: "utf8", env, shell: false },
+    { input: sql, encoding: "utf-8", env, shell: false },
   );
 
-  if (result.status !== 0) throw new Error(`psql failed: ${result.stderr}`);
+  if (result.status !== 0) {
+    throw new Error(`psql failed: ${result.stderr}`);
+  }
 
   return result.stdout.trim();
 }
@@ -110,7 +113,7 @@ function applySupabaseChain(url: string) {
     process.execPath,
     ["scripts/verify/supabase-migrations.mjs"],
     {
-      encoding: "utf8",
+      encoding: "utf-8",
       shell: false,
       env: { ...process.env, DATABASE_URL: url },
     },
@@ -129,7 +132,7 @@ function migratePayload(url: string, count?: number) {
       ...(count === undefined ? [] : [String(count)]),
     ],
     {
-      encoding: "utf8",
+      encoding: "utf-8",
       shell: false,
       env: {
         ...process.env,
@@ -219,7 +222,10 @@ describe.skipIf(!ADMIN_URL)(
       applySupabaseChain(base.url);
       const migrated = migratePayload(base.url, 5);
 
-      if (!migrated.ok) throw new Error(migrated.message);
+      if (!migrated.ok) {
+        throw new Error(migrated.message);
+      }
+
       five = base.name;
       fiveUrl = base.url;
     }, 900_000);
@@ -401,7 +407,7 @@ describe.skipIf(!ADMIN_URL)(
     const SEED_SITE = "ffbeafc8-f85f-a2c9-5493-d62f5003e3b8";
     const SEED_TENANT = "00000000-0000-0000-0000-000000000001";
     const FIXTURE_MEDIA = "9ad2e745-8c83-f424-a21f-8dc1cafa97b9";
-    const made: Array<[string, string]> = [];
+    const made: [string, string][] = [];
 
     beforeAll(async () => {
       s = await bootCmsStack();

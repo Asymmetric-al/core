@@ -141,12 +141,16 @@ function normalizeOwnHosts(
 ): Set<string> {
   const normalized = new Set<string>();
 
-  if (!ownHosts) return normalized;
+  if (!ownHosts) {
+    return normalized;
+  }
 
   for (const host of ownHosts) {
     const clean = normalizeCoreHost(host);
 
-    if (clean) normalized.add(clean);
+    if (clean) {
+      normalized.add(clean);
+    }
   }
 
   return normalized;
@@ -176,7 +180,10 @@ function collectAddressRefs(
   sources: MutableSourceMaps,
   selfPath?: string | null,
 ) {
-  if (!href) return;
+  if (!href) {
+    return;
+  }
+
   const targets = readCoreLinkTargets(href, ownHosts);
 
   if (targets.unreadable) {
@@ -196,7 +203,10 @@ function collectAddressRefs(
   }
 
   for (const pagePath of targets.pagePaths) {
-    if (pagePath === selfPath) continue;
+    if (pagePath === selfPath) {
+      continue;
+    }
+
     referencedPagePaths.add(pagePath);
     const linkedPageId = pageIdByPath.get(pagePath);
 
@@ -223,7 +233,9 @@ function collectPageSubjectRefs(
 ) {
   const subject = sitePageSubjects?.get(pageId);
 
-  if (!subject) return;
+  if (!subject) {
+    return;
+  }
 
   if (subject.missionaryId) {
     workerIds.add(subject.missionaryId);
@@ -271,8 +283,8 @@ function sanitizeLexicalNodes(
   nodes: unknown[],
   ctx: SerializeContext,
   sourceLabel: string,
-): Array<Record<string, unknown>> {
-  const out: Array<Record<string, unknown>> = [];
+): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
 
   for (const child of nodes) {
     out.push(...sanitizeLexicalNode(child, ctx, sourceLabel));
@@ -285,12 +297,17 @@ function sanitizeLexicalNode(
   node: unknown,
   ctx: SerializeContext,
   sourceLabel: string,
-): Array<Record<string, unknown>> {
-  if (!node || typeof node !== "object" || Array.isArray(node)) return [];
+): Record<string, unknown>[] {
+  if (!node || typeof node !== "object" || Array.isArray(node)) {
+    return [];
+  }
+
   const raw = node as Record<string, unknown>;
   const type = typeof raw.type === "string" ? raw.type : "";
 
-  if (!ALLOWED_LEXICAL_NODE_TYPES.has(type)) return [];
+  if (!ALLOWED_LEXICAL_NODE_TYPES.has(type)) {
+    return [];
+  }
 
   if (type === "text") {
     return [
@@ -308,10 +325,16 @@ function sanitizeLexicalNode(
   }
 
   if (type === "upload" || type === "relationship") {
-    if (raw.relationTo !== "media") return [];
+    if (raw.relationTo !== "media") {
+      return [];
+    }
+
     const mediaId = normalizeUuid(raw.value);
 
-    if (!mediaId) return [];
+    if (!mediaId) {
+      return [];
+    }
+
     ctx.mediaIds.add(mediaId);
 
     return [
@@ -411,11 +434,17 @@ function sanitizeLexicalNode(
   }
 
   if (type === "list") {
-    if (typeof raw.listType === "string") base.listType = raw.listType;
+    if (typeof raw.listType === "string") {
+      base.listType = raw.listType;
+    }
 
-    if (typeof raw.tag === "string") base.tag = raw.tag;
+    if (typeof raw.tag === "string") {
+      base.tag = raw.tag;
+    }
 
-    if (typeof raw.start === "number") base.start = raw.start;
+    if (typeof raw.start === "number") {
+      base.start = raw.start;
+    }
   }
 
   if (type === "listitem" && typeof raw.value === "number") {
@@ -438,12 +467,17 @@ function sanitizeRichText(
   ctx: SerializeContext,
   sourceLabel: string,
 ): Record<string, unknown> | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+
   const root = (value as { root?: unknown }).root;
   const cleanRoots = sanitizeLexicalNode(root, ctx, sourceLabel);
   const cleanRoot = cleanRoots[0] ?? null;
 
-  if (!cleanRoot) return null;
+  if (!cleanRoot) {
+    return null;
+  }
 
   return { root: cleanRoot };
 }
@@ -452,7 +486,10 @@ function serializeBlock(
   block: unknown,
   ctx: SerializeContext,
 ): Record<string, unknown> | null {
-  if (!block || typeof block !== "object" || Array.isArray(block)) return null;
+  if (!block || typeof block !== "object" || Array.isArray(block)) {
+    return null;
+  }
+
   const raw = block as Record<string, unknown>;
   const blockType = typeof raw.blockType === "string" ? raw.blockType : "";
 
@@ -460,10 +497,16 @@ function serializeBlock(
     case "hero": {
       const headline = optionalText(raw.headline);
 
-      if (!headline) return null;
+      if (!headline) {
+        return null;
+      }
+
       const bgId = normalizeUuid(raw.backgroundImage);
 
-      if (bgId) ctx.mediaIds.add(bgId);
+      if (bgId) {
+        ctx.mediaIds.add(bgId);
+      }
+
       const ctaHref = sanitizePublicCmsHref(raw.primaryCtaHref);
       collectAddressRefs(
         ctaHref,
@@ -499,7 +542,9 @@ function serializeBlock(
 
       const body = sanitizeRichText(raw.body, ctx, label);
 
-      if (!body) return null;
+      if (!body) {
+        return null;
+      }
 
       return {
         blockType: "rich-text",
@@ -511,7 +556,10 @@ function serializeBlock(
     case "media-feature": {
       const mediaId = normalizeUuid(raw.media);
 
-      if (!mediaId) return null;
+      if (!mediaId) {
+        return null;
+      }
+
       ctx.mediaIds.add(mediaId);
 
       return {
@@ -529,7 +577,10 @@ function serializeBlock(
       const buttonLabel = optionalText(raw.buttonLabel);
       const buttonHref = sanitizePublicCmsHref(raw.buttonHref);
 
-      if (!headline || !buttonLabel || !buttonHref) return null;
+      if (!headline || !buttonLabel || !buttonHref) {
+        return null;
+      }
+
       collectAddressRefs(
         buttonHref,
         `Call-to-action block "${buttonLabel}"`,
@@ -556,7 +607,10 @@ function serializeBlock(
     case "faq": {
       const items = (Array.isArray(raw.items) ? raw.items : [])
         .map((item) => {
-          if (!item || typeof item !== "object") return null;
+          if (!item || typeof item !== "object") {
+            return null;
+          }
+
           const row = item as Record<string, unknown>;
           const question = optionalText(row.question);
           const answer = optionalText(row.answer);
@@ -577,7 +631,10 @@ function serializeBlock(
     case "impact-stats": {
       const items = (Array.isArray(raw.items) ? raw.items : [])
         .map((item) => {
-          if (!item || typeof item !== "object") return null;
+          if (!item || typeof item !== "object") {
+            return null;
+          }
+
           const row = item as Record<string, unknown>;
           const label = optionalText(row.label);
           const value = optionalText(row.value);
@@ -607,7 +664,9 @@ function serializeBlock(
       const quote = optionalText(raw.quote);
       const attribution = optionalText(raw.attribution);
 
-      if (!quote || !attribution) return null;
+      if (!quote || !attribution) {
+        return null;
+      }
 
       return {
         blockType: "testimonial",
@@ -617,8 +676,9 @@ function serializeBlock(
       };
     }
 
-    default:
+    default: {
       return null;
+    }
   }
 }
 

@@ -16,8 +16,9 @@ async function loadUnreviewedWorkersCount(): Promise<number> {
     headers: { accept: "application/json" },
   });
 
-  if (!response.ok)
+  if (!response.ok) {
     throw new Error("Could not check workers' security levels.");
+  }
 
   const body = (await response.json().catch(() => null)) as {
     count?: unknown;
@@ -25,8 +26,9 @@ async function loadUnreviewedWorkersCount(): Promise<number> {
 
   const count = body?.count;
 
-  if (typeof count !== "number" || !Number.isInteger(count) || count < 0)
+  if (typeof count !== "number" || !Number.isInteger(count) || count < 0) {
     throw new Error("Could not check workers' security levels.");
+  }
 
   return count;
 }

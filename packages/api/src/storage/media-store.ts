@@ -3,7 +3,8 @@ import "server-only";
 import { createHash } from "node:crypto";
 
 import { getAdminClient } from "@asym/database/supabase/admin";
-import sharp, { type Metadata, type Sharp } from "sharp";
+import sharp from "sharp";
+import type { Metadata, Sharp } from "sharp";
 
 import { validateStrictImageContainer } from "./image-container";
 import {
@@ -21,9 +22,11 @@ import {
   MEDIA_VARIANT_DESCENDING_ORDER,
   MEDIA_VARIANT_WIDTHS,
   selectBoundedVariantWidths,
-  type MediaMimeType,
-  type MediaStatus,
-  type MediaVariantName,
+} from "./media-constants";
+import type {
+  MediaMimeType,
+  MediaStatus,
+  MediaVariantName,
 } from "./media-constants";
 import { ApiHttpError } from "../shared/api-http-error";
 
@@ -34,10 +37,10 @@ sharp.cache(false);
 
 let activeMediaTransforms = 0;
 
-const mediaTransformWaiters: Array<{
+const mediaTransformWaiters: {
   grant: () => void;
   cancelled: boolean;
-}> = [];
+}[] = [];
 
 function createCancelledTransformError(): ApiHttpError {
   return new ApiHttpError(499, "Media finalization cancelled");
@@ -83,7 +86,7 @@ async function withMediaTransformSlot<T>(
         waiter.cancelled = true;
         const idx = mediaTransformWaiters.indexOf(waiter);
 
-        if (idx >= 0) {
+        if (idx !== -1) {
           mediaTransformWaiters.splice(idx, 1);
         }
 
@@ -131,7 +134,9 @@ function createBoundedMediaStream(
       try {
         const { done, value } = await current.read();
 
-        if (reader !== current) return;
+        if (reader !== current) {
+          return;
+        }
 
         if (done) {
           reader = null;
@@ -163,7 +168,10 @@ function createBoundedMediaStream(
           controller.enqueue(value);
         }
       } catch (error) {
-        if (reader !== current) return;
+        if (reader !== current) {
+          return;
+        }
+
         reader = null;
         await current.cancel(error).catch(() => undefined);
         current.releaseLock();
@@ -174,7 +182,10 @@ function createBoundedMediaStream(
       const current = reader;
       reader = null;
 
-      if (!current) return;
+      if (!current) {
+        return;
+      }
+
       await current.cancel(reason).catch(() => undefined);
       current.releaseLock();
     },
@@ -576,14 +587,14 @@ async function encodeImageFormat(
   quality: number,
 ): Promise<Buffer> {
   if (mimeType === "image/jpeg") {
-    return pipeline.jpeg({ quality, mozjpeg: false }).toBuffer();
+    return await pipeline.jpeg({ quality, mozjpeg: false }).toBuffer();
   }
 
   if (mimeType === "image/webp") {
-    return pipeline.webp({ quality }).toBuffer();
+    return await pipeline.webp({ quality }).toBuffer();
   }
 
-  return pipeline.png({ compressionLevel: 9 }).toBuffer();
+  return await pipeline.png({ compressionLevel: 9 }).toBuffer();
 }
 
 async function sanitizeMasterImage(rawBytes: Buffer): Promise<{
@@ -965,11 +976,12 @@ async function requireFinalizeLane(
       { p_asset_id: assetId },
     );
 
-    if (error || data !== true)
+    if (error || data !== true) {
       throw new ApiHttpError(
         error && error.code !== "42501" ? 500 : 404,
         "Media asset not found",
       );
+    }
 
     return;
   }
@@ -1071,11 +1083,12 @@ async function requireFinalizeLane(
     {},
   );
 
-  if (readError)
+  if (readError) {
     throw new ApiHttpError(
       500,
       "Failed to read the active missionary assignment",
     );
+  }
 
   if (
     !Array.isArray(live) ||
@@ -1117,8 +1130,10 @@ export async function finalizeMediaUpload(
   if (
     ("care_purpose" in existing && existing.care_purpose != null) !==
     (input.lane === "care")
-  )
+  ) {
     throw new ApiHttpError(404, "Media asset not found");
+  }
+
   await requireFinalizeLane(admin, auth, tenantId, assetId, input);
 
   if (existing.status === "ready") {
@@ -1131,7 +1146,7 @@ export async function finalizeMediaUpload(
 
   const stagingPath = buildMediaStagingKey(tenantId, assetId);
 
-  return withMediaTransformSlot(async () => {
+  return await withMediaTransformSlot(async () => {
     const current = await fetchMediaAssetRow(admin, tenantId, assetId);
 
     if (!current) {
@@ -1195,14 +1210,14 @@ export async function finalizeMediaUpload(
 
       const variantNames = selectBoundedVariantWidths(sanitizedMaster.width);
 
-      const encodedVariants: Array<{
+      const encodedVariants: {
         name: MediaVariantName;
         bytes: Buffer;
         sha256: string;
         width: number;
         height: number;
         mimeType: MediaMimeType;
-      }> = [];
+      }[] = [];
 
       try {
         for (const name of variantNames) {
@@ -1543,7 +1558,9 @@ async function askMediaAccess(
 ): Promise<unknown> {
   const { data, error } = await sessionClient.rpc(fn, { p_asset_id: assetId });
 
-  if (error) throw new ApiHttpError(503, "Media authorization unavailable");
+  if (error) {
+    throw new ApiHttpError(503, "Media authorization unavailable");
+  }
 
   return data;
 }
@@ -1560,8 +1577,10 @@ async function requireReadableMedia(
       "resolve_signed_in_media_access",
       assetId,
     )) === true
-  )
+  ) {
     return;
+  }
+
   const assignmentId = auth.assignment?.assignmentId;
 
   const staffRows = assignmentId
@@ -1581,7 +1600,9 @@ async function requireReadableMedia(
       );
     });
 
-  if (!admitted) throw new ApiHttpError(404, "Media asset not found");
+  if (!admitted) {
+    throw new ApiHttpError(404, "Media asset not found");
+  }
 }
 
 export async function readMediaVariant(
@@ -1592,14 +1613,14 @@ export async function readMediaVariant(
   const assetId = requireValidUuid(input.assetId);
   await requireReadableMedia(auth, tenantId, assetId, input.sessionClient);
 
-  return readVariantBytes(tenantId, input, "exact");
+  return await readVariantBytes(tenantId, input, "exact");
 }
 
 export async function readPublicMediaVariant(
   tenantId: string,
   input: ReadVariantInput,
 ): Promise<ReadMediaVariantResult> {
-  return readVariantBytes(requireValidUuid(tenantId), input, "at-most");
+  return await readVariantBytes(requireValidUuid(tenantId), input, "at-most");
 }
 
 async function readVariantBytes(
@@ -1913,9 +1934,9 @@ async function executeMediaPurgeAndSweep(options: {
       {
         p_fencing_token: fencingToken,
         p_limit: limit,
-        ...(options.disposableTenantId !== null
-          ? { p_disposable_tenant_id: options.disposableTenantId }
-          : {}),
+        ...(options.disposableTenantId === null
+          ? {}
+          : { p_disposable_tenant_id: options.disposableTenantId }),
       },
     );
 
@@ -2091,7 +2112,7 @@ export async function runMediaPurgeAndSweep(options?: {
   limit?: number;
   ttlSeconds?: number;
 }): Promise<MediaPurgeRunSummary> {
-  return executeMediaPurgeAndSweep({
+  return await executeMediaPurgeAndSweep({
     limit: options?.limit,
     ttlSeconds: options?.ttlSeconds,
     disposableTenantId: null,
@@ -2103,7 +2124,7 @@ export async function runDisposableMediaPurgeAndSweep(options: {
   limit?: number;
   ttlSeconds?: number;
 }): Promise<MediaPurgeRunSummary> {
-  return executeMediaPurgeAndSweep({
+  return await executeMediaPurgeAndSweep({
     limit: options.limit,
     ttlSeconds: options.ttlSeconds,
     disposableTenantId: requireValidUuid(options.tenantId),
@@ -2126,7 +2147,7 @@ export async function backfillLegacyDonorAvatars(options?: {
   const { runLegacyDonorAvatarBackfill } =
     await import("./donor-avatar-backfill");
 
-  return runLegacyDonorAvatarBackfill(requireMediaAdminClient(), options);
+  return await runLegacyDonorAvatarBackfill(requireMediaAdminClient(), options);
 }
 
 export async function uploadEveReplayArtifactObject(
@@ -2142,7 +2163,7 @@ export async function uploadEveReplayArtifactObject(
   const { runUploadEveReplayArtifactObject } =
     await import("./eve-replay-artifact-store");
 
-  return runUploadEveReplayArtifactObject(
+  return await runUploadEveReplayArtifactObject(
     requireMediaAdminClient(),
     tenantId,
     input,
@@ -2160,7 +2181,7 @@ export async function removeEveReplayArtifactObject(
   const { runRemoveEveReplayArtifactObject } =
     await import("./eve-replay-artifact-store");
 
-  return runRemoveEveReplayArtifactObject(
+  return await runRemoveEveReplayArtifactObject(
     requireMediaAdminClient(),
     tenantId,
     input,
@@ -2180,7 +2201,7 @@ export async function createEveReplayArtifactSignedUrl(
   const { runCreateEveReplayArtifactSignedUrl } =
     await import("./eve-replay-artifact-store");
 
-  return runCreateEveReplayArtifactSignedUrl(
+  return await runCreateEveReplayArtifactSignedUrl(
     requireMediaAdminClient(),
     tenantId,
     input,
@@ -2194,7 +2215,7 @@ export async function removeExpiredEveReplayArtifactObject(input: {
   const { runRemoveExpiredEveReplayArtifactObject } =
     await import("./eve-replay-artifact-store");
 
-  return runRemoveExpiredEveReplayArtifactObject(
+  return await runRemoveExpiredEveReplayArtifactObject(
     requireMediaAdminClient(),
     input,
   );

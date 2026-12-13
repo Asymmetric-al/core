@@ -258,15 +258,15 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(`RELEASE SAVEPOINT ${sp}`);
 
           return { ok: true as const, rows: res.rows };
-        } catch (err) {
+        } catch (error) {
           await db.query(`ROLLBACK TO SAVEPOINT ${sp}`);
           await db.query(`RELEASE SAVEPOINT ${sp}`);
-          const e = err as { code?: string; message?: string };
+          const e = error as { code?: string; message?: string };
 
           return {
             ok: false as const,
             code: e.code,
-            message: e.message ?? String(err),
+            message: e.message ?? String(error),
           };
         }
       });
@@ -285,15 +285,15 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(`RELEASE SAVEPOINT ${sp}`);
 
           return { ok: true as const, rows: res.rows };
-        } catch (err) {
+        } catch (error) {
           await db.query(`ROLLBACK TO SAVEPOINT ${sp}`);
           await db.query(`RELEASE SAVEPOINT ${sp}`);
-          const e = err as { code?: string; message?: string };
+          const e = error as { code?: string; message?: string };
 
           return {
             ok: false as const,
             code: e.code,
-            message: e.message ?? String(err),
+            message: e.message ?? String(error),
           };
         }
       });
@@ -532,19 +532,19 @@ describe.skipIf(!ADMIN_URL)(
         }
       }
 
-      const gifts: Array<[string, DonorKey, WorkerKey, number]> = [
+      const gifts: [string, DonorKey, WorkerKey, number][] = [
         ...[...PUBLISHABLE_A, ...WITHHELD].map(
           (key, index) =>
-            [gift.self[key], "self", key, 1_050 + index * 1_001] as [
+            [gift.self[key], "self", key, 1050 + index * 1001] as [
               string,
               DonorKey,
               WorkerKey,
               number,
             ],
         ),
-        [gift.sameTenantToRestricted, "sameTenant", "restricted", 2_575],
-        [gift.sameTenantToStandard, "sameTenant", "standard", 3_125],
-        [gift.tenantB, "tenantB", "tenantB", 4_480],
+        [gift.sameTenantToRestricted, "sameTenant", "restricted", 2575],
+        [gift.sameTenantToStandard, "sameTenant", "standard", 3125],
+        [gift.tenantB, "tenantB", "tenantB", 4480],
       ];
 
       for (const [giftId, who, key, cents] of gifts) {
@@ -729,10 +729,11 @@ describe.skipIf(!ADMIN_URL)(
         ).sort(),
       ).toEqual(["created_at", "id", "updated_at", "worker_public_name"]);
 
-      for (const literal of withheldLiterals("restricted"))
+      for (const literal of withheldLiterals("restricted")) {
         expect(JSON.stringify(sameTenant).includes(literal), literal).toBe(
           false,
         );
+      }
 
       const otherOrganization = await giftListAsDonor("tenantB");
       expect(otherOrganization.map((row) => row.id)).toEqual([gift.tenantB]);
@@ -754,8 +755,9 @@ describe.skipIf(!ADMIN_URL)(
         gift.sameTenantToStandard,
         w.missionField,
         w.login,
-      ])
+      ]) {
         expect(self.includes(literal), literal).toBe(false);
+      }
     });
 
     it("no worker can lack a readable Party: the schema refuses a worker without one, a worker naming another organization's Party, and the removal of a Party a worker names; and the publication predicate, given such a worker, says not publishable", async () => {

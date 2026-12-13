@@ -54,7 +54,7 @@ export function contributionDonorDetail(contribution: Contribution): string {
   );
 }
 
-function searchableValues(contribution: Contribution): Array<string | null> {
+function searchableValues(contribution: Contribution): (string | null)[] {
   const designation = contribution.shared.designationSummary;
 
   const donorValues = contribution.isAnonymous
@@ -262,7 +262,7 @@ export interface BulkReceiptPlan {
    */
   alreadySent: Contribution[];
   /** Why the other gifts are skipped, most common reason first. */
-  skipped: Array<{ reason: string; count: number }>;
+  skipped: { reason: string; count: number }[];
   skippedCount: number;
 }
 

@@ -231,7 +231,7 @@ it("allows legitimate spies and namespace usage", () => {
   expect(typeof subject).toBe("object");
   expect(local.run()).toBe(1);
   expect(log).toBeDefined();
-  expect(run).toHaveBeenCalledTimes(1);
+  expect(run).toHaveBeenCalledOnce();
   expect(shadowed).toBeDefined();
   expect(reassigned).toBeDefined();
 });

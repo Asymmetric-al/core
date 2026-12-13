@@ -15,7 +15,7 @@ describe("Moderation phone spacing before the first post", () => {
       "apps/admin/app/(app)/feed/content-moderation-page-client.tsx",
       root,
     ),
-    "utf8",
+    "utf-8",
   );
 
   it("tightens the page stack on phones only", () => {

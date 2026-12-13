@@ -4,7 +4,7 @@ import type {
 } from "./types";
 
 export function summarizeContributionBatchResults(
-  results: Array<Pick<ContributionBatchItemResult, "status" | "taskId">>,
+  results: Pick<ContributionBatchItemResult, "status" | "taskId">[],
 ) {
   const processed = results.length;
 

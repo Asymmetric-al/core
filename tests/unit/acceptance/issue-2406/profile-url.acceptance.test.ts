@@ -52,17 +52,22 @@ function fakeAdmin() {
           m.writes.push({ table, ...write });
           const rows = write.op === "update" ? hit() : [];
 
-          for (const r of rows) Object.assign(r, write.values);
+          for (const r of rows) {
+            Object.assign(r, write.values);
+          }
 
           return { data: rows.map((r) => ({ ...r })), error: null };
         }
 
         const rows = hit().map((r) => ({ ...r }));
 
-        if (mode === "many") return { data: rows, error: null };
+        if (mode === "many") {
+          return { data: rows, error: null };
+        }
 
-        if (rows.length === 1 || (mode === "maybe" && rows.length === 0))
+        if (rows.length === 1 || (mode === "maybe" && rows.length === 0)) {
           return { data: rows[0] ?? null, error: null };
+        }
 
         return { data: null, error: { code: "PGRST116", message: "no row" } };
       };
@@ -86,8 +91,10 @@ function fakeAdmin() {
 
       for (const name of "select order limit range gte gt lt lte not or filter".split(
         " ",
-      ))
+      )) {
         q[name] = chain();
+      }
+
       Object.assign(q, {
         eq: where((a, b) => a === b),
         neq: where((a, b) => a !== b),
@@ -110,40 +117,47 @@ function fakeAdmin() {
       return q;
     },
     rpc(name: string, args: Row = {}) {
-      if (name === "donor_own_gift_page" || name === "donor_portal_gift_page")
+      if (name === "donor_own_gift_page" || name === "donor_portal_gift_page") {
         return Promise.resolve({ data: [], error: null });
+      }
 
       if (
         name === "donor_own_lifetime" ||
         name === "donor_portal_lifetime" ||
         name === "donor_portal_login_lifetime"
-      )
+      ) {
         return Promise.resolve({
           data: [{ given_cents: 0, gift_count: 0 }],
           error: null,
         });
+      }
 
-      if (name === "donor_own_refund_entry_count")
+      if (name === "donor_own_refund_entry_count") {
         return Promise.resolve({ data: 0, error: null });
+      }
 
-      if (name === "donor_own_pledges")
+      if (name === "donor_own_pledges") {
         return Promise.resolve({ data: [], error: null });
+      }
 
-      if (name === "donor_own_receipt_file_states")
+      if (name === "donor_own_receipt_file_states") {
         return Promise.resolve({ data: [], error: null });
+      }
 
-      if (name === "donor_own_avatar_state")
+      if (name === "donor_own_avatar_state") {
         return Promise.resolve({
           data: [{ ...m.donorAvatarState }],
           error: null,
         });
+      }
 
       if (
         name === "admit_donor_avatar_finalize" ||
         name === "resolve_signed_in_media_access" ||
         name === "set_donor_avatar"
-      )
+      ) {
         return m.sessionRpc(name, args);
+      }
 
       if (name === "update_donor_portal_profile") {
         const pPatch = (args.p_profile_patch ?? {}) as Row;
@@ -178,7 +192,9 @@ function fakeAdmin() {
           error: null,
         };
 
-        if (!("avatar_asset_id" in dPatch)) return Promise.resolve(saved);
+        if (!("avatar_asset_id" in dPatch)) {
+          return Promise.resolve(saved);
+        }
 
         return Promise.resolve(
           m.sessionRpc("set_donor_avatar", {
@@ -248,11 +264,13 @@ function fakeAdmin() {
         };
       }
 
-      if (name === "posted_gift_effective_lines_for_tenant")
+      if (name === "posted_gift_effective_lines_for_tenant") {
         return {
           range: () => Promise.resolve({ data: [], error: null }),
         };
-      throw new Error("Unexpected profile RPC: " + name);
+      }
+
+      throw new Error(`Unexpected profile RPC: ${name}`);
     },
   };
 }
@@ -344,7 +362,10 @@ function seed() {
         return { data: true, error: null };
       }
 
-      if (name !== "set_donor_avatar") return { data: null, error: null };
+      if (name !== "set_donor_avatar") {
+        return { data: null, error: null };
+      }
+
       const assetId = args.p_asset_id as string | null;
       m.donorAvatarState = assetId
         ? { state: "current", asset_id: assetId }
@@ -353,9 +374,14 @@ function seed() {
       const profileRow = m.tables.profiles!.find((r) => r.id === PROFILE.D);
       const donorRow = m.tables.donors!.find((r) => r.profile_id === PROFILE.D);
 
-      if (profileRow) profileRow.avatar_url = nextUrl;
+      if (profileRow) {
+        profileRow.avatar_url = nextUrl;
+      }
 
-      if (donorRow) donorRow.avatar_url = nextUrl;
+      if (donorRow) {
+        donorRow.avatar_url = nextUrl;
+      }
+
       m.writes.push({
         table: "set_donor_avatar",
         op: "rpc",
@@ -480,7 +506,7 @@ async function rejected(
   const before = structuredClone(m.tables);
   const r = await send(route, actor, body);
   expect(r.status, JSON.stringify(r.body)).toBe(status);
-  expect(typeof r.body.error).toBe("string");
+  expect(r.body.error).toBeTypeOf("string");
   expect(m.writes).toEqual([]);
   expect(m.tables).toEqual(before);
 }
@@ -492,6 +518,7 @@ describe("#2406 PATCH /api/profile", () => {
     m.writes = [];
     await rejected("profile", "D", { avatarUrl: own("avatars", "D") });
   });
+
   it.each(["avatars", "covers"])(
     "refuses a missionary's old %s bucket",
     async (purpose) => {
@@ -504,6 +531,7 @@ describe("#2406 PATCH /api/profile", () => {
       );
     },
   );
+
   // Follow-up: 'Profile API: super_admin with no tenant can't save PATCH /api/profile' (addendum 1: criterion 11 third bullet is validator-only).
   it("#2406 criterion 11: super_admin whose profile tenant_id is DEMO may use avatars/<DEMO_TENANT_ID>/U/", async () => {
     await accepted("profile", "SA", { avatarUrl: own("avatars", "SA") });
@@ -511,6 +539,7 @@ describe("#2406 PATCH /api/profile", () => {
       own("avatars", "SA"),
     );
   });
+
   it("#2406 criterion 11: tenantless super_admin resubmitting the stored avatar is not rejected", async () => {
     const profile = row("profiles", "id", PROFILE.SA);
     profile.tenant_id = null;
@@ -519,6 +548,7 @@ describe("#2406 PATCH /api/profile", () => {
     expect(profile.avatar_url).toBe(STORED.external);
     expect(wrote("avatar_url")).toBe(false);
   });
+
   // Rewritten by the WP2a sweep (AL-2675; plan 7.1, NR-68): the update was
   // filtered on the profile's tenant column, so a tenantless profile matched
   // no row and the avatar was silently not stored. The caller's own profile
@@ -536,6 +566,7 @@ describe("#2406 PATCH /api/profile", () => {
     expect(response.status, JSON.stringify(response.body)).toBe(200);
     expect(profile.avatar_url).toBe(own("avatars", "SA"));
   });
+
   it("#2406 criterion 11 (addendum 1, validator-only): isOwnProfileImageUrl accepts avatars/<DEMO_TENANT_ID>/U/ for a tenant-less super_admin resolved to DEMO", async () => {
     const { isOwnProfileImageUrl } =
       await import("../../../../packages/api/src/profile/image-url");
@@ -552,12 +583,14 @@ describe("#2406 PATCH /api/profile", () => {
       isOwnProfileImageUrl(own("avatars", "SA"), { ...expected, tenantId: T }),
     ).toBe(false);
   });
+
   it("withholds both legacy missionary image addresses before a profile write", async () => {
     await rejected("profile", "M", {
       avatarUrl: own("avatars"),
       coverUrl: own("covers"),
     });
   });
+
   it("#2406 criterion 11: donor profile PATCH refuses legacy public profiles URLs and accepts canonical custody paths", async () => {
     const route = "packages/api/src/upload/image.ts";
     expect(existsSync(route)).toBe(true);
@@ -581,6 +614,7 @@ describe("#2406 PATCH /api/profile", () => {
     await accepted("profile", "D", { avatarUrl: CUSTODY_URL_D });
     expect(row("profiles", "id", PROFILE.D).avatar_url).toBe(CUSTODY_URL_D);
   });
+
   it("clears a donor login avatar", async () => {
     await accepted("profile", "D", { avatarUrl: null });
     expect(row("profiles", "id", PROFILE.D).avatar_url).toBeNull();
@@ -757,6 +791,7 @@ describe("#2406 PATCH /api/profile", () => {
     "#2406 criterion 13: %s returns 400 { error }",
     (_l, actor, field, value) => rejected("profile", actor, { [field]: value }),
   );
+
   it.each(BAD)(
     "#2406 criterion 14: %s alongside valid other fields changes no row and makes no write (M9)",
     (_l, actor, field, value) =>
@@ -774,11 +809,13 @@ describe("#2406 PATCH /api/profile", () => {
       coverUrl: STORED.cover,
     });
   });
+
   it("#2406 criterion 15: resending a stored legacy-object avatar in this bucket unchanged returns 200 without rewrite", async () => {
     await accepted("profile", "D", { avatarUrl: STORED.donor });
     expect(row("profiles", "id", PROFILE.D).avatar_url).toBe(STORED.donor);
     expect(wrote("avatar_url")).toBe(false);
   });
+
   it.each([
     ["a different external URL", "https://images.unsplash.com/photo-2?w=400"],
     ["a different legacy-object URL", `${P}/avatars/${UD}-999.webp`],
@@ -796,6 +833,7 @@ describe("#2406 PATCH /api/profile", () => {
       503,
     );
   });
+
   it("#2406 criterion 16: NEXT_PUBLIC_SUPABASE_URL unset: null still returns 200", async () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
     await accepted("profile", "D", { avatarUrl: null });
@@ -805,6 +843,7 @@ describe("#2406 PATCH /api/profile", () => {
   it("#2406 criterion 17: a donor with a coverUrl gets 400 before any write", async () => {
     await rejected("profile", "D", { coverUrl: own("covers", "D") }, 400);
   });
+
   it("#2406 criterion 17: a non-missionary with an invalid coverUrl gets 400 (validated before the role check)", async () => {
     await rejected("profile", "D", {
       coverUrl: "https://evil.example.com/cover.webp",
@@ -821,11 +860,13 @@ describe("#2406 criterion 18: PATCH /api/donor/portal avatarUrl (OQ3) (D-18, AL-
       CUSTODY_URL_D,
     );
   });
+
   it("#2406 criterion 18 (c12): null clears both columns", async () => {
     await accepted("donor", "D", { avatarUrl: null });
     expect(row("profiles", "id", PROFILE.D).avatar_url).toBeNull();
     expect(row("donors", "profile_id", PROFILE.D).avatar_url).toBeNull();
   });
+
   it("#2406 criterion 18 (c15): the stored legacy-object URL resent unchanged returns 200 without rewrite", async () => {
     await accepted("donor", "D", {
       phone: "555-0100",
@@ -836,7 +877,9 @@ describe("#2406 criterion 18: PATCH /api/donor/portal avatarUrl (OQ3) (D-18, AL-
       STORED.donor,
     );
   });
+
   const mineD = `avatars/${T}/${UD}`;
+
   it.each([
     ["a different external URL", "https://images.unsplash.com/photo-2?w=400"],
     ["another user's folder", `${P}/avatars/${T}/${UM}/${F}`],
@@ -854,6 +897,7 @@ describe("#2406 criterion 18: PATCH /api/donor/portal avatarUrl (OQ3) (D-18, AL-
     (_l, value) =>
       rejected("donor", "D", { firstName: "Changed", avatarUrl: value }),
   );
+
   it("#2406 criterion 18 (c16): donor portal accepts custody attach and null clear without depending on public storage origin", async () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
     await accepted("donor", "D", { avatarUrl: CUSTODY_URL_D });

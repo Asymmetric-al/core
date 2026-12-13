@@ -1,7 +1,8 @@
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { createClient } from "@supabase/supabase-js";
 
-import { readStaffSession, type StaffSessionState } from "./staff-session";
+import { readStaffSession } from "./staff-session";
+import type { StaffSessionState } from "./staff-session";
 
 export async function readBearerStaffSession(
   token: string,
@@ -10,8 +11,11 @@ export async function readBearerStaffSession(
 ): Promise<StaffSessionState> {
   const { url, key } = getSupabasePublicConfig();
 
-  if (!url || !key) return { state: "unavailable" };
+  if (!url || !key) {
+    return { state: "unavailable" };
+  }
+
   const client = createClient(url, key, { accessToken: async () => token });
 
-  return readStaffSession(client, tenantId, touch);
+  return await readStaffSession(client, tenantId, touch);
 }

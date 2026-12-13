@@ -106,8 +106,9 @@ function createEditorMock(overrides?: {
   const editor = {
     chain: () => chain,
     isActive: (name: string, attrs?: { level?: number }) => {
-      if (name === "heading")
+      if (name === "heading") {
         return Boolean(isActive[`heading:${attrs?.level}`]);
+      }
 
       return Boolean(isActive[name]);
     },
@@ -224,6 +225,7 @@ describe("rich-text-editor/toolbar", () => {
     fireEvent.click(undo);
     expect(calls).not.toContain("undo");
   });
+
   it("names each control plainly and announces its keyboard shortcut", () => {
     const { editor } = createEditorMock();
     render(
@@ -373,7 +375,7 @@ describe("rich-text-editor/toolbar", () => {
     );
 
     fireEvent.click(screen.getByLabelText("Insert image"));
-    expect(onImageClick).toHaveBeenCalledTimes(1);
+    expect(onImageClick).toHaveBeenCalledOnce();
 
     const onImageUpload = vi
       .fn()
@@ -502,7 +504,7 @@ describe("rich-text-editor/toolbar", () => {
 
     expect(fireEvent.keyDown(text, { key: "k", ctrlKey: true })).toBe(false);
 
-    expect(await screen.findByLabelText("Link URL")).toBeTruthy();
+    await expect(screen.findByLabelText("Link URL")).resolves.toBeTruthy();
   });
 
   it("registers the link key on the shared owner, outranking the page's mod+K in the text only", async () => {
@@ -518,7 +520,7 @@ describe("rich-text-editor/toolbar", () => {
     document.body.append(outside);
     outside.focus();
     fireEvent.keyDown(outside, { key: "k", ctrlKey: true });
-    expect(pageSearch).toHaveBeenCalledTimes(1);
+    expect(pageSearch).toHaveBeenCalledOnce();
     expect(screen.queryByLabelText("Link URL")).toBeNull();
 
     const text = focusEditorText(editor);
@@ -526,8 +528,8 @@ describe("rich-text-editor/toolbar", () => {
       listShortcuts().find(({ keys }) => keys === "mod+k")?.description,
     ).toBe("Add or edit link");
     fireEvent.keyDown(text, { key: "k", ctrlKey: true });
-    expect(await screen.findByLabelText("Link URL")).toBeTruthy();
-    expect(pageSearch).toHaveBeenCalledTimes(1);
+    await expect(screen.findByLabelText("Link URL")).resolves.toBeTruthy();
+    expect(pageSearch).toHaveBeenCalledOnce();
   });
 
   it("keeps the page's mod+K working while the editor view is not mounted", () => {
@@ -552,7 +554,7 @@ describe("rich-text-editor/toolbar", () => {
 
     fireEvent.keyDown(outside, { key: "k", ctrlKey: true });
 
-    expect(pageSearch).toHaveBeenCalledTimes(1);
+    expect(pageSearch).toHaveBeenCalledOnce();
   });
 
   it("leaves Ctrl+K alone while the editor cannot be edited", () => {

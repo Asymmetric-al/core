@@ -54,7 +54,10 @@ export function summarizeReportCurrencies(
       : [];
 
     for (const entry of rawList) {
-      if (typeof entry !== "string") continue;
+      if (typeof entry !== "string") {
+        continue;
+      }
+
       const trimmed = entry.trim();
 
       if (!trimmed || trimmed.toLowerCase() === "unknown") {

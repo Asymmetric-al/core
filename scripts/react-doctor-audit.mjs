@@ -47,17 +47,21 @@ function allowedSource(relative) {
     path.isAbsolute(relative) ||
     relative.includes("\\") ||
     relative.split("/").some((part) => part === "..")
-  )
+  ) {
     throw new Error("Invalid repository source path.");
+  }
 
   if (
     relative
       .split("/")
       .some((part) => part === "node_modules" || part.startsWith(".env"))
-  )
+  ) {
     return false;
+  }
 
-  if (relative.startsWith("packages/eve-runtime/skill-catalog/")) return false;
+  if (relative.startsWith("packages/eve-runtime/skill-catalog/")) {
+    return false;
+  }
 
   return (
     rootFiles.has(relative) || /^(?:apps|packages|tooling)\//.test(relative)
@@ -70,14 +74,15 @@ function trackedAndUntrackedFiles(root) {
     ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
     {
       cwd: root,
-      encoding: "utf8",
+      encoding: "utf-8",
       maxBuffer: 32 * 1024 * 1024,
       env: repositoryGitEnvironment(),
     },
   );
 
-  if (result.error || result.status !== 0)
+  if (result.error || result.status !== 0) {
     throw new Error("Git could not inventory the current source tree.");
+  }
 
   return [...new Set(result.stdout.split("\0").filter(Boolean))];
 }
@@ -86,26 +91,42 @@ function physicalSourcePaths(root) {
   const result = [];
 
   const visit = (relative) => {
-    if (!allowedSource(relative)) return;
+    if (!allowedSource(relative)) {
+      return;
+    }
+
     const absolute = path.join(root, relative);
 
-    if (!existsSync(absolute)) return;
+    if (!existsSync(absolute)) {
+      return;
+    }
+
     const info = lstatSync(absolute);
 
-    if (info.isSymbolicLink())
+    if (info.isSymbolicLink()) {
       throw new Error("Audit source symlinks are forbidden.");
+    }
 
-    if (info.isFile()) result.push(relative);
-    else if (info.isDirectory())
-      for (const entry of readdirSync(absolute)) visit(`${relative}/${entry}`);
+    if (info.isFile()) {
+      result.push(relative);
+    } else if (info.isDirectory()) {
+      for (const entry of readdirSync(absolute)) {
+        visit(`${relative}/${entry}`);
+      }
+    }
   };
 
-  for (const file of rootFiles) visit(file);
+  for (const file of rootFiles) {
+    visit(file);
+  }
 
-  for (const group of ["apps", "packages", "tooling"])
-    if (existsSync(path.join(root, group)))
-      for (const entry of readdirSync(path.join(root, group)))
+  for (const group of ["apps", "packages", "tooling"]) {
+    if (existsSync(path.join(root, group))) {
+      for (const entry of readdirSync(path.join(root, group))) {
         visit(`${group}/${entry}`);
+      }
+    }
+  }
 
   return result;
 }
@@ -113,8 +134,9 @@ function physicalSourcePaths(root) {
 export function auditSourceHashes(root, { inventory = "git" } = {}) {
   const absoluteRoot = realpathSync(root);
 
-  if (!["git", "physical"].includes(inventory))
+  if (!["git", "physical"].includes(inventory)) {
     throw new Error("Unknown audit source inventory.");
+  }
 
   const paths =
     inventory === "physical"
@@ -124,19 +146,30 @@ export function auditSourceHashes(root, { inventory = "git" } = {}) {
   const hashes = {};
 
   for (const relative of paths.sort()) {
-    if (!allowedSource(relative)) continue;
+    if (!allowedSource(relative)) {
+      continue;
+    }
+
     const source = path.join(absoluteRoot, relative);
 
-    if (!existsSync(source)) continue;
+    if (!existsSync(source)) {
+      continue;
+    }
+
     const info = lstatSync(source);
 
-    if (info.isSymbolicLink())
+    if (info.isSymbolicLink()) {
       throw new Error("Audit source symlinks are forbidden.");
+    }
 
-    if (!info.isFile()) continue;
+    if (!info.isFile()) {
+      continue;
+    }
 
-    if (!realpathSync(source).startsWith(absoluteRoot + path.sep))
+    if (!realpathSync(source).startsWith(absoluteRoot + path.sep)) {
       throw new Error("Audit source escaped the repository.");
+    }
+
     hashes[relative] = createHash("sha256")
       .update(readFileSync(source))
       .digest("hex");
@@ -152,10 +185,11 @@ export function assertAuditSourcesUnchanged({
 }) {
   const actual = auditSourceHashes(root, { inventory });
 
-  if (JSON.stringify(actual) !== JSON.stringify(expected))
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
     throw new Error(
       `Audit source changed during the scan: ${root}. Run a fresh audit.`,
     );
+  }
 }
 
 function linkPackageDependencies(root, snapshot) {
@@ -164,17 +198,23 @@ function linkPackageDependencies(root, snapshot) {
   for (const group of ["apps", "packages", "tooling"]) {
     const directory = path.join(root, group);
 
-    if (!existsSync(directory)) continue;
+    if (!existsSync(directory)) {
+      continue;
+    }
 
-    for (const entry of readdirSync(directory, { withFileTypes: true }))
-      if (entry.isDirectory())
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
         directories.push(path.join(directory, entry.name));
+      }
+    }
   }
 
   for (const directory of directories) {
     const sourceModules = path.join(directory, "node_modules");
 
-    if (!existsSync(sourceModules)) continue;
+    if (!existsSync(sourceModules)) {
+      continue;
+    }
 
     const targetModules = path.join(
       snapshot,
@@ -184,7 +224,10 @@ function linkPackageDependencies(root, snapshot) {
     mkdirSync(targetModules, { recursive: true });
 
     for (const name of readdirSync(sourceModules)) {
-      if (name === ".bin") continue;
+      if (name === ".bin") {
+        continue;
+      }
+
       const scoped = name.startsWith("@");
 
       const modules = scoped
@@ -202,8 +245,10 @@ function linkPackageDependencies(root, snapshot) {
           !relative.startsWith(`..${path.sep}`) &&
           !path.isAbsolute(relative) &&
           !relative.split(path.sep).includes("node_modules")
-        )
+        ) {
           target = path.join(snapshot, relative);
+        }
+
         const link = path.join(targetModules, module);
         mkdirSync(path.dirname(link), { recursive: true });
         symlinkSync(
@@ -227,23 +272,34 @@ export function createAuditSnapshot({
   mkdirSync(snapshot, { recursive: true });
 
   for (const relative of sourcePaths) {
-    if (!allowedSource(relative)) continue;
+    if (!allowedSource(relative)) {
+      continue;
+    }
+
     const source = path.join(absoluteRoot, relative);
 
-    if (!existsSync(source)) continue; // Deleted working-tree files are not resurrected.
+    if (!existsSync(source)) {
+      continue;
+    } // Deleted working-tree files are not resurrected.
 
-    if (lstatSync(source).isSymbolicLink())
+    if (lstatSync(source).isSymbolicLink()) {
       throw new Error(
         "Source symlinks must not be copied into an audit snapshot.",
       );
+    }
 
-    if (!lstatSync(source).isFile()) continue;
+    if (!lstatSync(source).isFile()) {
+      continue;
+    }
+
     const resolved = realpathSync(source);
 
-    if (!resolved.startsWith(absoluteRoot + path.sep))
+    if (!resolved.startsWith(absoluteRoot + path.sep)) {
       throw new Error(
         "Source path escaped the repository through an ancestor symlink.",
       );
+    }
+
     const target = path.join(snapshot, relative);
     mkdirSync(path.dirname(target), { recursive: true });
     copyFileSync(source, target);
@@ -252,17 +308,23 @@ export function createAuditSnapshot({
   // The marker bounds ancestor config discovery without copying Git credentials/config.
   mkdirSync(path.join(snapshot, ".git"), { recursive: true });
 
-  if (linkDependencies) linkPackageDependencies(absoluteRoot, snapshot);
+  if (linkDependencies) {
+    linkPackageDependencies(absoluteRoot, snapshot);
+  }
+
   const configPath = path.join(snapshot, "doctor.config.json");
-  const config = JSON.parse(readFileSync(configPath, "utf8"));
+  const config = JSON.parse(readFileSync(configPath, "utf-8"));
   config.respectInlineDisables = false;
   config.adoptExistingLintConfig = false;
   config.noScore = true;
   config.share = false;
   config.supplyChain = { enabled: false };
 
-  if (raw) config.rules["react-doctor/react-in-jsx-scope"] = "warn";
-  writeFileSync(configPath, JSON.stringify(config, null, 2) + "\n");
+  if (raw) {
+    config.rules["react-doctor/react-in-jsx-scope"] = "warn";
+  }
+
+  writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
 
   return snapshot;
 }
@@ -277,7 +339,7 @@ export function reactDoctorScanSpawnOptions(
 ) {
   return {
     cwd: snapshot,
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer: 64 * 1024 * 1024,
     timeout: REACT_DOCTOR_SCAN_TIMEOUT_MS,
     env: {
@@ -311,12 +373,14 @@ function scanTargetWithCli({ directory, snapshot }) {
 function gitOutput(root, args, failure) {
   const result = spawnSync("git", args, {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer: 32 * 1024 * 1024,
     env: repositoryGitEnvironment(),
   });
 
-  if (result.error || result.status !== 0) throw new Error(failure);
+  if (result.error || result.status !== 0) {
+    throw new Error(failure);
+  }
 
   return result.stdout;
 }
@@ -332,8 +396,9 @@ export function resolveChangedSince(root, revision) {
     typeof revision !== "string" ||
     revision === "" ||
     revision.startsWith("-")
-  )
+  ) {
     throw new Error(unresolved);
+  }
 
   const commit = gitOutput(
     root,
@@ -376,12 +441,13 @@ export function assertCompleteReactDoctorScans(
     new Set(targets).size !== targets.length ||
     targets.length !== expectedTargets.length ||
     expectedTargets.some((target) => !targets.includes(target))
-  )
+  ) {
     throw new Error(
       "The audit did not complete every required target exactly once.",
     );
+  }
 
-  for (const scan of scans)
+  for (const scan of scans) {
     if (
       !Array.isArray(scan.diagnostics) ||
       !Array.isArray(scan.skippedChecks) ||
@@ -389,10 +455,12 @@ export function assertCompleteReactDoctorScans(
       scan.complete !== true ||
       !Number.isSafeInteger(scan.scannedFileCount) ||
       scan.scannedFileCount < 1
-    )
+    ) {
       throw new Error(
         `Target ${scan.target} has skipped, incomplete, or missing checks.`,
       );
+    }
+  }
 }
 
 function repositoryFile(target, filePath) {
@@ -406,10 +474,11 @@ function repositoryFile(target, filePath) {
     path.posix.isAbsolute(relative) ||
     /^[A-Za-z]:/.test(relative) ||
     !file.startsWith(`${target}/`)
-  )
+  ) {
     throw new Error(
       `A ${target} diagnostic names a file outside its target: ${String(filePath)}`,
     );
+  }
 
   return file;
 }
@@ -434,7 +503,7 @@ function renderSummary(findings, listed) {
 
   const oneLine = (text) =>
     String(text ?? "")
-      .replace(/\s+/g, " ")
+      .replaceAll(/\s+/g, " ")
       .trim();
 
   const lines = [
@@ -468,15 +537,20 @@ function renderSummary(findings, listed) {
 
   const rules = Object.entries(totals.byRule);
 
-  if (rules.length)
+  if (rules.length) {
     lines.push(
       "| Rule | Findings |",
       "| --- | ---: |",
       ...rules.map(([rule, count]) => `| \`${rule}\` | ${count} |`),
     );
-  else lines.push("No findings.");
-  lines.push("", "## Listed findings", "");
+  } else {
+    lines.push("No findings.");
+  }
+
   lines.push(
+    "",
+    "## Listed findings",
+    "",
     baseRevision
       ? `${listed.length} of ${totals.findings} findings are in files the working tree adds, modifies or renames relative to \`${baseRevision.mergeBase}\`, the merge base of \`${baseRevision.revision}\` and HEAD, or in untracked files.`
       : `All ${totals.findings} findings, grouped by file.`,
@@ -511,7 +585,7 @@ export function createReactDoctorReport({
   const changed = changedSince ? new Set(changedSince.files) : null;
   const all = [];
 
-  for (const scan of scans)
+  for (const scan of scans) {
     for (const diagnostic of scan.diagnostics) {
       const finding = {
         target: scan.target,
@@ -524,9 +598,13 @@ export function createReactDoctorReport({
         message: diagnostic.message ?? null,
       };
 
-      if (changed) finding.changed = changed.has(finding.file);
+      if (changed) {
+        finding.changed = changed.has(finding.file);
+      }
+
       all.push(finding);
     }
+  }
 
   all.sort(compareFindings);
 
@@ -590,10 +668,12 @@ export function runReactDoctorAudit({
     ? path.resolve(outputDirectory)
     : mkdtempSync(path.join(tmpdir(), "core-react-doctor-audit-"));
 
-  if (existsSync(output) && readdirSync(output).length)
+  if (existsSync(output) && readdirSync(output).length) {
     throw new Error(
       "Audit output already contains evidence; choose a fresh, empty output directory.",
     );
+  }
+
   mkdirSync(output, { recursive: true });
   // Said first, so a run that fails later still names where its logs are.
   log(`Evidence directory: ${output}`);
@@ -614,7 +694,7 @@ export function runReactDoctorAudit({
 
   writeFileSync(
     path.join(output, "snapshot.json"),
-    JSON.stringify({ snapshot, original: absoluteRoot }, null, 2) + "\n",
+    `${JSON.stringify({ snapshot, original: absoluteRoot }, null, 2)}\n`,
   );
   assertAuditSourcesUnchanged({ root: absoluteRoot, expected: originalHashes });
   const snapshotHashes = auditSourceHashes(snapshot, { inventory: "physical" });
@@ -628,10 +708,11 @@ export function runReactDoctorAudit({
         relative !== "doctor.config.json" &&
         originalHashes[relative] !== snapshotHashes[relative],
     )
-  )
+  ) {
     throw new Error(
       "The disposable copy does not match the inventoried source tree.",
     );
+  }
 
   const configHash = reactDoctorConfigHash(
     readFileSync(path.join(absoluteRoot, "doctor.config.json")),
@@ -647,15 +728,18 @@ export function runReactDoctorAudit({
       result.stderr ?? "",
     );
 
-    if (result.error?.code === "ETIMEDOUT")
+    if (result.error?.code === "ETIMEDOUT") {
       throw new Error(
         `React Doctor did not finish ${target} within ${REACT_DOCTOR_SCAN_TIMEOUT_MS / 60_000} minutes.`,
       );
+    }
 
-    if (result.error || result.status !== 0)
+    if (result.error || result.status !== 0) {
       throw new Error(
         `React Doctor could not complete ${target}: ${result.error?.message ?? result.status}`,
       );
+    }
+
     let report;
 
     try {
@@ -668,7 +752,7 @@ export function runReactDoctorAudit({
 
     writeFileSync(
       path.join(output, `${target.replaceAll("/", "-")}.json`),
-      JSON.stringify(report, null, 2) + "\n",
+      `${JSON.stringify(report, null, 2)}\n`,
     );
     const scan = parseReactDoctorReport(report, target, directory);
     scans.push(scan);
@@ -679,7 +763,7 @@ export function runReactDoctorAudit({
 
   writeFileSync(
     path.join(output, "scans.json"),
-    JSON.stringify(scans, null, 2) + "\n",
+    `${JSON.stringify(scans, null, 2)}\n`,
   );
   assertAuditSourcesUnchanged({ root: absoluteRoot, expected: originalHashes });
   assertAuditSourcesUnchanged({
@@ -689,11 +773,11 @@ export function runReactDoctorAudit({
   });
   writeFileSync(
     path.join(output, "integrity.json"),
-    JSON.stringify(
+    `${JSON.stringify(
       { originalHashes, snapshotHashes, verifiedAt: new Date().toISOString() },
       null,
       2,
-    ) + "\n",
+    )}\n`,
   );
 
   const report = createReactDoctorReport({
@@ -705,17 +789,19 @@ export function runReactDoctorAudit({
 
   const findingsPath = path.join(output, "findings.json");
   const summaryPath = path.join(output, "summary.md");
-  writeFileSync(findingsPath, JSON.stringify(report.findings, null, 2) + "\n");
+  writeFileSync(findingsPath, `${JSON.stringify(report.findings, null, 2)}\n`);
   writeFileSync(summaryPath, report.summary);
   const { totals } = report.findings;
   log(
     `${totals.findings} findings across ${REACT_DOCTOR_TARGETS.length} targets (${raw ? "raw profile" : "applicable rules"}). This audit is advisory: findings do not fail it.`,
   );
 
-  if (changed)
+  if (changed) {
     log(
       `${report.listed.length} of them are in files changed since ${changed.mergeBase}, the merge base of ${changed.revision} and HEAD.`,
     );
+  }
+
   log(`Findings: ${findingsPath}`);
   log(`Summary: ${summaryPath}`);
 
@@ -735,21 +821,26 @@ export function parseReactDoctorAuditArgs(args) {
   for (const arg of args) {
     const flag = arg.split("=", 1)[0];
 
-    if (seen.has(flag)) throw new Error(`${flag} may be given only once.`);
+    if (seen.has(flag)) {
+      throw new Error(`${flag} may be given only once.`);
+    }
 
-    if (arg === "--raw") options.raw = true;
-    else if (arg.startsWith("--output=")) {
+    if (arg === "--raw") {
+      options.raw = true;
+    } else if (arg.startsWith("--output=")) {
       options.outputDirectory = arg.slice("--output=".length);
 
-      if (!options.outputDirectory)
+      if (!options.outputDirectory) {
         throw new Error("--output needs a fresh, empty directory.");
+      }
     } else if (arg.startsWith("--changed-since=")) {
       options.changedSince = arg.slice("--changed-since=".length);
 
-      if (!options.changedSince)
+      if (!options.changedSince) {
         throw new Error(
           "--changed-since needs a revision, as in --changed-since=origin/develop.",
         );
+      }
     } else {
       unknown.push(arg);
       continue;
@@ -758,8 +849,9 @@ export function parseReactDoctorAuditArgs(args) {
     seen.add(flag);
   }
 
-  if (unknown.length)
+  if (unknown.length) {
     throw new Error(`Unknown audit arguments: ${unknown.join(", ")}`);
+  }
 
   return options;
 }
@@ -788,10 +880,10 @@ export function runReactDoctorAuditCommand(
   }
 }
 
-const scriptPath = fileURLToPath(import.meta.url);
+const scriptPath = import.meta.filename;
 
 if (process.argv[1] && path.resolve(process.argv[1]) === scriptPath) {
   process.exitCode = runReactDoctorAuditCommand(process.argv.slice(2), {
-    root: path.resolve(path.dirname(scriptPath), ".."),
+    root: path.resolve(import.meta.dirname, ".."),
   });
 }

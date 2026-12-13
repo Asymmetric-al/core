@@ -51,7 +51,9 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("savepoint read");
 
       try {
-        if (role) await db.query(`set local role ${role}`);
+        if (role) {
+          await db.query(`set local role ${role}`);
+        }
 
         return (await db.query<T>(sql, params)).rows;
       } finally {
@@ -69,7 +71,7 @@ describe.skipIf(!ADMIN_URL)(
     it.each(ADMITTED_PATHS)(
       "admits %s on the Site its name serves, with the live release and whether it is listed",
       async (path) => {
-        expect(await admit(id.hosts.a, path)).toEqual([
+        await expect(admit(id.hosts.a, path)).resolves.toEqual([
           {
             tenant_id: id.TA,
             release_id: seeded.releases[path],
@@ -80,9 +82,9 @@ describe.skipIf(!ADMIN_URL)(
     );
 
     it("reads the same spelling of the name the verified-name lookup reads", async () => {
-      expect(
-        await admit(`${id.hosts.a.toUpperCase()}.:443`, "/about-us"),
-      ).toEqual([
+      await expect(
+        admit(`${id.hosts.a.toUpperCase()}.:443`, "/about-us"),
+      ).resolves.toEqual([
         {
           tenant_id: id.TA,
           release_id: seeded.releases["/about-us"],
@@ -92,23 +94,24 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("answers status alone with no path, and gives no release and no listing", async () => {
-      expect(await admit(id.hosts.a, null)).toEqual([
+      await expect(admit(id.hosts.a, null)).resolves.toEqual([
         { tenant_id: id.TA, release_id: null, listed: null },
       ]);
-      expect(await admit(id.hosts.a3, null)).toEqual([
+      await expect(admit(id.hosts.a3, null)).resolves.toEqual([
         { tenant_id: id.TA, release_id: null, listed: null },
       ]);
     });
 
     it("answers the same to authenticated and service_role", async () => {
-      for (const role of ["authenticated", "service_role"])
-        expect(await admit(id.hosts.a, "/about-us", role), role).toEqual([
+      for (const role of ["authenticated", "service_role"]) {
+        await expect(admit(id.hosts.a, "/about-us", role)).resolves.toEqual([
           {
             tenant_id: id.TA,
             release_id: seeded.releases["/about-us"],
             listed: true,
           },
         ]);
+      }
     });
 
     it.each<[string, () => string | null, string | null]>([
@@ -138,13 +141,13 @@ describe.skipIf(!ADMIN_URL)(
       ["an over-long path", () => id.hosts.a, `/${"a".repeat(400)}`],
       ["a path with no page", () => id.hosts.a, "/nothing-here"],
     ])("refuses %s with no row", async (_label, host, path) => {
-      expect(await admit(host(), path)).toEqual([]);
+      await expect(admit(host(), path)).resolves.toEqual([]);
     });
 
     it.each(REFUSED_PATHS)(
       "refuses %s with no row: withdrawn, or a subject the publish check refuses",
       async (path) => {
-        expect(await admit(id.hosts.a, path)).toEqual([]);
+        await expect(admit(id.hosts.a, path)).resolves.toEqual([]);
       },
     );
 
@@ -163,7 +166,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("refuses a closed project, then admits it once the fund reopens, with no republish", async () => {
-      expect(await admit(id.hosts.a, "/p-closed")).toEqual([]);
+      await expect(admit(id.hosts.a, "/p-closed")).resolves.toEqual([]);
       await db.query("savepoint reopen");
 
       try {
@@ -171,7 +174,7 @@ describe.skipIf(!ADMIN_URL)(
           "update public.funds set is_active = true where id = $1",
           [id.funds.closed],
         );
-        expect(await admit(id.hosts.a, "/p-closed")).toEqual([
+        await expect(admit(id.hosts.a, "/p-closed")).resolves.toEqual([
           {
             tenant_id: id.TA,
             release_id: seeded.releases["/p-closed"],
@@ -243,8 +246,8 @@ describe.skipIf(!ADMIN_URL)(
         const results: string[] = [];
         const refusals = new Set<string>();
 
-        for (const [w, workers] of Object.entries(workerSets()))
-          for (const [f, funds] of Object.entries(fundSets()))
+        for (const [w, workers] of Object.entries(workerSets())) {
+          for (const [f, funds] of Object.entries(fundSets())) {
             for (const reach of ["listed", "link_only"]) {
               const refusal = await publishCheckRefusal(workers, funds, reach);
               const publishes = refusal === null;
@@ -256,13 +259,18 @@ describe.skipIf(!ADMIN_URL)(
                 )
               )[0]!.ok;
 
-              if (refusal) refusals.add(refusal);
+              if (refusal) {
+                refusals.add(refusal);
+              }
 
-              if (servable !== publishes)
+              if (servable !== publishes) {
                 results.push(
                   `${w} ${f} ${reach}: publish ${publishes}, serve ${servable}`,
                 );
+              }
             }
+          }
+        }
 
         expect(results).toEqual([]);
         expect([...refusals].sort()).toEqual([

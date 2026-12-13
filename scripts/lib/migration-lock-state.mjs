@@ -91,7 +91,9 @@ export function transactionTracker(state) {
 
       const finish = FINISH.exec(text);
 
-      if (!finish) return false;
+      if (!finish) {
+        return false;
+      }
 
       if (start && /^(ROLLBACK|ABORT)$/i.test(finish[1])) {
         Object.assign(state, start);
@@ -119,7 +121,9 @@ function forgetTable(state, table, created) {
   created.delete(table);
 
   for (const [index, owner] of state.indexTables) {
-    if (owner === table) state.indexTables.delete(index);
+    if (owner === table) {
+      state.indexTables.delete(index);
+    }
   }
 }
 
@@ -152,7 +156,10 @@ export function trackRelation(text, state, scope, created) {
 
   const create = CREATE_TABLE.exec(text);
 
-  if (!create) return false;
+  if (!create) {
+    return false;
+  }
+
   const [, temporary, guarded, raw] = create;
   const table = tableName(raw);
 
@@ -189,11 +196,16 @@ export function survivingChecks(state, table, actions, created) {
 
     const removed = REMOVE_COLUMN.exec(action);
 
-    if (!removed) continue;
+    if (!removed) {
+      continue;
+    }
+
     const column = normalizeQualifiedName(removed[1]);
 
     for (const [name, check] of checks) {
-      if (check.column === column) checks.delete(name);
+      if (check.column === column) {
+        checks.delete(name);
+      }
     }
   }
 

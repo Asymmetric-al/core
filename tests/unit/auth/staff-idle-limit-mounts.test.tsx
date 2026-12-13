@@ -1,6 +1,7 @@
 // @vitest-environment node
 
-import { Suspense, type ReactElement, type ReactNode } from "react";
+import { Suspense } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { resolveAsyncElement } from "../helpers/resolve-async-element";
@@ -190,13 +191,17 @@ function findElement(
   node: unknown,
   type: unknown,
 ): ReactElement<Record<string, unknown>> | null {
-  if (!node || typeof node !== "object") return null;
+  if (!node || typeof node !== "object") {
+    return null;
+  }
 
   if (Array.isArray(node)) {
     for (const child of node) {
       const found = findElement(child, type);
 
-      if (found) return found;
+      if (found) {
+        return found;
+      }
     }
 
     return null;
@@ -204,12 +209,16 @@ function findElement(
 
   const element = node as ReactElement<Record<string, unknown>>;
 
-  if (element.type === type) return element;
+  if (element.type === type) {
+    return element;
+  }
 
   for (const value of Object.values(element.props ?? {})) {
     const found = findElement(value, type);
 
-    if (found) return found;
+    if (found) {
+      return found;
+    }
   }
 
   return null;
@@ -225,7 +234,7 @@ const surfaces: [string, string, () => Promise<ReactNode>][] = [
       const { default: AppLayout } =
         await import("../../../apps/admin/app/(app)/layout");
 
-      return resolveAsyncElement(AppLayout({ children: page }));
+      return await resolveAsyncElement(AppLayout({ children: page }));
     },
   ],
   [
@@ -235,7 +244,7 @@ const surfaces: [string, string, () => Promise<ReactNode>][] = [
       const { default: PayloadLayout } =
         await import("../../../apps/admin/app/(payload)/layout");
 
-      return resolveAsyncElement(<PayloadLayout>{page}</PayloadLayout>);
+      return await resolveAsyncElement(<PayloadLayout>{page}</PayloadLayout>);
     },
   ],
   [
@@ -253,7 +262,7 @@ const surfaces: [string, string, () => Promise<ReactNode>][] = [
         MissionaryLayoutShell,
       );
 
-      return resolveAsyncElement(
+      return await resolveAsyncElement(
         shell &&
           MissionaryLayoutShell(
             shell.props as Parameters<typeof MissionaryLayoutShell>[0],
@@ -273,7 +282,7 @@ const surfaces: [string, string, () => Promise<ReactNode>][] = [
         Suspense,
       );
 
-      return resolveAsyncElement(boundary?.props.children as ReactNode);
+      return await resolveAsyncElement(boundary?.props.children as ReactNode);
     },
   ],
 ];
@@ -298,6 +307,6 @@ describe.each(surfaces)("%s", (_surface, appName, render) => {
   it("renders no reporter for a session with no limit", async () => {
     const mount = findElement(await render(), StaffIdleLimitFromRequest);
     expect(mount).not.toBeNull();
-    expect(await resolveAsyncElement(mount)).toBeNull();
+    await expect(resolveAsyncElement(mount)).resolves.toBeNull();
   });
 });

@@ -138,7 +138,9 @@ export function SocialIcon({
   platform: string;
   url: string;
 }) {
-  if (!url) return null;
+  if (!url) {
+    return null;
+  }
 
   const Icon = socialIcons[platform] || Globe;
 
@@ -161,20 +163,18 @@ export function SocialIcon({
 const previewOption: Extract<
   React.ComponentProps<typeof ToggleGroupItem>["render"],
   (...args: never[]) => unknown
-> = (props, state) => {
-  return (
-    <button
-      {...props}
-      type="button"
-      className={cn(
-        "press-feedback relative z-10 rounded-md px-2.5 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        state.pressed
-          ? "text-foreground"
-          : "text-muted-foreground hover:text-muted-foreground",
-      )}
-    />
-  );
-};
+> = (props, state) => (
+  <button
+    {...props}
+    type="button"
+    className={cn(
+      "press-feedback relative z-10 rounded-md px-2.5 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+      state.pressed
+        ? "text-foreground"
+        : "text-muted-foreground hover:text-muted-foreground",
+    )}
+  />
+);
 
 export function PreviewToggle({
   value,
@@ -203,7 +203,9 @@ export function PreviewToggle({
         onValueChange={(next) => {
           const mode = next[0];
 
-          if (mode === "mobile" || mode === "desktop") onChange(mode);
+          if (mode === "mobile" || mode === "desktop") {
+            onChange(mode);
+          }
         }}
       >
         <ToggleGroupItem
@@ -250,7 +252,9 @@ export function MobilePreviewFrame({
   React.useEffect(() => {
     const container = containerRef.current;
 
-    if (!container) return;
+    if (!container) {
+      return;
+    }
 
     const calculateScale = () => {
       const containerWidth = container.offsetWidth;
@@ -302,7 +306,9 @@ export function DesktopPreviewFrame({
   React.useEffect(() => {
     const container = containerRef.current;
 
-    if (!container) return;
+    if (!container) {
+      return;
+    }
 
     const calculateScale = () => {
       const containerWidth = container.offsetWidth;
@@ -358,11 +364,16 @@ function useReturnFocusOnLeave(
     const target = returnFocusTo.current;
 
     return () => {
-      if (!element?.contains(document.activeElement)) return;
+      if (!element?.contains(document.activeElement)) {
+        return;
+      }
+
       requestAnimationFrame(() => {
         const active = document.activeElement;
 
-        if (!active || active === document.body) target?.focus();
+        if (!active || active === document.body) {
+          target?.focus();
+        }
       });
     };
   }, [ref, returnFocusTo]);
@@ -471,16 +482,23 @@ export function ProfileHeaderActions({
     const formElement = form ? document.getElementById(form) : null;
     const save = saveRef.current;
 
-    if (!formElement || !save) return;
+    if (!formElement || !save) {
+      return;
+    }
 
     if (saveDisabled) {
-      if (document.activeElement !== save) return;
+      if (document.activeElement !== save) {
+        return;
+      }
+
       focusParked.current = true;
       formElement.focus({ preventScroll: true });
     } else if (focusParked.current) {
       focusParked.current = false;
 
-      if (document.activeElement === formElement) save.focus();
+      if (document.activeElement === formElement) {
+        save.focus();
+      }
     }
   }, [form, saveDisabled]);
 

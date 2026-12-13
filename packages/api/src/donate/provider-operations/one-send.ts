@@ -50,11 +50,12 @@ export function createOneSend(transport: OneSendTransport): OneSend {
     ) {
       calls += 1;
 
-      if (calls > 1)
+      if (calls > 1) {
         throw Object.assign(
           new Error("This call already sent its one request to the provider."),
           { code: ONE_SEND_REFUSED },
         );
+      }
 
       const response = await transport.makeRequest(
         host,
@@ -79,8 +80,9 @@ export function createOneSend(transport: OneSendTransport): OneSend {
         async toJSON() {
           const parsed: unknown = await response.toJSON();
 
-          if (parsed !== null && typeof parsed !== "object")
+          if (parsed !== null && typeof parsed !== "object") {
             throw new TypeError("Provider JSON response body was a primitive.");
+          }
 
           return parsed;
         },

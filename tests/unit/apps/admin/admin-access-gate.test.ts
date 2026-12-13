@@ -75,7 +75,7 @@ describe("requireAdminAccess", () => {
       role: null,
     });
 
-    expect(await expectRedirect("/web-studio")).toBe(
+    await expect(expectRedirect("/web-studio")).resolves.toBe(
       "/login?next=%2Fweb-studio",
     );
   });
@@ -102,7 +102,7 @@ describe("requireAdminAccess", () => {
         assignmentDenial,
       });
 
-      expect(await expectRedirect("/care")).toBe("/no-access");
+      await expect(expectRedirect("/care")).resolves.toBe("/no-access");
     },
   );
 
@@ -114,7 +114,7 @@ describe("requireAdminAccess", () => {
       role: "donor",
     });
 
-    expect(await expectRedirect("/web-studio")).toBe("/no-access");
+    await expect(expectRedirect("/web-studio")).resolves.toBe("/no-access");
   });
 
   it("sends an authenticated missionary to /no-access", async () => {
@@ -125,7 +125,7 @@ describe("requireAdminAccess", () => {
       role: "missionary",
     });
 
-    expect(await expectRedirect("/crm")).toBe("/no-access");
+    await expect(expectRedirect("/crm")).resolves.toBe("/no-access");
   });
 
   it("sends a staff user with no tenant to /no-access", async () => {
@@ -136,7 +136,7 @@ describe("requireAdminAccess", () => {
       role: "staff",
     });
 
-    expect(await expectRedirect("/")).toBe("/no-access");
+    await expect(expectRedirect("/")).resolves.toBe("/no-access");
   });
 
   it.each(["staff", "admin"])(
@@ -168,6 +168,6 @@ describe("requireAdminAccess", () => {
       role: "super_admin",
     });
 
-    expect(await expectRedirect("/crm")).toBe("/no-access");
+    await expect(expectRedirect("/crm")).resolves.toBe("/no-access");
   });
 });

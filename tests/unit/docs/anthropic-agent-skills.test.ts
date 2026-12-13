@@ -61,7 +61,7 @@ const allSkills = [
 ];
 
 function read(relativePath: string): string {
-  return readFileSync(path.join(repoRoot, relativePath), "utf8");
+  return readFileSync(path.join(repoRoot, relativePath), "utf-8");
 }
 
 function filesUnder(relativeDir: string, prefix = ""): string[] {
@@ -133,7 +133,7 @@ function withoutCoreAdaptation(source: string): string {
     return [shebang, "/* eslint-disable */", ...rest].join("\n");
   }
 
-  return source.replace(MODIFIED_NOTICE, "").replace(SCANNER_COMMENT, "");
+  return source.replace(MODIFIED_NOTICE, "").replaceAll(SCANNER_COMMENT, "");
 }
 
 function manifest(skill: string): Manifest {
@@ -150,7 +150,9 @@ const loopScripts = path.join(
 
 function python(): string {
   for (const candidate of ["python3", "python"]) {
-    if (spawnSync(candidate, ["--version"]).status === 0) return candidate;
+    if (spawnSync(candidate, ["--version"]).status === 0) {
+      return candidate;
+    }
   }
 
   throw new Error("single-agent-loop script tests need python3 or python");
@@ -158,14 +160,17 @@ function python(): string {
 
 function writeJsonl(file: string, rows: object[]): void {
   mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, rows.map((row) => JSON.stringify(row)).join("\n") + "\n");
+  writeFileSync(file, `${rows.map((row) => JSON.stringify(row)).join("\n")}\n`);
 }
 
 function runLoopScript(script: string, args: string[]) {
   const run = spawnSync(
     python(),
     ["-B", path.join(loopScripts, script), ...args],
-    { encoding: "utf8", env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" } },
+    {
+      encoding: "utf-8",
+      env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" },
+    },
   );
 
   return { status: run.status, output: `${run.stdout}${run.stderr}` };
@@ -205,7 +210,9 @@ describe("Anthropic agent-development skills", () => {
       }
 
       for (const [file, expected] of Object.entries(record.modifiedFiles)) {
-        if (file === "SKILL.md") continue;
+        if (file === "SKILL.md") {
+          continue;
+        }
 
         const restored = withoutCoreAdaptation(
           read(`${canonicalRoot}/${pkg.name}/${file}`),

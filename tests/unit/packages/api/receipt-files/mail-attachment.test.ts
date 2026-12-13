@@ -84,7 +84,7 @@ function buildMailPayloadClient(giftDate: unknown) {
         donor_legal_name: "Foreign Tenant Donor",
         currency: "eur",
         gift_date: "1999-01-01",
-        total_amount_cents: 99999,
+        total_amount_cents: 99_999,
         lines_snapshot: [{ line_number: 1 }],
       },
       {
@@ -176,7 +176,7 @@ const submission = {
 
 describe("receiptMailPayload gift_date Date handling", () => {
   it("preserves the calendar date from pg Date instances across UTC, positive, and negative offsets", async () => {
-    const cases: Array<{ label: string; value: Date; expected: string }> = [
+    const cases: { label: string; value: Date; expected: string }[] = [
       {
         label: "local midnight",
         value: new Date(2026, 5, 1),

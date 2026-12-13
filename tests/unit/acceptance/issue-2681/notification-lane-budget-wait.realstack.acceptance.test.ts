@@ -12,8 +12,8 @@ import {
   laneRow,
   pauseLaneOrgs,
   removeLaneOrgs,
-  type LaneOrg,
 } from "./notification-lane-harness";
+import type { LaneOrg } from "./notification-lane-harness";
 import { runEveNotificationSweep } from "../../../../packages/eve-runtime/src/notifications/sweep";
 
 const WEBHOOK = "https://discord.com/api/webhooks/2681/lane-budget-token";
@@ -87,7 +87,7 @@ describe.skipIf(!ADMIN_URL)(
     let saved: Record<string, unknown> | undefined;
 
     const spend = async (tenant: string, left: number) =>
-      db.query(
+      await db.query(
         `INSERT INTO public.eve_budget_usage_windows
            (tenant_id, budget_id, window_started_at, used_requests)
          SELECT $1, b.id, w.started, b.max_requests - $2
@@ -136,7 +136,7 @@ describe.skipIf(!ADMIN_URL)(
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();
 
-      if (saved)
+      if (saved) {
         await db.query(
           "UPDATE public.eve_governance_state SET release_enabled = $1, emergency_off = $2, policy_status = $3, kill_switch_state = $4::jsonb WHERE id = 'global'",
           [
@@ -146,6 +146,8 @@ describe.skipIf(!ADMIN_URL)(
             JSON.stringify(saved.kill_switch_state),
           ],
         );
+      }
+
       await pauseLaneOrgs(db, orgs).catch(() => undefined);
       await removeLaneOrgs(db, orgs).catch(() => undefined);
       await db.end();
@@ -172,7 +174,7 @@ describe.skipIf(!ADMIN_URL)(
         severity: "high",
         createdIn: -900,
         nextIn: -500,
-        deliveryIn: 3_000,
+        deliveryIn: 3000,
       });
 
       await spend(a.tenant, 0);
@@ -182,14 +184,14 @@ describe.skipIf(!ADMIN_URL)(
       expect(http.calls).toEqual([]);
 
       for (const id of [low, critical, lapsing]) {
-        expect(await laneRow(db, id)).toMatchObject({
+        await expect(laneRow(db, id)).resolves.toMatchObject({
           status: "pending",
           attempt_count: 0,
           lease_token: null,
           provider_response_class: "budget_exhausted",
         });
-        expect(await waitsForWindow(id)).toBe(true);
-        expect(await laneAttempts(db, id)).toEqual([]);
+        await expect(waitsForWindow(id)).resolves.toBe(true);
+        await expect(laneAttempts(db, id)).resolves.toEqual([]);
       }
 
       await db.query(
@@ -207,21 +209,21 @@ describe.skipIf(!ADMIN_URL)(
       await runEveNotificationSweep();
 
       expect(http.calls).toEqual([`${WEBHOOK}?wait=true`]);
-      expect(await laneRow(db, critical)).toMatchObject({
+      await expect(laneRow(db, critical)).resolves.toMatchObject({
         status: "delivered",
         attempt_count: 1,
       });
-      expect(await laneRow(db, low)).toMatchObject({
+      await expect(laneRow(db, low)).resolves.toMatchObject({
         status: "pending",
         attempt_count: 0,
         provider_response_class: "budget_exhausted",
       });
-      expect(await waitsForWindow(low)).toBe(true);
-      expect(await laneRow(db, lapsing)).toMatchObject({
+      await expect(waitsForWindow(low)).resolves.toBe(true);
+      await expect(laneRow(db, lapsing)).resolves.toMatchObject({
         status: "pending",
         attempt_count: 0,
       });
-      expect(await laneAttempts(db, lapsing)).toEqual([]);
+      await expect(laneAttempts(db, lapsing)).resolves.toEqual([]);
     });
   },
 );

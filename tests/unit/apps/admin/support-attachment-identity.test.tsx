@@ -96,6 +96,7 @@ describe("attachment removal focus", () => {
       view.getByRole("button", { name: "Remove b.txt" }),
     );
   });
+
   it("moves focus to the previous file's Remove button when the last file goes", () => {
     const view = render(<FileFixture names={["a.txt", "b.txt"]} />);
     const remove = view.getByRole("button", { name: "Remove b.txt" });
@@ -105,6 +106,7 @@ describe("attachment removal focus", () => {
       view.getByRole("button", { name: "Remove a.txt" }),
     );
   });
+
   it("moves focus to Attach when no files are left", () => {
     const view = render(<FileFixture names={["a.txt"]} />);
     const remove = view.getByRole("button", { name: "Remove a.txt" });
@@ -114,6 +116,7 @@ describe("attachment removal focus", () => {
       view.getByRole("button", { name: "Add file details" }),
     );
   });
+
   it("keeps the file and the focused Remove button while a send is pending", () => {
     const view = render(<FileFixture names={["a.txt"]} />);
     const remove = view.getByRole("button", { name: "Remove a.txt" });

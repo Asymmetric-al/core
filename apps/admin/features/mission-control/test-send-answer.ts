@@ -24,15 +24,15 @@ export async function writeTestSend(
       resendTestSendRefusalSchema,
       { refused, unknown: UNKNOWN_TEST_SEND },
     );
-  } catch (caught) {
+  } catch (error) {
     if (
-      caught instanceof RefusedWrite &&
-      resendTestSendRefusalSchema.safeParse(caught.payload).data?.code ===
+      error instanceof RefusedWrite &&
+      resendTestSendRefusalSchema.safeParse(error.payload).data?.code ===
         RESEND_TEST_SEND_UNANSWERED
     ) {
       throw new UnknownOutcomeError(UNKNOWN_TEST_SEND);
     }
 
-    throw caught;
+    throw error;
   }
 }

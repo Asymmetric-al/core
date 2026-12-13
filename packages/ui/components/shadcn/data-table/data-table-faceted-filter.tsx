@@ -62,7 +62,9 @@ export function DataTableFacetedFilter<TData extends RowData, TValue>({
         column?.setFilterValue(values.length ? values : undefined)
       }
       onInputValueChange={(_query, details) => {
-        if (details.isItemPress) details.cancel();
+        if (details.isItemPress) {
+          details.cancel();
+        }
       }}
     >
       <ComboboxTrigger

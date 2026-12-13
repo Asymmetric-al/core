@@ -19,10 +19,12 @@ type QuickGiveProps = {
 const MotionButton = motion.create(Button);
 
 function clampCurrencyParts(raw: string) {
-  let clean = raw.replace(/[^\d.]/g, "");
+  let clean = raw.replaceAll(/[^\d.]/g, "");
   const parts = clean.split(".");
 
-  if (parts.length > 2) clean = `${parts[0]}.${parts.slice(1).join("")}`;
+  if (parts.length > 2) {
+    clean = `${parts[0]}.${parts.slice(1).join("")}`;
+  }
 
   const [iRaw, dRaw] = clean.split(".");
   const i = (iRaw ?? "").slice(0, 6);
@@ -32,9 +34,11 @@ function clampCurrencyParts(raw: string) {
 }
 
 function formatWithCommas(intPart: string) {
-  if (!intPart) return "";
+  if (!intPart) {
+    return "";
+  }
 
-  return intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return intPart.replaceAll(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 
 function parseToNumber(intPart: string, decPart: string) {
@@ -121,9 +125,13 @@ export function QuickGive({
   const displayValue = React.useMemo(() => {
     const i = formatWithCommas(intPart);
 
-    if (!i && !decPart && !hasDot) return "";
+    if (!i && !decPart && !hasDot) {
+      return "";
+    }
 
-    if (hasDot) return `${i || "0"}.${decPart}`;
+    if (hasDot) {
+      return `${i || "0"}.${decPart}`;
+    }
 
     return i;
   }, [intPart, decPart, hasDot]);
@@ -170,7 +178,9 @@ export function QuickGive({
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.key === "Enter") handleGive();
+    if (e.key === "Enter") {
+      handleGive();
+    }
   }
 
   return (

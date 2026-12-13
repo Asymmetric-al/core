@@ -67,14 +67,18 @@ const USAGE =
 function text(value, name) {
   const v = String(value ?? "").trim();
 
-  if (!v) throw new Error(`--${name} is required and may not be blank.`);
+  if (!v) {
+    throw new Error(`--${name} is required and may not be blank.`);
+  }
 
-  if (v.length > MAX_TEXT)
+  if (v.length > MAX_TEXT) {
     throw new Error(`--${name} is longer than ${MAX_TEXT} characters.`);
+  }
 
   // A control character would only hide what the audit row says.
-  if (/\p{Cc}/u.test(v))
+  if (/\p{Cc}/u.test(v)) {
     throw new Error(`--${name} may not contain control characters.`);
+  }
 
   return v;
 }
@@ -86,21 +90,31 @@ function text(value, name) {
 export function parseArguments(argv) {
   const [action, ...rest] = argv;
 
-  if (!ACTIONS.includes(action)) throw new Error(USAGE);
+  if (!ACTIONS.includes(action)) {
+    throw new Error(USAGE);
+  }
+
   const flags = {};
 
   for (let i = 0; i < rest.length; i += 1) {
     const flag = /^--(user|actor|reason)$/.exec(rest[i] ?? "")?.[1];
 
-    if (!flag || i + 1 >= rest.length) throw new Error(USAGE);
+    if (!flag || i + 1 >= rest.length) {
+      throw new Error(USAGE);
+    }
 
-    if (flag in flags) throw new Error(`--${flag} is given twice.`);
+    if (flag in flags) {
+      throw new Error(`--${flag} is given twice.`);
+    }
+
     flags[flag] = rest[i + 1];
     i += 1;
   }
 
   if (action === "list") {
-    if (Object.keys(flags).length > 0) throw new Error(USAGE);
+    if (Object.keys(flags).length > 0) {
+      throw new Error(USAGE);
+    }
 
     return { action };
   }
@@ -108,9 +122,13 @@ export function parseArguments(argv) {
   const user = text(flags.user, "user");
   let target;
 
-  if (UUID.test(user)) target = { userId: user.toLowerCase() };
-  else if (EMAIL.test(user)) target = { email: user.toLowerCase() };
-  else throw new Error("--user must be a login id (UUID) or an email address.");
+  if (UUID.test(user)) {
+    target = { userId: user.toLowerCase() };
+  } else if (EMAIL.test(user)) {
+    target = { email: user.toLowerCase() };
+  } else {
+    throw new Error("--user must be a login id (UUID) or an email address.");
+  }
 
   return {
     action,
@@ -129,15 +147,21 @@ export function parseArguments(argv) {
 export function admitDatabase(env = process.env) {
   const databaseUrl = env.OPERATORS_DATABASE_URL?.trim();
 
-  if (!databaseUrl) throw new Error("OPERATORS_DATABASE_URL is not set.");
+  if (!databaseUrl) {
+    throw new Error("OPERATORS_DATABASE_URL is not set.");
+  }
 
-  if (isLoopbackDatabaseUrl(databaseUrl)) return databaseUrl;
+  if (isLoopbackDatabaseUrl(databaseUrl)) {
+    return databaseUrl;
+  }
+
   const projectRef = env.OPERATORS_SUPABASE_PROJECT_REF?.trim();
 
-  if (!projectRef)
+  if (!projectRef) {
     throw new Error(
       "OPERATORS_DATABASE_URL is not on this machine; set OPERATORS_SUPABASE_PROJECT_REF to the hosted project it must address.",
     );
+  }
 
   const targetError =
     "OPERATORS_DATABASE_URL must address OPERATORS_SUPABASE_PROJECT_REF as postgres with exactly one sslmode=verify-full and sslrootcert naming the absolute path of the project's readable CA certificate file (not system).";
@@ -149,7 +173,10 @@ export function admitDatabase(env = process.env) {
       ([key]) => key === "sslrootcert",
     );
 
-    if (certificates.length !== 1) throw new Error(targetError);
+    if (certificates.length !== 1) {
+      throw new Error(targetError);
+    }
+
     assertProjectCaFile(certificates[0][1]);
   } catch {
     throw new Error(targetError);
@@ -262,13 +289,18 @@ const LIST = `SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object
  * `operatorScript` adds. A test runs them inside a transaction it rolls back.
  */
 export function operatorStatements(action) {
-  if (action === "list") return LIST;
+  if (action === "list") {
+    return LIST;
+  }
 
-  if (action === "add")
+  if (action === "add") {
     return FIND_USER + READ_ACTOR + LOCK + ADD + RESULT(action);
+  }
 
-  if (action === "remove")
+  if (action === "remove") {
     return FIND_USER + READ_ACTOR + LOCK + REMOVE + RESULT(action);
+  }
+
   throw new Error(USAGE);
 }
 
@@ -279,7 +311,9 @@ export function operatorScript(action) {
 
 /** The environment psql reads the inputs from. */
 export function psqlInputs(parsed) {
-  if (parsed.action === "list") return {};
+  if (parsed.action === "list") {
+    return {};
+  }
 
   return {
     [PSQL_INPUTS.userId]: parsed.userId ?? "",
@@ -328,7 +362,9 @@ export function main(argv = process.argv.slice(2), env = process.env) {
       psqlBin: env.PSQL_BIN?.trim() || "psql",
     });
 
-    if (result.error) throw result.error;
+    if (result.error) {
+      throw result.error;
+    }
 
     return result.status ?? 1;
   } catch {
@@ -341,7 +377,8 @@ export function main(argv = process.argv.slice(2), env = process.env) {
 }
 
 const invokedDirectly =
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename;
 
-if (invokedDirectly) process.exit(main());
+if (invokedDirectly) {
+  process.exit(main());
+}

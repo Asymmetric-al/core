@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createE2EAuthCookieValue,
   E2E_AUTH_COOKIE_NAMES,
-  type E2EAuthMembership,
 } from "../../../../packages/auth/e2e-auth";
+import type { E2EAuthMembership } from "../../../../packages/auth/e2e-auth";
 
 /**
  * WP2b acceptance (plan 12, WP2, "Interim rules until WP3"; AL-2675;
@@ -77,8 +77,11 @@ afterEach(() => {
   vi.resetModules();
 
   for (const key of ENV_KEYS) {
-    if (savedEnv[key] === undefined) delete process.env[key];
-    else process.env[key] = savedEnv[key];
+    if (savedEnv[key] === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = savedEnv[key];
+    }
   }
 });
 

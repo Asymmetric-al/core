@@ -125,7 +125,10 @@ export function completeEveDynamicWorkflowStep(input: {
     step.callIds.includes(input.callId),
   );
 
-  if (!entry) return input.state;
+  if (!entry) {
+    return input.state;
+  }
+
   const [stepId, current] = entry;
 
   const steps = {
@@ -149,7 +152,10 @@ export function failEveDynamicWorkflowStep(input: {
     step.callIds.includes(input.callId),
   );
 
-  if (!entry) return input.state;
+  if (!entry) {
+    return input.state;
+  }
+
   const [stepId, current] = entry;
 
   const status =
@@ -227,7 +233,9 @@ export function resumeEveDynamicWorkflow(input: {
 
   let steps = Object.fromEntries(
     Object.entries(input.state.steps).map(([id, step]) => {
-      if (step.status !== "failed") return [id, step];
+      if (step.status !== "failed") {
+        return [id, step];
+      }
 
       const planStep = input.state.plan?.steps.find(
         (candidate) => candidate.id === id,

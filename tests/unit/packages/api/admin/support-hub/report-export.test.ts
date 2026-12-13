@@ -54,11 +54,11 @@ const ASSIGNMENT = {
 function createPagedSessionClient(
   source: Record<string, Record<string, unknown>[]>,
 ) {
-  const rangeCalls: Array<{ table: string; from: number; to: number }> = [];
+  const rangeCalls: { table: string; from: number; to: number }[] = [];
 
   const makeQuery = (table: string, rows: Record<string, unknown>[]) => {
-    const predicates: Array<(row: Record<string, unknown>) => boolean> = [];
-    const orders: Array<[string, boolean]> = [];
+    const predicates: ((row: Record<string, unknown>) => boolean)[] = [];
+    const orders: [string, boolean][] = [];
     let slice: [number, number] | null = null;
 
     const chain: Record<string, unknown> = {
@@ -117,7 +117,9 @@ function createPagedSessionClient(
               const av = String(a[col] ?? "");
               const bv = String(b[col] ?? "");
 
-              if (av !== bv) return asc ? (av < bv ? -1 : 1) : av > bv ? -1 : 1;
+              if (av !== bv) {
+                return asc ? (av < bv ? -1 : 1) : av > bv ? -1 : 1;
+              }
             }
 
             return 0;
@@ -339,7 +341,7 @@ describe("Support Hub server report export series parity", () => {
 
     const body = (await res.json()) as {
       total: number;
-      buckets: Array<{ key: string; value: number }>;
+      buckets: { key: string; value: number }[];
     };
 
     expect(body.total).toBe(1);
@@ -419,7 +421,7 @@ describe("Support Hub server report export series parity", () => {
     expect(nyRes.status).toBe(200);
 
     const nyBody = (await nyRes.json()) as {
-      buckets: Array<{ key: string; value: number }>;
+      buckets: { key: string; value: number }[];
     };
 
     expect(nyBody.buckets[0]?.key).toBe("2026-06-01");
@@ -431,7 +433,7 @@ describe("Support Hub server report export series parity", () => {
     expect(utcRes.status).toBe(200);
 
     const utcBody = (await utcRes.json()) as {
-      buckets: Array<{ key: string; value: number }>;
+      buckets: { key: string; value: number }[];
     };
 
     expect(utcBody.buckets[0]?.key).toBe("2026-06-02");

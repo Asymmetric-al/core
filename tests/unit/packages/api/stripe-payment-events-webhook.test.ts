@@ -27,15 +27,15 @@ function snapshotEvent(
     id: over.id ?? "evt_pay_001",
     object: "event",
     api_version: "2026-10-28.acacia",
-    created: 1790000000,
+    created: 1_790_000_000,
     livemode: over.livemode ?? false,
     type: over.type ?? "payment_intent.succeeded",
     data: {
       object: over.object ?? {
         id: "pi_alpha1",
         object: "payment_intent",
-        amount: 10330,
-        amount_received: 10330,
+        amount: 10_330,
+        amount_received: 10_330,
         currency: "usd",
         livemode: over.livemode ?? false,
         metadata: { asym_intake: "forged-tenant-b-intake" },
@@ -45,7 +45,9 @@ function snapshotEvent(
 
   const account = over.account === undefined ? "acct_alpha1" : over.account;
 
-  if (account !== null) event.account = account;
+  if (account !== null) {
+    event.account = account;
+  }
 
   return event;
 }
@@ -62,7 +64,9 @@ function request(rawBody: string, signature?: string) {
     "content-type": "application/json",
   };
 
-  if (signature !== undefined) headers["stripe-signature"] = signature;
+  if (signature !== undefined) {
+    headers["stripe-signature"] = signature;
+  }
 
   return new NextRequest(
     "https://admin.asymmetric.al/api/webhooks/stripe-payment-events",
@@ -90,9 +94,9 @@ function fakeDatabase(
     },
   ];
 
-  const stored: Array<Record<string, unknown>> = [];
-  const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
-  const lookups: Array<Record<string, unknown>> = [];
+  const stored: Record<string, unknown>[] = [];
+  const rpcCalls: { fn: string; args: Record<string, unknown> }[] = [];
+  const lookups: Record<string, unknown>[] = [];
   const touched: string[] = [];
   let seq = 0;
 
@@ -131,11 +135,13 @@ function fakeDatabase(
               single: async () => {
                 if (
                   stored.some((e) => e.stripe_event_id === row.stripe_event_id)
-                )
+                ) {
                   return {
                     data: null,
                     error: { code: "23505", message: "duplicate" },
                   };
+                }
+
                 seq += 1;
 
                 const saved = {
@@ -171,7 +177,7 @@ function fakeDatabase(
     rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
       rpcCalls.push({ fn, args });
 
-      if (fn === "claim_provider_event")
+      if (fn === "claim_provider_event") {
         return {
           data: options.claim ?? {
             claimed: true,
@@ -181,10 +187,12 @@ function fakeDatabase(
           },
           error: null,
         };
+      }
 
       if (fn === "apply_payment_outcome") {
-        if (options.applyError)
+        if (options.applyError) {
           return { data: null, error: options.applyError };
+        }
 
         return {
           data: options.applyData ?? {
@@ -194,11 +202,13 @@ function fakeDatabase(
         };
       }
 
-      if (fn === "defer_payment_event")
+      if (fn === "defer_payment_event") {
         return { data: { outcome: "deferred" }, error: null };
+      }
 
-      if (fn === "record_provider_event_failure")
+      if (fn === "record_provider_event_failure") {
         return { data: { outcome: "failed" }, error: null };
+      }
 
       return { data: null, error: { message: `unexpected ${fn}` } };
     }),
@@ -249,7 +259,7 @@ describe("AL-2681 PR 2a: the payment-event destination (mounted; refuses without
     for (let i = 0; i < 2; i++) {
       const res = await handlerWith(db)(request(raw, signed(raw)));
       expect(res.status).toBe(200);
-      expect(await res.json()).toMatchObject({
+      await expect(res.json()).resolves.toMatchObject({
         received: true,
         outcome: "ignored_mode_mismatch",
       });
@@ -279,7 +289,7 @@ describe("AL-2681 PR 2a: the payment-event destination (mounted; refuses without
     expect(raw).toContain("1.033e4");
     const res = await handlerWith(db)(request(raw, signed(raw)));
     expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({
+    await expect(res.json()).resolves.toMatchObject({
       error: "payment_event_malformed",
     });
     expect(db.stored).toEqual([]);
@@ -298,7 +308,7 @@ describe("AL-2681 PR 2a: the payment-event destination (mounted; refuses without
     const raw = JSON.stringify(snapshotEvent());
     const res = await handlerWith(db)(request(raw, signed(raw)));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({
+    await expect(res.json()).resolves.toEqual({
       received: true,
       eventId: "evt_pay_001",
       outcome: "staged",
@@ -366,7 +376,7 @@ describe("AL-2681 PR 2a: the payment-event destination (mounted; refuses without
             id: "ch_1",
             object: "charge",
             payment_intent: "pi_alpha1",
-            amount: 10330,
+            amount: 10_330,
           },
         }),
       );
@@ -389,7 +399,7 @@ describe("AL-2681 PR 2a: the payment-event destination (mounted; refuses without
     await handlerWith(db)(request(raw, signed(raw)));
     const res = await handlerWith(db)(request(raw, signed(raw)));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({
+    await expect(res.json()).resolves.toEqual({
       received: true,
       eventId: "evt_pay_001",
       outcome: "processed",
@@ -457,14 +467,16 @@ function latestApplyFunction() {
     .reverse();
 
   for (const name of migrations) {
-    const sql = readFileSync(join(dir, name), "utf8").replace(
+    const sql = readFileSync(join(dir, name), "utf-8").replaceAll(
       /^[ \t]*--.*$/gm,
       "",
     );
 
     const start = sql.indexOf(head);
 
-    if (start >= 0) return sql.slice(start, sql.indexOf("$$;", start));
+    if (start !== -1) {
+      return sql.slice(start, sql.indexOf("$$;", start));
+    }
   }
 
   throw new Error(
@@ -478,8 +490,11 @@ function appRouteFiles() {
   for (const app of ["admin", "donor", "missionary"]) {
     const dir = join(repoRoot, "apps", app, "app");
 
-    for (const entry of readdirSync(dir, { recursive: true }) as string[])
-      if (/(^|[\\/])route\.tsx?$/.test(entry)) files.push(join(dir, entry));
+    for (const entry of readdirSync(dir, { recursive: true }) as string[]) {
+      if (/(^|[\\/])route\.tsx?$/.test(entry)) {
+        files.push(join(dir, entry));
+      }
+    }
   }
 
   return files;
@@ -506,7 +521,7 @@ describe("AL-2681 part C-2b, NB-02: an invoice or subscription event never moves
             object,
             customer: "cus_1",
             subscription: "sub_1",
-            amount_paid: 10330,
+            amount_paid: 10_330,
             metadata: { pledge_id: "pledge_1" },
           },
         }),
@@ -514,7 +529,7 @@ describe("AL-2681 part C-2b, NB-02: an invoice or subscription event never moves
 
       const res = await handlerWith(db)(request(raw, signed(raw)));
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({
+      await expect(res.json()).resolves.toEqual({
         received: true,
         eventId: `evt_${object}_1`,
         outcome: "ignored_type",
@@ -558,7 +573,7 @@ describe("AL-2681 part C-2b, NB-02: an invoice or subscription event never moves
 
     const mounts = appRouteFiles().filter((file) =>
       /@asym\/api\/stripe\/(webhooks|recurring)["']/.test(
-        readFileSync(file, "utf8"),
+        readFileSync(file, "utf-8"),
       ),
     );
 
@@ -597,8 +612,8 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 1: a fourth decli
     )(request(raw, signed(raw)));
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ outcome: "abandoned" });
-    expect(sendCancel).toHaveBeenCalledTimes(1);
+    await expect(res.json()).resolves.toMatchObject({ outcome: "abandoned" });
+    expect(sendCancel).toHaveBeenCalledOnce();
     expect(order).toEqual([
       `send:${OPERATION}:after:claim_provider_event,apply_payment_outcome`,
     ]);
@@ -624,7 +639,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 1: a fourth decli
     )(request(raw, signed(raw)));
 
     expect(res.status).toBe(200);
-    expect(sendCancel).toHaveBeenCalledTimes(1);
+    expect(sendCancel).toHaveBeenCalledOnce();
   });
 
   it("an apply with no cancel request sends nothing", async () => {

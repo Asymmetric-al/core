@@ -6,12 +6,13 @@ import { formatSource } from "./lib/format-source.mts";
 
 const input = process.argv[2];
 
-if (!input)
+if (!input) {
   throw new Error(
     "Usage: bun scripts/generate-currency-foundation-types.mjs <supabase-generated-public-types.ts>",
   );
+}
 
-const source = readFileSync(input, "utf8");
+const source = readFileSync(input, "utf-8");
 const file = ts.createSourceFile(input, source, ts.ScriptTarget.Latest, true);
 
 const database = file.statements.find(
@@ -19,12 +20,15 @@ const database = file.statements.find(
 );
 
 function member(type, name) {
-  if (!type || !ts.isTypeLiteralNode(type))
+  if (!type || !ts.isTypeLiteralNode(type)) {
     throw new Error(`Missing generated type ${name}`);
+  }
+
   const found = type.members.find((node) => node.name?.getText(file) === name);
 
-  if (!found || !ts.isPropertySignature(found))
+  if (!found || !ts.isPropertySignature(found)) {
     throw new Error(`Missing generated member ${name}`);
+  }
 
   return found;
 }

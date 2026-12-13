@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { readAuthMailEnv, warmUpRoutes } from "./helpers/auth-mail";
 import {
   createPerson,
@@ -12,13 +13,13 @@ import {
   SEEDED_PASSWORD,
   signIn,
   withOwner,
-  type Person,
 } from "./helpers/request-scope-reads";
+import type { Person } from "./helpers/request-scope-reads";
 import { trackDocumentLoads } from "./helpers/tenant-address";
 
 const env = readAuthMailEnv();
 const donors = [randomUUID(), randomUUID()];
-const noteTitle = "Local CRM note " + randomUUID();
+const noteTitle = `Local CRM note ${randomUUID()}`;
 let dual: Person | null = null;
 
 async function markDocument(page: Page) {
@@ -28,7 +29,7 @@ async function markDocument(page: Page) {
 }
 
 async function documentMarked(page: Page) {
-  return page.evaluate(
+  return await page.evaluate(
     () => (window as unknown as { __tenantDoc?: boolean }).__tenantDoc === true,
   );
 }
@@ -64,8 +65,10 @@ test.describe("CRM on the caller's session", () => {
       "Real local admin sessions only.",
     );
 
-    if (!env?.dbUrl)
+    if (!env?.dbUrl) {
       throw new Error("CRM journeys require the local Auth/PostgREST database");
+    }
+
     const baseURL = test.info().project.use.baseURL!;
     await warmUpRoutes(baseURL, [
       "/login",
@@ -95,7 +98,10 @@ test.describe("CRM on the caller's session", () => {
     );
   });
   test.afterAll(async () => {
-    if (!env?.dbUrl) return;
+    if (!env?.dbUrl) {
+      return;
+    }
+
     await withOwner(env, async (db) => {
       await db.query(
         "delete from public.crm_command_logs where tenant_id=$1 and resource_id in (select id::text from public.crm_notes where tenant_id=$1 and title=$2)",
@@ -126,7 +132,7 @@ test.describe("CRM on the caller's session", () => {
 
         const rows = page.waitForResponse(
           (response) =>
-            new URL(response.url()).pathname === "/api/admin" + path &&
+            new URL(response.url()).pathname === `/api/admin${path}` &&
             response.request().method() === "GET",
         );
 
@@ -151,12 +157,14 @@ test.describe("CRM on the caller's session", () => {
           timeout: 120_000,
         });
 
-        if (path === "/crm/relationships")
+        if (path === "/crm/relationships") {
           await expect(
             page
               .getByRole("group", { name: "Data sources" })
               .getByText("Mission Control"),
           ).toBeVisible();
+        }
+
         await expect(page.getByText("Twenty CRM", { exact: true })).toHaveCount(
           0,
         );
@@ -186,7 +194,7 @@ test.describe("CRM on the caller's session", () => {
     test("staff without the administrator flag are refused a restricted note and nothing is written", async ({
       page,
     }) => {
-      const title = "Restricted CRM note " + randomUUID();
+      const title = `Restricted CRM note ${randomUUID()}`;
 
       const staff = await createPerson(env!, "crm-plain-staff", [
         {
@@ -325,14 +333,14 @@ test.describe("CRM on the caller's session", () => {
     test(`changing the CRM search keeps the document and its tenant address (${person})`, async ({
       page,
     }) => {
-      if (person === "demoAdmin")
+      if (person === "demoAdmin") {
         await signIn(page, SEEDED.owner.email, SEEDED_PASSWORD);
-      else {
+      } else {
         await signIn(page, dual!.email, dual!.password);
         await expect(page).toHaveURL(/\/choose-organization/);
         await page
           .getByRole("link", {
-            name: ORGANIZATION_NAME[SECOND] + ": Development",
+            name: `${ORGANIZATION_NAME[SECOND]}: Development`,
           })
           .click();
       }

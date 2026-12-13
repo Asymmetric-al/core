@@ -172,7 +172,7 @@ function manifest(): EveLaunchManifestDocument {
 /** What each launch RPC answers when it succeeds. */
 function rpcResult(fn: string, params: Record<string, unknown>) {
   switch (fn) {
-    case "create_eve_launch_manifest":
+    case "create_eve_launch_manifest": {
       return {
         audit_id: "43700000-0000-4000-8000-000000000010",
         content_hash: params.p_content_hash,
@@ -184,7 +184,9 @@ function rpcResult(fn: string, params: Record<string, unknown>) {
         status: "evidence_passed",
         tenant_id: "43700000-0000-4000-8000-000000000001",
       };
-    case "review_eve_launch_manifest":
+    }
+
+    case "review_eve_launch_manifest": {
       return {
         createdAt: "2026-07-18T10:30:00.000Z",
         decision: "approved",
@@ -193,13 +195,20 @@ function rpcResult(fn: string, params: Record<string, unknown>) {
         reviewerRole: "release",
         summary: "Release review passed.",
       };
-    case "activate_eve_launch_manifest":
+    }
+
+    case "activate_eve_launch_manifest": {
       return { launchId: LAUNCH_ID, stateVersion: 8 };
+    }
+
     case "engage_eve_emergency_off":
-    case "set_eve_release_control":
+    case "set_eve_release_control": {
       return { stateVersion: 8 };
-    default:
+    }
+
+    default: {
       return null;
+    }
   }
 }
 
@@ -256,15 +265,12 @@ describe("launch safety control authority", () => {
       });
 
       const needsOperator = mode !== "emergency_off";
-      expect(confirmed).toHaveBeenCalledTimes(1);
+      expect(confirmed).toHaveBeenCalledOnce();
       expect(rpc).not.toHaveBeenCalled();
 
-      if (!passed) {
-        expect(response.status).toBe(403);
-        expect(sessionRpc).not.toHaveBeenCalled();
-      } else {
+      if (passed) {
         expect(response.status).toBe(200);
-        expect(sessionRpc).toHaveBeenCalledTimes(1);
+        expect(sessionRpc).toHaveBeenCalledOnce();
         expect(sessionRpc).toHaveBeenCalledWith(
           needsOperator
             ? "set_eve_release_control"
@@ -280,6 +286,9 @@ describe("launch safety control authority", () => {
                 p_reason: "Release safety review",
               },
         );
+      } else {
+        expect(response.status).toBe(403);
+        expect(sessionRpc).not.toHaveBeenCalled();
       }
     }
   });
@@ -295,7 +304,7 @@ describe("launch safety control authority", () => {
  * no exemption, neither a manifest nor emergency off.
  */
 describe("the launch steps of the platform need the shared operator check", () => {
-  const steps: Array<[string, Record<string, unknown>, string]> = [
+  const steps: [string, Record<string, unknown>, string][] = [
     [
       "a launch review",
       {
@@ -384,11 +393,11 @@ describe("the launch steps of the platform need the shared operator check", () =
       confirmed.mockResolvedValue(false);
       const response = await post(body);
       expect(response.status).toBe(403);
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         error: NOT_AN_OPERATOR,
         requestId: "request",
       });
-      expect(confirmed).toHaveBeenCalledTimes(1);
+      expect(confirmed).toHaveBeenCalledOnce();
       expect(rpc).not.toHaveBeenCalled();
       expect(sessionRpc).not.toHaveBeenCalled();
       expect(governance).not.toHaveBeenCalled();
@@ -402,7 +411,7 @@ describe("the launch steps of the platform need the shared operator check", () =
       confirmed.mockResolvedValue(true);
       const response = await post(body);
       expect(response.status).toBe(200);
-      expect(confirmed).toHaveBeenCalledTimes(1);
+      expect(confirmed).toHaveBeenCalledOnce();
 
       if (fn === "activate_eve_launch_manifest") {
         expect(rpc).toHaveBeenCalledOnce();
@@ -412,7 +421,7 @@ describe("the launch steps of the platform need the shared operator check", () =
           p_operator_id: "login",
           p_target: TARGET,
         });
-        expect(sessionRpc).toHaveBeenCalledTimes(1);
+        expect(sessionRpc).toHaveBeenCalledOnce();
         expect(sessionRpc.mock.calls[0]![0]).toBe(fn);
         expect(sessionRpc.mock.calls[0]![1]).toMatchObject({
           p_attestation_id: ATTESTATION,
@@ -421,15 +430,17 @@ describe("the launch steps of the platform need the shared operator check", () =
           "p_deployment_id",
         );
 
-        for (const key of NO_ORGANIZATION_OR_ACTOR)
+        for (const key of NO_ORGANIZATION_OR_ACTOR) {
           expect(sessionRpc.mock.calls[0]![1]).not.toHaveProperty(key);
+        }
       } else {
         expect(rpc).not.toHaveBeenCalled();
-        expect(sessionRpc).toHaveBeenCalledTimes(1);
+        expect(sessionRpc).toHaveBeenCalledOnce();
         expect(sessionRpc.mock.calls[0]![0]).toBe(fn);
 
-        for (const key of NO_ORGANIZATION_OR_ACTOR)
+        for (const key of NO_ORGANIZATION_OR_ACTOR) {
           expect(sessionRpc.mock.calls[0]![1]).not.toHaveProperty(key);
+        }
       }
     },
   );
@@ -472,7 +483,9 @@ describe("the launch steps of the platform need the shared operator check", () =
     });
     const response = await post(steps[0]![1]);
     expect(response.status).toBe(401);
-    expect(await response.json()).toMatchObject({ code: "SESSION_EXPIRED" });
+    await expect(response.json()).resolves.toMatchObject({
+      code: "SESSION_EXPIRED",
+    });
   });
 
   it("refuses a tenant administrator a manifest and emergency off (ADR-0241)", async () => {
@@ -489,7 +502,7 @@ describe("the launch steps of the platform need the shared operator check", () =
     ]) {
       const refused = await post(body);
       expect(refused.status).toBe(403);
-      expect(await refused.json()).toEqual({
+      await expect(refused.json()).resolves.toEqual({
         error: NOT_AN_OPERATOR,
         requestId: "request",
       });
@@ -512,8 +525,9 @@ describe("the launch steps of the platform need the shared operator check", () =
       }),
     );
 
-    for (const key of NO_ORGANIZATION_OR_ACTOR)
+    for (const key of NO_ORGANIZATION_OR_ACTOR) {
       expect(sessionRpc.mock.calls[0]![1]).not.toHaveProperty(key);
+    }
 
     const engaged = await post({
       kind: "safety_control",

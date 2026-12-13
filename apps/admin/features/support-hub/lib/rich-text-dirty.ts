@@ -8,7 +8,9 @@ interface TiptapNode {
 const MEANINGFUL_LEAF_TYPES = new Set(["horizontalRule", "image", "mention"]);
 
 export function isRichTextPayloadDirty(rawJson: string): boolean {
-  if (!rawJson) return false;
+  if (!rawJson) {
+    return false;
+  }
 
   try {
     const parsed = JSON.parse(rawJson) as TiptapNode;
@@ -20,7 +22,9 @@ export function isRichTextPayloadDirty(rawJson: string): boolean {
 }
 
 function hasMeaningfulNode(node: TiptapNode | null | undefined): boolean {
-  if (!node) return false;
+  if (!node) {
+    return false;
+  }
 
   if (typeof node.text === "string" && node.text.trim().length > 0) {
     return true;
@@ -30,7 +34,9 @@ function hasMeaningfulNode(node: TiptapNode | null | undefined): boolean {
     return hasNonEmptyAttr(node, "label") || hasNonEmptyAttr(node, "id");
   }
 
-  if (node.type && MEANINGFUL_LEAF_TYPES.has(node.type)) return true;
+  if (node.type && MEANINGFUL_LEAF_TYPES.has(node.type)) {
+    return true;
+  }
 
   return (node.content ?? []).some(hasMeaningfulNode);
 }

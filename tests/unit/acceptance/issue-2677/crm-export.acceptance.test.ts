@@ -79,9 +79,11 @@ describe("governed CRM report export", () => {
     vi.clearAllMocks();
     expect((await run("slice=sync-failures")).status).toBe(422);
 
-    for (const call of [session, policy, read, auditRpc])
+    for (const call of [session, policy, read, auditRpc]) {
       expect(call).not.toHaveBeenCalled();
+    }
   });
+
   it.each([
     {},
     { "sec-fetch-site": "cross-site", referer: "http://localhost/reports" },
@@ -93,10 +95,12 @@ describe("governed CRM report export", () => {
       const response = await run("", headers);
       expect(response.status).toBe(403);
 
-      for (const call of [read, session, policy, auditRpc])
+      for (const call of [read, session, policy, auditRpc]) {
         expect(call).not.toHaveBeenCalled();
+      }
     },
   );
+
   it("audits only session identity and safe metadata; withholds the CSV if audit fails (D-18: AL-2677 WP4b Wave 3: export audit goes through record_export_audit)", async () => {
     read.mockResolvedValue({ slice: "donors", rows: [], revision: "1" });
 
@@ -116,7 +120,7 @@ describe("governed CRM report export", () => {
       expect.objectContaining({ sessionClient: caller }),
     );
     expect(session).not.toHaveBeenCalled();
-    expect(await success.text()).toContain('"label"');
+    await expect(success.text()).resolves.toContain('"label"');
     expect(auditRpc.mock.calls.at(-1)?.[0]).toBe("record_export_audit");
     expect(auditRpc.mock.calls.at(-1)?.[1]).toMatchObject({
       p_membership_id: "assignment-1",
@@ -135,8 +139,9 @@ describe("governed CRM report export", () => {
       { request_id: "request-1" },
     );
     expect(refused.headers.get("content-type")).not.toContain("csv");
-    expect(await refused.text()).not.toContain("private detail");
+    await expect(refused.text()).resolves.not.toContain("private detail");
   });
+
   // Fix check G2: a donor whose name the audience may not see is counted in
   // the audit row, never named by a reference that resolves to them. Re-check
   // H1: the audit row is readable by every staff member of the tenant, so a
@@ -225,6 +230,7 @@ describe("governed CRM report export", () => {
       expect(stored.p_details).not.toHaveProperty("withheldGroups");
     },
   );
+
   // Fix check G3: a group that fails its binding fails the export: no file,
   // no success audit row, a logged 500.
   it("fails the whole export when a group fails its binding", async () => {
@@ -270,6 +276,7 @@ describe("governed CRM report export", () => {
     expect(auditRpc).not.toHaveBeenCalled();
     expect(captureError).toHaveBeenCalled();
   });
+
   it("does not audit or download without exportable policy rows", async () => {
     vi.clearAllMocks();
     policy.mockResolvedValue(

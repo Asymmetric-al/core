@@ -20,8 +20,8 @@ import {
   asString,
   extractRows,
   isJsonRecord,
-  type JsonRecord,
 } from "./json";
+import type { JsonRecord } from "./json";
 import { createResendClientInstance } from "./sdk";
 
 import type {
@@ -681,11 +681,7 @@ export async function validateResendApiKey(
     try {
       const keyResponse = await resend.apiKeys.list({ limit: 1 });
 
-      if (!keyResponse.error) {
-        const rows = extractRows(keyResponse.data);
-        const firstKey = rows[0];
-        permissions = firstKey ? parsePermissions(firstKey) : undefined;
-      } else {
+      if (keyResponse.error) {
         warnings.push({
           code: "API_KEY_METADATA_UNAVAILABLE",
           message:
@@ -693,6 +689,10 @@ export async function validateResendApiKey(
           severity: "info",
           helpUrl: DELIVERABILITY_HELP_URLS.API_KEY,
         });
+      } else {
+        const rows = extractRows(keyResponse.data);
+        const firstKey = rows[0];
+        permissions = firstKey ? parsePermissions(firstKey) : undefined;
       }
     } catch {
       warnings.push({

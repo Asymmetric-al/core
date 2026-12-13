@@ -56,9 +56,14 @@ function fakeProvider(options: { down?: boolean } = {}) {
   return vi.fn(async (input: RequestInfo | URL) => {
     const url = input instanceof Request ? input.url : input.toString();
 
-    if (options.down) throw new TypeError("fetch failed");
+    if (options.down) {
+      throw new TypeError("fetch failed");
+    }
 
-    if (url.endsWith("/auth/v1/user")) return Response.json(USER);
+    if (url.endsWith("/auth/v1/user")) {
+      return Response.json(USER);
+    }
+
     throw new Error(`Unexpected request from Core's session route: ${url}`);
   });
 }
@@ -76,7 +81,7 @@ describe("Core's session-state route (AL-2671 N4 PR 1)", () => {
   it("answers a signed-out browser with no user and no provider call, never cached", async () => {
     const response = await GET(new Request(SESSION_ROUTE));
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ user: null });
+    await expect(response.json()).resolves.toEqual({ user: null });
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(fetch).not.toHaveBeenCalled();
   });

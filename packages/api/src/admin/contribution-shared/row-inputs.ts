@@ -1,18 +1,20 @@
-import {
-  buildContributionDesignationSet,
-  type DesignationAllocationInput,
-  type DesignationFundInput,
+import { buildContributionDesignationSet } from "./designation-set";
+import type {
+  DesignationAllocationInput,
+  DesignationFundInput,
 } from "./designation-set";
 import {
   deriveEffectiveContribution,
   mapContributionAdjustmentRow,
-  type EffectiveContributionResult,
 } from "./effective-values";
+import type { EffectiveContributionResult } from "./effective-values";
 import {
   asPostedContributionRowsClient,
   loadStaffPostedContributionRows,
-  type PostedContributionRowsSourceClient,
-  type StaffPostedContributionRow,
+} from "./posted-rows";
+import type {
+  PostedContributionRowsSourceClient,
+  StaffPostedContributionRow,
 } from "./posted-rows";
 import { resolveContributionProfileLabel } from "./profile-label";
 import { SHARED_FEE_COVER_FUND_NAME } from "./row-contract";
@@ -83,7 +85,7 @@ export function toContributionCents(
 }
 
 export interface SharedContributionEffectiveState {
-  correctionsByDonationId: Map<string, Array<{ status: string }>>;
+  correctionsByDonationId: Map<string, { status: string }[]>;
   effectiveByDonationId: Map<string, EffectiveContributionResult>;
 }
 
@@ -96,10 +98,10 @@ export function assembleSharedContributionEffectiveState(input: {
   donations: SharedRowDonationSource[];
   corrections: SharedRowCorrectionSource[];
   correctionRequests: SharedRowCorrectionSource[];
-  adjustments: Array<Record<string, unknown>>;
+  adjustments: Record<string, unknown>[];
   postedRowsByDonationId?: Map<string, StaffPostedContributionRow>;
 }): SharedContributionEffectiveState {
-  const correctionsByDonationId = new Map<string, Array<{ status: string }>>();
+  const correctionsByDonationId = new Map<string, { status: string }[]>();
 
   for (const correction of [
     ...input.corrections,
@@ -164,8 +166,8 @@ export function collectSharedContributionLookupIds(input: {
   stagedGifts: SharedRowStagedGiftSource[];
   allocations: SharedRowAllocationSource[];
   effectiveByDonationId: Map<string, EffectiveContributionResult>;
-  extraFundIds?: Array<string | null | undefined>;
-  extraMissionaryIds?: Array<string | null | undefined>;
+  extraFundIds?: (string | null | undefined)[];
+  extraMissionaryIds?: (string | null | undefined)[];
 }): { fundIds: string[]; missionaryIds: string[] } {
   const effectiveResults = Array.from(input.effectiveByDonationId.values());
 
@@ -323,7 +325,7 @@ function assertNoRowInputError(
   }
 }
 
-function mergeUniqueIds(ids: Array<string | null | undefined>): string[] {
+function mergeUniqueIds(ids: (string | null | undefined)[]): string[] {
   return Array.from(new Set(ids.filter((id): id is string => Boolean(id))));
 }
 
@@ -399,8 +401,8 @@ export async function loadSharedContributionRowInputs(
       ids: string[],
     ) => Promise<Map<string, string | null>>;
     postedClient?: PostedContributionRowsSourceClient;
-    extraFundIds?: Array<string | null | undefined>;
-    extraMissionaryIds?: Array<string | null | undefined>;
+    extraFundIds?: (string | null | undefined)[];
+    extraMissionaryIds?: (string | null | undefined)[];
   },
 ): Promise<SharedContributionRowInputs> {
   const donationIds = mergeUniqueIds(
@@ -486,7 +488,7 @@ export async function loadSharedContributionRowInputs(
   );
 
   const postedHeaderDonationIds = new Set<string>(
-    ((postedGiftsResult.data ?? []) as Array<{ donation_id?: unknown }>)
+    ((postedGiftsResult.data ?? []) as { donation_id?: unknown }[])
       .map((row) =>
         typeof row.donation_id === "string" ? row.donation_id : null,
       )
@@ -548,9 +550,7 @@ export async function loadSharedContributionRowInputs(
         []) as SharedRowCorrectionSource[],
       correctionRequests: (correctionRequestsResult.data ??
         []) as SharedRowCorrectionSource[],
-      adjustments: (adjustmentsResult.data ?? []) as Array<
-        Record<string, unknown>
-      >,
+      adjustments: (adjustmentsResult.data ?? []) as Record<string, unknown>[],
       postedRowsByDonationId,
     });
 

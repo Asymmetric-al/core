@@ -111,13 +111,13 @@ export function DataTableColumnHeader<TData extends RowData, TValue>({
     ) : null,
   ].filter((group) => group !== null);
 
-  const TriggerIcon = !canSort
-    ? ChevronDown
-    : sorted === "desc"
+  const TriggerIcon = canSort
+    ? sorted === "desc"
       ? ArrowDown
       : sorted === "asc"
         ? ArrowUp
-        : ChevronsUpDown;
+        : ChevronsUpDown
+    : ChevronDown;
 
   return (
     <div className={cn("flex items-center gap-2", className)}>

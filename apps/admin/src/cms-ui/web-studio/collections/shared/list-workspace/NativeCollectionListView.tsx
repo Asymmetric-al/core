@@ -15,10 +15,8 @@ import { ArrowLeft, Plus, Trash2 } from "lucide-react";
 import { useId } from "react";
 
 import { DocumentThumbnailSource } from "./document-thumbnail-source";
-import {
-  getStudioListConfig,
-  type StudioListCollectionSlug,
-} from "./list-config";
+import { getStudioListConfig } from "./list-config";
+import type { StudioListCollectionSlug } from "./list-config";
 import { NativeCollectionGrid } from "./NativeCollectionGrid";
 import { resolveDocumentThumbnail } from "./payload-list-grid";
 import { Link } from "../../../routing";

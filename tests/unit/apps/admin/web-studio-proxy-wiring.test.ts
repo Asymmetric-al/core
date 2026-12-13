@@ -38,7 +38,9 @@ vi.mock("@supabase/ssr", () => ({
     rpc: async (fn: string) => {
       state.rpcCalls += 1;
 
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
 
       return { data: state.rows, error: null };
     },

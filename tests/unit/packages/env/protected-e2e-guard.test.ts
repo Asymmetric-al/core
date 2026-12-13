@@ -38,7 +38,7 @@ async function loadSchemaWith(overrides: Record<string, string | undefined>) {
     }
   }
 
-  return import("../../../../packages/env/src/schema");
+  return await import("../../../../packages/env/src/schema");
 }
 
 describe("protected-deployment E2E_AUTH_BYPASS and SKIP_ENV_VALIDATION schema guards", () => {

@@ -72,7 +72,9 @@ export function LabelFilter({ value, onValueChange }: LabelFilterProps) {
         onOpenChange={setOpen}
         filter={matchesLabel}
         onInputValueChange={(_query, details) => {
-          if (details.isItemPress) details.cancel();
+          if (details.isItemPress) {
+            details.cancel();
+          }
         }}
       >
         {/* Same height as the Status and Assignee selects beside it. On

@@ -9,9 +9,8 @@ import { MIGRATION_JOBS, SEED_READY } from "../../helpers/migrate-jobs";
 import {
   loadWorkflowDocument,
   workflowJobs,
-  type WorkflowJob,
-  type WorkflowStep,
 } from "../../helpers/workflow-yaml";
+import type { WorkflowJob, WorkflowStep } from "../../helpers/workflow-yaml";
 
 export const CII = ".github/workflows/ci-integration.yml";
 
@@ -42,19 +41,30 @@ function globSegment(segment: string): RegExp | undefined {
   for (let i = 0; i < segment.length; i += 1) {
     const c = segment[i]!;
 
-    if (c === "*") source += "[^/]*";
-    else if (c === "?") source += "[^/]";
-    else if (c === "[") {
+    if (c === "*") {
+      source += "[^/]*";
+    } else if (c === "?") {
+      source += "[^/]";
+    } else if (c === "[") {
       const close = segment.indexOf("]", i + 2);
 
-      if (close < 0) return undefined;
+      if (close === -1) {
+        return undefined;
+      }
+
       const body = segment.slice(i + 1, close);
 
-      if (!/^!?[\w.-]+$/.test(body)) return undefined;
+      if (!/^!?[\w.-]+$/.test(body)) {
+        return undefined;
+      }
+
       source += `[${body.replace(/^!/, "^")}]`;
       i = close;
-    } else if (c === "]" || c === "!") return undefined;
-    else source += c.replace(/[.\\^$+(){}|]/g, "\\$&");
+    } else if (c === "]" || c === "!") {
+      return undefined;
+    } else {
+      source += c.replaceAll(/[.\\^$+(){}|]/g, "\\$&");
+    }
   }
 
   // Bash's `*`, `?` and `[...]` do not match a leading dot.
@@ -67,7 +77,10 @@ function globSegment(segment: string): RegExp | undefined {
  * not a glob this check models.
  */
 export function expandGlob(word: string): string[] | undefined {
-  if (!GLOB_PATH.test(word) || word.startsWith("/")) return undefined;
+  if (!GLOB_PATH.test(word) || word.startsWith("/")) {
+    return undefined;
+  }
+
   let found = [""];
 
   for (const segment of word.split("/")) {
@@ -78,11 +91,16 @@ export function expandGlob(word: string): string[] | undefined {
 
     const pattern = globSegment(segment);
 
-    if (!pattern) return undefined;
+    if (!pattern) {
+      return undefined;
+    }
+
     found = found.flatMap((dir) => {
       const at = dir || ".";
 
-      if (!existsSync(at) || !statSync(at).isDirectory()) return [];
+      if (!existsSync(at) || !statSync(at).isDirectory()) {
+        return [];
+      }
 
       return readdirSync(at)
         .filter((name) => pattern.test(name))
@@ -107,7 +125,9 @@ export function migrationJobs(): WorkflowJob[] {
   return MIGRATION_JOBS.map((id) => {
     const job = jobs[id];
 
-    if (!job) throw new Error(`Missing database job ${id}`);
+    if (!job) {
+      throw new Error(`Missing database job ${id}`);
+    }
 
     return job;
   });
@@ -120,7 +140,7 @@ export function migrateSteps(): WorkflowStep[] {
 /** Remove Bash backslash-newline continuations without inserting separators. */
 function normalizeRunLine(run: unknown): string {
   return String(run ?? "")
-    .replace(/\\\r?\n/g, "")
+    .replaceAll(/\\\r?\n/g, "")
     .trim();
 }
 
@@ -208,8 +228,9 @@ export function realstackStepProblems(
 
   const migrated = steps.findIndex((s) => s.name === "Apply migrations");
 
-  if (migrated < 0) problems.push("migrate has no 'Apply migrations' step");
-  else {
+  if (migrated === -1) {
+    problems.push("migrate has no 'Apply migrations' step");
+  } else {
     const migrateStep = steps[migrated]!;
 
     if (migrateStep["continue-on-error"] !== undefined) {
@@ -271,7 +292,9 @@ export function realstackStepProblems(
   const args = runArguments(words);
   const paths: string[] = [];
 
-  if (args.length === 0) problems.push(`${name}: names no test file`);
+  if (args.length === 0) {
+    problems.push(`${name}: names no test file`);
+  }
 
   for (const word of args) {
     if (TEST_PATH.test(word)) {
@@ -294,15 +317,18 @@ export function realstackStepProblems(
     }
 
     for (const match of matches ?? []) {
-      if (TEST_PATH.test(match)) paths.push(match);
-      else {
+      if (TEST_PATH.test(match)) {
+        paths.push(match);
+      } else {
         problems.push(`${name}: '${word}' matches ${match}, not a test path`);
       }
     }
   }
 
   for (const file of files) {
-    if (!paths.includes(file)) problems.push(`${name}: does not run ${file}`);
+    if (!paths.includes(file)) {
+      problems.push(`${name}: does not run ${file}`);
+    }
   }
 
   for (const [key, value] of Object.entries(env ?? {})) {

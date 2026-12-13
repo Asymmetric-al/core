@@ -57,7 +57,10 @@ vi.mock("@supabase/supabase-js", async (importOriginal) =>
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
 
 function isScriptedAllowlist(target: unknown): boolean {
-  if (scripted.text === null) return false;
+  if (scripted.text === null) {
+    return false;
+  }
+
   const value = target instanceof URL ? target.pathname : String(target ?? "");
 
   return value.replaceAll("\\", "/").endsWith(scripted.suffix);
@@ -69,7 +72,7 @@ function encodeAs(text: string, options: unknown): string | Buffer {
       ? options
       : (options as { encoding?: string } | undefined)?.encoding;
 
-  return encoding ? text : Buffer.from(text, "utf8");
+  return encoding ? text : Buffer.from(text, "utf-8");
 }
 
 vi.mock("node:fs", async (importOriginal) => {
@@ -100,7 +103,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     readFile: async (target: unknown, options?: unknown) =>
       isScriptedAllowlist(target)
         ? encodeAs(scripted.text as string, options)
-        : (actual.readFile as (...args: unknown[]) => Promise<unknown>)(
+        : await (actual.readFile as (...args: unknown[]) => Promise<unknown>)(
             target,
             options,
           ),
@@ -118,7 +121,7 @@ function allowlistText(nonProductionProjects: unknown[]): string {
   return JSON.stringify({ owners: [MOCK_OWNER], nonProductionProjects });
 }
 
-const INVALID_ENTRIES: Array<[string, unknown[]]> = [
+const INVALID_ENTRIES: [string, unknown[]][] = [
   ["an object entry", [{ ref: "acceptance2067objectref" }]],
   ["an empty string", [""]],
   ["a whitespace-only string", ["   "]],
@@ -130,7 +133,7 @@ const tempDir = mkdtempSync(
 );
 
 function tempAllowlist(name: string, text: string): string {
-  const file = path.join(tempDir, `${name.replace(/\W+/g, "-")}.json`);
+  const file = path.join(tempDir, `${name.replaceAll(/\W+/g, "-")}.json`);
   writeFileSync(file, text);
 
   return file;
@@ -226,10 +229,12 @@ describe("issue #2067 addendum 4 m4 — DC11 with a populated nonProductionProje
   }
 
   it("DC11 (m4): a hosted project listed in the scripted allowlist's nonProductionProjects classifies as non_production", async () => {
-    expect(await classificationWith(LISTED_REF)).toBe("non_production");
+    await expect(classificationWith(LISTED_REF)).resolves.toBe(
+      "non_production",
+    );
   });
 
   it("DC11 (m4) control: with the same populated allowlist, an unlisted hosted project stays unknown", async () => {
-    expect(await classificationWith(UNLISTED_REF)).toBe("unknown");
+    await expect(classificationWith(UNLISTED_REF)).resolves.toBe("unknown");
   });
 });

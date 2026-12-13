@@ -21,7 +21,7 @@ function callers() {
       ":!*.test.*",
       ":!packages/ui/components/primitives/shortcut.tsx",
     ],
-    { cwd: root, encoding: "utf8" },
+    { cwd: root, encoding: "utf-8" },
   );
 
   return output.split("\n").filter(Boolean);
@@ -39,11 +39,17 @@ function calls(source: string) {
     for (; end < source.length; end++) {
       const char = source[end];
 
-      if (char === "(" || char === "{" || char === "[") depth++;
+      if (char === "(" || char === "{" || char === "[") {
+        depth++;
+      }
 
-      if (char === ")" || char === "}" || char === "]") depth--;
+      if (char === ")" || char === "}" || char === "]") {
+        depth--;
+      }
 
-      if (depth === 0) break;
+      if (depth === 0) {
+        break;
+      }
     }
 
     found.push(source.slice(from, end + 1));
@@ -73,10 +79,15 @@ function keyListenersIn(source: string) {
       let depth = 0;
 
       for (let at = open; at < source.length; at++) {
-        if (source[at] === "(") depth++;
+        if (source[at] === "(") {
+          depth++;
+        }
 
         if (source[at] === ")" && --depth === 0) {
-          if (!source.slice(open, at).includes("{")) end = at;
+          if (!source.slice(open, at).includes("{")) {
+            end = at;
+          }
+
           break;
         }
       }
@@ -86,9 +97,9 @@ function keyListenersIn(source: string) {
 
     const code = source
       .slice(start, lineEnd === -1 ? undefined : lineEnd)
-      .replace(/\(\s+/g, "(")
-      .replace(/,\s*\)/g, ")")
-      .replace(/\s+/g, " ")
+      .replaceAll(/\(\s+/g, "(")
+      .replaceAll(/,\s*\)/g, ")")
+      .replaceAll(/\s+/g, " ")
       .trim();
 
     return { line: source.slice(0, start).split("\n").length, code };
@@ -122,13 +133,13 @@ function keyListeners() {
       ":!*.test.*",
       ":!**/node_modules/**",
     ],
-    { cwd: root, encoding: "utf8" },
+    { cwd: root, encoding: "utf-8" },
   )
     .split("\n")
     .filter(Boolean);
 
   return files.flatMap((file) =>
-    keyListenersIn(readFileSync(path.join(root, file), "utf8")).map((hit) => ({
+    keyListenersIn(readFileSync(path.join(root, file), "utf-8")).map((hit) => ({
       file,
       ...hit,
     })),
@@ -137,7 +148,7 @@ function keyListeners() {
 
 const ALLOWED_KEY_LISTENERS = [
   // The shortcut owner: takes repeats of a held shortcut from the browser.
-  'packages/ui/components/primitives/shortcut.tsx: if (!held.size) document.addEventListener("keydown", takeHeldKey);',
+  'packages/ui/components/primitives/shortcut.tsx: document.addEventListener("keydown", takeHeldKey);',
   // Enter and Space on a map marker the map library renders, which has no
   // React props: the marker's own button activation, not a shortcut.
   'packages/ui/components/primitives/map.tsx: markerElement.addEventListener("keydown", handleKeyDown);',
@@ -185,7 +196,7 @@ describe("shortcut descriptions", () => {
 
   it("describes every product shortcut, so the Shift+? help lists it", () => {
     const undescribed = callers().flatMap((file) =>
-      calls(readFileSync(path.join(root, file), "utf8"))
+      calls(readFileSync(path.join(root, file), "utf-8"))
         .filter((call) => !/\bdescription\b/.test(call))
         .map((call) => `${file}: ${call.split("\n")[0]}`),
     );

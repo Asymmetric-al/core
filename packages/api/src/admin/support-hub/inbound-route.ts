@@ -1,4 +1,4 @@
-import { type AuthenticatedContext } from "@asym/auth/context";
+import type { AuthenticatedContext } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -19,7 +19,9 @@ interface RouteParams {
 function assertRouteManageError(
   error: { code?: string; message?: string } | null,
 ) {
-  if (!error) return;
+  if (!error) {
+    return;
+  }
 
   if (error.code === "42501") {
     throw new ApiHttpError(403, "Forbidden");

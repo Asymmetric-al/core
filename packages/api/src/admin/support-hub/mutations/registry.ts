@@ -78,7 +78,7 @@ export const saveSupportCannedResponse = async (
     );
   }
 
-  return supportHubAdapter.cannedResponses.save({ ...parsed, shortCode });
+  return await supportHubAdapter.cannedResponses.save({ ...parsed, shortCode });
 };
 
 export const deleteSupportCannedResponse = (id: string) =>

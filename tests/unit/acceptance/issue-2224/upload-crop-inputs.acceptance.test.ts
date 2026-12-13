@@ -18,13 +18,13 @@ import {
   INVALID_PAYLOAD,
   TEST_IMAGE_BYTES,
   World,
-  type RunResult,
   loadSpec,
   pick,
   runFresh,
   runTest,
   specSource,
 } from "./harness";
+import type { RunResult } from "./harness";
 
 const NAMES: Record<string, RegExp> = {
   "image/jpeg": /jpe?g/i,

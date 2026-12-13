@@ -60,14 +60,14 @@ describe("ci-build command planning", () => {
         "--dry=json",
         ...apps.map((app) => `--filter=${app.filter}`),
       ],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+      { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] },
     );
 
     const { tasks } = JSON.parse(output) as {
-      tasks: Array<{
+      tasks: {
         taskId: string;
         resolvedTaskDefinition: { outputs: string[] };
-      }>;
+      }[];
     };
 
     for (const app of apps) {
@@ -106,11 +106,11 @@ describe("ci-build command planning", () => {
     // Without this contract, deleting either call passes the whole suite.
     const ciBuildSource = readFileSync(
       path.resolve("scripts/verify/ci-build.mjs"),
-      "utf8",
+      "utf-8",
     );
 
     const packageJson = JSON.parse(
-      readFileSync(path.resolve("package.json"), "utf8"),
+      readFileSync(path.resolve("package.json"), "utf-8"),
     );
 
     expect(ciBuildSource).toContain("repairWorkspaceLinks(REPO_ROOT)");
@@ -126,7 +126,7 @@ describe("ci-build command planning", () => {
 
   it("routes app package build scripts through ci-build link repair", () => {
     const packageJson = JSON.parse(
-      readFileSync(path.resolve("package.json"), "utf8"),
+      readFileSync(path.resolve("package.json"), "utf-8"),
     );
 
     expect(packageJson.scripts["build:strict"]).toBe(
@@ -392,8 +392,9 @@ describe("ci-build command planning", () => {
 describe("Next lock clean-up", () => {
   const roots: string[] = [];
   afterEach(() => {
-    for (const root of roots.splice(0))
+    for (const root of roots.splice(0)) {
       rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("finds build locks but never a dev server's lock under .next/dev", () => {
@@ -454,8 +455,9 @@ describe("prerender diagnostics after a failed CI build", () => {
       { RUNNER_TEMP: "/runner/tmp" },
       { ...github, VERCEL: "1" },
       { GITHUB_ACTIONS: "true" },
-    ])
+    ]) {
       expect(failedAppsRecordPath(env)).toBeNull();
+    }
   });
 
   it("plans debug rebuilds only for recorded, known apps", () => {
@@ -485,19 +487,22 @@ describe("prerender diagnostics after a failed CI build", () => {
   });
 
   it("never adds the flag to the normal app build", () => {
-    for (const platform of ["linux", "win32"])
-      for (const strict of [false, true])
+    for (const platform of ["linux", "win32"]) {
+      for (const strict of [false, true]) {
         expect(
           getAppBuildStep(donor, { platform, strict }).args.join(" "),
         ).not.toContain("debug-prerender");
+      }
+    }
   });
 });
 
 describe("the build command a release runs on Vercel never ends on PUBLIC_RELEASES_ENABLED, so a release cannot stop half way on it after the database job (PR 3028 review B1, note 13)", () => {
   const roots: string[] = [];
   afterEach(() => {
-    for (const root of roots.splice(0))
+    for (const root of roots.splice(0)) {
       rmSync(root, { recursive: true, force: true });
+    }
   });
 
   const vercelDonorBuild = (value: string) => {
@@ -508,7 +513,7 @@ describe("the build command a release runs on Vercel never ends on PUBLIC_RELEAS
       process.execPath,
       ["scripts/verify/ci-build.mjs", "--app", "donor"],
       {
-        encoding: "utf8",
+        encoding: "utf-8",
         env: {
           ...process.env,
           VERCEL: "1",

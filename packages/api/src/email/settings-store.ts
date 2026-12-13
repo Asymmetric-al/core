@@ -1,4 +1,4 @@
-import { type ResendValidationSnapshot } from "@asym/email/types";
+import type { ResendValidationSnapshot } from "@asym/email/types";
 
 import { commandHttpError } from "../shared/command-rpc";
 import { ApiHttpError } from "../shared/http-errors";
@@ -90,8 +90,9 @@ function isTenantEmailSettingsStorageMissing(error: {
 }
 
 function settingsError(error: { code?: string; message?: string }): Error {
-  if (isTenantEmailSettingsStorageMissing(error))
+  if (isTenantEmailSettingsStorageMissing(error)) {
     return new TenantEmailSettingsStorageUnavailableError();
+  }
 
   return commandHttpError(error, {
     fallback: "The Resend connection could not be saved.",
@@ -113,8 +114,10 @@ export async function readTenantEmailSettings(
     .maybeSingle();
 
   if (error) {
-    if (isTenantEmailSettingsStorageMissing(error))
+    if (isTenantEmailSettingsStorageMissing(error)) {
       throw new TenantEmailSettingsStorageUnavailableError();
+    }
+
     throw new ApiHttpError(500, error.message);
   }
 
@@ -150,10 +153,13 @@ export async function upsertTenantEmailSettings(
     },
   );
 
-  if (error) throw settingsError(error);
+  if (error) {
+    throw settingsError(error);
+  }
 
-  if (!data || typeof data !== "object")
+  if (!data || typeof data !== "object") {
     throw new ApiHttpError(500, "The Resend connection could not be saved.");
+  }
 
   return data as TenantEmailSettingsRow;
 }
@@ -166,7 +172,9 @@ export async function disconnectTenantEmailSettings(
     p_tenant_id: tenantId,
   });
 
-  if (error) throw settingsError(error);
+  if (error) {
+    throw settingsError(error);
+  }
 
   return (data as TenantEmailSettingsRow | null) ?? null;
 }

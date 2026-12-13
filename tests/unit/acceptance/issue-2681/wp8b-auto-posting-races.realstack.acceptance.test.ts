@@ -25,11 +25,13 @@ import {
   storeEvent,
   uniqueEmail,
   worker,
-  type Fixture,
-  type GiftOptions,
-  type Row,
-  type Side,
-  type Staff,
+} from "./wp8a-rest2a-harness";
+import type {
+  Fixture,
+  GiftOptions,
+  Row,
+  Side,
+  Staff,
 } from "./wp8a-rest2a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -99,7 +101,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function settingOn(admin: Staff) {
-      return committed(async () =>
+      return await committed(async () =>
         outcomeOf(
           await asCaller(
             db,
@@ -117,7 +119,9 @@ describe.skipIf(!ADMIN_URL)(
         const paid = await pay(db, intake);
         await role(db, null);
 
-        for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+        for (const statement of GUARD_TEST_REVOKES) {
+          await db.query(statement);
+        }
 
         return { intake, paid };
       });
@@ -241,7 +245,7 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareCallerTx(s2, financeA);
 
-                return launch(s2, APPROVE, [
+                return await launch(s2, APPROVE, [
                   fx.A.tenant,
                   gift.id,
                   gift.rev,
@@ -253,7 +257,7 @@ describe.skipIf(!ADMIN_URL)(
 
             expect(waited).toBe(true);
             expect(followed).toMatchObject({ ok: false, code: "23514" });
-            expect(await postedOf(gift.id)).toEqual([
+            await expect(postedOf(gift.id)).resolves.toEqual([
               expect.objectContaining({ posted_by_mode: "auto" }),
             ]);
           } else {
@@ -273,7 +277,7 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareServiceTx(s2);
 
-                return launch(s2, AUTO_POST, [gift.id]);
+                return await launch(s2, AUTO_POST, [gift.id]);
               },
             );
 
@@ -281,7 +285,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(answerOf(followed)).toMatchObject({
               outcome: "already_posted",
             });
-            expect(await postedOf(gift.id)).toEqual([
+            await expect(postedOf(gift.id)).resolves.toEqual([
               expect.objectContaining({ posted_by_mode: "human" }),
             ]);
           }
@@ -328,7 +332,7 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareCallerTx(s2, financeA);
 
-                return relink(s2);
+                return await relink(s2);
               },
             );
 
@@ -349,13 +353,13 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareServiceTx(s2);
 
-                return launch(s2, AUTO_POST, [gift.id]);
+                return await launch(s2, AUTO_POST, [gift.id]);
               },
             );
 
             expect(waited).toBe(true);
             expect(answerOf(followed)).toMatchObject({ outcome: "posted" });
-            expect(await postedOf(gift.id)).toEqual([
+            await expect(postedOf(gift.id)).resolves.toEqual([
               expect.objectContaining({
                 posted_by_mode: "auto",
                 donor_id: target,
@@ -392,7 +396,7 @@ describe.skipIf(!ADMIN_URL)(
             const split = async (c: pg.Client) => {
               await prepareCallerTx(c, manager);
 
-              return launch(
+              return await launch(
                 c,
                 "SELECT public.review_staged_gift_allocations($1,$2,$3::jsonb,$4,$5) AS r",
                 [
@@ -408,7 +412,7 @@ describe.skipIf(!ADMIN_URL)(
             const restrict = async (c: pg.Client) => {
               await prepareCallerTx(c, admin);
 
-              return launch(
+              return await launch(
                 c,
                 "SELECT public.restrict_worker_publication($1,$2,'high_risk',NULL,NULL,'Risk changed') AS r",
                 [fx.A.tenant, party],
@@ -430,18 +434,20 @@ describe.skipIf(!ADMIN_URL)(
 
             expect(result.waited).toBe(true);
             expect(result.followed.ok, result.followed.message).toBe(true);
-            expect(await holdReasons(gift.id)).toEqual(["restricted_worker"]);
-            expect(await postedOf(gift.id)).toEqual([]);
+            await expect(holdReasons(gift.id)).resolves.toEqual([
+              "restricted_worker",
+            ]);
+            await expect(postedOf(gift.id)).resolves.toEqual([]);
           }));
       }
     }
 
-    for (const form of ["direct", "fund"] as const)
+    for (const form of ["direct", "fund"] as const) {
       for (const first of ["approve", "restrict"] as const) {
         it(`manual approval racing ${form} restriction holds or reissues when ${first} commits first`, () =>
           withTwoSessions(async (a, b, fx) => {
-            const admin = await staff(db, fx.A, "admin"),
-              manager = await staff(db, fx.A, "finance");
+            const admin = await staff(db, fx.A, "admin");
+            const manager = await staff(db, fx.A, "finance");
 
             const w = await worker(db, fx.A, "standard");
 
@@ -464,7 +470,7 @@ describe.skipIf(!ADMIN_URL)(
             const approve = async (c: pg.Client) => {
               await prepareCallerTx(c, manager);
 
-              return launch(c, APPROVE, [
+              return await launch(c, APPROVE, [
                 fx.A.tenant,
                 gift.id,
                 gift.rev,
@@ -476,15 +482,15 @@ describe.skipIf(!ADMIN_URL)(
             const restrict = async (c: pg.Client) => {
               await prepareCallerTx(c, admin);
 
-              return launch(
+              return await launch(
                 c,
                 "SELECT public.restrict_worker_publication($1,$2,'high_risk',NULL,true,'Field restriction') AS r",
                 [fx.A.tenant, party],
               );
             };
 
-            const lead = first === "approve" ? approve : restrict,
-              follow = first === "approve" ? restrict : approve;
+            const lead = first === "approve" ? approve : restrict;
+            const follow = first === "approve" ? restrict : approve;
 
             const result = await race(
               a,
@@ -500,11 +506,13 @@ describe.skipIf(!ADMIN_URL)(
 
             if (first === "restrict") {
               expect(result.followed.ok).toBe(false);
-              expect(await holdReasons(gift.id)).toEqual(["restricted_worker"]);
-              expect(await postedOf(gift.id)).toEqual([]);
+              await expect(holdReasons(gift.id)).resolves.toEqual([
+                "restricted_worker",
+              ]);
+              await expect(postedOf(gift.id)).resolves.toEqual([]);
             } else {
               expect(result.followed.ok, result.followed.message).toBe(true);
-              expect(await postedOf(gift.id)).toHaveLength(1);
+              await expect(postedOf(gift.id)).resolves.toHaveLength(1);
               expect(
                 (
                   await db.query(
@@ -516,6 +524,7 @@ describe.skipIf(!ADMIN_URL)(
             }
           }));
       }
+    }
 
     for (const order of ["worker_first", "review_first"] as const) {
       it(`worker vs. review and re-split (${order}): one post; a review committed first is what the worker posts, a review after the post is refused 23514`, () =>
@@ -573,13 +582,13 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareCallerTx(s2, financeA);
 
-                return review(s2);
+                return await review(s2);
               },
             );
 
             expect(waited).toBe(true);
             expect(followed).toMatchObject({ ok: false, code: "23514" });
-            expect(await postedLines()).toEqual([
+            await expect(postedLines()).resolves.toEqual([
               { amount: 6000, missionary_id: null },
             ]);
           } else {
@@ -593,19 +602,19 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareServiceTx(s2);
 
-                return launch(s2, AUTO_POST, [gift.id]);
+                return await launch(s2, AUTO_POST, [gift.id]);
               },
             );
 
             expect(waited).toBe(true);
             expect(answerOf(followed)).toMatchObject({ outcome: "posted" });
-            expect(await postedLines()).toEqual([
+            await expect(postedLines()).resolves.toEqual([
               { amount: 3500, missionary_id: null },
               { amount: 2500, missionary_id: workerA },
             ]);
           }
 
-          expect(await postedOf(gift.id)).toHaveLength(1);
+          await expect(postedOf(gift.id)).resolves.toHaveLength(1);
         }));
     }
 
@@ -675,7 +684,7 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareServiceTx(s2);
 
-                return launch(s2, AUTO_POST, [gift.id]);
+                return await launch(s2, AUTO_POST, [gift.id]);
               },
             );
 
@@ -684,8 +693,10 @@ describe.skipIf(!ADMIN_URL)(
               outcome: "held",
               recorded: [],
             });
-            expect(await postedOf(gift.id)).toEqual([]);
-            expect(await holdReasons(gift.id)).toEqual(["restricted_worker"]);
+            await expect(postedOf(gift.id)).resolves.toEqual([]);
+            await expect(holdReasons(gift.id)).resolves.toEqual([
+              "restricted_worker",
+            ]);
           } else {
             const { waited, followed } = await race(
               s1,
@@ -699,16 +710,16 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareCallerTx(s2, adminA);
 
-                return restrict(s2);
+                return await restrict(s2);
               },
             );
 
             expect(waited).toBe(true);
             expect(followed.ok).toBe(true);
-            expect(await postedOf(gift.id)).toEqual([
+            await expect(postedOf(gift.id)).resolves.toEqual([
               expect.objectContaining({ posted_by_mode: "auto" }),
             ]);
-            expect(await holdReasons(gift.id)).toEqual([]);
+            await expect(holdReasons(gift.id)).resolves.toEqual([]);
           }
         }));
     }
@@ -770,7 +781,7 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareServiceTx(s2);
 
-                return launch(s2, AUTO_POST, [gift.id]);
+                return await launch(s2, AUTO_POST, [gift.id]);
               },
             );
 
@@ -779,8 +790,8 @@ describe.skipIf(!ADMIN_URL)(
               outcome: "waiting",
               waiting_on: "deferred_event",
             });
-            expect(await postedOf(gift.id)).toEqual([]);
-            expect(await holdReasons(gift.id)).toEqual([]);
+            await expect(postedOf(gift.id)).resolves.toEqual([]);
+            await expect(holdReasons(gift.id)).resolves.toEqual([]);
           } else {
             let claim: Awaited<ReturnType<typeof storeAndClaimRefund>>;
 
@@ -796,7 +807,7 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareServiceTx(s2);
 
-                return defer(s2, claim);
+                return await defer(s2, claim);
               },
               async () => {
                 claim = await storeAndClaimRefund();
@@ -805,7 +816,7 @@ describe.skipIf(!ADMIN_URL)(
 
             expect(waited).toBe(true);
             expect(answerOf(followed)).toMatchObject({ outcome: "deferred" });
-            expect(await postedOf(gift.id)).toEqual([
+            await expect(postedOf(gift.id)).resolves.toEqual([
               expect.objectContaining({ posted_by_mode: "auto" }),
             ]);
           }
@@ -841,7 +852,7 @@ describe.skipIf(!ADMIN_URL)(
       const restrict = async (client: pg.Client) => {
         await prepareCallerTx(client, admin);
 
-        return launch(
+        return await launch(
           client,
           "SELECT public.restrict_worker_publication($1,$2,'high_risk',NULL,true,'Safety review') AS r",
           [side.tenant, receipt.party],
@@ -873,15 +884,15 @@ describe.skipIf(!ADMIN_URL)(
           const finish = async (client: pg.Client) => {
             await prepareServiceTx(client);
 
-            return launch(
+            return await launch(
               client,
               "SELECT public.gift_receipt_file_finish($1,$2,$3,50) AS r",
               [file.id, file.claim_token, "b".repeat(64)],
             );
           };
 
-          const first = restrictionFirst ? receipt.restrict : finish,
-            second = restrictionFirst ? finish : receipt.restrict;
+          const first = restrictionFirst ? receipt.restrict : finish;
+          const second = restrictionFirst ? finish : receipt.restrict;
 
           const result = await race(
             s1,
@@ -890,8 +901,9 @@ describe.skipIf(!ADMIN_URL)(
               const a = await first(s1);
               expect(a.ok, a.message).toBe(true);
 
-              if (!restrictionFirst)
+              if (!restrictionFirst) {
                 expect(answerOf(a)).toEqual({ outcome: "ready" });
+              }
             },
             () => second(s2),
           );
@@ -899,10 +911,12 @@ describe.skipIf(!ADMIN_URL)(
           expect(result.waited).toBe(true);
           expect(result.followed.ok, result.followed.message).toBe(true);
 
-          if (restrictionFirst)
+          if (restrictionFirst) {
             expect(answerOf(result.followed)).toEqual({
               outcome: "stale_claim",
             });
+          }
+
           expect(
             (
               await db.query(
@@ -936,7 +950,7 @@ describe.skipIf(!ADMIN_URL)(
               [receipt.posted],
             );
 
-            return launch(
+            return await launch(
               client,
               `INSERT INTO public.gift_receipt_facts(tenant_id,posted_gift_id,legal_entity_id,donor_id,receipt_number,
               facts_version,fact_reason,donor_legal_name,donor_address,issuer_legal_name,issuer_country_code,issuer_tax_id,
@@ -953,14 +967,14 @@ describe.skipIf(!ADMIN_URL)(
           const process = async (client: pg.Client) => {
             await client.query("BEGIN");
 
-            return launch(
+            return await launch(
               client,
               "SELECT private.process_receipt_reissues(25)",
             );
           };
 
-          const first = financialFirst ? financial : process,
-            second = financialFirst ? process : financial;
+          const first = financialFirst ? financial : process;
+          const second = financialFirst ? process : financial;
 
           const result = await race(
             s1,
@@ -1048,7 +1062,7 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareServiceTx(s2);
 
-                return launch(s2, AUTO_POST, [gift.id]);
+                return await launch(s2, AUTO_POST, [gift.id]);
               },
             );
 
@@ -1056,7 +1070,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(answerOf(followed)).toMatchObject({
               outcome: "auto_posting_off",
             });
-            expect(await postedOf(gift.id)).toEqual([]);
+            await expect(postedOf(gift.id)).resolves.toEqual([]);
           } else {
             const { waited, followed } = await race(
               s1,
@@ -1073,7 +1087,7 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareCallerTx(s2, adminA);
 
-                return off(s2);
+                return await off(s2);
               },
             );
 
@@ -1082,7 +1096,7 @@ describe.skipIf(!ADMIN_URL)(
               auto_posting_enabled: false,
               auto_posting_version: 3,
             });
-            expect(await postedOf(gift.id)).toEqual([
+            await expect(postedOf(gift.id)).resolves.toEqual([
               expect.objectContaining({
                 posted_by_mode: "auto",
                 auto_posting_policy_version: 2,

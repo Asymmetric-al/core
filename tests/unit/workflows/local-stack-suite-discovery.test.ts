@@ -249,11 +249,13 @@ it.each([
       expect(calls).toEqual([[first, second], [later]]);
       expect(status).toBe(expectedStatus);
 
-      if (secondFilePasses) expect(error).not.toHaveBeenCalled();
-      else
+      if (secondFilePasses) {
+        expect(error).not.toHaveBeenCalled();
+      } else {
         expect(error).toHaveBeenCalledWith(
           `No passing cases reported for ${second}`,
         );
+      }
     } finally {
       error.mockRestore();
     }
@@ -288,7 +290,7 @@ it("reports passing files from Vitest and preserves the child failure status", (
     const batch = (...files: string[]) =>
       spawnSync(process.execPath, [runner, "--vitest-batch", ...files], {
         cwd: root,
-        encoding: "utf8",
+        encoding: "utf-8",
         stdio: ["ignore", "pipe", "pipe", "pipe"],
         env: { ...process.env, GITHUB_ACTIONS: "", GITHUB_STEP_SUMMARY: "" },
       });
@@ -332,7 +334,7 @@ it("loads only the selected fixture’s values in the Vitest child and rejects a
     const check = (api: string) =>
       spawnSync(process.execPath, ["--import", loader, "--eval", probe], {
         cwd: root,
-        encoding: "utf8",
+        encoding: "utf-8",
         env: {
           AUTH_MAIL_SUPABASE_WORKDIR: path.join(root, "selected-stack"),
           ASYM_LOCAL_STACK_SUITE_PROFILE: "field",

@@ -13,7 +13,7 @@
       "reference": "docs/adr/0208-currency-aware-minor-units.md: \"reject invalid precision or values\""
     },
     {
-      "key": "src/money/index.ts#providerRules:if-false:if ( operation !== \"charge\" && operation !== \"payout\" ) throw new MoneyError ( \"Unknown provider money operation.\" ) ;",
+      "key": "src/money/index.ts#providerRules:if-false:if ( operation !== \"charge\" && operation !== \"payout\" ) { throw new MoneyError ( \"Unknown provider money operation.\" ) ; }",
       "operator": "if-false",
       "original": "operation !== \"charge\" && operation !== \"payout\"",
       "replacement": "false",

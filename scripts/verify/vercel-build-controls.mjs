@@ -10,10 +10,7 @@ const DEFAULT_SCOPE = "asymmetric-al";
 const DEFAULT_TEAM_ID = "team_YrLB8jJARcRH0jnF1HPpPGTB";
 const REQUIRED_BUILD_QUEUE_CONFIGURATION = "WAIT_FOR_NAMESPACE_QUEUE";
 
-const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 
 export const EXPECTED_PROJECTS = Object.freeze([
   Object.freeze({
@@ -129,7 +126,7 @@ function requireCheck(checks, ok, label, detail) {
 }
 
 function readText(filePath) {
-  return readFileSync(path.join(REPO_ROOT, filePath), "utf8");
+  return readFileSync(path.join(REPO_ROOT, filePath), "utf-8");
 }
 
 function parseJson(text, fallback = {}) {
@@ -146,7 +143,7 @@ function readJsonFile(filePath) {
 
 function run(command, args, options = {}) {
   return execFileSync(command, args, {
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: ["ignore", "pipe", "pipe"],
     ...options,
   });
@@ -155,12 +152,12 @@ function run(command, args, options = {}) {
 function commandErrorMessage(error) {
   const stderr =
     typeof error?.stderr?.toString === "function"
-      ? error.stderr.toString("utf8").trim()
+      ? error.stderr.toString("utf-8").trim()
       : "";
 
   const stdout =
     typeof error?.stdout?.toString === "function"
-      ? error.stdout.toString("utf8").trim()
+      ? error.stdout.toString("utf-8").trim()
       : "";
 
   return stderr || stdout || error?.message || String(error);
@@ -474,13 +471,13 @@ export function formatBuildControlsReport(checks, { scope, teamId, remote }) {
   }
 
   const failures = checks.filter((item) => !item.ok);
-  lines.push("");
   lines.push(
+    "",
     failures.length === 0
       ? "Overall: READY"
       : `Overall: BLOCKED (${failures.length} failed checks)`,
+    "",
   );
-  lines.push("");
 
   return lines.join("\n");
 }
@@ -566,6 +563,6 @@ async function main() {
 
 const executedPath = process.argv[1] ? path.resolve(process.argv[1]) : null;
 
-if (executedPath === fileURLToPath(import.meta.url)) {
+if (executedPath === import.meta.filename) {
   await main();
 }

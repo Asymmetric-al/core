@@ -74,7 +74,9 @@ function fakePayload({
   return {
     logger: { error: vi.fn() },
     count: vi.fn(async ({ collection, where }: CountArgs) => {
-      if (collection === failCountFor) throw new Error("database down");
+      if (collection === failCountFor) {
+        throw new Error("database down");
+      }
 
       if (where && collection === failDraftCountFor) {
         throw new Error("draft count down");
@@ -89,7 +91,9 @@ function fakePayload({
 
       const updatedAt = updated[collection];
 
-      if (!updatedAt) return { docs: [] };
+      if (!updatedAt) {
+        return { docs: [] };
+      }
 
       return {
         docs: [
@@ -103,12 +107,14 @@ function fakePayload({
       };
     }),
     findVersions: vi.fn(async ({ where }: { where: unknown }) => {
-      if (failVersions) throw new Error("versions down");
+      if (failVersions) {
+        throw new Error("versions down");
+      }
 
       const ids =
         (
           where as {
-            and: Array<{ parent?: { in?: string[] } }>;
+            and: { parent?: { in?: string[] } }[];
           }
         ).and.find((clause) => clause.parent)?.parent?.in ?? [];
 
@@ -533,7 +539,7 @@ describe("the dashboard's budget and its failures (WP6 rest, pull request 2, inv
     });
     render(<WebStudioDashboard data={data} />);
     expect(screen.getByText("Draft count unavailable")).toBeTruthy();
-    expect(payload.logger.error).toHaveBeenCalledTimes(1);
+    expect(payload.logger.error).toHaveBeenCalledOnce();
   });
 
   it("shows a failed version-status read as an unknown status, and reports it", async () => {
@@ -550,7 +556,7 @@ describe("the dashboard's budget and its failures (WP6 rest, pull request 2, inv
     ).toMatchObject({ status: "unknown" });
     render(<WebStudioDashboard data={data} />);
     expect(screen.getByText("Status unavailable")).toBeTruthy();
-    expect(payload.logger.error).toHaveBeenCalledTimes(1);
+    expect(payload.logger.error).toHaveBeenCalledOnce();
   });
 
   it("reports a failed count and a failed recent read as well as showing them", async () => {

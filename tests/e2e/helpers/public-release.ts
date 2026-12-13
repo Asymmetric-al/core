@@ -1,4 +1,5 @@
-import { randomUUID, type UUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import type { UUID } from "node:crypto";
 import http from "node:http";
 
 import type pg from "pg";
@@ -402,7 +403,7 @@ export async function restrictWorker(db: pg.Client, world: ReleaseWorld) {
 }
 
 export async function databaseReads(db: pg.Client) {
-  return publicReadCounts(db, [
+  return await publicReadCounts(db, [
     "admit_public_request",
     "read_public_release",
   ] as const);
@@ -547,7 +548,7 @@ export function rawGet(
       },
       (response) => {
         let body = "";
-        response.setEncoding("utf8");
+        response.setEncoding("utf-8");
         response.on("data", (chunk: string) => {
           body += chunk;
         });
@@ -873,7 +874,7 @@ export async function seedFrameWorld(
 export async function checkoutTakes(
   db: pg.Client,
   host: string,
-  targets: Array<{ fund_id: string } | { missionary_id: string }>,
+  targets: ({ fund_id: string } | { missionary_id: string })[],
 ) {
   await db.query("BEGIN");
 

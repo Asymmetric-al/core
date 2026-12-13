@@ -72,7 +72,9 @@ function DataTablePaginationImpl<TData extends RowData>({
   // URL setters start their transition in the click. A local/no-op action
   // must not claim a later, unrelated transition.
   React.useEffect(() => {
-    if (urlStatePending || pendingAction === null) return;
+    if (urlStatePending || pendingAction === null) {
+      return;
+    }
 
     if (sawUrlStatePendingRef.current) {
       sawUrlStatePendingRef.current = false;
@@ -83,7 +85,9 @@ function DataTablePaginationImpl<TData extends RowData>({
 
     // Give the parent URL transition one macrotask to publish pending.
     const timeout = window.setTimeout(() => {
-      if (!urlStatePendingRef.current) setPendingAction(null);
+      if (!urlStatePendingRef.current) {
+        setPendingAction(null);
+      }
     }, 1);
 
     return () => window.clearTimeout(timeout);
@@ -218,7 +222,10 @@ function PaginationPageSize<TData extends RowData>({
         ]}
         value={`${pagination.pageSize}`}
         onValueChange={(value) => {
-          if (value === null) return;
+          if (value === null) {
+            return;
+          }
+
           const nextPageSize = Number(value);
 
           if (Number.isInteger(nextPageSize) && nextPageSize > 0) {

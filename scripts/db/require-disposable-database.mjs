@@ -16,18 +16,16 @@ import { fileURLToPath } from "node:url";
 
 import { requireDisposableDatabase } from "../lib/environment-marker.mjs";
 
-const repoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-);
+const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
 /** DB_URL from `supabase status -o env` output, or null. */
 export function parseStatusDatabaseUrl(output) {
   for (const raw of output.split(/\r?\n/)) {
     const m = /^\s*(?:export\s+)?DB_URL\s*=\s*"?([^"\s]+)"?\s*$/.exec(raw);
 
-    if (m) return m[1];
+    if (m) {
+      return m[1];
+    }
   }
 
   return null;
@@ -39,7 +37,7 @@ function localDatabaseUrl() {
     ["run", "supabase", "--", "status", "--output", "env"],
     {
       cwd: repoRoot,
-      encoding: "utf8",
+      encoding: "utf-8",
       shell: process.platform === "win32",
     },
   );
@@ -47,10 +45,11 @@ function localDatabaseUrl() {
   const url =
     result.status === 0 ? parseStatusDatabaseUrl(result.stdout ?? "") : null;
 
-  if (!url)
+  if (!url) {
     throw new Error(
       "refusing: the local Supabase stack's database URL could not be read (is `bun run supabase -- start` running?)",
     );
+  }
 
   return url;
 }
@@ -61,13 +60,16 @@ export function resolveTarget(
   env = process.env,
   local = localDatabaseUrl,
 ) {
-  if (argv.length === 1 && argv[0] === "--local") return local();
+  if (argv.length === 1 && argv[0] === "--local") {
+    return local();
+  }
 
   if (argv.length === 2 && argv[0] === "--url-env") {
     const value = env[argv[1]]?.trim();
 
-    if (!value)
+    if (!value) {
       throw new Error(`refusing: environment variable ${argv[1]} is not set`);
+    }
 
     return value;
   }
@@ -78,8 +80,7 @@ export function resolveTarget(
 }
 
 const invokedDirectly =
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename;
 
 if (invokedDirectly) {
   try {

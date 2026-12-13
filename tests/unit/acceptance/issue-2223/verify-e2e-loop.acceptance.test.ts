@@ -14,10 +14,10 @@ import {
   report,
   result,
   run,
-  type Step,
   spec,
   test,
 } from "./harness";
+import type { Step } from "./harness";
 
 const line = (ok: unknown, failed: unknown[] = []) =>
   json({ ok, failed, artifacts: { reportPath: "/r/results.json" } });
@@ -56,6 +56,7 @@ describe("#2223 criterion 8: attempt count is validated before any spawn", () =>
     expect(r.calls.loop).toEqual([]);
     expect(r.stdout).toBe("");
   });
+
   it.each([
     ["absent", undefined, 3],
     ['""', [""], 3],
@@ -69,14 +70,17 @@ describe("#2223 criterion 8: attempt count is validated before any spawn", () =>
       expect(r.status, r.stderr).toBe(1);
       expect(r.calls.loop).toEqual(Array.from({ length: n }, () => VERIFY));
 
-      for (let k = 1; k <= n; k++)
+      for (let k = 1; k <= n; k++) {
         expect(r.stderr).toContain(`Attempt ${k}/${n}\n`);
+      }
+
       expect(r.stderr).toContain(`Reached max attempts (${n}) without a pass`);
       expect(r.stdout.trim().split("\n")).toEqual(
         Array.from({ length: n }, () => FAIL.stdout!.trim()),
       );
     },
   );
+
   it("1000000 is accepted with no cap and stops at the first pass", () => {
     const r = loop([FAIL, PASS], ["1000000"]);
     expect(r.status, r.stderr).toBe(0);
@@ -98,6 +102,7 @@ describe("#2223 criterion 9: an attempt passes only when exit 0 AND ok:true", ()
     );
     expect(r.stderr).toContain("Reached max attempts (2) without a pass");
   });
+
   it("exit 0 with ok:false is a failed attempt and is retried", () => {
     const r = loop([{ exit: 0, stdout: line(false) }, PASS], ["3"]);
     expect([r.status, r.calls.loop.length]).toEqual([0, 2]);
@@ -105,6 +110,7 @@ describe("#2223 criterion 9: an attempt passes only when exit 0 AND ok:true", ()
       "verify:e2e exited 0 with ok=false; treating attempt as failed",
     );
   });
+
   it.each([
     [[{ exit: 1, stdout: line(true) }, PASS], 2],
     [[FAIL, FAIL, PASS], 3],
@@ -118,6 +124,7 @@ describe("#2223 criterion 9: an attempt passes only when exit 0 AND ok:true", ()
       );
     },
   );
+
   it.each([undefined, ["1"], ["3"]])(
     "a first-try pass (args %j) runs once, exits 0 and prints no 'Passed on attempt' line",
     (args) => {
@@ -127,6 +134,7 @@ describe("#2223 criterion 9: an attempt passes only when exit 0 AND ok:true", ()
       expect(r.stderr).not.toMatch(/Passed on attempt|failed attempt/);
     },
   );
+
   it.each([
     "not json",
     "42",
@@ -145,6 +153,7 @@ describe("#2223 criterion 9: an attempt passes only when exit 0 AND ok:true", ()
       expect(r.stderr).not.toContain("Attempt 2/3");
     },
   );
+
   it("bun cannot be spawned → exit 1 without retrying", () => {
     const r = run(LOOP, {}, { bun: false });
     expect(r.status).toBe(1);
@@ -162,6 +171,7 @@ describe("#2223 criterion 6: loop interface unchanged", () => {
       expect(r.stdout).toBe(FAIL.stdout + PASS.stdout);
     },
   );
+
   it("prints the top-3 failures (with trace/video) to stderr", () => {
     const f = (n: number) => ({
       test: `t${n}`,
@@ -180,12 +190,15 @@ describe("#2223 criterion 6: loop interface unchanged", () => {
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("Failures:\n");
 
-    for (const n of [1, 2, 3])
+    for (const n of [1, 2, 3]) {
       expect(r.stderr).toContain(
         `t${n}: m${n} | trace: /t${n}.zip | video: /v${n}.webm`,
       );
+    }
+
     expect(r.stderr).not.toContain("t4: m4");
   });
+
   it("end to end through the real wrapper: a failing E2E run is never a loop pass", () => {
     const failing = json(
       report([

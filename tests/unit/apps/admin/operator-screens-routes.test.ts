@@ -4,7 +4,7 @@ import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const ROOT = path.resolve(__dirname, "../../../..");
-const read = (file: string) => readFileSync(path.join(ROOT, file), "utf8");
+const read = (file: string) => readFileSync(path.join(ROOT, file), "utf-8");
 
 const h = vi.hoisted(() => ({ ownApiFetch: vi.fn() }));
 
@@ -26,10 +26,15 @@ describe("AL-2671 N6 PR 1, invariant 4: the screens call Core's operator routes"
     ];
 
     for (const [, wholeType, names] of imports) {
-      if (wholeType) continue;
+      if (wholeType) {
+        continue;
+      }
 
-      for (const name of names!.split(",").map((part) => part.trim()))
-        if (name) expect(name, file).toMatch(/^type\s/);
+      for (const name of names!.split(",").map((part) => part.trim())) {
+        if (name) {
+          expect(name, file).toMatch(/^type\s/);
+        }
+      }
     }
   });
 
@@ -51,11 +56,13 @@ describe("AL-2671 N6 PR 1, invariant 4: the screens call Core's operator routes"
           ? Response.json({ kind: "enrol" })
           : Response.json({ ok: true }),
     );
-    expect(await routes.readFactorState()).toEqual({ kind: "enrol" });
-    expect(await routes.startEnrolment()).toEqual({ ok: true });
-    expect(await routes.verifyCode("f-1", "492039")).toEqual({ ok: true });
-    expect(await routes.removeFactor("f-3")).toEqual({ ok: true });
-    expect(await routes.readPlatformHistory()).toEqual({
+    await expect(routes.readFactorState()).resolves.toEqual({ kind: "enrol" });
+    await expect(routes.startEnrolment()).resolves.toEqual({ ok: true });
+    await expect(routes.verifyCode("f-1", "492039")).resolves.toEqual({
+      ok: true,
+    });
+    await expect(routes.removeFactor("f-3")).resolves.toEqual({ ok: true });
+    await expect(routes.readPlatformHistory()).resolves.toEqual({
       kind: "rows",
       rows: [],
     });
@@ -91,18 +98,22 @@ describe("AL-2671 N6 PR 1, invariant 4: the screens call Core's operator routes"
       await import("../../../../packages/auth/operator-mfa-client");
 
     h.ownApiFetch.mockRejectedValue(new TypeError("offline"));
-    expect(await routes.readFactorState()).toEqual({
+    await expect(routes.readFactorState()).resolves.toEqual({
       kind: "failed",
       message: "Something went wrong. Try again.",
     });
-    expect(await routes.verifyCode("f-1", "492039")).toEqual({
+    await expect(routes.verifyCode("f-1", "492039")).resolves.toEqual({
       ok: false,
       message: "Something went wrong. Try again.",
       reread: false,
       mismatch: false,
     });
-    expect(await routes.readPlatformHistory()).toEqual({ kind: "failed" });
+    await expect(routes.readPlatformHistory()).resolves.toEqual({
+      kind: "failed",
+    });
     h.ownApiFetch.mockResolvedValue(new Response("<html>", { status: 502 }));
-    expect(await routes.removeFactor("f-3")).toMatchObject({ ok: false });
+    await expect(routes.removeFactor("f-3")).resolves.toMatchObject({
+      ok: false,
+    });
   });
 });

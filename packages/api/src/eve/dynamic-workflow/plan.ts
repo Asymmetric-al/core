@@ -6,12 +6,12 @@ import {
   EVE_SPECIALIST_CATALOG,
 } from "../subagent-catalog";
 import { eveDynamicWorkflowPlanSchema } from "./schema";
-import {
-  EveDynamicWorkflowValidationError,
-  type EveDynamicWorkflowPlan,
-  type EveDynamicWorkflowRuntimeState,
-  type EveDynamicWorkflowStep,
-  type EveValidatedDynamicWorkflowPlan,
+import { EveDynamicWorkflowValidationError } from "./types";
+import type {
+  EveDynamicWorkflowPlan,
+  EveDynamicWorkflowRuntimeState,
+  EveDynamicWorkflowStep,
+  EveValidatedDynamicWorkflowPlan,
 } from "./types";
 
 function canonicalize(value: unknown): string {
@@ -226,7 +226,9 @@ export function validateEveDynamicWorkflowPlan(input: {
       );
     }
 
-    if (scan.requiresApproval) protectedPaths.add(path);
+    if (scan.requiresApproval) {
+      protectedPaths.add(path);
+    }
   }
 
   for (const step of plan.steps) {
@@ -253,7 +255,9 @@ export function validateEveDynamicWorkflowPlan(input: {
         );
       }
 
-      if (scan.requiresApproval) protectedPaths.add(path);
+      if (scan.requiresApproval) {
+        protectedPaths.add(path);
+      }
     }
   }
 

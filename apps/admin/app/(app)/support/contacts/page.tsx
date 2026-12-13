@@ -104,17 +104,16 @@ async function ContactsContent({ searchParams }: Props) {
                 <p>{contact.organization}</p>
                 <Link
                   className={buttonVariants({ variant: "outline", size: "sm" })}
-                  href={
-                    "/support/tickets?search=" +
-                    encodeURIComponent(contact.email || contact.name)
-                  }
+                  href={`/support/tickets?search=${encodeURIComponent(
+                    contact.email || contact.name,
+                  )}`}
                 >
                   View tickets
                 </Link>
                 {contact.email ? (
                   <Link
                     className={buttonVariants({ variant: "ghost", size: "sm" })}
-                    href={"/crm?email=" + encodeURIComponent(contact.email)}
+                    href={`/crm?email=${encodeURIComponent(contact.email)}`}
                   >
                     Find in CRM
                   </Link>

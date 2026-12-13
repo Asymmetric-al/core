@@ -75,13 +75,21 @@ export function crmReportExportHref(
   const params = new URLSearchParams({ slice: report.slice });
   const { dateFrom, dateTo, search, fundKind } = report.filters;
 
-  if (dateFrom) params.set("dateFrom", dateFrom);
+  if (dateFrom) {
+    params.set("dateFrom", dateFrom);
+  }
 
-  if (dateTo) params.set("dateTo", dateTo);
+  if (dateTo) {
+    params.set("dateTo", dateTo);
+  }
 
-  if (search) params.set("q", search);
+  if (search) {
+    params.set("q", search);
+  }
 
-  if (fundKind) params.set("fundKind", fundKind);
+  if (fundKind) {
+    params.set("fundKind", fundKind);
+  }
 
   return `/api/admin/crm/reports/export?${params}`;
 }
@@ -105,11 +113,17 @@ async function fetchCrmReport({
 }) {
   const searchParams = new URLSearchParams({ slice });
 
-  if (period.dateFrom) searchParams.set("dateFrom", period.dateFrom);
+  if (period.dateFrom) {
+    searchParams.set("dateFrom", period.dateFrom);
+  }
 
-  if (period.dateTo) searchParams.set("dateTo", period.dateTo);
+  if (period.dateTo) {
+    searchParams.set("dateTo", period.dateTo);
+  }
 
-  if (period.fundKind) searchParams.set("fundKind", period.fundKind);
+  if (period.fundKind) {
+    searchParams.set("fundKind", period.fundKind);
+  }
 
   const response = await ownApiFetch(`/api/admin/crm/reports?${searchParams}`, {
     credentials: "same-origin",

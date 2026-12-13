@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createE2EAuthCookieValue,
   E2E_AUTH_COOKIE_NAME,
-  type E2EAuthMembership,
 } from "../../../../packages/auth/e2e-auth";
+import type { E2EAuthMembership } from "../../../../packages/auth/e2e-auth";
 
 /**
  * WP2b acceptance (plan 12, WP2; AL-2675):
@@ -96,8 +96,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 
   for (const key of ENV_KEYS) {
-    if (savedEnv[key] === undefined) delete process.env[key];
-    else process.env[key] = savedEnv[key];
+    if (savedEnv[key] === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = savedEnv[key];
+    }
   }
 });
 
@@ -160,7 +163,7 @@ async function loadDocument(
     );
   }
 
-  return import("../../../../packages/database/own-api");
+  return await import("../../../../packages/database/own-api");
 }
 
 describe("a person in two organizations calls the app's own API", () => {

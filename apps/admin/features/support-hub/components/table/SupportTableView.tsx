@@ -8,11 +8,13 @@ import {
   DataGridViewOptions,
   dataGridFeatures,
   useTable,
-  type DataGridRow,
-  type PaginationState,
-  type RowSelectionState,
-  type SortingState,
-  type VisibilityState,
+} from "@asym/ui/components/data-grid-panel";
+import type {
+  DataGridRow,
+  PaginationState,
+  RowSelectionState,
+  SortingState,
+  VisibilityState,
 } from "@asym/ui/components/data-grid-panel";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";

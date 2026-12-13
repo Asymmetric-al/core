@@ -8,14 +8,8 @@ import * as React from "react";
 
 import { cn } from "@asym/ui/lib/utils";
 
-import {
-  type ColumnDef,
-  type Row,
-  type RowData,
-  type Table,
-  dataTableFeatures,
-  useTable,
-} from "./tanstack";
+import { dataTableFeatures, useTable } from "./tanstack";
+import type { ColumnDef, Row, RowData, Table } from "./tanstack";
 import { Checkbox } from "../checkbox";
 import { DataTableCardView } from "./data-table-card-view";
 import { DataTableFloatingBar } from "./data-table-floating-bar";
@@ -29,23 +23,23 @@ import {
   EMPTY_RESPONSIVE_DATA_TABLE_CONFIG,
   EMPTY_RESPONSIVE_FILTER_FIELDS,
   EMPTY_RESPONSIVE_INITIAL_STATE,
-  type DataTableResponsiveProps,
-  type ViewMode,
+} from "./data-table-responsive-types";
+import type {
+  DataTableResponsiveProps,
+  ViewMode,
 } from "./data-table-responsive-types";
 import {
   DataTableSkeleton,
   DataTableLoadingOverlay,
 } from "./data-table-skeleton";
-import {
-  createEmptyFilterState,
-  type AdvancedFilterState,
-} from "./filters/types";
+import { createEmptyFilterState } from "./filters/types";
+import type { AdvancedFilterState } from "./filters/types";
 import { createAdvancedFilterFn } from "./filters/use-advanced-filter";
 import {
   useDataTableKeyboard,
   getKeyboardNavigationStyles,
-  type UseDataTableKeyboardReturn,
 } from "./hooks/use-data-table-keyboard";
+import type { UseDataTableKeyboardReturn } from "./hooks/use-data-table-keyboard";
 
 import type { UseDataTableStateReturn } from "./hooks/use-data-table-state";
 import type { DataTableConfig, DataTableFilterField } from "./types";
@@ -60,10 +54,14 @@ function resolveResponsiveViewMode(
   preferredViewMode: ViewMode,
 ): ViewMode {
   switch (preferredViewMode) {
-    case "table":
+    case "table": {
       return isMobile ? "card" : "table";
-    case "card":
+    }
+
+    case "card": {
       return "card";
+    }
+
     default: {
       const _exhaustive: never = preferredViewMode;
 
@@ -300,7 +298,7 @@ export function DataTableResponsiveInner<TData extends RowData, TValue>({
     initialState.advancedFilter ?? createEmptyFilterState(),
   );
 
-  const selectColumn = React.useMemo<ColumnDef<TData, unknown>>(
+  const selectColumn = React.useMemo<ColumnDef<TData>>(
     () => ({
       id: "select",
       header: ({ table }) => (
@@ -338,10 +336,10 @@ export function DataTableResponsiveInner<TData extends RowData, TValue>({
     [],
   );
 
-  const tableColumns = React.useMemo<ColumnDef<TData, unknown>[]>(() => {
+  const tableColumns = React.useMemo<ColumnDef<TData>[]>(() => {
     // Columns with heterogeneous TValue collapse to `unknown` for the engine,
     // mirroring v8's `ColumnDef<TData, any>[]` table option.
-    const baseColumns = columns as ColumnDef<TData, unknown>[];
+    const baseColumns = columns as ColumnDef<TData>[];
 
     if (enableRowSelection) {
       return [selectColumn, ...baseColumns];
@@ -359,7 +357,9 @@ export function DataTableResponsiveInner<TData extends RowData, TValue>({
   }, [enableAdvancedFilters, advancedFilter]);
 
   const filteredData = React.useMemo(() => {
-    if (!advancedFilterFn) return data;
+    if (!advancedFilterFn) {
+      return data;
+    }
 
     return data.filter((row) =>
       advancedFilterFn(row, (r, columnId) => {

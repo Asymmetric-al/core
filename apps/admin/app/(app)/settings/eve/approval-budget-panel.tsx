@@ -6,10 +6,8 @@ import {
   eveApprovalBudgetReceiptSchema,
 } from "@asym/api/eve/approval-budget/answer";
 import { ownApiFetch } from "@asym/database/own-api";
-import {
-  useLocaleFormat,
-  type DateInput,
-} from "@asym/lib/hooks/use-locale-format";
+import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
+import type { DateInput } from "@asym/lib/hooks/use-locale-format";
 import {
   Alert,
   AlertDescription,
@@ -36,22 +34,11 @@ import {
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import {
-  useMutation,
-  useQuery,
-  useQueryClient,
-  type UseMutationResult,
-  type UseQueryResult,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { UseMutationResult, UseQueryResult } from "@tanstack/react-query";
 import { Gauge, ShieldCheck } from "lucide-react";
-import {
-  useEffect,
-  useRef,
-  useState,
-  type Dispatch,
-  type ReactNode,
-  type SetStateAction,
-} from "react";
+import { useEffect, useRef, useState } from "react";
+import type { Dispatch, ReactNode, SetStateAction } from "react";
 
 import { EveSectionEmpty } from "./section-states";
 
@@ -179,7 +166,9 @@ function formatNumber(value: number) {
 const TARGET_KEY_PATTERN = /^[a-zA-Z0-9:_-]+$/;
 
 function targetKeyError(targetKey: string) {
-  if (!targetKey) return "Enter a target key.";
+  if (!targetKey) {
+    return "Enter a target key.";
+  }
 
   if (!TARGET_KEY_PATTERN.test(targetKey)) {
     return "Use only letters, numbers, colons, underscores and hyphens.";
@@ -214,13 +203,16 @@ export function EveApprovalBudgetPanel() {
     onSuccess(data, body) {
       client.setQueryData(QUERY_KEY, data);
 
-      if (body.action === "override_budget") settleGrant("budget", body);
+      if (body.action === "override_budget") {
+        settleGrant("budget", body);
+      }
     },
     onError(error, body) {
       reread.afterWriteError(error);
 
-      if (body.action === "override_budget" && error instanceof RefusedWrite)
+      if (body.action === "override_budget" && error instanceof RefusedWrite) {
         refuseGrant("budget", body);
+      }
     },
   });
 
@@ -308,7 +300,7 @@ function ApprovalPolicySection({
   setTargetKey,
   matchingApproval,
 }: {
-  mutation: UseMutationResult<ResponseBody, Error, MutationBody, unknown>;
+  mutation: UseMutationResult<ResponseBody, Error, MutationBody>;
   refused: Error | null;
   unconfirmed: ReactNode;
   busy: boolean;
@@ -350,7 +342,9 @@ function ApprovalPolicySection({
   const targetError = showErrors ? targetKeyError(targetKey) : undefined;
 
   const submit = (action: "execute" | "request_approval") => {
-    if (busy) return;
+    if (busy) {
+      return;
+    }
 
     if (targetKeyError(targetKey)) {
       setShowErrors(true);
@@ -411,7 +405,9 @@ function ApprovalPolicySection({
                 items={ACTION_LABELS}
                 value={actionId}
                 onValueChange={(value) => {
-                  if (value !== null) setActionId(value);
+                  if (value !== null) {
+                    setActionId(value);
+                  }
                 }}
               >
                 <SelectControlLabel>Fixed app-owned action</SelectControlLabel>
@@ -489,8 +485,8 @@ function ApprovalBudgetSummary({
   busy,
   unresolved,
 }: {
-  query: UseQueryResult<ResponseBody, Error>;
-  mutation: UseMutationResult<ResponseBody, Error, MutationBody, unknown>;
+  query: UseQueryResult<ResponseBody>;
+  mutation: UseMutationResult<ResponseBody, Error, MutationBody>;
   busy: boolean;
   unresolved: OverrideBody[];
 }) {
@@ -587,7 +583,7 @@ function BudgetRow({
 }: {
   budget: ResponseBody["budgets"][number];
   busy: boolean;
-  mutation: UseMutationResult<ResponseBody, Error, MutationBody, unknown>;
+  mutation: UseMutationResult<ResponseBody, Error, MutationBody>;
   earlier: OverrideBody | undefined;
 }) {
   const scope = `${budget.scopeType}: ${budget.scopeId}`;
@@ -681,12 +677,12 @@ function PendingApprovalsSection({
   mutation,
   busy,
 }: {
-  query: UseQueryResult<ResponseBody, Error>;
+  query: UseQueryResult<ResponseBody>;
   formatDateTime: (
     value: DateInput,
     options?: Intl.DateTimeFormatOptions,
   ) => string;
-  mutation: UseMutationResult<ResponseBody, Error, MutationBody, unknown>;
+  mutation: UseMutationResult<ResponseBody, Error, MutationBody>;
   busy: boolean;
 }) {
   return (
@@ -806,7 +802,7 @@ function PendingApprovalsSection({
 function RecentApprovalActions({
   query,
 }: {
-  query: UseQueryResult<ResponseBody, Error>;
+  query: UseQueryResult<ResponseBody>;
 }) {
   return (
     <Card id="eve-recent-actions">

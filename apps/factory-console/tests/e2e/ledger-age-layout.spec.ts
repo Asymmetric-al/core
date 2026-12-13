@@ -37,7 +37,7 @@ test("Ledger record metadata stays put when an age gains a digit", async ({
   const positions = () =>
     Promise.all([author.boundingBox(), issue.boundingBox()]);
 
-  await page.clock.setFixedTime(new Date(recordedAt + 1_000));
+  await page.clock.setFixedTime(new Date(recordedAt + 1000));
   await expect(age).toHaveText("1s ago");
   const before = await positions();
   await page.clock.setFixedTime(new Date(recordedAt + 10_000));

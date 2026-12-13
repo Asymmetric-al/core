@@ -160,10 +160,10 @@ export interface UnlayerWhiteLabelConfig {
     secondary?: string;
     accent?: string;
   };
-  customFonts?: Array<{
+  customFonts?: {
     name: string;
     url: string;
-  }>;
+  }[];
   hideUnlayerBranding: boolean;
 }
 

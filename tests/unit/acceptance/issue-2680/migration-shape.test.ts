@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const MIG = "supabase/migrations";
 
 const normalized = (signature: string) =>
-  signature.replace(/\s+/g, "").replace(/"/g, "").toLowerCase();
+  signature.replaceAll(/\s+/g, "").replaceAll('"', "").toLowerCase();
 
 const statements = (text: string) =>
   text
@@ -27,13 +27,16 @@ function grantsAfterHandOver(text: string) {
     const touch =
       /(GRANT|REVOKE)\s[^;]*?\sON\s+FUNCTION\s+([\w."]+\s*\([^)]*\))/gi;
 
-    for (const later of after.matchAll(touch))
-      if (normalized(later[2]!) === signature)
+    for (const later of after.matchAll(touch)) {
+      if (normalized(later[2]!) === signature) {
         findings.push(`${later[1]!.toUpperCase()} after ${signature}`);
+      }
+    }
   }
 
-  if (/EXECUTE[^;]*OWNER\s+TO\s+tenant_guard/i.test(body))
+  if (/EXECUTE[^;]*OWNER\s+TO\s+tenant_guard/i.test(body)) {
     findings.push("a hand-over built at run time");
+  }
 
   return findings;
 }
@@ -67,7 +70,10 @@ function stripSqlForBracketCheck(sql: string) {
           depth -= 1;
           i += 2;
         } else {
-          if (sql[i] === "\n") out += "\n";
+          if (sql[i] === "\n") {
+            out += "\n";
+          }
+
           i += 1;
         }
       }
@@ -85,7 +91,10 @@ function stripSqlForBracketCheck(sql: string) {
 
       while (i < n) {
         if (escapes && sql[i] === "\\") {
-          if (sql[i + 1] === "\n") out += "\n";
+          if (sql[i + 1] === "\n") {
+            out += "\n";
+          }
+
           i += 2;
         } else if (sql[i] === "'" && sql[i + 1] === "'") {
           i += 2;
@@ -93,7 +102,10 @@ function stripSqlForBracketCheck(sql: string) {
           i += 1;
           break;
         } else {
-          if (sql[i] === "\n") out += "\n";
+          if (sql[i] === "\n") {
+            out += "\n";
+          }
+
           i += 1;
         }
       }
@@ -114,7 +126,9 @@ function stripSqlForBracketCheck(sql: string) {
           const body = sql.slice(i, end + tag.length);
 
           for (const char of body) {
-            if (char === "\n") out += "\n";
+            if (char === "\n") {
+              out += "\n";
+            }
           }
 
           out += " ";
@@ -141,18 +155,18 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
   let transactionStart: { grantees: Set<string>; grantLine: number } | null =
     null;
 
-  const savepoints: Array<{
+  const savepoints: {
     name: string;
     grantees: Set<string>;
     inTenantGuardRole: boolean;
     grantLine: number;
-  }> = [];
+  }[] = [];
 
   const normalizeSavepointName = (raw: string) => {
     const name = raw.trim();
 
     return name.startsWith('"')
-      ? name.slice(1, -1).replace(/""/g, '"')
+      ? name.slice(1, -1).replaceAll('""', '"')
       : name.toLowerCase();
   };
 
@@ -165,11 +179,15 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
         text,
       );
 
-    if (!match) return null;
+    if (!match) {
+      return null;
+    }
 
     const privileges = match[3]!
       .split(",")
-      .map((privilege) => privilege.trim().replace(/\s+/g, " ").toLowerCase());
+      .map((privilege) =>
+        privilege.trim().replaceAll(/\s+/g, " ").toLowerCase(),
+      );
 
     const touchesCreate = privileges.some(
       (privilege) =>
@@ -181,16 +199,21 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
     const schemas = normalizeIdentifierList(match[4]!);
 
     const roles = normalizeIdentifierList(
-      match[5]!.replace(
+      match[5]!.replaceAll(
         /\s+(?:WITH\s+GRANT\s+OPTION|GRANTED\s+BY\s+\S+|CASCADE|RESTRICT)\b/gi,
         "",
       ),
     );
 
-    if (!touchesCreate || !schemas.includes("tenant_guard")) return null;
+    if (!touchesCreate || !schemas.includes("tenant_guard")) {
+      return null;
+    }
+
     const isGrant = match[1]!.toUpperCase() === "GRANT";
 
-    if (!isGrant && match[2]) return null;
+    if (!isGrant && match[2]) {
+      return null;
+    }
 
     return {
       isGrant,
@@ -203,7 +226,7 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
   let start = 0;
   let line = 1;
   let stmtLine = 1;
-  const statements: Array<{ text: string; line: number }> = [];
+  const statements: { text: string; line: number }[] = [];
 
   for (let i = 0; i < cleaned.length; i += 1) {
     const ch = cleaned[i];
@@ -236,11 +259,16 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
     const createChange = schemaCreateChange(stmt.text);
 
     if (createChange) {
-      if (grantees.size === 0) grantLine = stmt.line;
+      if (grantees.size === 0) {
+        grantLine = stmt.line;
+      }
 
       for (const role of createChange.roles) {
-        if (createChange.isGrant) grantees.add(role);
-        else grantees.delete(role);
+        if (createChange.isGrant) {
+          grantees.add(role);
+        } else {
+          grantees.delete(role);
+        }
       }
 
       continue;
@@ -394,10 +422,10 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
 function unbracketedTenantGuardHandOvers(text: string) {
   const body = statements(text);
 
-  const events: Array<
+  const events: (
     | { pos: number; kind: "grant" | "revoke" }
     | { pos: number; kind: "owner"; sig: string }
-  > = [];
+  )[] = [];
 
   for (const m of body.matchAll(
     /GRANT\s+CREATE\s+ON\s+SCHEMA\s+"?tenant_guard"?\s+TO\s+"?tenant_guard"?\s*;/gi,
@@ -445,7 +473,7 @@ describe("AL-2680 WP7 pull request 1, fix round: the review migration's shape", 
     const files = readdirSync(MIG).filter((f) => /^\d{14}_.+\.sql$/.test(f));
 
     const findings = files.flatMap((file) =>
-      grantsAfterHandOver(readFileSync(`${MIG}/${file}`, "utf8")).map(
+      grantsAfterHandOver(readFileSync(`${MIG}/${file}`, "utf-8")).map(
         (finding) => `${file}: ${finding}`,
       ),
     );
@@ -474,7 +502,7 @@ ALTER FUNCTION tenant_guard.f(UUID) OWNER TO tenant_guard;`),
 
     const findings = files.flatMap((file) =>
       unbracketedTenantGuardHandOvers(
-        readFileSync(`${MIG}/${file}`, "utf8"),
+        readFileSync(`${MIG}/${file}`, "utf-8"),
       ).map((finding) => `${file}: ${finding}`),
     );
 
@@ -507,7 +535,7 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;`),
 
   it("S3: the review migration's Down names every function it creates, and its first statements lock the tables in the live order before it alters posts", () => {
     const file = readdirSync(MIG).find((f) => f.endsWith("_wp7_1_review.sql"))!;
-    const text = readFileSync(`${MIG}/${file}`, "utf8");
+    const text = readFileSync(`${MIG}/${file}`, "utf-8");
     const header = text.slice(0, text.indexOf("\nBEGIN;"));
     const down = header.slice(header.indexOf("-- Down"));
 
@@ -518,14 +546,14 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;`),
     ].map((m) => m[1]!);
 
     expect(created.length).toBeGreaterThanOrEqual(15);
-    const downText = down.replace(/--/g, " ").replace(/\s+/g, " ");
+    const downText = down.replaceAll("--", " ").replaceAll(/\s+/g, " ");
     expect(created.filter((name) => !downText.includes(name))).toEqual([]);
 
     const body = statements(text.slice(text.indexOf("\nBEGIN;")));
 
     const opening = body
       .split(";")
-      .map((s) => s.replace(/\s+/g, " ").trim())
+      .map((s) => s.replaceAll(/\s+/g, " ").trim())
       .filter(Boolean)
       .slice(0, 4);
 
@@ -542,12 +570,12 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;`),
       f.endsWith("_wp7_1_post_children.sql"),
     )!;
 
-    const text = readFileSync(`${MIG}/${file}`, "utf8");
+    const text = readFileSync(`${MIG}/${file}`, "utf-8");
     const body = statements(text.slice(text.indexOf("\nBEGIN;")));
 
     const opening = body
       .split(";")
-      .map((s) => s.replace(/\s+/g, " ").trim())
+      .map((s) => s.replaceAll(/\s+/g, " ").trim())
       .filter(Boolean)
       .slice(0, 4);
 
@@ -567,7 +595,7 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;`),
 
     const findings = files.flatMap((file) =>
       missingTenantGuardCreateBrackets(
-        readFileSync(`${MIG}/${file}`, "utf8"),
+        readFileSync(`${MIG}/${file}`, "utf-8"),
       ).map((finding) => `${file}: ${finding}`),
     );
 

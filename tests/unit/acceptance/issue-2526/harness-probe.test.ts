@@ -23,7 +23,7 @@ describe("#2526 probe: the #2253 harness inside the unit suite", () => {
 
     const listed = spawnSync("git", ["ls-files"], {
       cwd: root,
-      encoding: "utf8",
+      encoding: "utf-8",
     });
 
     expect({

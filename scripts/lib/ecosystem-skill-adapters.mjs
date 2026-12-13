@@ -10,13 +10,16 @@ async function optionalJson(file) {
 
     if (!entry.isFile() || entry.isSymbolicLink()) {
       throw new Error(
-        "Ecosystem adapter config must be a regular file: " + file,
+        `Ecosystem adapter config must be a regular file: ${file}`,
       );
     }
 
-    return JSON.parse(await readFile(file, "utf8"));
+    return JSON.parse(await readFile(file, "utf-8"));
   } catch (error) {
-    if (error?.code === "ENOENT") return null;
+    if (error?.code === "ENOENT") {
+      return null;
+    }
+
     throw error;
   }
 }
@@ -26,7 +29,7 @@ function checkedPath(relativePath) {
     typeof relativePath !== "string" ||
     relativePath.includes("\\") ||
     relativePath.includes(":") ||
-    /[\u0000-\u001f\u007f]/u.test(relativePath)
+    /[\u0000-\u001F\u007F]/u.test(relativePath)
   ) {
     throw new Error("Unsafe ecosystem adapter path");
   }
@@ -38,7 +41,7 @@ function checkedPath(relativePath) {
     !/^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(parts[0]) ||
     parts.some((part) => !part || part === "." || part === "..")
   ) {
-    throw new Error("Unsafe ecosystem adapter path: " + relativePath);
+    throw new Error(`Unsafe ecosystem adapter path: ${relativePath}`);
   }
 
   return parts;
@@ -54,7 +57,7 @@ function validateMarkers(content, context, required = false) {
     (starts === 1 && content.indexOf(START) > content.indexOf(END)) ||
     (required && starts !== 1)
   ) {
-    throw new Error("Malformed Core overlay markers: " + context);
+    throw new Error(`Malformed Core overlay markers: ${context}`);
   }
 }
 
@@ -71,7 +74,9 @@ export async function restoreReviewedEcosystemSkills(repoRoot) {
     optionalJson(path.join(configRoot, "ecosystem-core-overlays.json")),
   ]);
 
-  if (!guidance && !overlays) return;
+  if (!guidance && !overlays) {
+    return;
+  }
 
   if (
     guidance?.version !== 1 ||
@@ -87,7 +92,7 @@ export async function restoreReviewedEcosystemSkills(repoRoot) {
   const skillNames = new Set();
 
   for (const item of overlays.skills) {
-    checkedPath(item.name + "/SKILL.md");
+    checkedPath(`${item.name}/SKILL.md`);
 
     if (skillNames.has(item.name) || typeof item.overlay !== "string") {
       throw new Error("Invalid or duplicate ecosystem Core overlay");
@@ -120,7 +125,10 @@ export async function restoreReviewedEcosystemSkills(repoRoot) {
   const planned = new Map();
 
   async function target(relativePath) {
-    if (planned.has(relativePath)) return planned.get(relativePath);
+    if (planned.has(relativePath)) {
+      return planned.get(relativePath);
+    }
+
     const parts = [".agents", "skills", ...checkedPath(relativePath)];
     let current = repoRoot;
 
@@ -131,7 +139,10 @@ export async function restoreReviewedEcosystemSkills(repoRoot) {
       try {
         entry = await lstat(current);
       } catch (error) {
-        if (error?.code === "ENOENT") return null;
+        if (error?.code === "ENOENT") {
+          return null;
+        }
+
         throw error;
       }
 
@@ -139,7 +150,7 @@ export async function restoreReviewedEcosystemSkills(repoRoot) {
         entry.isSymbolicLink() ||
         (index === parts.length - 1 ? !entry.isFile() : !entry.isDirectory())
       ) {
-        throw new Error("Unsafe ecosystem adapter target: " + relativePath);
+        throw new Error(`Unsafe ecosystem adapter target: ${relativePath}`);
       }
     }
 
@@ -150,7 +161,7 @@ export async function restoreReviewedEcosystemSkills(repoRoot) {
     const item = {
       file: current,
       original,
-      content: original.replace(/\r\n/g, "\n"),
+      content: original.replaceAll("\r\n", "\n"),
     };
 
     planned.set(relativePath, item);
@@ -161,13 +172,16 @@ export async function restoreReviewedEcosystemSkills(repoRoot) {
   for (const replacement of guidance.replacements) {
     const item = await target(replacement.path);
 
-    if (!item) continue;
+    if (!item) {
+      continue;
+    }
+
     const { upstream, core } = replacement;
 
     if (core && item.content.includes(core)) {
       if (item.content.replaceAll(core, "").includes(upstream)) {
         throw new Error(
-          "Mixed upstream/Core adapter text: " + replacement.path,
+          `Mixed upstream/Core adapter text: ${replacement.path}`,
         );
       }
 
@@ -176,11 +190,13 @@ export async function restoreReviewedEcosystemSkills(repoRoot) {
 
     const count = item.content.split(upstream).length - 1;
 
-    if (!core && count === 0) continue;
+    if (!core && count === 0) {
+      continue;
+    }
 
     if (count !== 1) {
       throw new Error(
-        "Core ecosystem adapter no longer matches " + replacement.path,
+        `Core ecosystem adapter no longer matches ${replacement.path}`,
       );
     }
 
@@ -188,18 +204,18 @@ export async function restoreReviewedEcosystemSkills(repoRoot) {
   }
 
   for (const skill of overlays.skills) {
-    const relativePath = skill.name + "/SKILL.md";
+    const relativePath = `${skill.name}/SKILL.md`;
     const item = await target(relativePath);
 
-    if (!item) continue;
+    if (!item) {
+      continue;
+    }
+
     const frontmatter = /^---\n[\s\S]*?\n---(?:\n|$)/u.exec(item.content);
 
-    if (
-      !frontmatter ||
-      !frontmatter[0].includes("\nname: " + skill.name + "\n")
-    ) {
+    if (!frontmatter || !frontmatter[0].includes(`\nname: ${skill.name}\n`)) {
       throw new Error(
-        "Unexpected ecosystem skill discovery metadata: " + relativePath,
+        `Unexpected ecosystem skill discovery metadata: ${relativePath}`,
       );
     }
 
@@ -212,29 +228,29 @@ export async function restoreReviewedEcosystemSkills(repoRoot) {
         item.content.slice(0, first) + skill.overlay + item.content.slice(last);
     } else {
       const header = frontmatter[0].trimEnd();
-      item.content =
-        header +
-        "\n\n" +
-        skill.overlay +
-        "\n\n" +
-        item.content.slice(frontmatter[0].length).replace(/^\n+/u, "");
+      item.content = `${header}\n\n${skill.overlay}\n\n${item.content
+        .slice(frontmatter[0].length)
+        .replace(/^\n+/u, "")}`;
     }
   }
 
   for (const prefix of overlays.prefixes) {
     const item = await target(prefix.path);
 
-    if (!item || item.content.startsWith(prefix.prefix)) continue;
+    if (!item || item.content.startsWith(prefix.prefix)) {
+      continue;
+    }
 
     if (item.content.includes(prefix.prefix)) {
-      throw new Error("Misplaced ecosystem Core prefix: " + prefix.path);
+      throw new Error(`Misplaced ecosystem Core prefix: ${prefix.path}`);
     }
 
     item.content = prefix.prefix + item.content;
   }
 
   for (const item of planned.values()) {
-    if (item.content !== item.original)
-      await writeFile(item.file, item.content, "utf8");
+    if (item.content !== item.original) {
+      await writeFile(item.file, item.content, "utf-8");
+    }
   }
 }

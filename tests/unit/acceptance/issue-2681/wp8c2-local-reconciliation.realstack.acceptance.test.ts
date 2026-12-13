@@ -25,10 +25,8 @@ import {
   seedTwoTenants,
   staff,
   storeEvent,
-  type Fixture,
-  type Side,
-  type Staff,
 } from "./wp8a-rest1-harness";
+import type { Fixture, Side, Staff } from "./wp8a-rest1-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires the real reconciliation database",
@@ -122,11 +120,14 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(async () => {
       try {
-        if (fx) await removeTwoTenants(db, fx);
+        if (fx) {
+          await removeTwoTenants(db, fx);
+        }
 
         for (const person of [finance, other, viewer]) {
-          if (person)
+          if (person) {
             await db.query("DELETE FROM auth.users WHERE id=$1", [person.user]);
+          }
         }
       } finally {
         await db.end();
@@ -179,7 +180,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rowCount,
         ).toBe(1);
         const event = await storeEvent(db, A, { pi, amount: intake.amount });
-        expect(await work(db, event.id)).toMatchObject({
+        await expect(work(db, event.id)).resolves.toMatchObject({
           outcome: "case_opened",
           kind: "paid_after_abandon",
         });
@@ -205,9 +206,9 @@ describe.skipIf(!ADMIN_URL)(
 
     it("reports a signed success attached to an exhausted open repair case", () =>
       inTx(db, async () => {
-        const { A, B } = await seedTwoTenants(db),
-          actor = await staff(db, A, "admin"),
-          foreign = await staff(db, B, "admin");
+        const { A, B } = await seedTwoTenants(db);
+        const actor = await staff(db, A, "admin");
+        const foreign = await staff(db, B, "admin");
 
         const intake = await giftIntake(db, A);
         const queued = await enqueue(db, A, intake.donationId);
@@ -218,12 +219,12 @@ describe.skipIf(!ADMIN_URL)(
           [op],
         );
         const sent = await claim(db, op, 900);
-        expect(
-          await report(db, op, Number(sent.attempt), {
+        await expect(
+          report(db, op, Number(sent.attempt), {
             result: "unknown",
             retry_delay_seconds: 30,
           }),
-        ).toMatchObject({ outcome: "parked" });
+        ).resolves.toMatchObject({ outcome: "parked" });
 
         const signed = await storeEvent(db, A, {
           pi: paymentIntent(),
@@ -231,7 +232,7 @@ describe.skipIf(!ADMIN_URL)(
           metadata: { asym_operation: op, asym_intake: intake.donationId },
         });
 
-        expect(await work(db, signed.id)).toMatchObject({
+        await expect(work(db, signed.id)).resolves.toMatchObject({
           outcome: "case_evidence",
           effect: "succeeded",
         });
@@ -246,6 +247,7 @@ describe.skipIf(!ADMIN_URL)(
           (await asCaller(db, foreign, readPage, [null])).rows[0]?.page,
         ).toMatchObject({ findings: [] });
       }));
+
     it.each(["paid_while_parked", "paid_after_abandon"] as const)(
       "counts %s once without a recorded payment object and checks a later reference",
       (kind) =>
@@ -291,7 +293,7 @@ describe.skipIf(!ADMIN_URL)(
               metadata: { asym_operation: op, asym_intake: intake.donationId },
             });
 
-            expect(await work(db, event.id)).toMatchObject({
+            await expect(work(db, event.id)).resolves.toMatchObject({
               outcome: "case_opened",
               kind,
             });
@@ -408,9 +410,9 @@ describe.skipIf(!ADMIN_URL)(
         });
         const absent = await asCaller(db, finance, readPage, [randomUUID()]);
         expect(absent.code).toBe("P0002");
-        expect(await asCaller(db, finance, readPage, [foreignId])).toEqual(
-          absent,
-        );
+        await expect(
+          asCaller(db, finance, readPage, [foreignId]),
+        ).resolves.toEqual(absent);
 
         for (const cursor of [foreignId, randomUUID()]) {
           const denied = await asCaller(
@@ -430,7 +432,7 @@ describe.skipIf(!ADMIN_URL)(
     ] as const)(
       "reports a historical stage inconsistency: %s",
       async (reason) =>
-        inTx(db, async () => {
+        await inTx(db, async () => {
           const { A } = await seedTwoTenants(db);
           const caller = await staff(db, A, "finance");
           const intake = await giftIntake(db, A);
@@ -506,9 +508,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(direct).toMatchObject({ ok: false, code: "42501", rows: [] });
         const missing = await asCaller(db, finance, readPage, [randomUUID()]);
         expect(missing.code).toBe("P0002");
-        expect(await asCaller(db, finance, readPage, [foreignId])).toEqual(
-          missing,
-        );
+        await expect(
+          asCaller(db, finance, readPage, [foreignId]),
+        ).resolves.toEqual(missing);
 
         for (const cursor of [null, foreignId]) {
           expect((await asCaller(db, viewer, readPage, [cursor])).code).toBe(
@@ -536,7 +538,7 @@ describe.skipIf(!ADMIN_URL)(
     ] as const)(
       "matches the auto-posting settings command for %s",
       async (state) =>
-        inTx(db, async () => {
+        await inTx(db, async () => {
           const caller = await staff(db, fx.A, "admin");
 
           const session = await createProviderSession(
@@ -616,7 +618,7 @@ describe.skipIf(!ADMIN_URL)(
             code: "42501",
             hint: state === "expired session" ? "SESSION_EXPIRED" : undefined,
           });
-          expect(await denial(readPage, [null])).toEqual(expected);
+          await expect(denial(readPage, [null])).resolves.toEqual(expected);
         }),
     );
 
@@ -656,7 +658,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(pages[0]).toEqual(pages[1]);
-        expect(await countRuns()).toBe(before);
+        await expect(countRuns()).resolves.toBe(before);
       } finally {
         await second.end();
       }

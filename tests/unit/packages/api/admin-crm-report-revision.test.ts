@@ -19,7 +19,7 @@ const completeness = {
 const row = {
   id: "fund-1",
   label: "General Fund",
-  amountCents: 12500,
+  amountCents: 12_500,
   giftCount: 1,
   donorCount: 1,
   lastGiftAt: null,

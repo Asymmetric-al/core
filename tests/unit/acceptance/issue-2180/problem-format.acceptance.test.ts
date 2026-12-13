@@ -13,8 +13,8 @@ import {
   runsOnJob,
   treeWith,
   workflow,
-  type Workflows,
 } from "./guard-harness";
+import type { Workflows } from "./guard-harness";
 import * as W from "../../helpers/workflow-yaml";
 
 const release = () => realTree()["release-source.yml"]!;
@@ -98,7 +98,9 @@ describe("#2180 criterion 6: problem string format", () => {
         seen.add(rule!);
       }
 
-      for (const rule of rules) expect([...seen]).toContain(rule);
+      for (const rule of rules) {
+        expect([...seen]).toContain(rule);
+      }
     });
   }
 });

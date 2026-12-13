@@ -37,13 +37,20 @@ function hasNativeFalsePolicy(metadata: string): boolean {
   const lines = metadata.split(/\r?\n/);
   const start = lines.findIndex((line) => /^policy:[ \t]*(?:#.*)?$/.test(line));
 
-  if (start < 0) return false;
+  if (start === -1) {
+    return false;
+  }
+
   const children: string[] = [];
 
   for (const line of lines.slice(start + 1)) {
-    if (/^[^\s#]/.test(line)) break;
+    if (/^[^\s#]/.test(line)) {
+      break;
+    }
 
-    if (!IS_BLANK_OR_COMMENT.test(line)) children.push(line);
+    if (!IS_BLANK_OR_COMMENT.test(line)) {
+      children.push(line);
+    }
   }
 
   const indentOf = (line: string) => /^[ \t]*/.exec(line)![0].length;
@@ -69,7 +76,7 @@ function explicitOnlySkills(root: string): string[] {
 
       return (
         existsSync(entrypoint) &&
-        isExplicitOnly(readFileSync(entrypoint, "utf8"))
+        isExplicitOnly(readFileSync(entrypoint, "utf-8"))
       );
     })
     .sort();
@@ -88,7 +95,7 @@ describe("explicit-only skill policy", () => {
 
         return (
           !existsSync(metadataPath) ||
-          !hasNativeFalsePolicy(readFileSync(metadataPath, "utf8"))
+          !hasNativeFalsePolicy(readFileSync(metadataPath, "utf-8"))
         );
       });
 

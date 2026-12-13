@@ -22,8 +22,8 @@ import {
   inTx,
   role,
   seedTwoTenants,
-  type Side,
 } from "./wp8a-rest2a-harness";
+import type { Side } from "./wp8a-rest2a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -42,6 +42,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function world() {
@@ -110,7 +111,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const nameFor = async (
       host: string,
-      targets: Array<{ fund?: string; missionary?: string }>,
+      targets: { fund?: string; missionary?: string }[],
     ) => {
       const rows = await configRead(db, host, targets);
       expect(rows).toHaveLength(1);
@@ -134,7 +135,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const { fx, hosts } = await world();
 
-        const cases: Array<[WorkerFacts, string | null]> = [
+        const cases: [WorkerFacts, string | null][] = [
           [
             {
               display: "Legal Name One",
@@ -198,19 +199,19 @@ describe.skipIf(!ADMIN_URL)(
     it("a non-missionary active non-hidden fund shows its own tenant-chosen name (WP8d PR 1, item 48), a hidden fund is refused, and a fund tied to a worker shows that worker's published name, never its own", () =>
       inTx(db, async () => {
         const { fx, hosts } = await world();
-        expect(await nameFor(hosts.site, [{ fund: fx.A.fund }])).toBe(
+        await expect(nameFor(hosts.site, [{ fund: fx.A.fund }])).resolves.toBe(
           "R1a fund",
         );
-        expect(
-          await nameFor(hosts.site, [
+        await expect(
+          nameFor(hosts.site, [
             { fund: await fundOf(fx.A, "Clinic Expansion", null) },
           ]),
-        ).toBe("Clinic Expansion");
-        expect(
-          await configRead(db, hosts.site, [
+        ).resolves.toBe("Clinic Expansion");
+        await expect(
+          configRead(db, hosts.site, [
             { fund: await fundOf(fx.A, "Hidden Fund", null, "hidden") },
           ]),
-        ).toEqual([]);
+        ).resolves.toEqual([]);
 
         const shown = await workerWith(fx.A, {
           display: "Legal Name Seven",
@@ -218,11 +219,11 @@ describe.skipIf(!ADMIN_URL)(
           level: "standard",
         });
 
-        expect(
-          await nameFor(hosts.site, [
+        await expect(
+          nameFor(hosts.site, [
             { fund: await fundOf(fx.A, "Legal Name Seven Support", shown) },
           ]),
-        ).toBe("Field Team West");
+        ).resolves.toBe("Field Team West");
 
         const hidden = await workerWith(fx.A, {
           display: "Legal Name Eight",
@@ -231,11 +232,11 @@ describe.skipIf(!ADMIN_URL)(
           doNotPublish: true,
         });
 
-        expect(
-          await nameFor(hosts.site, [
+        await expect(
+          nameFor(hosts.site, [
             { fund: await fundOf(fx.A, "Legal Name Eight Support", hidden) },
           ]),
-        ).toBeNull();
+        ).resolves.toBeNull();
       }));
 
     it("two targets name no one", () =>
@@ -248,12 +249,9 @@ describe.skipIf(!ADMIN_URL)(
           level: "standard",
         });
 
-        expect(
-          await nameFor(hosts.site, [
-            { missionary: worker },
-            { fund: fx.A.fund },
-          ]),
-        ).toBeNull();
+        await expect(
+          nameFor(hosts.site, [{ missionary: worker }, { fund: fx.A.fund }]),
+        ).resolves.toBeNull();
       }));
 
     it("another organization's worker or fund is refused exactly as an id that exists nowhere: no row, so no name and no account", () =>
@@ -266,17 +264,20 @@ describe.skipIf(!ADMIN_URL)(
           level: "standard",
         });
 
-        expect(await nameFor(hostsB.site, [{ missionary: theirs }])).toBe(
-          "Field Team Ten",
-        );
+        await expect(
+          nameFor(hostsB.site, [{ missionary: theirs }]),
+        ).resolves.toBe("Field Team Ten");
 
         for (const targets of [
           [{ missionary: theirs }],
           [{ missionary: randomUUID() }],
           [{ fund: fx.B.fund }],
           [{ fund: randomUUID() }],
-        ])
-          expect(await configRead(db, hosts.site, targets)).toEqual([]);
+        ]) {
+          await expect(configRead(db, hosts.site, targets)).resolves.toEqual(
+            [],
+          );
+        }
       }));
   },
 );
@@ -286,6 +287,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     const address = () => `203.0.113.${Math.floor(Math.random() * 250) + 1}`;
@@ -308,19 +310,21 @@ describe.skipIf(!ADMIN_URL)(
             .admitted,
         ).toBe(true);
 
-        for (let i = 0; i < 29; i += 1)
+        for (let i = 0; i < 29; i += 1) {
           await attemptGift(db, { host: hosts.site, address: from });
+        }
+
         expect(
           (await attemptGift(db, { host: hosts.site, address: from })).admitted,
         ).toBe(false);
-        expect(
-          await attemptGift(db, {
+        await expect(
+          attemptGift(db, {
             host: hosts.site,
             address: from,
             key,
             user: randomUUID(),
           }),
-        ).toEqual({ admitted: true, retry_after_seconds: null });
+        ).resolves.toEqual({ admitted: true, retry_after_seconds: null });
         expect(
           (
             await attemptGift(db, {
@@ -391,6 +395,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     const APPLY_SQL = "SELECT public.apply_account_event($1, 1, NULL) AS r";
@@ -422,7 +427,7 @@ describe.skipIf(!ADMIN_URL)(
           }),
         );
 
-        expect(await claim(db, gift.operation_id)).toMatchObject({
+        await expect(claim(db, gift.operation_id)).resolves.toMatchObject({
           outcome: "claimed",
         });
         const eventId = await accountClosedEvent(db, fx.A);
@@ -444,18 +449,22 @@ describe.skipIf(!ADMIN_URL)(
           },
         ];
 
-        expect(await linksOf(fx.A.tenant, gift.operation_id)).toEqual(linked);
+        await expect(linksOf(fx.A.tenant, gift.operation_id)).resolves.toEqual(
+          linked,
+        );
         await report(db, gift.operation_id, 1, {
           result: "unknown",
           retry_delay_seconds: 30,
           error_code: "stripe_timeout",
         });
-        expect(await linksOf(fx.A.tenant, gift.operation_id)).toEqual(linked);
-        expect(await requestRow(db, gift.operation_id)).toMatchObject({
+        await expect(linksOf(fx.A.tenant, gift.operation_id)).resolves.toEqual(
+          linked,
+        );
+        await expect(requestRow(db, gift.operation_id)).resolves.toMatchObject({
           outcome_unknown: true,
         });
         await makeDue(db, gift.operation_id);
-        expect(await claim(db, gift.operation_id)).toMatchObject({
+        await expect(claim(db, gift.operation_id)).resolves.toMatchObject({
           outcome: "binding_inactive",
         });
       }));
@@ -467,6 +476,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     it("an attempt committed for a world's organization is gone once the world is removed", async () => {

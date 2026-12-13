@@ -189,7 +189,9 @@ export function LabelsCell({
 }
 
 export function RelativeTimeCell({ value }: { value: string | null }) {
-  if (!value) return <span className="text-sm text-muted-foreground">—</span>;
+  if (!value) {
+    return <span className="text-sm text-muted-foreground">—</span>;
+  }
 
   return (
     <span className="text-sm tabular-nums text-muted-foreground">
@@ -240,14 +242,16 @@ export function InboxCell({ inboxId }: { inboxId: string }) {
 
   return (
     <span className="text-sm text-muted-foreground">
-      {!inboxId ? (
-        <span className="sr-only">None</span>
-      ) : inboxes.isLoading ? (
-        "Loading inbox…"
-      ) : inboxes.isError || !inbox ? (
-        "Inbox unavailable"
+      {inboxId ? (
+        inboxes.isLoading ? (
+          "Loading inbox…"
+        ) : inboxes.isError || !inbox ? (
+          "Inbox unavailable"
+        ) : (
+          inbox.name
+        )
       ) : (
-        inbox.name
+        <span className="sr-only">None</span>
       )}
     </span>
   );

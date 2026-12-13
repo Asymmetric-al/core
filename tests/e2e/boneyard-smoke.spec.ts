@@ -125,15 +125,23 @@ test("boneyard capture routes render generated bone overlays", async ({
     ({ skeletonName }) => {
       const root = document.querySelector(`[data-boneyard="${skeletonName}"]`);
 
-      if (!root) return false;
+      if (!root) {
+        return false;
+      }
 
       const rootStyle = root.getAttribute("style") ?? "";
 
-      if (rootStyle.includes("position")) return true;
+      if (rootStyle.includes("position")) {
+        return true;
+      }
 
-      if (root.querySelector("[data-boneyard-overlay]")) return true;
+      if (root.querySelector("[data-boneyard-overlay]")) {
+        return true;
+      }
 
-      if (root.querySelector("[data-boneyard-bone]")) return true;
+      if (root.querySelector("[data-boneyard-bone]")) {
+        return true;
+      }
 
       return root.querySelector("[style*='position']") != null;
     },

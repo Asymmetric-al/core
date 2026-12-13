@@ -49,10 +49,10 @@ const {
 
 const gitExecutable =
   process.platform === "win32"
-    ? execFileSync("where.exe", ["git.exe"], { encoding: "utf8" })
+    ? execFileSync("where.exe", ["git.exe"], { encoding: "utf-8" })
         .trim()
         .split(/\r?\n/)[0]
-    : execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+    : execFileSync("which", ["git"], { encoding: "utf-8" }).trim();
 
 const RUN = "run-0123456789abcdef";
 const IMAGE = `sha256:${"c".repeat(64)}`;
@@ -60,8 +60,9 @@ const IMAGE = `sha256:${"c".repeat(64)}`;
 const roots: string[] = [];
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 const plain = (cwd: string, ...args: string[]) =>
@@ -70,7 +71,7 @@ const plain = (cwd: string, ...args: string[]) =>
     ["-c", "core.hooksPath=", "-c", "core.autocrlf=false", ...args],
     {
       cwd,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         ...process.env,
         GIT_AUTHOR_NAME: "Fixture",
@@ -84,7 +85,7 @@ const plain = (cwd: string, ...args: string[]) =>
 async function issueRound() {
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-boundary-round-")),
-  ).replace(/\\/g, "/");
+  ).replaceAll("\\", "/");
 
   roots.push(root);
   const upstream = `${root}/upstream`;
@@ -175,7 +176,7 @@ const passed = (stdout = "", overrides: Record<string, unknown> = {}) =>
 type RoundFixture = Awaited<ReturnType<typeof issueRound>>["round"];
 
 const lockDigest = (round: RoundFixture) =>
-  sha256(readFileSync(`${round.where.repo}/bun.lock`, "utf8"));
+  sha256(readFileSync(`${round.where.repo}/bun.lock`, "utf-8"));
 
 // A completed seed: its directory plus the marker only trusted code writes.
 function seedFor(round: RoundFixture) {
@@ -196,7 +197,7 @@ describe("runInIssueRepo", () => {
 
     const execute = vi.fn(async (input: any) => {
       const owner = JSON.parse(
-        readFileSync(`${round.paths.root}/locks/check-slot-0/owner`, "utf8"),
+        readFileSync(`${round.paths.root}/locks/check-slot-0/owner`, "utf-8"),
       );
 
       expect(owner.attempt).toBe(input.attempt);
@@ -337,14 +338,14 @@ describe("runInIssueRepo", () => {
     const config = `${round.where.repo}/.git/config`;
 
     const trusted = JSON.parse(
-      readFileSync(round.where.trust, "utf8"),
+      readFileSync(round.where.trust, "utf-8"),
     ).repoConfig;
 
     appendFileSync(config, '[merge "evil"]\n\tdriver = touch pwned\n');
     let seen = "";
 
     const execute = vi.fn(async () => {
-      seen = readFileSync(config, "utf8");
+      seen = readFileSync(config, "utf-8");
 
       return {
         status: "passed",
@@ -371,11 +372,11 @@ describe("prepareRoleView", () => {
 
     const head = execFileSync(gitExecutable, ["rev-parse", "HEAD"], {
       cwd: round.where.repo,
-      encoding: "utf8",
+      encoding: "utf-8",
     }).trim();
 
     const trusted = JSON.parse(
-      readFileSync(round.where.trust, "utf8"),
+      readFileSync(round.where.trust, "utf-8"),
     ).repoConfig;
 
     appendFileSync(
@@ -407,7 +408,7 @@ describe("prepareRoleView", () => {
       base: head,
     });
 
-    expect(readFileSync(`${round.where.repo}/.git/config`, "utf8")).toBe(
+    expect(readFileSync(`${round.where.repo}/.git/config`, "utf-8")).toBe(
       trusted,
     );
   });
@@ -422,7 +423,7 @@ describe("prepareRoleView change evidence", () => {
 
     const base = execFileSync(gitExecutable, ["rev-parse", "HEAD"], {
       cwd: round.where.repo,
-      encoding: "utf8",
+      encoding: "utf-8",
     }).trim();
 
     mkdirSync(`${round.where.repo}/docs`, { recursive: true });
@@ -444,7 +445,7 @@ describe("prepareRoleView change evidence", () => {
 
     const candidate = execFileSync(gitExecutable, ["rev-parse", "HEAD"], {
       cwd: round.where.repo,
-      encoding: "utf8",
+      encoding: "utf-8",
     }).trim();
 
     mkdirSync(`${root}/views`, { recursive: true });
@@ -475,15 +476,15 @@ describe("prepareRoleView change evidence", () => {
 
     expect(prepared.changed).toEqual(["docs/guide.md"]);
     const materials = `${root}/materials/ezra-final`;
-    expect(readFileSync(`${materials}/changed-files.txt`, "utf8")).toBe(
+    expect(readFileSync(`${materials}/changed-files.txt`, "utf-8")).toBe(
       "docs/guide.md" + "\n",
     );
-    const diff = readFileSync(`${materials}/candidate.diff`, "utf8");
+    const diff = readFileSync(`${materials}/candidate.diff`, "utf-8");
     expect(diff).toContain("docs/guide.md");
     expect(diff).toContain("+changed line");
     // The view itself still carries no Git metadata.
     expect(existsSync(`${prepared.view}/.git`)).toBe(false);
-    expect(readFileSync(`${prepared.view}/docs/guide.md`, "utf8")).toBe(
+    expect(readFileSync(`${prepared.view}/docs/guide.md`, "utf-8")).toBe(
       "changed line" + "\n",
     );
   });
@@ -517,7 +518,7 @@ describe("ensureInstall", () => {
       const error = await ensureInstall(round, {
         clean: true,
         execute: vi.fn(async () => receipt),
-      }).catch((value: unknown) => value);
+      }).catch((error_: unknown) => error_);
 
       expect(error.name).toBe("CheckCleanupError");
       expect(error.receipt).toBe(receipt);
@@ -533,8 +534,10 @@ describe("ensureInstall", () => {
       "node_modules/vitest",
       "apps/admin/node_modules/x",
       "tests/a,b/c/d/node_modules/y",
-    ])
+    ]) {
       mkdirSync(`${repo}/${dir}`, { recursive: true });
+    }
+
     writeFileSync(
       `${repo}/node_modules/vitest/vitest.mjs`,
       "process.exit(0)\n",
@@ -601,7 +604,7 @@ describe("ensureInstall", () => {
       "install",
       "--frozen-lockfile",
     ]);
-    expect(JSON.parse(readFileSync(`${seed}.json`, "utf8"))).toMatchObject({
+    expect(JSON.parse(readFileSync(`${seed}.json`, "utf-8"))).toMatchObject({
       lockDigest: lockDigest(round),
     });
   });
@@ -691,7 +694,7 @@ describe("Core hooks are pinned and must be seen to run", () => {
     expect({
       dir,
       files: readdirSync(shims).sort(),
-      runs: readFileSync(`${shims}/pre-commit`, "utf8").includes(
+      runs: readFileSync(`${shims}/pre-commit`, "utf-8").includes(
         'sh -e "$s" "$@"',
       ),
     }).toEqual({
@@ -802,10 +805,11 @@ describe("Core hooks are pinned and must be seen to run", () => {
       { branch: "factory/7-x", candidate: "a".repeat(40) },
       { execute },
     );
-    expect(execute.mock.calls.length).toBe(2);
+    expect(execute).toHaveBeenCalledTimes(2);
 
-    for (const [input] of execute.mock.calls)
+    for (const [input] of execute.mock.calls) {
       expect(input.env).toMatchObject({ ASYM_PRE_PUSH_PROFILE: "full" });
+    }
   });
 
   it("pushes to the outbox through the pinned pre-push hook", async () => {
@@ -977,7 +981,7 @@ describe("Core hooks are pinned and must be seen to run", () => {
       { branch: "factory/7-x", candidate: "a".repeat(40) },
       { execute },
     );
-    expect(execute.mock.calls.length).toBe(1);
+    expect(execute).toHaveBeenCalledOnce();
   });
 
   it.each([

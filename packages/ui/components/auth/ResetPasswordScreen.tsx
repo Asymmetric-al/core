@@ -1,10 +1,8 @@
 "use client";
 
 import { runSessionChangeCleanups } from "@asym/auth/client-session";
-import {
-  getDefaultPostLoginPathForApp,
-  type AppId,
-} from "@asym/auth/demo-login";
+import { getDefaultPostLoginPathForApp } from "@asym/auth/demo-login";
+import type { AppId } from "@asym/auth/demo-login";
 import { PASSWORD_RECOVERY_PATHS } from "@asym/auth/password-recovery";
 import {
   TenantLink as Link,
@@ -104,20 +102,24 @@ async function saveRecoveredPassword(
       error?: unknown;
     }>(response);
 
-    if (ok && body?.ok === true) return null;
+    if (ok && body?.ok === true) {
+      return null;
+    }
 
-    if (typeof body?.code === "string" && RECOVERY_ENDED.has(body.code))
+    if (typeof body?.code === "string" && RECOVERY_ENDED.has(body.code)) {
       return { kind: "expired" };
+    }
 
     if (
       typeof body?.code !== "string" ||
       typeof body.error !== "string" ||
       !body.error.trim()
-    )
+    ) {
       return {
         kind: "save",
         message: status >= 400 && status < 500 ? NOT_SAVED : SAVE_FALLBACK,
       };
+    }
 
     return { kind: "save", message: body.error };
   } catch {
@@ -247,7 +249,10 @@ function NewPasswordForm({
   // set once for each value the server gives.
   const countedFrom = React.useRef<number | null>(null);
   React.useEffect(() => {
-    if (countedFrom.current === secondsLeft) return;
+    if (countedFrom.current === secondsLeft) {
+      return;
+    }
+
     countedFrom.current = secondsLeft;
     deadline.current = Date.now() + secondsLeft * 1000;
   }, [secondsLeft]);
@@ -260,7 +265,9 @@ function NewPasswordForm({
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (submissionInFlight.current) return;
+    if (submissionInFlight.current) {
+      return;
+    }
 
     if (deadline.current !== null && Date.now() > deadline.current) {
       setProblem({ kind: "expired" });

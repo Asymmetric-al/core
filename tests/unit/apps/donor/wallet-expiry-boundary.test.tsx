@@ -65,7 +65,10 @@ it("marks a December card Expired at local midnight on 1 January without remount
     </QueryProvider>,
   );
 
-  for (let step = 0; step < 5; step += 1) await settle(10);
+  for (let step = 0; step < 5; step += 1) {
+    await settle(10);
+  }
+
   expect(within(card()).getByText("Expires soon")).toBeTruthy();
   expect(within(card()).queryByText("Expired")).toBeNull();
 

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
-  calls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
+  calls: [] as { fn: string; args: Record<string, unknown> }[],
   answer: (() => ({ data: [], error: null })) as (args: {
     p_site_id: string;
     p_host: string | null;
@@ -13,7 +13,9 @@ vi.mock("@asym/database/supabase/server", () => ({
     rpc: async (fn: string, args: Record<string, unknown>) => {
       state.calls.push({ fn, args });
 
-      if (fn !== "check_website_hand_off") throw new Error(fn);
+      if (fn !== "check_website_hand_off") {
+        throw new Error(fn);
+      }
 
       return state.answer(args as { p_site_id: string; p_host: null });
     },
@@ -31,7 +33,9 @@ const B_NAME = "www.other-mission.org";
 const RETURN = `https://${A_NAME}/about-us`;
 
 function bound(siteId: string, host: string | null) {
-  if (siteId !== SITE_A) return [];
+  if (siteId !== SITE_A) {
+    return [];
+  }
 
   return [{ tenant_id: TENANT_A, host_admitted: host === A_NAME }];
 }
@@ -53,7 +57,9 @@ function get(host: string, path: string, cookie?: string) {
 function handOffPath(site: string, ret: string, to?: string) {
   const params = new URLSearchParams({ site, return: ret });
 
-  if (to) params.set("to", to);
+  if (to) {
+    params.set("to", to);
+  }
 
   return `/auth/hand-off?${params.toString()}`;
 }
@@ -61,7 +67,9 @@ function handOffPath(site: string, ret: string, to?: string) {
 function entryCookie(response: Response): string | null {
   const header = response.headers.get("set-cookie");
 
-  if (!header) return null;
+  if (!header) {
+    return null;
+  }
 
   return header.startsWith(`${handOff.ENTRY_SITE_COOKIE}=`) ? header : null;
 }
@@ -82,7 +90,7 @@ it("hands claim over to a fixed Core path with only a verified entry Site", asyn
     siteId: SITE_A,
     to: "claim",
     returnUrl: RETURN,
-    env: { NEXT_PUBLIC_DONOR_URL: "https://" + CORE },
+    env: { NEXT_PUBLIC_DONOR_URL: `https://${CORE}` },
   });
 
   expect(href).toBe(`https://${CORE}/auth/hand-off?site=${SITE_A}&to=claim`);
@@ -92,9 +100,9 @@ it("hands claim over to a fixed Core path with only a verified entry Site", asyn
   );
 
   expectCoreRedirect(response, "/auth/claim");
-  expect(
-    await handOff.readEntrySite(get(CORE, "/auth/claim", cookiePair(response))),
-  ).toEqual({ siteId: SITE_A, tenantId: TENANT_A });
+  await expect(
+    handOff.readEntrySite(get(CORE, "/auth/claim", cookiePair(response))),
+  ).resolves.toEqual({ siteId: SITE_A, tenantId: TENANT_A });
 
   const foreignReturn = await handOff.handOffGET(
     get(CORE, handOffPath(SITE_A, `https://${B_NAME}/about`, "claim")),
@@ -244,12 +252,12 @@ describe("GET /auth/hand-off binds the entry Site on Core's donor name", () => {
     );
 
     const pair = cookiePair(response);
+    await expect(
+      handOff.readEntrySite(get(CORE, "/forgot-password", pair)),
+    ).resolves.toEqual({ siteId: SITE_A, tenantId: TENANT_A });
     expect(
-      await handOff.readEntrySite(get(CORE, "/forgot-password", pair)),
-    ).toEqual({ siteId: SITE_A, tenantId: TENANT_A });
-    expect(Buffer.from(pair.split(".")[2]!, "base64url").toString("utf8")).toBe(
-      "",
-    );
+      Buffer.from(pair.split(".")[2]!, "base64url").toString("utf-8"),
+    ).toBe("");
   });
 });
 
@@ -409,8 +417,8 @@ describe("GET /auth/hand-off keeps an earlier binding", () => {
     );
 
     expect(entryCookie(refused)).toBeNull();
-    expect(
-      await handOff.readEntrySite(get(CORE, "/forgot-password", pair)),
-    ).toEqual({ siteId: SITE_A, tenantId: TENANT_A });
+    await expect(
+      handOff.readEntrySite(get(CORE, "/forgot-password", pair)),
+    ).resolves.toEqual({ siteId: SITE_A, tenantId: TENANT_A });
   });
 });

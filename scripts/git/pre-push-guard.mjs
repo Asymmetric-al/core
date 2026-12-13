@@ -82,7 +82,7 @@ export function evaluatePrePushGuard({
 }
 
 function runCli() {
-  const input = readFileSync(0, "utf8");
+  const input = readFileSync(0, "utf-8");
   const updates = parsePrePushUpdates(input);
   const result = evaluatePrePushGuard({ updates });
 
@@ -98,6 +98,6 @@ function runCli() {
   return 1;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (process.argv[1] && import.meta.filename === process.argv[1]) {
   process.exitCode = runCli();
 }

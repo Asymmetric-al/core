@@ -1,13 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { createRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
 
-import {
-  SuggestionList,
-  type SuggestionItem,
-  type SuggestionListHandle,
-} from "./SuggestionList";
+import { SuggestionList } from "./SuggestionList";
+import type { SuggestionItem, SuggestionListHandle } from "./SuggestionList";
 
 import type {
   Editor,
@@ -60,23 +58,30 @@ export function buildSuggestionRenderer<T extends SuggestionItem>({
     const ownedAttributes = new Map<string, string | null>();
 
     const setOpenOn = (editorDom: Element | null) => {
-      if (openOn)
+      if (openOn) {
         openListCounts.set(openOn, (openListCounts.get(openOn) ?? 1) - 1);
+      }
+
       openOn = editorDom;
 
-      if (openOn)
+      if (openOn) {
         openListCounts.set(openOn, (openListCounts.get(openOn) ?? 0) + 1);
+      }
     };
 
     const restoreFocusOwner = () => {
       if (focusOwner) {
         for (const [name, previous] of previousAttributes) {
           // Another editor feature may have taken ownership in the meantime.
-          if (focusOwner.getAttribute(name) !== ownedAttributes.get(name))
+          if (focusOwner.getAttribute(name) !== ownedAttributes.get(name)) {
             continue;
+          }
 
-          if (previous === null) focusOwner.removeAttribute(name);
-          else focusOwner.setAttribute(name, previous);
+          if (previous === null) {
+            focusOwner.removeAttribute(name);
+          } else {
+            focusOwner.setAttribute(name, previous);
+          }
         }
       }
 
@@ -86,13 +91,20 @@ export function buildSuggestionRenderer<T extends SuggestionItem>({
     };
 
     const setFocusAttribute = (name: string, value: string | null) => {
-      if (!focusOwner) return;
+      if (!focusOwner) {
+        return;
+      }
 
-      if (!previousAttributes.has(name))
+      if (!previousAttributes.has(name)) {
         previousAttributes.set(name, focusOwner.getAttribute(name));
+      }
 
-      if (value === null) focusOwner.removeAttribute(name);
-      else focusOwner.setAttribute(name, value);
+      if (value === null) {
+        focusOwner.removeAttribute(name);
+      } else {
+        focusOwner.setAttribute(name, value);
+      }
+
       ownedAttributes.set(name, value);
     };
 
@@ -106,7 +118,10 @@ export function buildSuggestionRenderer<T extends SuggestionItem>({
     };
 
     const ensureContainer = () => {
-      if (container) return container;
+      if (container) {
+        return container;
+      }
+
       container = document.createElement("div");
       container.style.position = "absolute";
       container.style.zIndex = "1000";
@@ -153,7 +168,9 @@ export function buildSuggestionRenderer<T extends SuggestionItem>({
         renderInto(props);
       },
       onKeyDown: (props: KeyDownProps) => {
-        if (props.event.key === "Escape") return false;
+        if (props.event.key === "Escape") {
+          return false;
+        }
 
         return listRef?.onKeyDown({ event: props.event }) ?? false;
       },

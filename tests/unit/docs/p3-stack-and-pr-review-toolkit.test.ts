@@ -53,7 +53,7 @@ const t3ToolPattern =
   /\b(?:t3_[a-z_]+|delegate_task|task_status|task_cancel|orchestrator_capabilities|watch_pull_request|unwatch_pull_request|schedule_task|run_scheduled_task_now|delete_scheduled_task|link_pull_request|list_thread_pull_requests|request_secret|preview_[a-z_]+|device_[a-z_]+)\b/gu;
 
 function read(relativePath: string) {
-  return readFileSync(path.join(repoRoot, relativePath), "utf8");
+  return readFileSync(path.join(repoRoot, relativePath), "utf-8");
 }
 
 function sha256(relativePath: string) {
@@ -175,11 +175,13 @@ describe("p3-stack pack import", () => {
       const root = `docs/ai/skills/${name}`;
 
       for (const file of filesUnder(root)) {
-        if (!file.endsWith(".md") || file === "references/core-adapter.md")
+        if (!file.endsWith(".md") || file === "references/core-adapter.md") {
           continue;
+        }
 
-        for (const match of read(`${root}/${file}`).matchAll(t3ToolPattern))
+        for (const match of read(`${root}/${file}`).matchAll(t3ToolPattern)) {
           tools.add(match[0]);
+        }
       }
     }
 
@@ -191,8 +193,8 @@ describe("p3-stack pack import", () => {
       )?.[1];
 
       const mapped =
-        adapter.includes("`" + tool + "`") ||
-        (family !== undefined && adapter.includes("`" + family + "_*`"));
+        adapter.includes(`\`${tool}\``) ||
+        (family !== undefined && adapter.includes(`\`${family}_*\``));
 
       expect(mapped, tool).toBe(true);
     }
@@ -230,8 +232,14 @@ describe("p3-stack pack import", () => {
           const target = match[1]!.split("#")[0]!;
 
           // Upstream templates use placeholders such as `[PR #123](url)`.
-          if (!target || target.includes(":") || !/(?:\.md|\/)$/u.test(target))
+          if (
+            !target ||
+            target.includes(":") ||
+            !/(?:\.md|\/)$/u.test(target)
+          ) {
             continue;
+          }
+
           expect(
             existsSync(
               path.resolve(repoRoot, root, path.dirname(file), target),
@@ -240,19 +248,24 @@ describe("p3-stack pack import", () => {
           ).toBe(true);
         }
 
-        for (const match of content.matchAll(/`(docs\/ai\/skills\/[^`<>]+)`/gu))
+        for (const match of content.matchAll(
+          /`(docs\/ai\/skills\/[^`<>]+)`/gu,
+        )) {
           expect(
             existsSync(path.join(repoRoot, match[1]!)),
             `${root}/${file}: ${match[1]}`,
           ).toBe(true);
+        }
 
         // Core-authored provenance and the adapter name the upstream paths
         // on purpose; vendored instructions must use the Core paths.
         if (
           file === "references/upstream.md" ||
           file === "references/core-adapter.md"
-        )
+        ) {
           continue;
+        }
+
         expect(content, `${root}/${file}`).not.toMatch(
           /`agents\/(?:p3-agent|comment-sicko)\.md`|\(\.\.\/(?:tdd|teach)\/SKILL\.md\)|origin\/main|off main|from `main`|against `main`/u,
         );
@@ -315,11 +328,13 @@ describe("pr-review-toolkit adaptation", () => {
     );
 
     // Byte-identical upstream prompts carry no Apache-2.0 modification.
-    for (const [upstream, [, hash]] of Object.entries(reviewers))
+    for (const [upstream, [, hash]] of Object.entries(reviewers)) {
       expect(
         sha256(`docs/ai/skills/review-pr/references/agents/${upstream}.md`),
         upstream,
       ).toBe(hash);
+    }
+
     expect(read(".prettierignore")).toContain(
       "docs/ai/skills/review-pr/references/agents/",
     );
@@ -333,10 +348,11 @@ describe("pr-review-toolkit adaptation", () => {
   });
 
   it("does not reuse Cursor's existing code-reviewer agent name", () => {
-    for (const root of [".cursor/agents", ".claude/agents"])
+    for (const root of [".cursor/agents", ".claude/agents"]) {
       expect(existsSync(path.join(repoRoot, root, "code-reviewer.md"))).toBe(
         false,
       );
+    }
   });
 
   it.each(Object.entries(reviewers))(
@@ -366,10 +382,11 @@ describe("generated mirrors and routing", () => {
     for (const name of [...p3Skills, "review-pr"]) {
       const canonical = read(`docs/ai/skills/${name}/SKILL.md`);
 
-      for (const root of runtimeRoots)
+      for (const root of runtimeRoots) {
         expect(read(`${root}/${name}/SKILL.md`), `${root}/${name}`).toBe(
           canonical,
         );
+      }
     }
 
     const routing = read("docs/ai/rules/agent-skill-routing.md");

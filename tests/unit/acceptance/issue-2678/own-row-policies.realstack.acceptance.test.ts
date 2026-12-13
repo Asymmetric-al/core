@@ -8,8 +8,8 @@ import {
   caller,
   fixtureIds,
   fixtureSql,
-  type Ids,
 } from "./harness";
+import type { Ids } from "./harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -118,6 +118,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("begin");
       await db.query(fixtureSql(id));
     });
+
     afterAll(async () => {
       await db.query("rollback");
       await db.end();
@@ -239,13 +240,13 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    for (const [table, cells] of Object.entries(expected))
+    for (const [table, cells] of Object.entries(expected)) {
       it(`${table}: the owner reads their row (claimed with profile_id empty, and backfilled), another user of the tenant and the same user in another tenant read none of it, and the staff branch keeps its tenant`, async () => {
-        for (const [person, rows] of Object.entries(cells))
-          expect(await visible(person as Who, table), `${person}`).toEqual(
-            rows,
-          );
+        for (const [person, rows] of Object.entries(cells)) {
+          await expect(visible(person as Who, table)).resolves.toEqual(rows);
+        }
       });
+    }
 
     it("the claimed donor's row names no profile; every own-row policy names account_links and party_id, never profile_id", async () => {
       const donor = await db.query(
@@ -289,7 +290,10 @@ describe.skipIf(!ADMIN_URL)(
         const people = Object.keys(who) as Who[];
         const now: Record<string, string[]> = {};
 
-        for (const person of people) now[person] = await visible(person, table);
+        for (const person of people) {
+          now[person] = await visible(person, table);
+        }
+
         await db.query("savepoint old_policy");
         const before: Record<string, string[]> = {};
 
@@ -298,8 +302,9 @@ describe.skipIf(!ADMIN_URL)(
             `alter policy "${policy}" on public.${table} using (${using})`,
           );
 
-          for (const person of people)
+          for (const person of people) {
             before[person] = await visible(person, table);
+          }
         } finally {
           await db.query("rollback to savepoint old_policy");
         }
@@ -422,7 +427,7 @@ describe.skipIf(!ADMIN_URL)(
           ["claimed", id.TB, id.dC],
           ["staff", id.TA, id.dA],
           ["missionary", id.TA, id.dA],
-        ] as [Who, string, string][])
+        ] as [Who, string, string][]) {
           expect(
             (
               await write(
@@ -432,6 +437,7 @@ describe.skipIf(!ADMIN_URL)(
             ).code,
             `${person} inserts for ${name[donor]} in ${name[tenant]}`,
           ).toBe("42501");
+        }
 
         expect(
           (
@@ -467,7 +473,7 @@ describe.skipIf(!ADMIN_URL)(
           `donor_id = '${id.dC}'`,
           `tenant_id = '${id.TB}'`,
           `tenant_id = '${id.TB}', donor_id = '${id.dAB}'`,
-        ])
+        ]) {
           expect(
             (
               await write(
@@ -477,6 +483,7 @@ describe.skipIf(!ADMIN_URL)(
             ).code,
             set,
           ).toBe("42501");
+        }
       } finally {
         await db.query("rollback to savepoint writes");
       }

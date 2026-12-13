@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({
   resolveDonorPortalContext: vi.fn(),
   findOwnDonor: vi.fn(),
   touched: [] as string[],
-  drafts: [] as Array<[string, unknown]>,
+  drafts: [] as [string, unknown][],
 }));
 
 vi.mock(
@@ -229,17 +229,14 @@ describe.each([
       h.getAuthContext.mockResolvedValue(context(role));
       const response = await call();
       expect(response.status, `${route} requires a donor membership`).toBe(403);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         error: expect.stringContaining("requires a donor membership"),
       });
       expect(
         h.touched,
         "no gift lookup, body read or service-key client use",
       ).toEqual([]);
-      expect(
-        h.resolveDonorPortalContext.mock.calls.length,
-        "no donor account lookup",
-      ).toBe(0);
+      expect(h.resolveDonorPortalContext).toHaveBeenCalledTimes(0);
       expect(h.findOwnDonor).not.toHaveBeenCalled();
     },
   );
@@ -250,7 +247,7 @@ describe.each([
     h.getAuthContext.mockResolvedValue(context("donor"));
     const response = await call();
     expect(response.status, `donor reaches ${route}`).toBe(status);
-    expect(await response.text()).toContain(content);
+    await expect(response.text()).resolves.toContain(content);
 
     if (route.startsWith("billing")) {
       expect(h.findOwnDonor).toHaveBeenCalledWith(
@@ -334,7 +331,7 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
 
         return /^api\/posts\/\[[^/]+\]$/.test(pathname);
       })
-      .map((route) => app + "/" + route);
+      .map((route) => `${app}/${route}`);
 
     expect(
       routes,

@@ -12,7 +12,7 @@ import {
 import { admitApiMutation } from "../../../../packages/auth/mutation-admission";
 
 const root = process.cwd();
-const read = (file: string) => readFileSync(join(root, file), "utf8");
+const read = (file: string) => readFileSync(join(root, file), "utf-8");
 const LEGACY = "/api/webhooks/stripe";
 
 const signedPost = (path: string) =>
@@ -38,8 +38,9 @@ describe("AL-2681 part C-2b: the legacy Stripe webhook, its job and Replay Strip
       "packages/api/src/workflows/functions/stripe-event-processing.ts",
       "packages/api/src/workflows/adapters/stripe-events.ts",
       "packages/api/src/admin/contribution-operations/action-handlers/stripe-replay.ts",
-    ])
+    ]) {
       expect(existsSync(join(root, file)), file).toBe(false);
+    }
   });
 
   it("the API package exports no legacy webhook and the job server registers no Stripe event job", () => {
@@ -65,7 +66,7 @@ describe("AL-2681 part C-2b: the legacy Stripe webhook, its job and Replay Strip
 
     for (const app of ["admin", "missionary"]) {
       const { rewrites = [] } = JSON.parse(read(`apps/${app}/vercel.json`)) as {
-        rewrites?: Array<{ source: string }>;
+        rewrites?: { source: string }[];
       };
 
       expect(
@@ -82,7 +83,9 @@ describe("AL-2681 part C-2b: the legacy Stripe webhook, its job and Replay Strip
       "/api/webhooks/stripe-payment-events",
     ]) {
       expect(STAFF_EXEMPT_PATHS).toContain(kept);
-      expect(await admitApiMutation(signedPost(kept), kept), kept).toBeNull();
+      await expect(
+        admitApiMutation(signedPost(kept), kept),
+      ).resolves.toBeNull();
     }
   });
 });

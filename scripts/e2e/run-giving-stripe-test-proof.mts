@@ -83,9 +83,11 @@ export function readProofSettings(env: NodeJS.ProcessEnv): ProofSettings {
   const secretKey = assertStripeTestModeKey(env.STRIPE_SECRET_KEY ?? "");
   const publishableKey = (env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY ?? "").trim();
 
-  if (/^pk_live_/.test(publishableKey)) throw new StripeLiveModeRefusedError();
+  if (publishableKey.startsWith("pk_live_")) {
+    throw new StripeLiveModeRefusedError();
+  }
 
-  if (!/^pk_test_/.test(publishableKey)) {
+  if (!publishableKey.startsWith("pk_test_")) {
     throw new Error(
       "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY must be a Stripe test publishable key (pk_test_)",
     );
@@ -123,10 +125,13 @@ export function redactor(secrets: readonly string[]): (text: string) => string {
   return (text) => {
     let out = text;
 
-    for (const value of values) out = out.split(value).join("[redacted]");
+    for (const value of values) {
+      out = out.split(value).join("[redacted]");
+    }
 
-    for (const pattern of SECRET_PATTERNS)
+    for (const pattern of SECRET_PATTERNS) {
       out = out.replace(pattern, "[redacted]");
+    }
 
     return out;
   };
@@ -154,7 +159,10 @@ export function createEvidenceDir(root: string, at: Date): string {
     try {
       mkdirSync(dir);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+        continue;
+      }
+
       throw error;
     }
 
@@ -189,7 +197,9 @@ function parseShape<T>(
 ): T {
   const parsed = schema.safeParse(value);
 
-  if (parsed.success) return parsed.data;
+  if (parsed.success) {
+    return parsed.data;
+  }
 
   const fields = new Set(
     parsed.error.issues.map((issue) => fieldOf(issue.path, whole)),
@@ -218,11 +228,14 @@ export function readProofFile<T>(
   schema: z.ZodType<T>,
   name: string,
 ): T | null {
-  if (!existsSync(file)) return null;
+  if (!existsSync(file)) {
+    return null;
+  }
+
   let text: string;
 
   try {
-    text = readFileSync(file, "utf8");
+    text = readFileSync(file, "utf-8");
   } catch (error) {
     throw new Error(
       `${name} is there but cannot be read (${(error as NodeJS.ErrnoException).code ?? "no error code"})`,
@@ -279,7 +292,9 @@ export function stripeGetter(fetchImpl: Fetch, secretKey: string): StripeGet {
       "stripe-version": STRIPE_API_VERSION,
     });
 
-    if (account) headers.set("stripe-account", account);
+    if (account) {
+      headers.set("stripe-account", account);
+    }
 
     const response = await fetchImpl(`https://api.stripe.com${pathname}`, {
       method: "GET",
@@ -326,12 +341,16 @@ async function readAccount(
     try {
       return parseStripeAnswer(AccountAnswer, await get(at), `GET ${at}`);
     } catch (error) {
-      if ((error as { code?: unknown }).code !== NOT_YET_READABLE) throw error;
+      if ((error as { code?: unknown }).code !== NOT_YET_READABLE) {
+        throw error;
+      }
 
-      if (Date.now() >= until)
+      if (Date.now() >= until) {
         throw new Error(
           `${name} (${id}) cannot yet be read through Stripe's accounts API (${NOT_YET_READABLE}): a new TEST account becomes readable some minutes after it is made, and the run waited ${Math.round(waitMs / 60_000)} minutes (GIVING_PROOF_ACCOUNT_WAIT_MINUTES); run it again later`,
         );
+      }
+
       await new Promise((resolve) => {
         setTimeout(resolve, Math.min(retryMs, Math.max(0, until - Date.now())));
       });
@@ -389,7 +408,10 @@ export async function paymentIntentsSince(
       limit: "100",
     });
 
-    if (after) query.set("starting_after", after);
+    if (after) {
+      query.set("starting_after", after);
+    }
+
     const answer = await get(`/v1/payment_intents?${query}`, account);
     refuseLiveIntents(
       parseStripeAnswer(IntentLivemodes, answer, call).data,
@@ -404,13 +426,18 @@ export async function paymentIntentsSince(
 
     read.push(...data);
 
-    if (!more) return read;
+    if (!more) {
+      return read;
+    }
+
     const last = data.at(-1)?.id;
 
-    if (last === undefined)
+    if (last === undefined) {
       throw new Error(
         `Stripe answered has_more for ${account} but named no PaymentIntent to read on from`,
       );
+    }
+
     after = last;
   }
 
@@ -423,13 +450,15 @@ function refuseLiveIntents(
   data: readonly Record<string, unknown>[],
   account: string,
 ): void {
-  for (const intent of data)
-    if (intent.livemode !== false)
+  for (const intent of data) {
+    if (intent.livemode !== false) {
       throw new Error(
         typeof intent.id === "string" && PAYMENT_INTENT_ID.test(intent.id)
           ? `${intent.id} on ${account}: livemode is not false`
           : `a PaymentIntent on ${account} whose id is not of Stripe's shape: livemode is not false`,
       );
+    }
+  }
 }
 
 export function serverEnvironment(
@@ -475,7 +504,7 @@ export type StatusRun = (
 const runStatus: StatusRun = (command, args) =>
   spawnSync(command, [...args], {
     cwd: REPO_ROOT,
-    encoding: "utf8",
+    encoding: "utf-8",
     shell: false,
   });
 
@@ -508,7 +537,7 @@ export type CliRun = (
 const runCli: CliRun = (command, args, env) =>
   spawnSync(command, [...args], {
     cwd: REPO_ROOT,
-    encoding: "utf8",
+    encoding: "utf-8",
     env,
     shell: false,
   });
@@ -525,7 +554,10 @@ export function cliAccount(secretKey: string, run: CliRun = runCli): string {
     STRIPE_API_KEY: secretKey,
   });
 
-  if (missing(answered.error)) throw new Error(CLI_MISSING);
+  if (missing(answered.error)) {
+    throw new Error(CLI_MISSING);
+  }
+
   let printed: unknown;
 
   try {
@@ -536,10 +568,11 @@ export function cliAccount(secretKey: string, run: CliRun = runCli): string {
 
   const account = KeyAccountAnswer.safeParse(printed);
 
-  if (answered.status !== 0 || !account.success)
+  if (answered.status !== 0 || !account.success) {
     throw new Error(
       `the Stripe CLI on PATH did not say which account it answers for (exit ${String(answered.status)})`,
     );
+  }
 
   return account.data.id;
 }
@@ -550,7 +583,10 @@ export function signingSecret(secretKey: string, run: CliRun = runCli): string {
     STRIPE_API_KEY: secretKey,
   });
 
-  if (missing(printed.error)) throw new Error(CLI_MISSING);
+  if (missing(printed.error)) {
+    throw new Error(CLI_MISSING);
+  }
+
   const secret = (printed.stdout ?? "").trim();
 
   if (printed.status !== 0 || !/^whsec_[A-Za-z0-9]+$/.test(secret)) {
@@ -571,7 +607,7 @@ export function portAnswering(
       (host) =>
         new Promise<boolean>((resolve) => {
           const socket = net.connect({ host, port });
-          socket.setTimeout(1_000);
+          socket.setTimeout(1000);
           socket.once("connect", () => {
             socket.destroy();
             resolve(true);
@@ -605,25 +641,34 @@ function piped(
   const flushes: (() => void)[] = [];
 
   for (const stream of [child.stdout, child.stderr]) {
-    if (!stream) continue;
+    if (!stream) {
+      continue;
+    }
+
     let carry = "";
 
     const emit = (raw: string) => {
       const clean = redact(raw);
       sink.push(clean);
 
-      if (echo) process.stdout.write(clean);
+      if (echo) {
+        process.stdout.write(clean);
+      }
+
       seen(raw);
     };
 
     const flush = () => {
-      if (!carry) return;
+      if (!carry) {
+        return;
+      }
+
       const rest = carry;
       carry = "";
       emit(rest);
     };
 
-    stream.setEncoding("utf8");
+    stream.setEncoding("utf-8");
     stream.on("data", (chunk: string) => {
       carry += chunk;
       let end = carry.indexOf("\n");
@@ -640,7 +685,9 @@ function piped(
   }
 
   return () => {
-    for (const flush of flushes) flush();
+    for (const flush of flushes) {
+      flush();
+    }
   };
 }
 
@@ -691,8 +738,11 @@ function startListener(
       clearTimeout(timer);
       settleReady = () => undefined;
 
-      if (error) reject(error);
-      else resolve();
+      if (error) {
+        reject(error);
+      } else {
+        resolve();
+      }
     };
   });
 
@@ -702,14 +752,19 @@ function startListener(
 
   const exited = new Promise<string>((resolve) => {
     markGone = (why) => {
-      if (gone) return;
+      if (gone) {
+        return;
+      }
+
       gone = true;
       resolve(why);
     };
   });
 
   const flush = piped(child, redact, sink, false, (line) => {
-    if (/\bReady!/.test(line)) settleReady();
+    if (/\bReady!/.test(line)) {
+      settleReady();
+    }
   });
 
   child.on("error", (error) => {
@@ -732,7 +787,9 @@ function startListener(
     stop: () => {
       settleReady(new Error("the run stopped the Stripe CLI listener"));
 
-      if (!gone) child.kill("SIGTERM");
+      if (!gone) {
+        child.kill("SIGTERM");
+      }
     },
   };
 }
@@ -811,7 +868,10 @@ export function startProof(
     done,
     flush,
     stop: async (deadlineMs) => {
-      if (closed) return;
+      if (closed) {
+        return;
+      }
+
       signal("SIGINT");
       let timer: NodeJS.Timeout | undefined;
 
@@ -833,14 +893,19 @@ export function startProof(
 type ProcessEntry = { pid: number; ppid: number; pgid: number };
 
 function processTable(): ProcessEntry[] {
-  if (os.platform() !== "linux") return [];
+  if (os.platform() !== "linux") {
+    return [];
+  }
+
   const entries: ProcessEntry[] = [];
 
   for (const name of readdirSync("/proc")) {
-    if (!/^\d+$/.test(name)) continue;
+    if (!/^\d+$/.test(name)) {
+      continue;
+    }
 
     try {
-      const stat = readFileSync(`/proc/${name}/stat`, "utf8");
+      const stat = readFileSync(`/proc/${name}/stat`, "utf-8");
       const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
       entries.push({
         pid: Number(name),
@@ -872,7 +937,7 @@ export type Sweep = {
 
 export function processSweep(
   table: () => ProcessEntry[] = processTable,
-  intervalMs = 2_000,
+  intervalMs = 2000,
 ): Sweep {
   const seen = new Map<number, number>();
   const roots: number[] = [];
@@ -883,7 +948,10 @@ export function processSweep(
     const children = new Map<number, ProcessEntry[]>();
 
     for (const entry of entries) {
-      if (roots.includes(entry.pid)) seen.set(entry.pid, entry.pgid);
+      if (roots.includes(entry.pid)) {
+        seen.set(entry.pid, entry.pgid);
+      }
+
       children.set(entry.ppid, [...(children.get(entry.ppid) ?? []), entry]);
     }
 
@@ -893,7 +961,10 @@ export function processSweep(
     while (queue.length > 0) {
       const pid = queue.shift()!;
 
-      if (visited.has(pid)) continue;
+      if (visited.has(pid)) {
+        continue;
+      }
+
       visited.add(pid);
 
       for (const child of children.get(pid) ?? []) {
@@ -908,10 +979,11 @@ export function processSweep(
   const settle = async (graceMs: number) => {
     const until = Date.now() + graceMs;
 
-    while (alive().length > 0 && Date.now() < until)
+    while (alive().length > 0 && Date.now() < until) {
       await new Promise((resolve) => {
         setTimeout(resolve, 50);
       });
+    }
   };
 
   return {
@@ -921,8 +993,11 @@ export function processSweep(
       timer ??= setInterval(snapshot, intervalMs);
       timer.unref();
     },
-    stopAll: async (graceMs = 3_000) => {
-      if (timer) clearInterval(timer);
+    stopAll: async (graceMs = 3000) => {
+      if (timer) {
+        clearInterval(timer);
+      }
+
       timer = undefined;
       snapshot();
       const own = table().find((entry) => entry.pid === process.pid)?.pgid;
@@ -956,7 +1031,7 @@ export function processSweep(
 
       if (alive().length > 0) {
         send("SIGKILL");
-        await settle(1_000);
+        await settle(1000);
       }
 
       return alive();
@@ -965,7 +1040,7 @@ export function processSweep(
 }
 
 function oneMinuteLoad(): number {
-  return Number(readFileSync("/proc/loadavg", "utf8").split(" ")[0]);
+  return Number(readFileSync("/proc/loadavg", "utf-8").split(" ")[0]);
 }
 
 export async function waitForQuietOrFail(
@@ -993,10 +1068,11 @@ export async function waitForQuietOrFail(
   );
   clearTimeout(timer);
 
-  if (late && readable() && load() >= limit)
+  if (late && readable() && load() >= limit) {
     throw new Error(
       `the one-minute load stayed at or above ${limit} for ${Math.round(deadlineMs / 60_000)} minutes (it is ${load().toFixed(2)}); the run started nothing: run it when the machine is quieter, or give GIVING_PROOF_QUIET_WAIT_MINUTES more minutes`,
     );
+  }
 }
 
 export const LEVEL_2_CASES = [
@@ -1055,18 +1131,23 @@ function reportSpecs(report: PlaywrightReport): ReportSpec[] {
   const specs: ReportSpec[] = [];
 
   const walk = (suite: ReportSuite) => {
-    for (const spec of suite.specs)
+    for (const spec of suite.specs) {
       specs.push({
         title: spec.title,
         statuses: spec.tests.flatMap((test) =>
           test.results.map((result) => result.status),
         ),
       });
+    }
 
-    for (const child of suite.suites ?? []) walk(child);
+    for (const child of suite.suites ?? []) {
+      walk(child);
+    }
   };
 
-  for (const suite of report.suites) walk(suite);
+  for (const suite of report.suites) {
+    walk(suite);
+  }
 
   return specs;
 }
@@ -1078,7 +1159,7 @@ export function caseResults(report: PlaywrightReport | null): {
   cases: CaseOutcome[];
   problems: string[];
 } {
-  if (!report)
+  if (!report) {
     return {
       cases: LEVEL_2_CASES.map((name) => ({
         case: name,
@@ -1090,6 +1171,7 @@ export function caseResults(report: PlaywrightReport | null): {
         "Playwright's report is missing, so the run cannot show which cases ran",
       ],
     };
+  }
 
   const specs = reportSpecs(report).filter(
     (spec) => spec.title.includes("@level2") && spec.statuses.length > 0,
@@ -1104,24 +1186,28 @@ export function caseResults(report: PlaywrightReport | null): {
     const passed =
       found.length === 1 && results.length === 1 && results[0] === "passed";
 
-    if (found.length === 0) problems.push(`${name} did not run`);
-    else if (found.length > 1)
+    if (found.length === 0) {
+      problems.push(`${name} did not run`);
+    } else if (found.length > 1) {
       problems.push(`${name} names ${found.length} cases`);
-    else if (results.length > 1)
+    } else if (results.length > 1) {
       problems.push(
         `${name} ran ${results.length} times (${results.join(", ")})`,
       );
-    else if (!passed)
+    } else if (!passed) {
       problems.push(`${name} did not pass (${results.join(", ")})`);
+    }
 
     return { case: name, title: found[0]?.title ?? null, results, passed };
   });
 
-  for (const spec of specs)
-    if (!LEVEL_2_CASES.some((name) => namedBy(spec.title, name)))
+  for (const spec of specs) {
+    if (!LEVEL_2_CASES.some((name) => namedBy(spec.title, name))) {
       problems.push(
         `${spec.title} ran and is not one of the eight Level 2 cases`,
       );
+    }
+  }
 
   return { cases, problems };
 }
@@ -1172,10 +1258,12 @@ export function compareReadbacks(
   stripe: Record<string, readonly IntentReadback[]>,
   accounts: Record<AccountName, string>,
 ): string[] {
-  if (!readback)
+  if (!readback) {
     return [
       "db-readback.json is missing, so the run cannot show what Core recorded",
     ];
+  }
+
   const { rows } = readback;
   const problems: string[] = [];
 
@@ -1196,18 +1284,23 @@ export function compareReadbacks(
   );
 
   for (const row of rows) {
-    if ((row.status === "completed" || row.paid_on) && !recordedPaid(row))
+    if ((row.status === "completed" || row.paid_on) && !recordedPaid(row)) {
       problems.push(
         `gift ${row.donation_id} is ${row.status}, recorded on ${String(row.provider_account_ref)}, its success observed on ${row.paid_on ?? "no account"}`,
       );
+    }
 
-    if (!recordedPaid(row)) continue;
+    if (!recordedPaid(row)) {
+      continue;
+    }
+
     const account = String(row.provider_account_ref);
 
-    if (owner.get(account) !== row.tenant_id)
+    if (owner.get(account) !== row.tenant_id) {
       problems.push(
         `gift ${row.donation_id} is recorded in another organization than the one that owns ${account}`,
       );
+    }
 
     const found = intents.find(
       ({ intent }) => intent.id === row.stripe_payment_intent_id,
@@ -1227,38 +1320,48 @@ export function compareReadbacks(
     const charged = `${String(found.intent.amount)} ${String(found.intent.currency).toLowerCase()}`;
     const recorded = `${String(row.amount)} ${String(row.currency).toLowerCase()}`;
 
-    if (charged !== recorded)
+    if (charged !== recorded) {
       problems.push(
         `gift ${row.donation_id} is recorded for ${recorded}, and Stripe charged ${charged}`,
       );
+    }
   }
 
   for (const { intent, account } of intents) {
     const gift = intent.metadata?.asym_intake;
 
-    if (!gift || intent.status !== "succeeded") continue;
+    if (!gift || intent.status !== "succeeded") {
+      continue;
+    }
+
     const row = byGift.get(gift);
 
-    if (!row) continue;
+    if (!row) {
+      continue;
+    }
 
     if (
       !recordedPaid(row) ||
       row.stripe_payment_intent_id !== intent.id ||
       row.provider_account_ref !== account
-    )
+    ) {
       problems.push(
         `${intent.id} succeeded on ${String(account)}, and Core has not recorded gift ${gift} as paid by it on that account`,
       );
+    }
   }
 
   const onB1 = stripe.B1 ?? [];
 
-  if (onB1.length > 0)
+  if (onB1.length > 0) {
     problems.push(
       `B1 (${accounts.B1}) has ${onB1.length} PaymentIntent${onB1.length === 1 ? "" : "s"} created since the run began; nothing of this run may reach the other organization`,
     );
+  }
 
-  if (!rows.some(recordedPaid)) problems.push("Core recorded no gift as paid");
+  if (!rows.some(recordedPaid)) {
+    problems.push("Core recorded no gift as paid");
+  }
 
   return problems;
 }
@@ -1267,11 +1370,15 @@ export function redactEvidence(dir: string, redact: (text: string) => string) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const file = path.join(dir, entry.name);
 
-    if (entry.isSymbolicLink()) continue;
+    if (entry.isSymbolicLink()) {
+      continue;
+    }
 
-    if (entry.isDirectory()) redactEvidence(file, redact);
-    else if (entry.isFile() && !entry.name.endsWith(".png"))
-      writeFileSync(file, redact(readFileSync(file, "utf8")));
+    if (entry.isDirectory()) {
+      redactEvidence(file, redact);
+    } else if (entry.isFile() && !entry.name.endsWith(".png")) {
+      writeFileSync(file, redact(readFileSync(file, "utf-8")));
+    }
   }
 }
 
@@ -1331,18 +1438,21 @@ export async function main(
   env: NodeJS.ProcessEnv = process.env,
   deps: Partial<ProofDeps> = {},
 ): Promise<number> {
-  if (argv.length > 0)
+  if (argv.length > 0) {
     throw new Error(
       `the Level 2 proof takes no arguments: it runs each of its ${LEVEL_2_CASES.length} cases once (it was given: ${argv.join(" ")})`,
     );
+  }
+
   const settings = readProofSettings(env);
   const d: ProofDeps = { ...DEFAULT_DEPS, ...deps };
 
   for (const port of PROOF_PORTS()) {
-    if (await d.portAnswering(port))
+    if (await d.portAnswering(port)) {
       throw new Error(
         `port ${port} already answers: the Level 2 proof builds and starts its own servers and drives no other; stop what serves port ${port} (a Level 1 run or an older proof) and run it again`,
       );
+    }
   }
 
   const startedAt = new Date();
@@ -1393,17 +1503,21 @@ export async function main(
 
     const heard = d.cliAccount(settings.secretKey);
 
-    if (heard !== own)
+    if (heard !== own) {
       throw new Error(
         `the Stripe CLI on PATH answers for ${heard}, not for ${own}, the account of the key this run was given: put the Stripe CLI itself first on PATH, not a wrapper that changes its key, and run again`,
       );
+    }
+
     const stack = d.readStack(env);
     const ambient = env.PAYLOAD_DATABASE_URI?.trim();
 
-    if (ambient && ambient !== stack.dbUrl)
+    if (ambient && ambient !== stack.dbUrl) {
       throw new Error(
         "PAYLOAD_DATABASE_URI names another database than the local stack's: unset it; at Level 2 every server uses the stack's database, the one the disposable check approved",
       );
+    }
+
     d.requireDisposable({
       databaseUrl: stack.dbUrl,
       action: "write the giving proof's fixture",
@@ -1430,10 +1544,15 @@ export async function main(
       interrupts.wait(),
     ]);
 
-    if (before) return 130;
+    if (before) {
+      return 130;
+    }
+
     await d.waitForQuiet(interrupts.wait(), quietMs);
 
-    if (interrupts.signal()) return 130;
+    if (interrupts.signal()) {
+      return 130;
+    }
 
     const proof = startProof(
       d.spawn,
@@ -1447,7 +1566,9 @@ export async function main(
 
     state.proof = proof;
 
-    if (proof.pid) sweep.track(proof.pid);
+    if (proof.pid) {
+      sweep.track(proof.pid);
+    }
 
     const outcome = await Promise.race([
       proof.done.then((exit) => ({ exit })),
@@ -1455,14 +1576,20 @@ export async function main(
       interrupts.wait().then((signal) => ({ signal })),
     ]);
 
-    if (!("exit" in outcome)) await proof.stop(d.stopDeadlineMs);
+    if (!("exit" in outcome)) {
+      await proof.stop(d.stopDeadlineMs);
+    }
 
-    if ("stopped" in outcome)
+    if ("stopped" in outcome) {
       throw new Error(
         `the Stripe CLI listener stopped during the run (${outcome.stopped}): no event after that reached Core, so the run proves nothing`,
       );
+    }
 
-    if ("signal" in outcome) return 130;
+    if ("signal" in outcome) {
+      return 130;
+    }
+
     state.code = outcome.exit;
 
     const ran = caseResults(
@@ -1476,8 +1603,10 @@ export async function main(
     state.cases = ran.cases;
     const readback: Record<string, IntentReadback[]> = {};
 
-    for (const [name, account] of Object.entries(settings.accounts))
+    for (const [name, account] of Object.entries(settings.accounts)) {
       readback[name] = await paymentIntentsSince(get, account, since);
+    }
+
     writeFileSync(
       path.join(evidence, "stripe-readback.json"),
       redact(JSON.stringify(readback, null, 2)),
@@ -1520,8 +1649,11 @@ export async function main(
   const processesAlive = await sweep.stopAll();
   const portsAnswering: number[] = [];
 
-  for (const port of PROOF_PORTS())
-    if (await d.portAnswering(port)) portsAnswering.push(port);
+  for (const port of PROOF_PORTS()) {
+    if (await d.portAnswering(port)) {
+      portsAnswering.push(port);
+    }
+  }
 
   const left = [
     ...portsAnswering.map((port) => `port ${port} still answers after the run`),
@@ -1533,23 +1665,29 @@ export async function main(
   if (left.length > 0) {
     state.failure = [state.failure, ...left].filter(Boolean).join("; ");
 
-    if (typeof result === "number") result = result === 0 ? 1 : result;
+    if (typeof result === "number") {
+      result = result === 0 ? 1 : result;
+    }
   }
 
   state.interrupts?.release();
   state.listener?.flush();
   state.proof?.flush();
 
-  if (state.failure)
+  if (state.failure) {
     process.stderr.write(`[giving-proof] ${redact(state.failure)}\n`);
+  }
+
   writeFileSync(path.join(evidence, "stripe-listen.log"), listenerLog.join(""));
   writeFileSync(path.join(evidence, "playwright.log"), proofLog.join(""));
 
-  if (existsSync(rawReport))
+  if (existsSync(rawReport)) {
     writeFileSync(
       path.join(evidence, "playwright.json"),
-      readFileSync(rawReport, "utf8"),
+      readFileSync(rawReport, "utf-8"),
     );
+  }
+
   rmSync(rawDir, { recursive: true, force: true });
   writeFileSync(
     path.join(evidence, "manifest.json"),
@@ -1573,7 +1711,9 @@ export async function main(
   );
   redactEvidence(evidence, redact);
 
-  if (result instanceof Error) throw result;
+  if (result instanceof Error) {
+    throw result;
+  }
 
   return result;
 }

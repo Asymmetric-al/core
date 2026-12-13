@@ -38,10 +38,10 @@ import { Input } from "../input";
 import { Separator } from "../separator";
 import { DataTableFacetedFilter } from "./data-table-faceted-filter";
 import { FilterBuilder, ActiveFilters } from "./filters/filter-builder";
-import {
-  createEmptyFilterState,
-  type AdvancedFilterState,
-  type FilterFieldDefinition,
+import { createEmptyFilterState } from "./filters/types";
+import type {
+  AdvancedFilterState,
+  FilterFieldDefinition,
 } from "./filters/types";
 
 import type { RowData, Table } from "./tanstack";
@@ -146,7 +146,9 @@ function DataTableToolbarFacetFilters<TData extends RowData>({
       {filterFields.map((field) => {
         const column = table.getColumn(String(field.id));
 
-        if (!column || !field.options) return null;
+        if (!column || !field.options) {
+          return null;
+        }
 
         return (
           <DataTableFacetedFilter
@@ -193,10 +195,7 @@ function DataTableToolbarActions<TData extends RowData>({
 
   const columns = table
     .getAllColumns()
-    .filter(
-      (column) =>
-        typeof column.accessorFn !== "undefined" && column.getCanHide(),
-    );
+    .filter((column) => column.accessorFn !== undefined && column.getCanHide());
 
   return (
     <div className="flex items-center gap-2 ml-auto">
@@ -397,7 +396,9 @@ export function DataTableToolbarResponsive<TData extends RowData>({
     }
   }, [urlStatePending, pendingAction]);
   React.useEffect(() => {
-    if (urlStatePending || !pendingAction) return;
+    if (urlStatePending || !pendingAction) {
+      return;
+    }
 
     const finish = () => {
       const toolbar = toolbarRef.current;
@@ -432,7 +433,9 @@ export function DataTableToolbarResponsive<TData extends RowData>({
 
     // Give the parent URL transition one macrotask to publish pending.
     const timeout = window.setTimeout(() => {
-      if (!urlStatePendingRef.current) finish();
+      if (!urlStatePendingRef.current) {
+        finish();
+      }
     }, 1);
 
     return () => window.clearTimeout(timeout);
@@ -480,7 +483,10 @@ export function DataTableToolbarResponsive<TData extends RowData>({
   }, [table, onAdvancedFilterChange]);
 
   React.useEffect(() => {
-    if (!searchOpen) return;
+    if (!searchOpen) {
+      return;
+    }
+
     mobileSearchInputRef.current?.focus();
   }, [searchOpen]);
 
@@ -488,7 +494,10 @@ export function DataTableToolbarResponsive<TData extends RowData>({
     kind: "reset" | "desktop" | "mobile",
     button: HTMLButtonElement,
   ) {
-    if (button !== document.activeElement) return;
+    if (button !== document.activeElement) {
+      return;
+    }
+
     sawUrlStatePendingRef.current = false;
     setPendingAction({ kind, button });
   }
@@ -496,7 +505,9 @@ export function DataTableToolbarResponsive<TData extends RowData>({
   function renderClearSearch(layout: "desktop" | "mobile") {
     const ownsFocus = pendingAction?.kind === layout;
 
-    if (!searchColumn || (!hasSearch && !ownsFocus)) return null;
+    if (!searchColumn || (!hasSearch && !ownsFocus)) {
+      return null;
+    }
 
     return (
       <Button
@@ -657,7 +668,9 @@ function MobileFiltersDrawer<TData extends RowData>({
     }
   }, [urlStatePending, clearRequested]);
   React.useEffect(() => {
-    if (urlStatePending || !clearRequested) return;
+    if (urlStatePending || !clearRequested) {
+      return;
+    }
 
     if (sawUrlStatePendingRef.current) {
       sawUrlStatePendingRef.current = false;
@@ -668,7 +681,9 @@ function MobileFiltersDrawer<TData extends RowData>({
 
     // Give the parent URL transition one macrotask to publish pending.
     const timeout = window.setTimeout(() => {
-      if (!urlStatePendingRef.current) setClearRequested(false);
+      if (!urlStatePendingRef.current) {
+        setClearRequested(false);
+      }
     }, 1);
 
     return () => window.clearTimeout(timeout);
@@ -713,7 +728,9 @@ function MobileFiltersDrawer<TData extends RowData>({
                   {filterFields.map((field) => {
                     const column = table.getColumn(String(field.id));
 
-                    if (!column || !field.options) return null;
+                    if (!column || !field.options) {
+                      return null;
+                    }
 
                     return (
                       <DataTableFacetedFilter

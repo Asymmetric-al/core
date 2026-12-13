@@ -111,9 +111,13 @@ const allowProtectedSchema = z
     Object.fromEntries(
       Object.entries(entries).flatMap(
         ([issue, grant]): [string, ProtectedGrant][] => {
-          if (!/^[1-9][0-9]{0,7}$/.test(issue)) return [];
+          if (!/^[1-9][0-9]{0,7}$/.test(issue)) {
+            return [];
+          }
 
-          if (grant === true) return [[issue, true]];
+          if (grant === true) {
+            return [[issue, true]];
+          }
 
           if (
             Array.isArray(grant) &&
@@ -122,8 +126,9 @@ const allowProtectedSchema = z
             grant.every(
               (glob) => typeof glob === "string" && glob.length <= 200,
             )
-          )
+          ) {
             return [[issue, grant as string[]]];
+          }
 
           return [];
         },
@@ -717,7 +722,7 @@ export function actionKey(action: ControlAction) {
 
 export function describeAction(action: ControlAction): string {
   switch (action.kind) {
-    case "factory":
+    case "factory": {
       return {
         "pause-intake": "Pause intake",
         "resume-intake": "Resume intake",
@@ -727,12 +732,16 @@ export function describeAction(action: ControlAction): string {
         "hold-merge": "Hold merges",
         "release-merge": "Release the merge hold",
       }[action.action];
-    case "issue":
-      if (action.action === "adopt-policy")
-        return `Move issue #${action.issue} to the installed release`;
+    }
 
-      if (action.action === "recover-native")
+    case "issue": {
+      if (action.action === "adopt-policy") {
+        return `Move issue #${action.issue} to the installed release`;
+      }
+
+      if (action.action === "recover-native") {
         return `Clear the provider-fault hold on issue #${action.issue}`;
+      }
 
       return `${
         {
@@ -744,16 +753,25 @@ export function describeAction(action: ControlAction): string {
           reconcile: "Reconcile",
         }[action.action]
       } issue #${action.issue}`;
-    case "scope":
+    }
+
+    case "scope": {
       return `Assign scope: ${action.issues.map((issue) => `#${issue}`).join(", ")} → ${action.endState} for ${action.owner}`;
-    case "prioritize":
+    }
+
+    case "prioritize": {
       return `Set #${action.issue} priority to ${action.priority}`;
-    case "cancel-run":
+    }
+
+    case "cancel-run": {
       return `Cancel run ${action.runId}`;
-    case "analyze":
+    }
+
+    case "analyze": {
       return action.scope === "factory"
         ? "Analyze the factory now"
         : `Analyze ${action.scope.replace("issue:", "issue #")} now`;
+    }
   }
 }
 

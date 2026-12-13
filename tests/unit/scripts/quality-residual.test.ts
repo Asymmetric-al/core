@@ -84,8 +84,9 @@ async function errors(engine: ESLint, filePath: string, source: string) {
       (message) =>
         message.ruleId === null && !message.message.includes("noInlineConfig"),
     )
-  )
+  ) {
     throw new Error(JSON.stringify(result?.messages));
+  }
 
   return result.messages
     .filter((message) => message.severity === 2)

@@ -6,7 +6,9 @@ import {
 } from "../../../apps/admin/src/cms-ui/web-studio/preferences/keys";
 
 function flatten(value: unknown): string[] {
-  if (typeof value === "string") return [value];
+  if (typeof value === "string") {
+    return [value];
+  }
 
   if (value && typeof value === "object") {
     return Object.entries(value).flatMap(([key, inner]) => [

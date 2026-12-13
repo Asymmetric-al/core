@@ -46,7 +46,7 @@ const { default: postcss } = await import(
 await mkdir(outputDirectory, { recursive: true });
 
 const compiled = await postcss([tailwind()]).process(
-  await readFile(cssPath, "utf8"),
+  await readFile(cssPath, "utf-8"),
   { from: cssPath },
 );
 
@@ -64,7 +64,10 @@ await build({
       name: "base-ui-compliance-boundaries",
       enforce: "pre",
       resolveId(source, importer) {
-        if (source === "virtual:base-ui-styles") return compiledCssPath;
+        if (source === "virtual:base-ui-styles") {
+          return compiledCssPath;
+        }
+
         const workspaceFile = importer?.replaceAll("\\", "/");
 
         if (
@@ -75,20 +78,23 @@ await build({
             ].some((file) => workspaceFile?.endsWith(file))) ||
           (source === "@payloadcms/ui" &&
             workspaceFile?.includes("/admin/src/cms-ui/web-studio/"))
-        )
+        ) {
           return fixturePath("admin-shell-runtime-stub.tsx");
+        }
 
         if (
           source === "next/navigation" &&
           workspaceFile?.endsWith("/admin/src/cms-ui/web-studio/routing.ts")
-        )
+        ) {
           return fixturePath("admin-shell-runtime-stub.tsx");
+        }
 
         if (
           source === "next/navigation" &&
           workspaceFile?.endsWith("/packages/auth/tenant-navigation.tsx")
-        )
+        ) {
           return fixturePath("tenant-navigation-router-stub.ts");
+        }
 
         // The fixture consumes the same public adapter as the UI workspace.
         // Resolve from that owner without adding unused root dependencies.
@@ -115,8 +121,9 @@ await build({
             workspaceFile?.endsWith(
               "/missionary/components/sidebar-account-menu.tsx",
             ))
-        )
+        ) {
           return fixturePath("donor-auth-stub.ts");
+        }
 
         if (
           source === "@asym/database/hooks" &&
@@ -124,22 +131,26 @@ await build({
             "/donor/components/donor-portal-header.tsx",
           ) ||
             workspaceFile?.endsWith("/missionary/components/app-sidebar.tsx"))
-        )
+        ) {
           return fixturePath("donor-portal-stub.ts");
+        }
 
-        if (source === "@asym/lib/hooks" && usesAnalytics)
+        if (source === "@asym/lib/hooks" && usesAnalytics) {
           return fixturePath("analytics-metrics-stub.ts");
+        }
 
-        if (source === "next/dynamic" && usesAnalytics)
+        if (source === "next/dynamic" && usesAnalytics) {
           return fixturePath("analytics-chart-stub.ts");
+        }
 
         const usesTaskToolbarHooks =
           workspaceFile?.endsWith("/missionary/app/tasks/page-client.tsx") ||
           workspaceFile?.endsWith("/missionary/app/donors/donor-tasks.tsx") ||
           workspaceFile?.endsWith("/missionary/components/task-dialog.tsx");
 
-        if (source === "@asym/lib/hooks" && usesTaskToolbarHooks)
+        if (source === "@asym/lib/hooks" && usesTaskToolbarHooks) {
           return fixturePath("task-toolbar-hooks-stub.ts");
+        }
 
         const usesMissionaryLayout = workspaceFile?.endsWith(
           "/missionary/app/_providers/missionary-layout-shell.tsx",
@@ -150,7 +161,7 @@ await build({
         if (
           usesMissionaryLayout &&
           (source.startsWith("@/") || source.startsWith(sharedAliasPrefix))
-        )
+        ) {
           return this.resolve(
             resolve(
               repositoryRoot,
@@ -162,6 +173,7 @@ await build({
             importer,
             { skipSelf: true },
           );
+        }
 
         const usesWorkspaceSession = [
           "/donor/components/donor-portal-header.tsx",
@@ -170,8 +182,9 @@ await build({
           "/ui/hooks/retained-draft.tsx",
         ].some((file) => workspaceFile?.endsWith(file));
 
-        if (source === "@asym/auth/client-session" && usesWorkspaceSession)
+        if (source === "@asym/auth/client-session" && usesWorkspaceSession) {
           return fixturePath("workspace-session-stub.ts");
+        }
 
         if (
           source === "next/navigation" &&
@@ -184,8 +197,9 @@ await build({
             workspaceFile?.endsWith(
               "/missionary/components/navigation-search.tsx",
             ))
-        )
+        ) {
           return fixturePath("workspace-navigation-stub.ts");
+        }
 
         if (
           source === "@asym/env" &&
@@ -297,8 +311,10 @@ await build({
         if (
           warning.code === "MODULE_LEVEL_DIRECTIVE" &&
           warning.message.includes('"use client"')
-        )
+        ) {
           return;
+        }
+
         warn(warning);
       },
     },

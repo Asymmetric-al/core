@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const root = path.resolve(__dirname, "../../..");
-const read = (file: string) => readFileSync(path.join(root, file), "utf8");
+const read = (file: string) => readFileSync(path.join(root, file), "utf-8");
 
 const SPECS = [
   "tests/e2e/ui-sdk-real-apps.spec.ts",
@@ -20,7 +20,10 @@ describe("UI SDK real-app specs", () => {
 
     const script = scripts["test:e2e:ui-sdk-real-apps"] ?? "";
 
-    for (const spec of SPECS) expect(script, spec).toContain(spec);
+    for (const spec of SPECS) {
+      expect(script, spec).toContain(spec);
+    }
+
     expect(script).toMatch(/^UI_SDK_REAL_APPS_REQUIRED=1 /);
   });
 

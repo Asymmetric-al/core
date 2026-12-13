@@ -92,7 +92,9 @@ afterEach(() => {
 async function renderSection(host = HOST) {
   const node = (await SupportOurMinistry({ host })) as ReactNode;
 
-  if (node === null) return null;
+  if (node === null) {
+    return null;
+  }
 
   return render(
     <DocumentPolicyBoundary pages={POLICY_PAGE_PATHS.donor}>
@@ -194,14 +196,14 @@ describe("AL-2681 PR 2: Support our ministry lists the organization's own listed
   it("is left out when no fund can be given to now: guest giving closed, no payment account, every fund hidden or closed, a host of no organization, or a failed or late read", async () => {
     state.funds = [];
 
-    expect(await SupportOurMinistry({ host: HOST })).toBeNull();
+    await expect(SupportOurMinistry({ host: HOST })).resolves.toBeNull();
     expect(state.hosts).toEqual([HOST]);
   });
 
   it("is left out without asking for funds when there is no host", async () => {
     state.funds = [{ id: GENERAL, name: "General Fund", publicNote: null }];
 
-    expect(await SupportOurMinistry({ host: "  " })).toBeNull();
+    await expect(SupportOurMinistry({ host: "  " })).resolves.toBeNull();
     expect(state.hosts).toEqual([]);
   });
 });
@@ -215,7 +217,9 @@ function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const full = path.join(dir, name);
 
-    if (statSync(full).isDirectory()) return sourceFiles(full);
+    if (statSync(full).isDirectory()) {
+      return sourceFiles(full);
+    }
 
     return /\.(ts|tsx)$/.test(name) ? [full] : [];
   });
@@ -228,17 +232,18 @@ describe("AL-2681 PR 2, #2857 item 49 (D-18, AL-2680 WP7 4e: the frames and the 
     );
 
     const calls = files.flatMap((file) =>
-      [...readFileSync(file, "utf8").matchAll(/\/checkout\?[^`"'\s]*/g)].map(
+      [...readFileSync(file, "utf-8").matchAll(/\/checkout\?[^`"'\s]*/g)].map(
         (match) => `${path.relative(".", file)}: ${match[0]}`,
       ),
     );
 
     expect(calls.length).toBeGreaterThan(0);
 
-    for (const call of calls)
+    for (const call of calls) {
       expect(call).toMatch(
         /: \/checkout\?(fund_id|missionary_id)=\$\{encodeURIComponent\([\w.]+\.(id|fundId|workerId)\)\}$/,
       );
+    }
   });
 
   it("no public call to give names a fund in its address", () => {
@@ -246,7 +251,7 @@ describe("AL-2681 PR 2, #2857 item 49 (D-18, AL-2680 WP7 4e: the frames and the 
     expect(files.length).toBeGreaterThan(0);
 
     for (const file of files) {
-      const source = readFileSync(file, "utf8");
+      const source = readFileSync(file, "utf-8");
       expect(source, file).not.toMatch(
         /[?&](fund|fund_id|missionary_id)=(?!\$\{encodeURIComponent\()/,
       );

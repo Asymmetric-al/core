@@ -159,7 +159,7 @@ export function FeaturedUpdateHero({
     // A minimum height, not a fixed one: a long title on a phone grows the
     // story instead of pushing the badge and byline off the top.
     <article className="relative flex min-h-80 flex-col justify-end overflow-hidden rounded-xl border border-background/5 bg-invert text-media-foreground shadow-sm sm:min-h-87.5 lg:min-h-100">
-      {!imageFailed ? (
+      {imageFailed ? null : (
         <Image
           src={image}
           unoptimized
@@ -169,7 +169,7 @@ export function FeaturedUpdateHero({
           className="object-cover"
           onError={() => setImageFailed(true)}
         />
-      ) : null}
+      )}
 
       {/* At least a 75% scrim behind every line keeps text legible on
           bright photos. */}

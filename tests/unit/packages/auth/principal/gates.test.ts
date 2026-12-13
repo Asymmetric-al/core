@@ -29,19 +29,21 @@ const repoRoot = fileURLToPath(new URL("../../../../../", import.meta.url));
 const PRINCIPAL_DIR = "packages/auth/principal";
 
 const fixture = (name: string) =>
-  readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
+  readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf-8");
 
 function sources(dir = path.join(repoRoot, PRINCIPAL_DIR)): [string, string][] {
   return readdirSync(dir).flatMap((name) => {
     const p = path.join(dir, name);
 
-    if (statSync(p).isDirectory()) return sources(p);
+    if (statSync(p).isDirectory()) {
+      return sources(p);
+    }
 
     return /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name)
       ? [
           [
             path.relative(repoRoot, p).split(path.sep).join("/"),
-            readFileSync(p, "utf8"),
+            readFileSync(p, "utf-8"),
           ] as [string, string],
         ]
       : [];
@@ -82,13 +84,15 @@ async function gate2Violations(resolve: Resolve): Promise<string[]> {
   results.forEach((res, i) => {
     const a = res.assignment as { assignmentId?: string; tenantId?: unknown };
 
-    if (!res.ok || a?.assignmentId !== rows[i]!.id)
+    if (!res.ok || a?.assignmentId !== rows[i]!.id) {
       out.push(`hat ${i}: not resolved to its own row`);
-    else if (a.tenantId !== rows[i]!.tenant_id)
+    } else if (a.tenantId !== rows[i]!.tenant_id) {
       out.push(`hat ${i}: tenant ${String(a.tenantId)} is not its row's`);
+    }
 
-    if (Object.values({ ...res, ...a }).some(Array.isArray))
+    if (Object.values({ ...res, ...a }).some(Array.isArray)) {
       out.push(`hat ${i}: result carries an array (merged hats)`);
+    }
   });
 
   const forged = await resolve(
@@ -101,31 +105,38 @@ async function gate2Violations(resolve: Resolve): Promise<string[]> {
     fakeReader(rows),
   );
 
-  if (forged.ok) out.push("client tenant TB accepted for the TA hat");
+  if (forged.ok) {
+    out.push("client tenant TB accepted for the TA hat");
+  }
 
   const unheld = await resolve(
     { userId: U1, roleClass: "staff", expectedTenantId: TC },
     fakeReader(rows),
   );
 
-  if (unheld.ok) out.push("client tenant TC (no membership) accepted");
+  if (unheld.ok) {
+    out.push("client tenant TC (no membership) accepted");
+  }
 
   const merged = await resolve(
     { userId: U1, roleClass: "donor" },
     fakeReader([...rows, donorTA]),
   );
 
-  if (merged.ok) out.push("two tenants without a proposal resolved to one");
+  if (merged.ok) {
+    out.push("two tenants without a proposal resolved to one");
+  }
 
   return out;
 }
 
 describe("Gate 2 (assignment half, criterion 9 S)", () => {
   const scratch = mkdtempSync(path.join(tmpdir(), "core-principal-gate2-"));
+
   afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
   it("resolveActiveAssignment keeps each fanned-out hat in its own tenant", async () => {
-    expect(await gate2Violations(resolveActiveAssignment)).toEqual([]);
+    await expect(gate2Violations(resolveActiveAssignment)).resolves.toEqual([]);
   });
 
   it("the committed poison (trusts a client-supplied tenant) fails the gate", async () => {
@@ -136,7 +147,9 @@ describe("Gate 2 (assignment half, criterion 9 S)", () => {
       /* @vite-ignore */ pathToFileURL(file).href
     )) as { resolveActiveAssignment: Resolve };
 
-    expect(await gate2Violations(poison.resolveActiveAssignment)).toEqual(
+    await expect(
+      gate2Violations(poison.resolveActiveAssignment),
+    ).resolves.toEqual(
       expect.arrayContaining([
         "client tenant TB accepted for the TA hat",
         "client tenant TC (no membership) accepted",
@@ -164,7 +177,9 @@ function gate4(files: [string, string][]): string[] {
     text.split("\n").forEach((line, i) => {
       const at = `${file}:${i + 1}`;
 
-      if (DISPLAY_ONLY.test(line)) return;
+      if (DISPLAY_ONLY.test(line)) {
+        return;
+      }
 
       if (DEFAULT_SELECTION.test(line)) {
         out.push(`${at} default-selection: no role name selects an assignment`);
@@ -172,7 +187,9 @@ function gate4(files: [string, string][]): string[] {
         return;
       }
 
-      if (NAME_AUTHZ.test(line)) out.push(`${at} ${line.trim()}`);
+      if (NAME_AUTHZ.test(line)) {
+        out.push(`${at} ${line.trim()}`);
+      }
     });
   }
 
@@ -184,7 +201,9 @@ describe("Gate 4 (slice, criterion 10)", () => {
     const files = sources();
     expect(gate4(files)).toEqual([]);
     expect(
-      files.filter(([, s]) => /pickDefaultAssignment/.test(s)).map(([f]) => f),
+      files
+        .filter(([, s]) => s.includes("pickDefaultAssignment"))
+        .map(([f]) => f),
     ).toEqual([]);
   });
 
@@ -207,12 +226,13 @@ describe("Gate 4 (slice, criterion 10)", () => {
     for (const file of [
       `${PRINCIPAL_DIR}/assignment.ts`,
       `${PRINCIPAL_DIR}/reader.ts`,
-    ])
+    ]) {
       expect(gate4([[file, poison]])).toEqual(
         expect.arrayContaining([
           expect.stringContaining("no role name selects an assignment"),
         ]),
       );
+    }
   });
 });
 

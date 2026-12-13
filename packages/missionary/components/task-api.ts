@@ -76,7 +76,9 @@ export async function saveMissionaryTask(
 
   const payload = (await response.json()) as { task?: Task };
 
-  if (!payload.task) throw new Error("The task route returned no task");
+  if (!payload.task) {
+    throw new Error("The task route returned no task");
+  }
 
   return payload.task;
 }
@@ -100,12 +102,12 @@ export async function listMissionaryTaskPartners(
     }
 
     const page = (await response.json()) as {
-      donors?: Array<{
+      donors?: {
         id: string;
         name: string;
         email?: string;
         avatar_url?: string | null;
-      }>;
+      }[];
       hasMore?: boolean;
       nextOffset?: number | null;
     };
@@ -119,7 +121,10 @@ export async function listMissionaryTaskPartners(
       });
     }
 
-    if (!page.hasMore || typeof page.nextOffset !== "number") return partners;
+    if (!page.hasMore || typeof page.nextOffset !== "number") {
+      return partners;
+    }
+
     offset = page.nextOffset;
   }
 }

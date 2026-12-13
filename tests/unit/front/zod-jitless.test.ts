@@ -15,7 +15,7 @@ describe("zod in the browser, under the content policy", () => {
     for (const app of ["admin", "donor", "missionary"]) {
       const source = readFileSync(
         path.join(ROOT, "apps", app, "instrumentation-client.ts"),
-        "utf8",
+        "utf-8",
       );
 
       expect(source.split("\n")[0]).toBe('import "@asym/env/zod-jitless";');

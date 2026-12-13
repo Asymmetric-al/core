@@ -6,10 +6,8 @@ import { toast } from "sonner";
 import { serializeReplyPayload } from "./serialize-payload";
 import { useSupportAgents } from "../../../hooks/use-support-agents";
 import { useSupportConversation } from "../../../hooks/use-support-conversation";
-import {
-  useSupportFailureRecovery,
-  type SupportFailureKind,
-} from "../../../hooks/use-support-failure-recovery";
+import { useSupportFailureRecovery } from "../../../hooks/use-support-failure-recovery";
+import type { SupportFailureKind } from "../../../hooks/use-support-failure-recovery";
 import {
   useAddSupportPrivateNote,
   useSendSupportReply,
@@ -193,7 +191,10 @@ export function useConversationComposer({
   const isDirty = isRichTextPayloadDirty(value) || attachments.length > 0;
 
   const runMutation = async (action: () => Promise<void>) => {
-    if (mutationInFlight.current) return false;
+    if (mutationInFlight.current) {
+      return false;
+    }
+
     mutationInFlight.current = true;
 
     try {
@@ -218,7 +219,10 @@ export function useConversationComposer({
     } catch (error) {
       const message = extractErrorMessage(error, fallback);
 
-      if (!retrying) toast.error(message);
+      if (!retrying) {
+        toast.error(message);
+      }
+
       failure.report({
         kind,
         message,
@@ -227,7 +231,9 @@ export function useConversationComposer({
         retry: () => attempt(kind, perform, fallback, true),
       });
 
-      if (retrying) throw error;
+      if (retrying) {
+        throw error;
+      }
 
       return;
     }
@@ -239,7 +245,9 @@ export function useConversationComposer({
   };
 
   const send = async () => {
-    if (mutationInFlight.current || isPending) return;
+    if (mutationInFlight.current || isPending) {
+      return;
+    }
 
     if (!authorAgentId) {
       toast.error(SUPPORT_AGENT_SETUP_MESSAGE);
@@ -305,7 +313,9 @@ export function useConversationComposer({
   };
 
   const saveDraft = async () => {
-    if (mutationInFlight.current || isPending) return;
+    if (mutationInFlight.current || isPending) {
+      return;
+    }
 
     if (modeState !== "reply") {
       toast.info("Drafts are only available for donor replies.");
@@ -370,7 +380,9 @@ export function useConversationComposer({
 }
 
 function extractErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message) return error.message;
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
 
   return fallback;
 }

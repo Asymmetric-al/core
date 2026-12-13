@@ -17,7 +17,9 @@ export class OperatorCodeLedgerUnavailableError extends Error {
 function ledger() {
   const { client } = getAdminClient();
 
-  if (!client) throw new OperatorCodeLedgerUnavailableError();
+  if (!client) {
+    throw new OperatorCodeLedgerUnavailableError();
+  }
 
   return client;
 }
@@ -39,8 +41,10 @@ export async function operatorCodesLeft(
       .order("created_at", { ascending: false })
       .limit(OPERATOR_CODES_PER_DAY);
 
-    if (error || !Array.isArray(data))
+    if (error || !Array.isArray(data)) {
       throw new OperatorCodeLedgerUnavailableError();
+    }
+
     const hourAgo = now.getTime() - HOUR_MS;
 
     const inHour = data.filter(
@@ -69,7 +73,9 @@ export async function recordRefusedCode(
       ip_address: addressBlock,
     });
 
-    if (error) throw new OperatorCodeLedgerUnavailableError();
+    if (error) {
+      throw new OperatorCodeLedgerUnavailableError();
+    }
   } catch {
     throw new OperatorCodeLedgerUnavailableError();
   }

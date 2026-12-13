@@ -47,7 +47,7 @@ beforeEach(() => {
   localStorage.clear();
   // React's uncached-snapshot diagnostics repeat before its bounded depth
   // error. Keep that expected baseline diagnostic out of unrelated output.
-  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockReturnValue(undefined);
 });
 
 afterEach(() => {

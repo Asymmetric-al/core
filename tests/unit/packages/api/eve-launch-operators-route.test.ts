@@ -105,9 +105,14 @@ function answer(
   operators: { data: unknown; error: unknown },
 ) {
   h.rpc.mockImplementation(async (fn: string) => {
-    if (fn === "platform_operator_session") return session;
+    if (fn === "platform_operator_session") {
+      return session;
+    }
 
-    if (fn === "tenant_operators") return operators;
+    if (fn === "tenant_operators") {
+      return operators;
+    }
+
     throw new Error(`unexpected rpc ${fn}`);
   });
 }
@@ -137,7 +142,7 @@ describe("GET /api/admin/eve/launch-readiness/operators (WP2c rest)", () => {
     });
     const res = await GET(request());
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({
+    await expect(res.json()).resolves.toEqual({
       operators: [
         {
           id: "00000000-0000-4000-8000-0000000000c1",
@@ -158,8 +163,10 @@ describe("GET /api/admin/eve/launch-readiness/operators (WP2c rest)", () => {
     });
     expect(h.scopes.length).toBeGreaterThan(0);
 
-    for (const scope of h.scopes)
+    for (const scope of h.scopes) {
       expect(scope).toEqual({ tenantId: TENANT, assignmentId: ROW });
+    }
+
     expect(h.serviceKeyUsed).not.toHaveBeenCalled();
   });
 
@@ -167,7 +174,7 @@ describe("GET /api/admin/eve/launch-readiness/operators (WP2c rest)", () => {
     answer(OPERATOR, { data: [], error: null });
     const res = await GET(request());
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ operators: [] });
+    await expect(res.json()).resolves.toEqual({ operators: [] });
   });
 
   it("refuses with 403, reading no list, an administrator who is not a confirmed operator", async () => {
@@ -201,7 +208,7 @@ describe("GET /api/admin/eve/launch-readiness/operators (WP2c rest)", () => {
     });
     const res = await GET(request());
     expect(res.status).toBe(403);
-    expect(await res.json()).not.toHaveProperty("operators");
+    await expect(res.json()).resolves.not.toHaveProperty("operators");
   });
 
   it("answers 500, never an empty list, when the read fails or answers an unknown shape", async () => {
@@ -213,14 +220,14 @@ describe("GET /api/admin/eve/launch-readiness/operators (WP2c rest)", () => {
       answer(OPERATOR, operators);
       const res = await GET(request());
       expect(res.status).toBe(500);
-      expect(await res.json()).not.toHaveProperty("operators");
+      await expect(res.json()).resolves.not.toHaveProperty("operators");
     }
   });
 
   it("is re-exported by the app route and imports nothing of the service-key lane", () => {
     const route = readFileSync(
       "apps/admin/app/api/admin/eve/launch-readiness/operators/route.ts",
-      "utf8",
+      "utf-8",
     );
 
     expect(route.trim()).toBe(
@@ -229,7 +236,7 @@ describe("GET /api/admin/eve/launch-readiness/operators (WP2c rest)", () => {
 
     const handler = readFileSync(
       "packages/api/src/eve/launch-readiness/operators.ts",
-      "utf8",
+      "utf-8",
     );
 
     expect(handler).toMatch(/withOperation\(/);
@@ -241,7 +248,7 @@ describe("GET /api/admin/eve/launch-readiness/operators (WP2c rest)", () => {
   it("F7 (review of #2855): calls the session client's own rpc, with no double cast, and parses the answer by a schema", () => {
     const handler = readFileSync(
       "packages/api/src/eve/launch-readiness/operators.ts",
-      "utf8",
+      "utf-8",
     );
 
     expect(handler).not.toMatch(/as unknown as/);

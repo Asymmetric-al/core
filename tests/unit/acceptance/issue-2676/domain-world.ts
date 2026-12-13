@@ -315,7 +315,9 @@ export function createDomainWorld(url: string) {
         ],
       );
 
-      if (!keepOpen) await client.query("commit");
+      if (!keepOpen) {
+        await client.query("commit");
+      }
     } catch (error) {
       await client.query("rollback").catch(() => {});
       throw error;
@@ -451,7 +453,10 @@ export function createDomainWorld(url: string) {
         [waitingPid],
       );
 
-      if ((res.rows[0]?.blockers ?? []).includes(blockerPid)) return;
+      if ((res.rows[0]?.blockers ?? []).includes(blockerPid)) {
+        return;
+      }
+
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
 

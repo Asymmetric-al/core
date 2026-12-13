@@ -10,13 +10,13 @@ import type { SupportConversationFilter } from "../adapter";
 export async function listSupportConversations(
   filter: SupportConversationFilter = {},
 ) {
-  return supportHubAdapter.conversations.list(filter);
+  return await supportHubAdapter.conversations.list(filter);
 }
 
 export async function getSupportConversation(id: string) {
-  return supportHubAdapter.conversations.get(id);
+  return await supportHubAdapter.conversations.get(id);
 }
 
 export async function listSupportConversationMessages(conversationId: string) {
-  return supportHubAdapter.conversations.listMessages(conversationId);
+  return await supportHubAdapter.conversations.listMessages(conversationId);
 }

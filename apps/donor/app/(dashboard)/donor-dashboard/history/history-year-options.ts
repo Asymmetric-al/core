@@ -18,7 +18,9 @@ export function mergeHistoryYearOptions(input: {
     ...(input.loadedYears ?? []),
     ...(input.statementYears ?? []),
   ]) {
-    if (Number.isInteger(year)) years.add(year);
+    if (Number.isInteger(year)) {
+      years.add(year);
+    }
   }
 
   return [...years].sort((left, right) => right - left).map(String);

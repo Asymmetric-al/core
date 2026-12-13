@@ -1,6 +1,7 @@
 import { fetchJsonResult } from "@asym/lib/http/fetch-result";
 
-import { answeredWithRow, type Post, type SavedWords } from "./feed-model";
+import { answeredWithRow } from "./feed-model";
+import type { Post, SavedWords } from "./feed-model";
 
 import type { FetchFailure } from "@asym/lib/http/fetch-result";
 
@@ -31,8 +32,9 @@ export function isHeldSave(error: FetchFailure) {
 }
 
 export function boundRevision(answer: SavedAnswer): string | null {
-  if (typeof answer.revision === "string" && answer.revision !== "")
+  if (typeof answer.revision === "string" && answer.revision !== "") {
     return answer.revision;
+  }
 
   return answer.revision === undefined && answeredWithRow(answer.post)
     ? (answer.post.updated_at ?? null)
@@ -54,7 +56,7 @@ export function writeExistingPost(
   };
 
   const write = async () => {
-    if (!canDispatch())
+    if (!canDispatch()) {
       return {
         ok: false as const,
         error: {
@@ -63,8 +65,11 @@ export function writeExistingPost(
           message: "The editor no longer permits this save.",
         },
       };
+    }
 
-    if (isHeld() || !pending.revision) return heldSave();
+    if (isHeld() || !pending.revision) {
+      return heldSave();
+    }
 
     const result = await fetchJsonResult<SavedAnswer>(`/api/posts/${postId}`, {
       method: "PATCH",
@@ -75,7 +80,9 @@ export function writeExistingPost(
       }),
     });
 
-    if (result.ok) pending.revision = boundRevision(result.data) ?? undefined;
+    if (result.ok) {
+      pending.revision = boundRevision(result.data) ?? undefined;
+    }
 
     return result;
   };
@@ -85,8 +92,9 @@ export function writeExistingPost(
   pendingWrites.set(postId, pending);
 
   const clear = () => {
-    if (pendingWrites.get(postId)?.tail === request)
+    if (pendingWrites.get(postId)?.tail === request) {
       pendingWrites.delete(postId);
+    }
   };
 
   void request.then(clear, clear);

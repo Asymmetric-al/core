@@ -29,8 +29,9 @@ it("reuses view and layout label maps at both switchers", () => {
   for (const [path, map] of [
     ["components/tabs/ViewTabs.tsx", "INBOX_VIEW_LABELS"],
     ["components/toolbar/LayoutToggle.tsx", "INBOX_LAYOUT_LABELS"],
-  ])
+  ]) {
     expect(
-      readFileSync(resolve("apps/admin/features/support-hub", path!), "utf8"),
+      readFileSync(resolve("apps/admin/features/support-hub", path!), "utf-8"),
     ).toContain(map);
+  }
 });

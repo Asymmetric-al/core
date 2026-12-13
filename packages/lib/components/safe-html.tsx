@@ -1,10 +1,9 @@
 import parse from "html-react-parser";
-import { useMemo, type HTMLAttributes } from "react";
+import { useMemo } from "react";
+import type { HTMLAttributes } from "react";
 
-import {
-  sanitizeRichTextHtml,
-  type SanitizeRichTextHtmlOptions,
-} from "../html/sanitize";
+import { sanitizeRichTextHtml } from "../html/sanitize";
+import type { SanitizeRichTextHtmlOptions } from "../html/sanitize";
 
 type SafeHtmlProps = Omit<
   HTMLAttributes<HTMLDivElement>,

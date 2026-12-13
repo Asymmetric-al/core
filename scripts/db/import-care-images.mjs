@@ -54,9 +54,13 @@ export function classifyFailureReason(error) {
   }
 
   if (error && typeof error === "object" && "code" in error) {
-    if (error.code === "22023") return "care_image_markup_invalid";
+    if (error.code === "22023") {
+      return "care_image_markup_invalid";
+    }
 
-    if (error.code === "42501") return "care_image_policy_rejected";
+    if (error.code === "42501") {
+      return "care_image_policy_rejected";
+    }
   }
 
   return "import_failed";
@@ -83,12 +87,17 @@ function imageDocument(value) {
     const images = [];
 
     function visit(node) {
-      if (!node || typeof node !== "object") return;
+      if (!node || typeof node !== "object") {
+        return;
+      }
 
-      if (node.type === "image" && typeof node.attrs?.src === "string")
+      if (node.type === "image" && typeof node.attrs?.src === "string") {
         images.push(node.attrs);
+      }
 
-      if (Array.isArray(node.content)) node.content.forEach(visit);
+      if (Array.isArray(node.content)) {
+        node.content.forEach(visit);
+      }
     }
 
     visit(parsed);
@@ -144,21 +153,25 @@ export function sourceKey(address, storage, tenant, author) {
     url.search ||
     url.hash ||
     !url.pathname.toLowerCase().startsWith(prefix)
-  )
+  ) {
     throw new CareImportError(
       "unverified_source_address",
       "Unverified source address",
     );
+  }
+
   const key = url.pathname.slice(prefix.length);
 
-  if (gifShape.test(key))
+  if (gifShape.test(key)) {
     throw new CareImportError(
       "unsupported_legacy_gif",
       "Unsupported legacy GIF requires owner disposition",
     );
+  }
 
-  if (!shape.test(key))
+  if (!shape.test(key)) {
     throw new CareImportError("unverified_source_key", "Unverified source key");
+  }
 
   return key;
 }
@@ -176,15 +189,20 @@ export async function rewriteCareParent(
     [tenant, author, id],
   );
 
-  if (!parent)
+  if (!parent) {
     throw new CareImportError("parent_unavailable", "Parent unavailable");
+  }
+
   const doc = imageDocument(parent.body ?? "");
   const planned = [];
   const uniqueKeys = [];
   const seenKeys = new Set();
 
   for (const image of doc.images) {
-    if (!image.src.toLowerCase().includes(legacy)) continue;
+    if (!image.src.toLowerCase().includes(legacy)) {
+      continue;
+    }
+
     const key = sourceKey(image.src, storage, tenant, author);
     planned.push({ image, key });
 
@@ -194,7 +212,9 @@ export async function rewriteCareParent(
     }
   }
 
-  if (!planned.length) return 0;
+  if (!planned.length) {
+    return 0;
+  }
 
   const objects = new Map();
 
@@ -209,11 +229,13 @@ export async function rewriteCareParent(
       [key, author],
     );
 
-    if (!object)
+    if (!object) {
       throw new CareImportError(
         "storage_ownership_unverified",
         "Storage ownership unverified",
       );
+    }
+
     objects.set(key, object);
   }
 
@@ -230,11 +252,12 @@ export async function rewriteCareParent(
       [object.id, key, author, object.version, object.metadata],
     );
 
-    if (proof.rowCount !== 1)
+    if (proof.rowCount !== 1) {
       throw new CareImportError(
         "original_changed_during_import",
         "Original changed during import",
       );
+    }
 
     const {
       rows: [verified],
@@ -244,11 +267,13 @@ export async function rewriteCareParent(
       [asset, tenant, author, purpose],
     );
 
-    if (!verified)
+    if (!verified) {
       throw new CareImportError(
         "sanitized_asset_unavailable",
         "Sanitized asset unavailable",
       );
+    }
+
     saved.set(key, verified.id);
   }
 
@@ -266,11 +291,12 @@ export async function rewriteCareParent(
     [tenant, id, [...saved.values()]],
   );
 
-  if (rowCount !== saved.size)
+  if (rowCount !== saved.size) {
     throw new CareImportError(
       "attachment_verification_failed",
       "Attachment verification failed",
     );
+  }
 
   return saved.size;
 }
@@ -293,7 +319,9 @@ function hostedDatabaseRef(url) {
   const host = url.hostname.toLowerCase();
   const direct = HOSTED_DB_DIRECT_REF.exec(host);
 
-  if (direct) return direct[1].toLowerCase();
+  if (direct) {
+    return direct[1].toLowerCase();
+  }
 
   if (SUPABASE_POOLER_HOST.test(host)) {
     const user = decodeURIComponent(url.username);
@@ -306,7 +334,9 @@ function hostedDatabaseRef(url) {
 }
 
 function parseApprovedOrigins(approvedOrigins) {
-  if (!approvedOrigins) return new Set();
+  if (!approvedOrigins) {
+    return new Set();
+  }
 
   const entries = Array.isArray(approvedOrigins)
     ? approvedOrigins
@@ -317,7 +347,10 @@ function parseApprovedOrigins(approvedOrigins) {
   for (const raw of entries) {
     const trimmed = String(raw).trim();
 
-    if (!trimmed) continue;
+    if (!trimmed) {
+      continue;
+    }
+
     let url;
 
     try {
@@ -473,10 +506,16 @@ export function assertMatchingImportTargets({
   const expected = expectedProjectRef?.trim().toLowerCase() || null;
 
   if (expected) {
-    if (!storageRef || !dbRef || storageRef !== expected || dbRef !== expected)
+    if (
+      !storageRef ||
+      !dbRef ||
+      storageRef !== expected ||
+      dbRef !== expected
+    ) {
       throw new Error(
         "Database and Storage targets identify different projects",
       );
+    }
 
     return;
   }
@@ -505,7 +544,9 @@ export function assertMatchingImportTargets({
 function setting(name) {
   const value = process.env[name];
 
-  if (!value) throw new Error(`Missing ${name}`);
+  if (!value) {
+    throw new Error(`Missing ${name}`);
+  }
 
   return value;
 }
@@ -522,15 +563,16 @@ export async function readCareOriginal({
   if (
     !Number.isSafeInteger(length) ||
     length <= 0 ||
-    length > 4000000 ||
+    length > 4_000_000 ||
     !metadata?.eTag ||
     !["image/jpeg", "image/png", "image/webp"].includes(metadata.mimetype)
-  )
+  ) {
     throw new CareImportError("unsupported_original", "Unsupported original");
+  }
 
   const original = await fetch(
     new URL(
-      "/storage/v1/object/authenticated/document-uploads/" + key,
+      `/storage/v1/object/authenticated/document-uploads/${key}`,
       storage,
     ),
     {
@@ -543,18 +585,21 @@ export async function readCareOriginal({
     !original.ok ||
     original.headers.get("etag") !== metadata.eTag ||
     Number(original.headers.get("content-length")) !== length
-  )
+  ) {
     throw new CareImportError(
       "original_version_unverified",
       "Original version unverified",
     );
+  }
+
   const file = await original.blob();
 
-  if (file.size !== length || file.type !== metadata.mimetype)
+  if (file.size !== length || file.type !== metadata.mimetype) {
     throw new CareImportError(
       "original_bytes_unverified",
       "Original bytes unverified",
     );
+  }
 
   return file;
 }
@@ -627,8 +672,8 @@ export async function importCareParents(
 }
 
 async function main() {
-  const tenant = setting("CARE_TENANT_ID"),
-    author = setting("CARE_AUTHOR_ID");
+  const tenant = setting("CARE_TENANT_ID");
+  const author = setting("CARE_AUTHOR_ID");
 
   const storage = new URL(setting("NEXT_PUBLIC_SUPABASE_URL"));
 
@@ -645,8 +690,9 @@ async function main() {
       (storage.protocol === "http:" &&
         LOOPBACK_HOSTS.has(storage.hostname.toLowerCase()))
     )
-  )
+  ) {
     throw new Error("Invalid service origin");
+  }
 
   const auth = {
     authorization: `Bearer ${setting("CARE_AUTHOR_ACCESS_TOKEN")}`,
@@ -679,7 +725,7 @@ async function main() {
 
     const uploaded = await fetch(
       new URL(
-        admin.pathname.replace(/\/$/, "") + "/api/upload/editor-image",
+        `${admin.pathname.replace(/\/$/, "")}/api/upload/editor-image`,
         admin,
       ),
       {
@@ -695,18 +741,20 @@ async function main() {
       },
     );
 
-    if (uploaded.status !== 201)
+    if (uploaded.status !== 201) {
       throw new CareImportError("care_upload_refused", "Care upload refused");
+    }
 
     const match = new RegExp(`^/api/media/(${uuid})$`).exec(
       (await uploaded.json()).url,
     );
 
-    if (!match)
+    if (!match) {
       throw new CareImportError(
         "invalid_custody_response",
         "Invalid custody response",
       );
+    }
 
     return match[1];
   }
@@ -727,7 +775,9 @@ async function main() {
     for (const [purpose, remainingCount] of Object.entries(result.remaining)) {
       console.log(purpose, "remaining rows", remainingCount);
 
-      if (remainingCount > 0) process.exitCode = 1;
+      if (remainingCount > 0) {
+        process.exitCode = 1;
+      }
     }
 
     console.log(
@@ -737,7 +787,9 @@ async function main() {
       result.unresolved,
     );
 
-    if (result.unresolved) process.exitCode = 1;
+    if (result.unresolved) {
+      process.exitCode = 1;
+    }
   } finally {
     await db.end();
   }

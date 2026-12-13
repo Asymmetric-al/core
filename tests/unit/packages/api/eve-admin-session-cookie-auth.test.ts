@@ -75,8 +75,8 @@ describe("Eve admin cookie authentication", () => {
     const cookieSession = Buffer.from(
       JSON.stringify({
         access_token: "cookie-access-token",
-        expires_at: Math.floor(Date.now() / 1000) + 3_600,
-        expires_in: 3_600,
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+        expires_in: 3600,
         refresh_token: "cookie-refresh-token",
         token_type: "bearer",
         user: {
@@ -146,10 +146,10 @@ it.each([" ", "  "])(
     checkBearer.mockResolvedValue({ state: "expired" });
 
     const req = new Request("https://eve.test/eve/v1/session", {
-      headers: { authorization: "Bearer" + space + "direct-token" },
+      headers: { authorization: `Bearer${space}direct-token` },
     });
 
-    expect(await resolveAdminEveSessionIdentity(req)).toEqual({
+    await expect(resolveAdminEveSessionIdentity(req)).resolves.toEqual({
       ok: false,
       reason: "unauthenticated",
     });

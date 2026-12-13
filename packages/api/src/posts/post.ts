@@ -1,11 +1,12 @@
-import { type AuthenticatedContext } from "@asym/auth/context";
+import type { AuthenticatedContext } from "@asym/auth/context";
 import { visitorAddress } from "@asym/auth/visitor-address";
 import {
   WORKER_RECORD_NOT_SET_UP,
   WORKER_RECORD_NOT_SET_UP_MESSAGE,
 } from "@asym/database/worker-record-state";
 import { revalidateTag } from "next/cache";
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 
 import {
   commandClient,
@@ -14,7 +15,8 @@ import {
   UPDATE_NOT_SAVED,
 } from "./command-client";
 import { normalizeStoredPostContent } from "./content";
-import { FEED_POST_SELECT, forReader, type FeedPostRow } from "./select";
+import { FEED_POST_SELECT, forReader } from "./select";
+import type { FeedPostRow } from "./select";
 import { postIdParamSchema, postUpdateSchema } from "../schemas/posts";
 import { CACHE_TAGS } from "../shared/cache-tags";
 import {

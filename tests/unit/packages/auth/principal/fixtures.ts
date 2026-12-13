@@ -14,7 +14,7 @@ export const TC = id(0xc);
 export const U1 = id(0x1);
 export const U2 = id(0x2);
 
-let next = 0x100;
+let next = 0x1_00;
 
 export function row(
   tenant: string,
@@ -51,7 +51,7 @@ export function asAssignment(r: AssignmentRow): ActiveAssignment {
 /** DI reader returning `pages[i]` on call i (the last page repeats); counts calls. */
 type CountingReader = AssignmentReader & { calls: number };
 
-export function fakeReader(...pages: ReadonlyArray<unknown>[]): CountingReader {
+export function fakeReader(...pages: (readonly unknown[])[]): CountingReader {
   const reader: CountingReader = {
     calls: 0,
     async listActiveAssignments() {

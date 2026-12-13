@@ -2,13 +2,15 @@ import {
   expect as baseExpect,
   errors as playwrightErrors,
   test,
-  type APIResponse,
-  type BrowserContext,
-  type Locator,
-  type Page,
-  type Request,
-  type Response as PlaywrightResponse,
-  type Route,
+} from "@playwright/test";
+import type {
+  APIResponse,
+  BrowserContext,
+  Locator,
+  Page,
+  Request,
+  Response as PlaywrightResponse,
+  Route,
 } from "@playwright/test";
 import pg from "pg";
 
@@ -96,7 +98,9 @@ async function closeLoaded(target: Page | BrowserContext, name: string) {
     await test.step(
       `${name} finishes loading`,
       async () => {
-        for (const open of pages) await open.waitForLoadState("load");
+        for (const open of pages) {
+          await open.waitForLoadState("load");
+        }
       },
       CLOSE_LIMIT,
     );
@@ -168,7 +172,9 @@ const FIRST_CASE_RETRY_LIMIT = 180_000;
 test.beforeEach(async () => {
   test.setTimeout(test.info().retry === 0 ? FIRST_ATTEMPT_LIMIT : RETRY_LIMIT);
 
-  if (signsInThroughStub) await stubControl("reset");
+  if (signsInThroughStub) {
+    await stubControl("reset");
+  }
 });
 
 async function signIn(page: Page) {
@@ -224,7 +230,10 @@ async function deleteDocumentsInDb(
   collection: "pages" | "navigation",
   ids: string[],
 ) {
-  if (ids.length === 0) return;
+  if (ids.length === 0) {
+    return;
+  }
+
   const table = collection === "pages" ? "cms.pages" : "cms.navigation";
 
   const client = new pg.Client({
@@ -347,9 +356,12 @@ async function openStarted(page: Page, url: string) {
       return;
     }
 
-    const from = request.headers()["referer"];
+    const from = request.headers().referer;
 
-    if (!from || new URL(from).pathname !== opened) return;
+    if (!from || new URL(from).pathname !== opened) {
+      return;
+    }
+
     inFlight.add(request);
   };
 
@@ -371,7 +383,7 @@ async function openStarted(page: Page, url: string) {
         return false;
       }
 
-      const from = response.request().headers()["referer"];
+      const from = response.request().headers().referer;
 
       return Boolean(from) && new URL(from!).pathname === opened;
     });
@@ -390,7 +402,9 @@ async function openStarted(page: Page, url: string) {
 function requestSeen(page: Page, pathname: string) {
   let seen = false;
   page.on("request", (request) => {
-    if (new URL(request.url()).pathname === pathname) seen = true;
+    if (new URL(request.url()).pathname === pathname) {
+      seen = true;
+    }
   });
 
   return () => seen;
@@ -424,7 +438,10 @@ async function holdOwnCalls(page: Page) {
         return;
       }
 
-      if (request.method() === "GET") return; // never answered
+      if (request.method() === "GET") {
+        return;
+      } // never answered
+
       await route.continue();
     },
   );
@@ -482,7 +499,7 @@ async function expectNoStoredTitle(page: Page, stamp: string, where: string) {
   expect.soft(response.status(), `${where}: status`).toBe(200);
 
   const body = (await response.json()) as {
-    docs?: Array<{ key?: unknown; value?: unknown }>;
+    docs?: { key?: unknown; value?: unknown }[];
     hasNextPage?: unknown;
   };
 
@@ -511,7 +528,10 @@ function copyFetchBodies() {
     __asymAwaiting?: number;
   };
 
-  if (store.__asymReceived) return;
+  if (store.__asymReceived) {
+    return;
+  }
+
   store.__asymReceived = [];
   store.__asymAwaiting = 0;
   const original = window.fetch.bind(window);
@@ -520,13 +540,18 @@ function copyFetchBodies() {
       init?.headers ?? (input instanceof Request ? input.headers : undefined),
     ).has("next-action");
 
-    if (counted) store.__asymAwaiting = (store.__asymAwaiting ?? 0) + 1;
+    if (counted) {
+      store.__asymAwaiting = (store.__asymAwaiting ?? 0) + 1;
+    }
+
     let response: Response;
 
     try {
       response = await original(input, init);
     } finally {
-      if (counted) store.__asymAwaiting = (store.__asymAwaiting ?? 1) - 1;
+      if (counted) {
+        store.__asymAwaiting = (store.__asymAwaiting ?? 1) - 1;
+      }
     }
 
     const copy: PageCopy = {
@@ -553,7 +578,10 @@ function copyFetchBodies() {
       for (;;) {
         const { done, value } = await reader.read();
 
-        if (done) break;
+        if (done) {
+          break;
+        }
+
         copy.text += decoder.decode(value, { stream: true });
       }
     })()
@@ -602,13 +630,15 @@ async function takePageCopies(page: Page) {
             .__asymReceived ?? []
         ).every((copy) => copy.done),
       undefined,
-      { timeout: 5_000 },
+      { timeout: 5000 },
     )
     .catch((error: unknown) => {
-      if (!(error instanceof playwrightErrors.TimeoutError)) throw error;
+      if (!(error instanceof playwrightErrors.TimeoutError)) {
+        throw error;
+      }
     });
 
-  return page.evaluate(() => {
+  return await page.evaluate(() => {
     const store = window as unknown as { __asymReceived?: PageCopy[] };
     const copies = (store.__asymReceived ?? []).map((copy) => ({ ...copy }));
     store.__asymReceived = [];
@@ -639,17 +669,22 @@ async function switchRecordingResponses(page: Page, tenant: string) {
   const inFlight = new Set<Request>();
   const documentOf = new Map<Request, number>();
   let openDocument = 0;
-  const reads: Array<Promise<ReceivedBody>> = [];
-  const fetched: Array<{ key: string; url: string; status: number }> = [];
+  const reads: Promise<ReceivedBody>[] = [];
+  const fetched: { key: string; url: string; status: number }[] = [];
   const bodies: ReceivedBody[] = [];
   let lastStart = Date.now();
 
   const onRequest = (request: Request) => {
-    if (!recorded(request.url())) return;
+    if (!recorded(request.url())) {
+      return;
+    }
+
     lastStart = Date.now();
     documentOf.set(request, openDocument);
 
-    if (!isFetch(request)) inFlight.add(request);
+    if (!isFetch(request)) {
+      inFlight.add(request);
+    }
   };
 
   const onEnded = (request: Request) => {
@@ -657,16 +692,25 @@ async function switchRecordingResponses(page: Page, tenant: string) {
   };
 
   const onNavigated = (frame: ReturnType<Page["mainFrame"]>) => {
-    if (frame !== page.mainFrame()) return;
+    if (frame !== page.mainFrame()) {
+      return;
+    }
+
     inFlight.clear();
     openDocument += 1;
   };
 
   const onResponse = (response: PlaywrightResponse) => {
-    if (!recorded(response.url())) return;
+    if (!recorded(response.url())) {
+      return;
+    }
+
     const status = response.status();
 
-    if (status >= 300 && status < 400) return;
+    if (status >= 300 && status < 400) {
+      return;
+    }
+
     const request = response.request();
     const url = new URL(response.url());
     const label = `${request.method()} ${url.pathname}${url.search}`;
@@ -727,7 +771,7 @@ async function switchRecordingResponses(page: Page, tenant: string) {
           [...inFlight]
             .map((request) => new URL(request.url()).pathname)
             .concat(
-              Date.now() - lastStart < 1_500 ? ["(a call just began)"] : [],
+              Date.now() - lastStart < 1500 ? ["(a call just began)"] : [],
             )
             .concat(
               (await page.evaluate(
@@ -837,8 +881,8 @@ test("@cms a person in two organizations sees each one's pages, documents and me
   );
   await signIn(page);
   const stamp = `wsten-${Date.now()}`;
-  const created: Array<[string, "pages", string]> = [];
-  const relabelled: Array<[string, string, string]> = [];
+  const created: [string, "pages", string][] = [];
+  const relabelled: [string, string, string][] = [];
   const failures: unknown[] = [];
 
   try {
@@ -903,7 +947,7 @@ test("@cms a person in two organizations sees each one's pages, documents and me
 
         await received.goto(`${base}/web-studio/collections/pages`);
         await expect(recentLink(page, ownTitle)).toBeVisible({
-          timeout: 5_000,
+          timeout: 5000,
         });
       }).toPass({ timeout: 90_000 });
 
@@ -1001,7 +1045,9 @@ test("@cms a person in two organizations sees each one's pages, documents and me
     }
   }
 
-  if (failures.length === 1) throw failures[0];
+  if (failures.length === 1) {
+    throw failures[0];
+  }
 
   if (failures.length > 1) {
     throw new AggregateError(
@@ -1125,7 +1171,7 @@ test("@cms a Web Studio REST call with no session gets JSON 401 that names the r
   ]) {
     const response = await call();
     expect(response.status()).toBe(401);
-    expect(response.headers()["location"]).toBeUndefined();
+    expect(response.headers().location).toBeUndefined();
     expect(response.headers()["content-type"]).toContain("application/json");
     expect(response.headers()["x-asym-web-studio-refusal"]).toBe("no_session");
     const message = "Your session has ended. Sign in again to continue.";
@@ -1587,7 +1633,9 @@ test("@cms searching, sorting and paging a list stay in the same document", asyn
       await title.click();
       await expect.poll(sortedBy).not.toBe(before);
 
-      if (sortedBy() === "title") break;
+      if (sortedBy() === "title") {
+        break;
+      }
     }
 
     expect(sortedBy()).toBe("title");
@@ -1774,7 +1822,7 @@ test('@cms the overview\'s "Your documents" card lists what the person viewed, i
   await signIn(page);
   await enter(page, DEMO);
   const stamp = `wsdash-${Date.now()}`;
-  const created: Array<[string, string]> = [];
+  const created: [string, string][] = [];
   const title = page.getByRole("textbox", { name: /^Title/ }).first();
 
   try {
@@ -1816,12 +1864,7 @@ test('@cms the overview\'s "Your documents" card lists what the person viewed, i
       await expect(card.getByRole("alert")).toHaveCount(0);
     }
   } finally {
-    if (!signsInThroughStub) {
-      await deleteDocumentsInDb(
-        "pages",
-        created.map(([, id]) => id),
-      );
-    } else {
+    if (signsInThroughStub) {
       const tab = await page.context().newPage();
 
       for (const [tenant, id] of created) {
@@ -1834,6 +1877,11 @@ test('@cms the overview\'s "Your documents" card lists what the person viewed, i
       }
 
       await closeLoaded(tab, "tab");
+    } else {
+      await deleteDocumentsInDb(
+        "pages",
+        created.map(([, id]) => id),
+      );
     }
   }
 });
@@ -1854,7 +1902,7 @@ test("@cms nothing of Payload's answers under /api, old media links are no longe
   );
 
   expect(media.status()).toBe(404);
-  expect(media.headers()["location"]).toBeUndefined();
+  expect(media.headers().location).toBeUndefined();
   expect(
     (
       await page.request.get(
@@ -1910,16 +1958,21 @@ test("@cms signing in with a Web Studio page next renders that page once, as one
   const documents: string[] = [];
   const flightsBeforeDocument: string[] = [];
   page.on("request", (request) => {
-    if (request.frame() !== page.mainFrame()) return;
+    if (request.frame() !== page.mainFrame()) {
+      return;
+    }
+
     const url = new URL(request.url());
 
-    if (url.pathname !== target) return;
+    if (url.pathname !== target) {
+      return;
+    }
 
     if (request.resourceType() === "document") {
       documents.push(url.pathname);
     } else if (
       documents.length === 0 &&
-      (request.headers()["rsc"] === "1" || url.searchParams.has("_rsc"))
+      (request.headers().rsc === "1" || url.searchParams.has("_rsc"))
     ) {
       flightsBeforeDocument.push(url.href);
     }
@@ -2001,7 +2054,7 @@ test("@cms a server function from a page opened for one organization, after anot
   await signIn(page);
   await enter(page, DEMO);
   const stamp = `wsfn-${Date.now()}`;
-  const created: Array<[string, string]> = [];
+  const created: [string, string][] = [];
   const title = page.getByRole("textbox", { name: /^Title/ }).first();
 
   try {
@@ -2065,12 +2118,7 @@ test("@cms a server function from a page opened for one organization, after anot
     ).toHaveCount(0);
     await closeLoaded(other, "other");
   } finally {
-    if (!signsInThroughStub) {
-      await deleteDocumentsInDb(
-        "pages",
-        created.map(([, id]) => id),
-      );
-    } else {
+    if (signsInThroughStub) {
       const tab = await page.context().newPage();
 
       for (const [tenant, id] of created) {
@@ -2083,6 +2131,11 @@ test("@cms a server function from a page opened for one organization, after anot
       }
 
       await closeLoaded(tab, "tab");
+    } else {
+      await deleteDocumentsInDb(
+        "pages",
+        created.map(([, id]) => id),
+      );
     }
   }
 });
@@ -2155,7 +2208,7 @@ test("@cms a link from Mission Control into Web Studio asks before working in an
 test("@cms Web Studio's missionary and fund pickers, and a saved document's missionary label, name only the selected organization's (D-18: WP6 part 2b offers both pickers in New page, by starter; JC6)", async ({
   page,
 }) => {
-  const seen: Array<[string, string | undefined, string | undefined]> = [];
+  const seen: [string, string | undefined, string | undefined][] = [];
 
   const rows: Record<string, { missionary: string; fund: string }> = {
     [DEMO]: { missionary: "Demo Missionary", fund: "Demo Fund" },
@@ -2203,8 +2256,11 @@ test("@cms Web Studio's missionary and fund pickers, and a saved document's miss
   ] as const) {
     seen.length = 0;
 
-    if (tenant === DEMO) await enter(page, DEMO);
-    else await switchOrganization(page, base, SECOND);
+    if (tenant === DEMO) {
+      await enter(page, DEMO);
+    } else {
+      await switchOrganization(page, base, SECOND);
+    }
 
     await page.goto(
       `${base}/web-studio/pages/new-from-template?template=missionary-giving`,
@@ -2240,7 +2296,7 @@ test("@cms Web Studio's missionary and fund pickers, and a saved document's miss
     ).toBe(true);
   }
 
-  const planted: Array<[string, string]> = [];
+  const planted: [string, string][] = [];
 
   try {
     for (const [tenant, other] of [
@@ -2271,12 +2327,7 @@ test("@cms Web Studio's missionary and fund pickers, and a saved document's miss
       ).toBe(true);
     }
   } finally {
-    if (!signsInThroughStub) {
-      await deleteDocumentsInDb(
-        "pages",
-        planted.map(([, id]) => id),
-      );
-    } else {
+    if (signsInThroughStub) {
       for (const [tenant, id] of planted) {
         await switchOrganization(page, base, tenant);
         await page.request.delete(`${base}/web-studio/api/pages/${id}`, {
@@ -2286,6 +2337,11 @@ test("@cms Web Studio's missionary and fund pickers, and a saved document's miss
           },
         });
       }
+    } else {
+      await deleteDocumentsInDb(
+        "pages",
+        planted.map(([, id]) => id),
+      );
     }
   }
 });
@@ -2374,7 +2430,7 @@ const CLIPBOARD = "_payloadClipboard";
 async function clipboardOf(page: Page) {
   await page.waitForLoadState("load");
 
-  return page
+  return await page
     .evaluate((key) => localStorage.getItem(key), CLIPBOARD)
     .catch(() => undefined);
 }
@@ -2385,11 +2441,13 @@ async function draftPreviewPage(page: Page) {
       `${base}/web-studio/api/pages?draft=true&depth=0&limit=1&where[slug][equals]=local-cms-draft-preview`,
       { headers: NO_IDLE_CONNECTION },
     )
-  ).json()) as { docs: Array<{ id: string }> };
+  ).json()) as { docs: { id: string }[] };
 
   const id = listed.docs[0]?.id;
 
-  if (!id) throw new Error("The organization has no draft preview page.");
+  if (!id) {
+    throw new Error("The organization has no draft preview page.");
+  }
 
   return String(id);
 }
@@ -2409,7 +2467,7 @@ async function versionsOf(page: Page, id: string) {
       `${base}/web-studio/api/pages/versions?depth=0&limit=10&sort=createdAt&where[parent][equals]=${id}`,
       { headers: NO_IDLE_CONNECTION },
     )
-  ).json()) as { docs: Array<{ id: string }> };
+  ).json()) as { docs: { id: string }[] };
 
   return body.docs.map((doc) => String(doc.id));
 }
@@ -2426,7 +2484,7 @@ async function lockCount(page: Page, id: string) {
 }
 
 async function restoreFrom(page: Page, version: string) {
-  return page.evaluate(async (versionId) => {
+  return await page.evaluate(async (versionId) => {
     const response = await fetch(
       `/web-studio/api/pages/versions/${versionId}?draft=true`,
       { method: "POST", headers: { "content-type": "application/json" } },
@@ -2790,7 +2848,7 @@ test("@cms Payload's copy-and-paste store is empty after a change of organizatio
 });
 
 async function storedIn(tab: Page) {
-  return tab.evaluate((key) => localStorage.getItem(key), CLIPBOARD);
+  return await tab.evaluate((key) => localStorage.getItem(key), CLIPBOARD);
 }
 
 const signInPage = (url: URL) => url.pathname === "/login";
@@ -2804,9 +2862,11 @@ async function holdPageLoads(page: Page, matches: (url: URL) => boolean) {
   });
 
   await page.route(matches, async (route) => {
-    if (route.request().isNavigationRequest()) await released;
+    if (route.request().isNavigationRequest()) {
+      await released;
+    }
 
-    return route.fallback();
+    return await route.fallback();
   });
 
   return release;
@@ -2836,7 +2896,9 @@ test("@cms what one person copied is gone at a sign-out in Mission Control that 
     expect(await storedIn(watcher)).not.toBeNull();
     await page.goto(`${base}/${DEMO}`);
     await page.route(signInPage, (route) => {
-      if (route.request().isNavigationRequest()) stoppedSignInPageLoads += 1;
+      if (route.request().isNavigationRequest()) {
+        stoppedSignInPageLoads += 1;
+      }
 
       return route.abort();
     });
@@ -2917,7 +2979,9 @@ test("@cms what was copied after the sign-in page opened is gone once the next p
     await page.route(isAuthService, (route) => route.abort());
     await page.route(isDataService, (route) => route.abort());
     await page.route(isAdminServer, (route) => {
-      if (route.request().isNavigationRequest()) stoppedAppPageLoads += 1;
+      if (route.request().isNavigationRequest()) {
+        stoppedAppPageLoads += 1;
+      }
 
       return route.request().method() === "POST" &&
         new URL(route.request().url()).pathname.endsWith("/api/auth/sign-in")
@@ -3038,11 +3102,14 @@ test("@cms what was copied in another tab while the organization choice was on i
   await page.route(
     (url) => url.pathname === "/web-studio/organization",
     async (route) => {
-      if (route.request().method() !== "POST") return route.continue();
+      if (route.request().method() !== "POST") {
+        return await route.continue();
+      }
+
       posted();
       await held;
 
-      return route.continue();
+      return await route.continue();
     },
   );
 

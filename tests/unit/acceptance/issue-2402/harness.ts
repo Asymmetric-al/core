@@ -39,12 +39,13 @@ export const TABLES = [
 ];
 
 export const read = (p: string) =>
-  existsSync(p) ? readFileSync(p, "utf8") : "";
+  existsSync(p) ? readFileSync(p, "utf-8") : "";
 
-export const code = (s: string) => s.replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ");
+export const code = (s: string) =>
+  s.replaceAll(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ");
 
 export const batch = (p: string) =>
-  read(p).replace(/^\s*(BEGIN|COMMIT)\s*;\s*$/gim, "");
+  read(p).replaceAll(/^\s*(BEGIN|COMMIT)\s*;\s*$/gim, "");
 
 export const literal = (v: unknown): string =>
   v === null
@@ -67,8 +68,11 @@ export function call(i: number, values: unknown[], profile?: string) {
   const a = [...values];
 
   if (profile) {
-    if (i === 4) a.push(profile, true);
-    else a.splice(1, 0, profile);
+    if (i === 4) {
+      a.push(profile, true);
+    } else {
+      a.splice(1, 0, profile);
+    }
   }
 
   return `select to_jsonb(public.${FNS[i]}(${a.map(literal).join(",")})) as value`;
@@ -106,7 +110,7 @@ export class Stack {
     return (await this.db.query(sql, params)).rows as Record<string, unknown>[];
   }
   async catalog(schema = "public", names = FNS) {
-    return this.rows(
+    return await this.rows(
       `select p.proname, pg_get_function_identity_arguments(p.oid) as args,
       pg_get_functiondef(p.oid) as definition, p.prosecdef, p.proowner::regrole::text as owner, p.proconfig,
       array(select distinct case when a.grantee=0 then 'PUBLIC' else a.grantee::regrole::text end
@@ -158,7 +162,7 @@ export class Stack {
             file,
           ],
           {
-            encoding: "utf8",
+            encoding: "utf-8",
             env,
             timeout: 30_000,
           },
@@ -181,21 +185,25 @@ export class Stack {
     }
   }
   async close() {
-    if (this.closed) return;
+    if (this.closed) {
+      return;
+    }
+
     this.closed = true;
     await this.db.end().finally(async () => {
       try {
-        if (this.created)
+        if (this.created) {
           await this.admin.query(`DROP DATABASE ${this.database} WITH (FORCE)`);
+        }
       } finally {
         await this.admin.end();
       }
     });
   }
   async fixture() {
-    const q = literal,
-      id = this.ids,
-      p = this.profiles;
+    const q = literal;
+    const id = this.ids;
+    const p = this.profiles;
 
     await this.db
       .query(`insert into public.tenants(id,name,slug) values (${q(id.A)},'acc2402 A',${q(id.A)}),(${q(id.B)},'acc2402 B',${q(id.B)});
@@ -263,9 +271,14 @@ export class Stack {
       const sub = actor ? this.ids[actor] : "";
       const headerMap: Record<string, string> = {};
 
-      if (tenant !== undefined) headerMap["x-asym-tenant"] = tenant;
+      if (tenant !== undefined) {
+        headerMap["x-asym-tenant"] = tenant;
+      }
 
-      if (assignment !== undefined) headerMap["x-asym-assignment"] = assignment;
+      if (assignment !== undefined) {
+        headerMap["x-asym-assignment"] = assignment;
+      }
+
       const headers = Object.keys(headerMap).length > 0 ? headerMap : "";
       const sessionId = await fixtureSessionId(this.db, role, sub);
       await this.db.query(`set local role ${role};
@@ -294,7 +307,7 @@ export class Stack {
     }
   }
   async snapshot() {
-    return Promise.all(
+    return await Promise.all(
       TABLES.map((t) =>
         this.rows(
           `select to_jsonb(t) as row from public.${t} t order by (to_jsonb(t)-'id'-'created_at'-'updated_at')::text`,

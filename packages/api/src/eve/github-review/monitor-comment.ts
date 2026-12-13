@@ -35,7 +35,7 @@ export interface EveGithubMonitorCommentDependencies {
 function prepareBody(input: EveGithubMonitorCommentInput): string {
   const body = input.body.trim();
 
-  if (!body || body.length > 4_000) {
+  if (!body || body.length > 4000) {
     throw new Error("Engineering monitor comments require 1-4000 characters.");
   }
 

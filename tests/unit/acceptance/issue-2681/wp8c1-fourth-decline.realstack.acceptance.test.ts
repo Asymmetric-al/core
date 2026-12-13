@@ -23,9 +23,8 @@ import {
   storeEvent,
   twoSessions,
   work,
-  type GiftRequest,
-  type Outcome,
 } from "./wp8a-rest2a-harness";
+import type { GiftRequest, Outcome } from "./wp8a-rest2a-harness";
 import { attempt, claim, report } from "./wp8a-p2r1a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -40,6 +39,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     const AMOUNT = 2000;
@@ -88,12 +88,12 @@ describe.skipIf(!ADMIN_URL)(
             WHERE donation_id = $1 AND request_kind = 'cancel_payment'`,
           [donationId],
         )
-      ).rows as Array<{
+      ).rows as {
         id: string;
         idempotency_key: string;
         status: string;
         request_params: Record<string, unknown>;
-      }>;
+      }[];
     }
 
     async function stagedCount(client: pg.Client, donationId: string) {
@@ -114,13 +114,15 @@ describe.skipIf(!ADMIN_URL)(
 
         for (let n = 1; n <= 3; n += 1) {
           const e = await decline(w.A, gift.pi);
-          expect(await work(db, e.id)).toMatchObject({
+          await expect(work(db, e.id)).resolves.toMatchObject({
             effect: "payment_failed",
           });
-          expect(await intakeState(db, gift.donationId)).toMatchObject({
-            abandoned_by: null,
-          });
-          expect(await cancels(db, gift.donationId)).toEqual([]);
+          await expect(intakeState(db, gift.donationId)).resolves.toMatchObject(
+            {
+              abandoned_by: null,
+            },
+          );
+          await expect(cancels(db, gift.donationId)).resolves.toEqual([]);
         }
 
         expect((await intakeState(db, gift.donationId)).status).toBe("failed");
@@ -134,7 +136,7 @@ describe.skipIf(!ADMIN_URL)(
           donation_id: gift.donationId,
           payment_object_id: gift.pi,
         });
-        expect(await intakeState(db, gift.donationId)).toEqual({
+        await expect(intakeState(db, gift.donationId)).resolves.toEqual({
           status: "abandoned",
           abandoned_by: "sweep",
         });
@@ -197,7 +199,7 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "abandoned",
           declines: 4,
         });
-        expect(await cancels(db, gift.donationId)).toHaveLength(1);
+        await expect(cancels(db, gift.donationId)).resolves.toHaveLength(1);
       }));
 
     it("a success before the fourth decline keeps the gift paid and opens nothing; a success after the fourth recovers the gift and stages it once", () =>
@@ -205,8 +207,10 @@ describe.skipIf(!ADMIN_URL)(
         const w = await rest2aWorld(db);
         const paidFirst = await openGift(db, w.A, w.hostsA.site);
 
-        for (let n = 1; n <= 3; n += 1)
+        for (let n = 1; n <= 3; n += 1) {
           await work(db, (await decline(w.A, paidFirst.pi)).id);
+        }
+
         await work(
           db,
           (
@@ -222,13 +226,15 @@ describe.skipIf(!ADMIN_URL)(
         expect((await intakeState(db, paidFirst.donationId)).status).toBe(
           "completed",
         );
-        expect(await cancels(db, paidFirst.donationId)).toEqual([]);
-        expect(await stagedCount(db, paidFirst.donationId)).toBe(1);
+        await expect(cancels(db, paidFirst.donationId)).resolves.toEqual([]);
+        await expect(stagedCount(db, paidFirst.donationId)).resolves.toBe(1);
 
         const closedFirst = await openGift(db, w.A, w.hostsA.site);
 
-        for (let n = 1; n <= 4; n += 1)
+        for (let n = 1; n <= 4; n += 1) {
           await work(db, (await decline(w.A, closedFirst.pi)).id);
+        }
+
         expect((await intakeState(db, closedFirst.donationId)).status).toBe(
           "abandoned",
         );
@@ -245,8 +251,10 @@ describe.skipIf(!ADMIN_URL)(
         expect((await intakeState(db, closedFirst.donationId)).status).toBe(
           "completed",
         );
-        expect(await stagedCount(db, closedFirst.donationId)).toBe(1);
-        expect(await cancels(db, closedFirst.donationId)).toHaveLength(1);
+        await expect(stagedCount(db, closedFirst.donationId)).resolves.toBe(1);
+        await expect(cancels(db, closedFirst.donationId)).resolves.toHaveLength(
+          1,
+        );
       }));
 
     async function guardSession(
@@ -259,7 +267,7 @@ describe.skipIf(!ADMIN_URL)(
       await client.query("SET LOCAL ROLE tenant_guard");
       await client.query("SELECT tenant_guard.enter($1::uuid)", [tenant]);
 
-      return launch(client, sql, params);
+      return await launch(client, sql, params);
     }
 
     const CORE = "SELECT tenant_guard.money_apply_payment_event($1::uuid) AS r";
@@ -269,8 +277,10 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("BEGIN");
         const gift = await openGift(db, fx.A, hosts.site);
 
-        for (let n = 1; n <= 2; n += 1)
+        for (let n = 1; n <= 2; n += 1) {
           await work(db, (await decline(fx.A, gift.pi)).id);
+        }
+
         const third = await decline(fx.A, gift.pi);
         const fourth = await decline(fx.A, gift.pi);
         await role(db, null);
@@ -294,21 +304,23 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(outcomes.filter((o) => o === "abandoned")).toHaveLength(1);
-        expect(await intakeState(db, gift.donationId)).toEqual({
+        await expect(intakeState(db, gift.donationId)).resolves.toEqual({
           status: "abandoned",
           abandoned_by: "sweep",
         });
-        expect(await cancels(db, gift.donationId)).toHaveLength(1);
+        await expect(cancels(db, gift.donationId)).resolves.toHaveLength(1);
       }));
 
-    for (const order of ["sweep first", "decline first"] as const)
+    for (const order of ["sweep first", "decline first"] as const) {
       it(`two sessions, ${order}: the unpaid sweep and the fourth decline close the gift once, with one cancel request`, () =>
         twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
           await db.query("BEGIN");
           const gift = await openGift(db, fx.A, hosts.site);
 
-          for (let n = 1; n <= 3; n += 1)
+          for (let n = 1; n <= 3; n += 1) {
             await work(db, (await decline(fx.A, gift.pi)).id);
+          }
+
           const fourth = await decline(fx.A, gift.pi);
           await ageIntake(db, gift.donationId, 8);
           await role(db, null);
@@ -363,22 +375,25 @@ describe.skipIf(!ADMIN_URL)(
             expect(declined?.outcome).not.toBe("abandoned");
           }
 
-          expect(await intakeState(db, gift.donationId)).toEqual({
+          await expect(intakeState(db, gift.donationId)).resolves.toEqual({
             status: "abandoned",
             abandoned_by: "sweep",
           });
-          expect(await cancels(db, gift.donationId)).toHaveLength(1);
-          expect(await stagedCount(db, gift.donationId)).toBe(0);
+          await expect(cancels(db, gift.donationId)).resolves.toHaveLength(1);
+          await expect(stagedCount(db, gift.donationId)).resolves.toBe(0);
         }));
+    }
 
-    for (const order of ["decline first", "success first"] as const)
+    for (const order of ["decline first", "success first"] as const) {
       it(`two sessions, ${order} (fix round R5 b): a success and the fourth decline give one staged recovery or one abandonment, never both, and never close a paid gift`, () =>
         twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
           await db.query("BEGIN");
           const gift = await openGift(db, fx.A, hosts.site);
 
-          for (let n = 1; n <= 3; n += 1)
+          for (let n = 1; n <= 3; n += 1) {
             await work(db, (await decline(fx.A, gift.pi)).id);
+          }
+
           const fourth = await decline(fx.A, gift.pi);
 
           const success = await storeEvent(db, fx.A, {
@@ -427,14 +442,15 @@ describe.skipIf(!ADMIN_URL)(
           } else {
             expect(paid).toMatchObject({ effect: "succeeded" });
             expect(declined?.outcome).not.toBe("abandoned");
-            expect(await cancels(db, gift.donationId)).toEqual([]);
+            await expect(cancels(db, gift.donationId)).resolves.toEqual([]);
           }
 
           expect((await intakeState(db, gift.donationId)).status).toBe(
             "completed",
           );
-          expect(await stagedCount(db, gift.donationId)).toBe(1);
+          await expect(stagedCount(db, gift.donationId)).resolves.toBe(1);
         }));
+    }
 
     it("fix round R8: a fourth decline after the binding disconnected parks its cancel on the binding's disconnect task, as a queued cancel is parked when an account closes", () =>
       inTx(db, async () => {
@@ -456,8 +472,10 @@ describe.skipIf(!ADMIN_URL)(
           provider_object_id: gift.pi,
         });
 
-        for (let n = 1; n <= 3; n += 1)
+        for (let n = 1; n <= 3; n += 1) {
           await work(db, (await decline(w.A, gift.pi)).id);
+        }
+
         const closed = await accountClosedEvent(db, w.A);
         await role(db, "service_role");
         await db.query("SELECT public.apply_account_event($1, 1, NULL) AS r", [
@@ -519,7 +537,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    for (const winner of ["first session", "second session"] as const)
+    for (const winner of ["first session", "second session"] as const) {
       it(`fix round R10, two sessions, the ${winner} first: racing on one payment event's claim, one applies and the other is deferred; the event is applied once`, () =>
         twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
           await db.query("BEGIN");
@@ -574,15 +592,19 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0].n;
 
           expect(observed).toBe(1);
-          expect(await stagedCount(db, gift.donationId)).toBe(1);
+          await expect(stagedCount(db, gift.donationId)).resolves.toBe(1);
         }));
+    }
+
     it("addendum A1: three declines, a processing event, then the fourth decline commits its observation, closes the gift by the sweep's path and queues one cancel; a fifth changes nothing", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
         const gift = await openGift(db, w.A, w.hostsA.site);
 
-        for (let n = 1; n <= 3; n += 1)
+        for (let n = 1; n <= 3; n += 1) {
           await work(db, (await decline(w.A, gift.pi)).id);
+        }
+
         await work(
           db,
           (
@@ -597,7 +619,7 @@ describe.skipIf(!ADMIN_URL)(
           "processing",
         );
         const fourth = await decline(w.A, gift.pi);
-        expect(await work(db, fourth.id)).toMatchObject({
+        await expect(work(db, fourth.id)).resolves.toMatchObject({
           outcome: "abandoned",
           reason: "fourth_decline",
         });
@@ -611,28 +633,30 @@ describe.skipIf(!ADMIN_URL)(
         ).rows[0].n;
 
         expect(observed).toBe(1);
-        expect(await intakeState(db, gift.donationId)).toEqual({
+        await expect(intakeState(db, gift.donationId)).resolves.toEqual({
           status: "abandoned",
           abandoned_by: "sweep",
         });
-        expect(await cancels(db, gift.donationId)).toHaveLength(1);
+        await expect(cancels(db, gift.donationId)).resolves.toHaveLength(1);
 
         const fifth = await work(db, (await decline(w.A, gift.pi)).id);
         expect(fifth.outcome).not.toBe("abandoned");
-        expect(await cancels(db, gift.donationId)).toHaveLength(1);
+        await expect(cancels(db, gift.donationId)).resolves.toHaveLength(1);
         expect((await intakeState(db, gift.donationId)).status).toBe(
           "abandoned",
         );
       }));
 
-    for (const order of ["processing first", "decline first"] as const)
+    for (const order of ["processing first", "decline first"] as const) {
       it(`addendum A1, two sessions, ${order}: a processing event racing the fourth decline closes the gift once with one cancel`, () =>
         twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
           await db.query("BEGIN");
           const gift = await openGift(db, fx.A, hosts.site);
 
-          for (let n = 1; n <= 3; n += 1)
+          for (let n = 1; n <= 3; n += 1) {
             await work(db, (await decline(fx.A, gift.pi)).id);
+          }
+
           const fourth = await decline(fx.A, gift.pi);
 
           const processing = await storeEvent(db, fx.A, {
@@ -672,12 +696,13 @@ describe.skipIf(!ADMIN_URL)(
             outcome: "abandoned",
             reason: "fourth_decline",
           });
-          expect(await intakeState(db, gift.donationId)).toEqual({
+          await expect(intakeState(db, gift.donationId)).resolves.toEqual({
             status: "abandoned",
             abandoned_by: "sweep",
           });
-          expect(await cancels(db, gift.donationId)).toHaveLength(1);
+          await expect(cancels(db, gift.donationId)).resolves.toHaveLength(1);
         }));
+    }
 
     type Replayed = {
       outcome: string;
@@ -689,7 +714,9 @@ describe.skipIf(!ADMIN_URL)(
     async function replay(client: pg.Client, request: GiftRequest) {
       const a = await begin(client, request);
 
-      if (!a.ok) throw new Error(`replay refused: ${a.code} ${a.message}`);
+      if (!a.ok) {
+        throw new Error(`replay refused: ${a.code} ${a.message}`);
+      }
 
       return a.rows[0]!.r as Replayed;
     }
@@ -731,18 +758,19 @@ describe.skipIf(!ADMIN_URL)(
         for (const ending of ["cancel confirmed", "cancelled event"] as const) {
           const gift = await openGift(db, w.A, w.hostsA.site);
 
-          for (let n = 1; n <= 4; n += 1)
+          for (let n = 1; n <= 4; n += 1) {
             await work(db, (await decline(w.A, gift.pi)).id);
-          expect(await replay(db, gift.request), ending).toMatchObject({
+          }
+
+          await expect(replay(db, gift.request)).resolves.toMatchObject({
             outcome: "replayed",
             donation_id: gift.donationId,
             gift_state: "unconfirmed",
             payment_intent: gift.pi,
           });
-          expect(
-            await beganOnce(db, gift.request, gift.donationId),
-            ending,
-          ).toEqual({ keyed: 1, creates: 1 });
+          await expect(
+            beganOnce(db, gift.request, gift.donationId),
+          ).resolves.toEqual({ keyed: 1, creates: 1 });
 
           if (ending === "cancel confirmed") {
             const [cancel] = await cancels(db, gift.donationId);
@@ -787,7 +815,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const withIntent = await openGift(db, w.A, w.hostsA.site);
         await ageIntake(db, withIntent.donationId, 8);
-        expect(await sweep(withIntent.donationId)).toMatchObject({
+        await expect(sweep(withIntent.donationId)).resolves.toMatchObject({
           outcome: "abandoned",
         });
         expect((await replay(db, withIntent.request)).gift_state).toBe(
@@ -803,7 +831,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const never = begun(await begin(db, request));
         await ageIntake(db, never.donation_id, 8);
-        expect(await sweep(never.donation_id)).toMatchObject({
+        await expect(sweep(never.donation_id)).resolves.toMatchObject({
           outcome: "abandoned",
         });
         expect((await replay(db, request)).gift_state).toBe("closed");
@@ -822,14 +850,16 @@ describe.skipIf(!ADMIN_URL)(
     for (const order of [
       "decline first, success late",
       "success first",
-    ] as const)
+    ] as const) {
       it(`second addendum A10, two sessions, ${order}: the next submission of the same key begins nothing more and never answers closed while the payment may be paid`, () =>
         twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
           await db.query("BEGIN");
           const gift = await openGift(db, fx.A, hosts.site);
 
-          for (let n = 1; n <= 3; n += 1)
+          for (let n = 1; n <= 3; n += 1) {
             await work(db, (await decline(fx.A, gift.pi)).id);
+          }
+
           const fourth = await decline(fx.A, gift.pi);
 
           const success = await storeEvent(db, fx.A, {
@@ -848,11 +878,13 @@ describe.skipIf(!ADMIN_URL)(
 
             await s1.query("COMMIT");
             expect(said(declined)).toBe("committed");
-            expect(await replayIn(s2, gift.request)).toMatchObject({
+            await expect(replayIn(s2, gift.request)).resolves.toMatchObject({
               donation_id: gift.donationId,
               gift_state: "unconfirmed",
             });
-            expect(await beganOnce(db, gift.request, gift.donationId)).toEqual({
+            await expect(
+              beganOnce(db, gift.request, gift.donationId),
+            ).resolves.toEqual({
               keyed: 1,
               creates: 1,
             });
@@ -886,16 +918,19 @@ describe.skipIf(!ADMIN_URL)(
             });
           }
 
-          expect(await replayIn(s2, gift.request)).toMatchObject({
+          await expect(replayIn(s2, gift.request)).resolves.toMatchObject({
             donation_id: gift.donationId,
             gift_state: "paid",
           });
-          expect(await beganOnce(db, gift.request, gift.donationId)).toEqual({
+          await expect(
+            beganOnce(db, gift.request, gift.donationId),
+          ).resolves.toEqual({
             keyed: 1,
             creates: 1,
           });
-          expect(await stagedCount(db, gift.donationId)).toBe(1);
+          await expect(stagedCount(db, gift.donationId)).resolves.toBe(1);
         }));
+    }
 
     async function due(client: pg.Client, operationId: string) {
       await role(client, null);
@@ -910,8 +945,10 @@ describe.skipIf(!ADMIN_URL)(
     async function closedGift(client: pg.Client, side: Side, host: string) {
       const gift = await openGift(client, side, host);
 
-      for (let n = 1; n <= 4; n += 1)
+      for (let n = 1; n <= 4; n += 1) {
         await work(client, (await decline(side, gift.pi)).id);
+      }
+
       const [cancel] = await cancels(client, gift.donationId);
 
       return { ...gift, cancel: cancel!.id };
@@ -922,13 +959,13 @@ describe.skipIf(!ADMIN_URL)(
         const w = await rest2aWorld(db);
         const gift = await closedGift(db, w.A, w.hostsA.site);
         const first = await claim(db, gift.cancel);
-        expect(
-          await report(db, gift.cancel, first.attempt as number, {
+        await expect(
+          report(db, gift.cancel, first.attempt as number, {
             result: "not_performed",
             error_code: "stripe_cancel_in_flight",
             retry_delay_seconds: 30,
           }),
-        ).toMatchObject({ outcome: "retry_scheduled" });
+        ).resolves.toMatchObject({ outcome: "retry_scheduled" });
         expect((await replay(db, gift.request)).gift_state).toBe("unconfirmed");
         await work(db, (await decline(w.A, gift.pi)).id);
         await due(db, gift.cancel);

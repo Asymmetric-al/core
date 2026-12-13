@@ -132,6 +132,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
     Object.keys(id).find((k) => id[k] === v) ?? String(v);
 
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
 
   async function tx(fn: () => Promise<void>) {
@@ -477,7 +478,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
     async function everyCommandRefuses() {
       const fns = await commands();
 
-      for (const fn of fns)
+      for (const fn of fns) {
         for (const aal of ["aal1", "aal2"]) {
           const out = await as(
             "authenticated",
@@ -492,6 +493,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
             "platform: the caller is not a platform operator",
           ]);
         }
+      }
 
       return fns;
     }
@@ -505,8 +507,8 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
           "platform",
         );
 
-        expect(await commands()).toEqual(platformCommands);
-        expect(await everyCommandRefuses()).toEqual(platformCommands);
+        await expect(commands()).resolves.toEqual(platformCommands);
+        await expect(everyCommandRefuses()).resolves.toEqual(platformCommands);
 
         const usage = await one(
           `select has_schema_privilege('authenticated', 'platform', 'USAGE') a,
@@ -522,7 +524,9 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
         );
 
         for (const { fn } of all.rows as { fn: string }[]) {
-          if (platformCommands.includes(fn)) continue;
+          if (platformCommands.includes(fn)) {
+            continue;
+          }
 
           const out = await as(
             "authenticated",
@@ -719,38 +723,40 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
             await db.query("release savepoint s");
 
             return null;
-          } catch (e) {
+          } catch (error) {
             await db.query("rollback to savepoint s");
 
-            return (e as { code?: string }).code ?? "?";
+            return (error as { code?: string }).code ?? "?";
           }
         };
 
-        expect(
-          await step("select platform.advance_environment('disposable')"),
-        ).toBe("22023");
-        expect(
-          await step("select platform.advance_environment('shared')"),
-        ).toBeNull();
+        await expect(
+          step("select platform.advance_environment('disposable')"),
+        ).resolves.toBe("22023");
+        await expect(
+          step("select platform.advance_environment('shared')"),
+        ).resolves.toBeNull();
         expect((await one("select platform.environment_kind() k")).k).toBe(
           "shared",
         );
-        expect(
-          await step("update platform.environment set kind = 'disposable'"),
-        ).toBe("42501");
-        expect(
-          await step("select platform.advance_environment('production')"),
-        ).toBeNull();
-        expect(
-          await step("update platform.environment set kind = 'shared'"),
-        ).toBe("42501");
-        expect(await step("delete from platform.environment")).toBe("42501");
-        expect(await step("truncate platform.environment")).toBe("42501");
-        expect(
-          await step(
-            "insert into platform.environment (kind) values ('production')",
-          ),
-        ).toBe("23505");
+        await expect(
+          step("update platform.environment set kind = 'disposable'"),
+        ).resolves.toBe("42501");
+        await expect(
+          step("select platform.advance_environment('production')"),
+        ).resolves.toBeNull();
+        await expect(
+          step("update platform.environment set kind = 'shared'"),
+        ).resolves.toBe("42501");
+        await expect(step("delete from platform.environment")).resolves.toBe(
+          "42501",
+        );
+        await expect(step("truncate platform.environment")).resolves.toBe(
+          "42501",
+        );
+        await expect(
+          step("insert into platform.environment (kind) values ('production')"),
+        ).resolves.toBe("23505");
         expect((await one("select platform.environment_kind() k")).k).toBe(
           "production",
         );
@@ -783,10 +789,10 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
         await db.query("release savepoint s");
 
         return null;
-      } catch (e) {
+      } catch (error) {
         await db.query("rollback to savepoint s");
 
-        return (e as { code?: string }).code ?? "?";
+        return (error as { code?: string }).code ?? "?";
       }
     };
 
@@ -795,12 +801,12 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
         await dropMarker();
         // The fixture's auth users got profiles through the sign-up trigger.
         await db.query(migrationBody(PLATFORM_MIGRATION));
-        expect(await kind()).toBeNull();
-        expect(
-          await attempt(
+        await expect(kind()).resolves.toBeNull();
+        await expect(
+          attempt(
             "insert into platform.environment (kind) values ('disposable')",
           ),
-        ).toBe("42501");
+        ).resolves.toBe("42501");
         expect(
           (await one("select platform.advance_environment('shared') k")).k,
         ).toBe("shared");
@@ -819,7 +825,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
           false,
         );
         await db.query(migrationBody(PLATFORM_MIGRATION));
-        expect(await kind()).toBe("disposable");
+        await expect(kind()).resolves.toBe("disposable");
       }));
 
     it.each<[string, string]>([
@@ -843,12 +849,12 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
             (await one("select platform.holds_people_or_gifts() h")).h,
           ).toBe(true);
           await db.query(migrationBody(PLATFORM_MIGRATION));
-          expect(await kind()).toBeNull();
-          expect(
-            await attempt(
+          await expect(kind()).resolves.toBeNull();
+          await expect(
+            attempt(
               "insert into platform.environment (kind) values ('disposable')",
             ),
-          ).toBe("42501");
+          ).resolves.toBe("42501");
         }),
     );
 
@@ -866,18 +872,22 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
         ]);
         await db.query("select platform.advance_environment('shared')");
         await db.query("set local session_replication_role = replica");
-        expect(
-          await attempt("update platform.environment set kind = 'disposable'"),
-        ).toBe("42501");
-        expect(await attempt("delete from platform.environment")).toBe("42501");
-        expect(await attempt("truncate platform.environment")).toBe("42501");
+        await expect(
+          attempt("update platform.environment set kind = 'disposable'"),
+        ).resolves.toBe("42501");
+        await expect(attempt("delete from platform.environment")).resolves.toBe(
+          "42501",
+        );
+        await expect(attempt("truncate platform.environment")).resolves.toBe(
+          "42501",
+        );
         await db.query("set local session_replication_role = origin");
-        expect(await kind()).toBe("shared");
+        await expect(kind()).resolves.toBe("shared");
       }));
 
     it("no role but the owner can read or change the marker or the heads (D-18: AL-2676 WP3a part 2a adds platform.tenant_provisioning, the step record, forced and closed like the other two)", () =>
       tx(async () => {
-        for (const role of ["anon", "authenticated", "service_role"])
+        for (const role of ["anon", "authenticated", "service_role"]) {
           for (const sql of [
             "select * from platform.environment",
             "select * from platform.migration_heads",
@@ -887,6 +897,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
             const out = await as(role, { sub: "U1" }, sql);
             expect([role, sql, out.code]).toEqual([role, sql, "42501"]);
           }
+        }
 
         const rls = await db.query(
           `select c.relname, c.relrowsecurity, c.relforcerowsecurity from pg_class c
@@ -998,8 +1009,8 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
 
       try {
         return { value: (await db.query(sql)).rows[0]!.v ?? null };
-      } catch (e) {
-        return { code: (e as { code?: string }).code };
+      } catch (error) {
+        return { code: (error as { code?: string }).code };
       } finally {
         await db.query("rollback to savepoint acc2674_claims");
       }
@@ -1083,9 +1094,9 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
       (_name, claim, claims, expected) =>
         tx(async () => {
           await setClaims("", claims, claim);
-          expect(
-            await outcome("select tenant_guard.request_claims() v"),
-          ).toEqual(expected);
+          await expect(
+            outcome("select tenant_guard.request_claims() v"),
+          ).resolves.toEqual(expected);
         }),
     );
 
@@ -1288,7 +1299,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
     const base = new URL(ADMIN_URL || "postgresql://localhost/postgres");
 
     const scratch =
-      `${base.pathname.slice(1).replace(/[^a-z0-9_]/gi, "_")}_nomarker_${randomBytes(4).toString("hex")}`.toLowerCase();
+      `${base.pathname.slice(1).replaceAll(/[^a-z0-9_]/gi, "_")}_nomarker_${randomBytes(4).toString("hex")}`.toLowerCase();
 
     const scratchUrl = new URL(base.toString());
     scratchUrl.pathname = `/${scratch}`;
@@ -1299,9 +1310,12 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
       await admin.query(`create database ${scratch} template template0`);
       created = true;
     });
+
     afterAll(async () => {
       try {
-        if (created) await admin.query(`drop database ${scratch} with (force)`);
+        if (created) {
+          await admin.query(`drop database ${scratch} with (force)`);
+        }
       } finally {
         await admin.end();
       }
@@ -1312,7 +1326,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
         process.execPath,
         [GUARD_CLI, "--url-env", "ACC2674_TARGET"],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
           env: { ...process.env, ACC2674_TARGET: url },
         },
       );
@@ -1346,8 +1360,9 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
         `/${scratch}: it has no environment marker, so it counts as not disposable`,
       );
 
-      if (scratchUrl.password)
+      if (scratchUrl.password) {
         expect(r.out).not.toContain(`:${scratchUrl.password}@`);
+      }
     });
 
     it.each<[string | null, number, string]>([

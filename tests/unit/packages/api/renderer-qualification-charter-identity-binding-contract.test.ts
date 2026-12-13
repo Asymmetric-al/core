@@ -67,7 +67,7 @@ describe("renderer qualification charter identity binding", () => {
       sealInitialSubmission(conflicting, store),
     ).rejects.toMatchObject({ code: "charter_identity_conflict" });
 
-    expect(await store.listSubmissions()).toHaveLength(1);
+    await expect(store.listSubmissions()).resolves.toHaveLength(1);
   });
 
   it("binds conflicting concurrent initial submissions atomically", async () => {
@@ -88,7 +88,7 @@ describe("renderer qualification charter identity binding", () => {
       status: "rejected",
       reason: { code: "charter_identity_conflict" },
     });
-    expect(await store.listSubmissions()).toHaveLength(1);
+    await expect(store.listSubmissions()).resolves.toHaveLength(1);
   });
 
   it("retains per-candidate allowances for the bound manifest", async () => {
@@ -98,7 +98,7 @@ describe("renderer qualification charter identity binding", () => {
     await sealInitialSubmission(charter, store, "P18-R-P");
     await sealInitialSubmission(charter, store, "P18-R-T");
 
-    expect(await store.listSubmissions()).toHaveLength(2);
+    await expect(store.listSubmissions()).resolves.toHaveLength(2);
   });
 
   it("allows a new manifest when the charter version changes", async () => {
@@ -114,7 +114,7 @@ describe("renderer qualification charter identity binding", () => {
     await sealInitialSubmission(original, store);
     await sealInitialSubmission(next, store);
 
-    expect(await store.listSubmissions()).toHaveLength(2);
+    await expect(store.listSubmissions()).resolves.toHaveLength(2);
   });
 
   it("does not bind an invalid request that never appends evidence", async () => {

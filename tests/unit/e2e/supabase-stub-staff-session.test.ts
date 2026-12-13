@@ -1,7 +1,9 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
-import { createServer, type AddressInfo } from "node:net";
+import { createServer } from "node:net";
+import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -23,7 +25,7 @@ const STUB = fileURLToPath(
 const fixtures = JSON.parse(
   readFileSync(
     new URL("../../e2e/fixtures/tenant-people.json", import.meta.url),
-    "utf8",
+    "utf-8",
   ),
 ) as {
   tenants: Record<"demo" | "second" | "foreign", string>;
@@ -59,7 +61,9 @@ beforeAll(async () => {
   stub = child;
   await new Promise<void>((resolve, reject) => {
     child.stdout!.on("data", (chunk: Buffer) => {
-      if (String(chunk).includes("listening")) resolve();
+      if (String(chunk).includes("listening")) {
+        resolve();
+      }
     });
     child.once("exit", (code) => reject(new Error(`stub exited ${code}`)));
   });
@@ -75,7 +79,7 @@ afterAll(async () => {
 
 function claimsOf(token: string): Record<string, unknown> {
   return JSON.parse(
-    Buffer.from(token.split(".")[1]!, "base64url").toString("utf8"),
+    Buffer.from(token.split(".")[1]!, "base64url").toString("utf-8"),
   ) as Record<string, unknown>;
 }
 
@@ -156,11 +160,13 @@ function recordingPage() {
     session: () => {
       const cookie = cookies.find((c) => /^sb-.+-auth-token$/.test(c.name));
 
-      if (!cookie) throw new Error("no stub session cookie");
+      if (!cookie) {
+        throw new Error("no stub session cookie");
+      }
 
       return JSON.parse(
         Buffer.from(cookie.value.replace(/^base64-/, ""), "base64url").toString(
-          "utf8",
+          "utf-8",
         ),
       ) as { access_token: string; refresh_token: string };
     },
@@ -188,9 +194,15 @@ describe("the Supabase stub answers the staff session check as the database does
       },
     };
 
-    expect(await checkStaffSession(session.access_token, null)).toEqual(active);
-    expect(await checkStaffSession(session.access_token, DEMO)).toEqual(active);
-    expect(await checkStaffSession(session.access_token, FOREIGN)).toEqual({
+    await expect(
+      checkStaffSession(session.access_token, null),
+    ).resolves.toEqual(active);
+    await expect(
+      checkStaffSession(session.access_token, DEMO),
+    ).resolves.toEqual(active);
+    await expect(
+      checkStaffSession(session.access_token, FOREIGN),
+    ).resolves.toEqual({
       status: 200,
       body: { state: "forbidden" },
     });
@@ -202,11 +214,15 @@ describe("the Supabase stub answers the staff session check as the database does
       password: "any",
     });
 
-    expect(await checkStaffSession(session.access_token, null)).toEqual({
+    await expect(
+      checkStaffSession(session.access_token, null),
+    ).resolves.toEqual({
       status: 200,
       body: { state: "unrestricted" },
     });
-    expect(await checkStaffSession(session.access_token, DEMO)).toEqual({
+    await expect(
+      checkStaffSession(session.access_token, DEMO),
+    ).resolves.toEqual({
       status: 200,
       body: { state: "forbidden" },
     });
@@ -220,7 +236,7 @@ describe("the Supabase stub answers the staff session check as the database does
       role: "authenticated",
     });
 
-    expect(await checkStaffSession(bare, null)).toEqual({
+    await expect(checkStaffSession(bare, null)).resolves.toEqual({
       status: 200,
       body: { state: "expired" },
     });
@@ -237,7 +253,7 @@ describe("the Supabase stub answers the staff session check as the database does
       await helpers.signInAs(signedIn.page, "admin", "twoTenants", base);
       const minted = signedIn.session().access_token;
       expect(claimsOf(minted).session_id).toMatch(UUID);
-      expect(await checkStaffSession(minted, null)).toEqual({
+      await expect(checkStaffSession(minted, null)).resolves.toEqual({
         status: 200,
         body: {
           state: "active",
@@ -276,11 +292,12 @@ describe("the stub keeps each staff session's last activity, on a clock of its o
 
   beforeEach(async () => {
     expect((await control("/__stub/reset")).status).toBe(200);
-    expect(await control("/__stub/clock", { at: at(0) })).toEqual({
+    await expect(control("/__stub/clock", { at: at(0) })).resolves.toEqual({
       status: 200,
       body: { now: at(0) },
     });
   });
+
   afterAll(async () => {
     await control("/__stub/reset");
   });
@@ -347,7 +364,9 @@ describe("the stub keeps each staff session's last activity, on a clock of its o
         },
       );
 
-      if (minute < 700) await advance(50 * MINUTE);
+      if (minute < 700) {
+        await advance(50 * MINUTE);
+      }
     }
 
     await advance(20 * MINUTE);
@@ -368,6 +387,6 @@ describe("the stub keeps each staff session's last activity, on a clock of its o
     const { body } = await advance(0);
     expect(
       Math.abs(Date.parse((body as { now: string }).now) - Date.now()),
-    ).toBeLessThan(5_000);
+    ).toBeLessThan(5000);
   });
 });

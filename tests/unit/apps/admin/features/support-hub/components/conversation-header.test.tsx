@@ -68,7 +68,7 @@ vi.mock(
 
 const inboxSettingsState = vi.hoisted(() => ({
   byInbox: {} as Record<string, { showContactSidecar: boolean }>,
-  requested: [] as Array<string | null | undefined>,
+  requested: [] as (string | null | undefined)[],
 }));
 
 vi.mock(

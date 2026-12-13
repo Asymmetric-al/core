@@ -1,4 +1,5 @@
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import {
@@ -8,17 +9,16 @@ import {
   PDF_TEMPLATE_ORIENTATIONS,
   PDF_TEMPLATE_PAGE_SIZES,
   PDF_TEMPLATE_STATUSES,
-  type PdfTemplateAnswer,
-  type PdfTemplatesAnswer,
 } from "./answers";
+import type { PdfTemplateAnswer, PdfTemplatesAnswer } from "./answers";
 import {
   archivePdfTemplate,
   createPdfTemplate,
   listPdfTemplates,
   readPdfTemplate,
   updatePdfTemplate,
-  type PdfTemplateListFilters,
 } from "./store";
+import type { PdfTemplateListFilters } from "./store";
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 

@@ -61,7 +61,7 @@ it.each(["create", "process"])(
     );
 
     const write = vi.fn(() => {
-      throw Error("unexpected mutation");
+      throw new Error("unexpected mutation");
     });
 
     const batch = {
@@ -113,7 +113,7 @@ it.each(["create", "process"])(
       routeContext: { params: { batchId: "fixture" } },
     });
 
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       code: "FRESH_PROOF_REQUIRED",
     });
     expect(response.status).toBe(403);
@@ -129,14 +129,15 @@ it("requires each HTTP entry to the contribution action or batch engine to use t
   for (const file of readdirSync("packages/api/src", { recursive: true })
     .map(String)
     .filter((name) => name.endsWith("route.ts"))) {
-    const source = readFileSync(path.join("packages/api/src", file), "utf8");
+    const source = readFileSync(path.join("packages/api/src", file), "utf-8");
 
     if (
       !/executeContributionAction|processPersistedContributionBatch|processContributionBatch|decideContributionCorrectionRequest/.test(
         source,
       )
-    )
+    ) {
       continue;
+    }
 
     const tree = ts.createSourceFile(
       file,
@@ -151,8 +152,9 @@ it("requires each HTTP entry to the contribution action or batch engine to use t
         !statement.modifiers?.some(
           (m) => m.kind === ts.SyntaxKind.ExportKeyword,
         )
-      )
+      ) {
         continue;
+      }
 
       for (const decl of statement.declarationList.declarations) {
         const body = decl.initializer?.getText(tree) ?? "";
@@ -161,12 +163,14 @@ it("requires each HTTP entry to the contribution action or batch engine to use t
           !/\b(?:executeContributionAction|processPersistedContributionBatch|processContributionBatch|decideContributionCorrectionRequest)\s*\(/.test(
             body,
           )
-        )
+        ) {
           continue;
-        expect(body, file + " " + decl.name.getText(tree)).toContain(
+        }
+
+        expect(body, `${file} ${decl.name.getText(tree)}`).toContain(
           "requireRefundProof(",
         );
-        checked.push(file + " " + decl.name.getText(tree));
+        checked.push(`${file} ${decl.name.getText(tree)}`);
       }
     }
   }

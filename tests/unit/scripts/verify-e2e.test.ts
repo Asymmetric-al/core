@@ -344,13 +344,14 @@ describe("parseAttemptCount", () => {
     ["", 3],
     ["1", 1],
     ["03", 3],
-    ["1000000", 1000000],
+    ["1000000", 1_000_000],
     ["9007199254740991", Number.MAX_SAFE_INTEGER],
   ])("accepts %j as %i", (raw, count) => {
     expect(parseAttemptCount(raw)).toBe(count);
   });
 
   const invalid = ["0", "-1", "+3", "2.5", "3abc", "1e3", " 3", "abc"];
+
   it.each([...invalid, "NaN", "Infinity", "9007199254740993"])(
     "rejects %j",
     (raw) => expect(parseAttemptCount(raw)).toBeNull(),
@@ -360,8 +361,9 @@ describe("parseAttemptCount", () => {
 describe("verify:e2e scripts as subprocesses (fake bun on PATH)", () => {
   const roots: string[] = [];
   afterEach(() => {
-    for (const r of roots.splice(0))
+    for (const r of roots.splice(0)) {
       rmSync(r, { recursive: true, force: true });
+    }
   });
 
   type Step = { exit: number; report?: string; stdout?: string };
@@ -395,7 +397,10 @@ process.exitCode = step.exit;
     const cwd =
       opts.cwd ?? realpathSync(mkdtempSync(path.join(tmpdir(), "verify-e2e-")));
 
-    if (!opts.cwd) roots.push(cwd);
+    if (!opts.cwd) {
+      roots.push(cwd);
+    }
+
     mkdirSync(path.join(cwd, "bin"), { recursive: true });
     writeFileSync(path.join(cwd, "steps.json"), JSON.stringify(steps));
     writeFileSync(path.join(cwd, "fake-bun.mjs"), FAKE_BUN);
@@ -403,7 +408,9 @@ process.exitCode = step.exit;
     writeFileSync(path.join(cwd, "bin", "bun"), shim, { mode: 0o755 });
     let argv1 = script;
 
-    if (opts.via === "relative") argv1 = path.relative(cwd, script);
+    if (opts.via === "relative") {
+      argv1 = path.relative(cwd, script);
+    }
 
     if (opts.via === "symlink") {
       argv1 = `linked-${path.basename(script)}`;
@@ -413,11 +420,11 @@ process.exitCode = step.exit;
     const result = spawnSync(process.execPath, [argv1, ...(opts.args ?? [])], {
       cwd,
       env: { PATH: path.join(cwd, "bin"), ...opts.env },
-      encoding: "utf8",
+      encoding: "utf-8",
     });
 
     const log = path.join(cwd, "calls.jsonl");
-    const lines = existsSync(log) ? readFileSync(log, "utf8").trim() : "";
+    const lines = existsSync(log) ? readFileSync(log, "utf-8").trim() : "";
     const calls = lines ? lines.split("\n").map((l) => JSON.parse(l)) : [];
 
     return { ...result, cwd, calls };

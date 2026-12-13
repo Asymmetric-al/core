@@ -133,26 +133,45 @@ const COMMENT_ROW = {
 
 function rpcAnswer(fn: string) {
   switch (fn) {
-    case "admin_comment_authors":
+    case "admin_comment_authors": {
       return { data: [AUTHOR_ROW], error: null };
-    case "update_admin_post_comment":
+    }
+
+    case "update_admin_post_comment": {
       return { data: { ...COMMENT_ROW, content: "Edited" }, error: null };
-    case "delete_admin_post_comment_thread":
+    }
+
+    case "delete_admin_post_comment_thread": {
       return { data: { deleted: 1 }, error: null };
-    case "admin_missionary_directory_rows":
+    }
+
+    case "admin_missionary_directory_rows": {
       return { data: [], error: null };
-    case "upsert_admin_location":
+    }
+
+    case "upsert_admin_location": {
       return { data: { id: LOCATION_ID, title: "Base" }, error: null };
-    case "delete_admin_location":
+    }
+
+    case "delete_admin_location": {
       return { data: { deleted: true }, error: null };
-    case "admin_workflow_run_summaries":
+    }
+
+    case "admin_workflow_run_summaries": {
       return { data: [], error: null };
-    case "upsert_workflow_notification_policy":
+    }
+
+    case "upsert_workflow_notification_policy": {
       return { data: null, error: null };
-    case "disconnect_tenant_email_settings":
+    }
+
+    case "disconnect_tenant_email_settings": {
       return { data: null, error: null };
-    default:
+    }
+
+    default: {
       return { data: [], error: null };
+    }
   }
 }
 

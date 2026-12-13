@@ -37,7 +37,7 @@ describe("shared motion layout scan", () => {
           env: repositoryGitEnvironment(),
         });
         const gitConfig = path.join(root, ".git/config");
-        const configBefore = readFileSync(gitConfig, "utf8");
+        const configBefore = readFileSync(gitConfig, "utf-8");
 
         if (hookEnvironment) {
           execFileSync("git", ["init", "--quiet", foreign], {
@@ -80,7 +80,7 @@ describe("shared motion layout scan", () => {
         }
 
         expect(listScanTargets(root)).toEqual(["apps/example/new.tsx"]);
-        expect(readFileSync(gitConfig, "utf8")).toBe(configBefore);
+        expect(readFileSync(gitConfig, "utf-8")).toBe(configBefore);
       } finally {
         rmSync(root, { recursive: true, force: true });
         rmSync(foreign, { recursive: true, force: true });

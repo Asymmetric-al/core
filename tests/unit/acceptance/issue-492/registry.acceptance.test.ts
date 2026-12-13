@@ -18,7 +18,10 @@ describe("#492 criterion 1: CAPABILITY_REGISTRY", () => {
       String(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/),
     );
 
-    for (const key of H.ALL) expect(key).toMatch(CAPABILITY_KEY_PATTERN);
+    for (const key of H.ALL) {
+      expect(key).toMatch(CAPABILITY_KEY_PATTERN);
+    }
+
     expect("automation:manage").not.toMatch(CAPABILITY_KEY_PATTERN);
   });
 
@@ -28,8 +31,10 @@ describe("#492 criterion 1: CAPABILITY_REGISTRY", () => {
     for (const [key, meta] of Object.entries<Record<string, unknown>>(
       CAPABILITY_REGISTRY,
     )) {
-      for (const f of ["label", "description", "domain"])
+      for (const f of ["label", "description", "domain"]) {
         expect(String(meta[f] ?? "").trim(), `${key}.${f}`).not.toBe("");
+      }
+
       expect(meta.source, key).toBe("code");
     }
   });
@@ -67,7 +72,9 @@ describe("#492 criterion 1: CAPABILITY_REGISTRY", () => {
     expect(diags.some((d) => [2322, 2345].includes(d.code))).toBe(true);
     const where = diags.map((d) => d.file?.fileName ?? `TS${d.code}`);
 
-    for (const f of where) expect(f).toContain(FIXTURES.replace(/[^/]+$/, ""));
+    for (const f of where) {
+      expect(f).toContain(FIXTURES.replace(/[^/]+$/, ""));
+    }
   });
 });
 
@@ -76,14 +83,19 @@ describe("#492 criterion 2: bundles", () => {
     const { CAPABILITY_REGISTRY } = await H.load("registry");
     const { CAPABILITY_BUNDLES } = await H.load("bundles");
 
-    for (const [name, members] of Object.entries<string[]>(CAPABILITY_BUNDLES))
-      for (const m of members)
+    for (const [name, members] of Object.entries<string[]>(
+      CAPABILITY_BUNDLES,
+    )) {
+      for (const m of members) {
         expect(Object.keys(CAPABILITY_REGISTRY), name).toContain(m);
+      }
+    }
 
-    for (const [name, members] of Object.entries(H.BUNDLES))
+    for (const [name, members] of Object.entries(H.BUNDLES)) {
       expect(H.sorted(CAPABILITY_BUNDLES[name]), name).toEqual(
         H.sorted(members),
       );
+    }
   });
 
   it("criterion 2: both chains are strict subsets", async () => {
@@ -94,12 +106,13 @@ describe("#492 criterion 2: bundles", () => {
       ["permissions_viewer", "permissions_proposer", "permissions_approver"],
     ];
 
-    for (const chain of chains)
+    for (const chain of chains) {
       for (const [i, name] of chain.slice(1).entries()) {
         const [lo, hi]: string[][] = [B[chain[i]!], B[name]];
         const strict = lo.every((c) => hi.includes(c)) && hi.length > lo.length;
         expect(strict, `${chain[i]} ⊂ ${name}`).toBe(true);
       }
+    }
   });
 
   it("criterion 2: a non-registry bundle member fails tsc in bundles.ts (compile-time satisfies)", () => {
@@ -119,10 +132,11 @@ describe("#492 criterion 3: ROLE_DEFAULT_BUNDLES", () => {
       H.sorted(H.SUBJECTS),
     );
 
-    for (const s of H.SUBJECTS)
+    for (const s of H.SUBJECTS) {
       expect(H.sorted(ROLE_DEFAULT_BUNDLES[s]), s).toEqual(
         H.sorted(H.DEFAULTS[s]!),
       );
+    }
   });
 
   it("criterion 3: adding a StaffSubrole member without an entry fails tsc in the capability files", () => {

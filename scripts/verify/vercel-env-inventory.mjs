@@ -20,7 +20,7 @@ const DEFAULT_ENVIRONMENTS = Object.freeze([
 
 function run(command, args, options = {}) {
   return execFileSync(command, args, {
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: ["ignore", "pipe", "pipe"],
     ...options,
   });
@@ -31,7 +31,7 @@ function withLinkedProject(project, scope, fn) {
     path.join(os.tmpdir(), `asym-vercel-env-${project}-`),
   );
 
-  writeFileSync(path.join(cwd, ".gitignore"), ".vercel\n", "utf8");
+  writeFileSync(path.join(cwd, ".gitignore"), ".vercel\n", "utf-8");
 
   try {
     run("vercel", ["link", "--yes", "--project", project, "--scope", scope], {
@@ -53,14 +53,15 @@ export function formatVercelEnvInventory(inventory) {
   ];
 
   for (const project of inventory.projects) {
-    lines.push(`## ${project.project}`);
-    lines.push("");
+    lines.push(`## ${project.project}`, "");
 
     for (const env of project.environments) {
-      lines.push(`### ${env.environment}`);
-      lines.push("");
-      lines.push(`Status: ${env.status}`);
-      lines.push(`Variable names: ${env.names.length}`);
+      lines.push(
+        `### ${env.environment}`,
+        "",
+        `Status: ${env.status}`,
+        `Variable names: ${env.names.length}`,
+      );
 
       if (env.names.length > 0) {
         for (const entry of env.names) {

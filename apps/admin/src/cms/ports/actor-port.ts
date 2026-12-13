@@ -1,6 +1,7 @@
 import { Forbidden } from "payload";
 
-import { readEditingActor, type CmsActor } from "../access/tenant-context";
+import { readEditingActor } from "../access/tenant-context";
+import type { CmsActor } from "../access/tenant-context";
 
 import type { CollectionSlug, PayloadRequest, Where } from "payload";
 
@@ -9,7 +10,9 @@ type Doc = Record<string, unknown> & { id: string };
 export function requireEditingActor(req: PayloadRequest): CmsActor {
   const actor = readEditingActor(req);
 
-  if (!actor) throw new Forbidden(req.t);
+  if (!actor) {
+    throw new Forbidden(req.t);
+  }
 
   return actor;
 }
@@ -107,7 +110,9 @@ export async function actorUpdate(
     where: { id: { equals: id } },
   });
 
-  if (!existing) throw new Forbidden(req.t);
+  if (!existing) {
+    throw new Forbidden(req.t);
+  }
 
   return (await req.payload.update({
     id,
@@ -130,7 +135,10 @@ export async function actorDelete(
     where: { id: { equals: id } },
   });
 
-  if (!existing) throw new Forbidden(req.t);
+  if (!existing) {
+    throw new Forbidden(req.t);
+  }
+
   await req.payload.delete({
     id,
     collection,

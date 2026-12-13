@@ -29,7 +29,7 @@ const MAX_RETURN_LENGTH = 2048;
 const CANONICAL_UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-const VISIBLE_ASCII = /^[\x21-\x7e]+$/;
+const VISIBLE_ASCII = /^[\u0021-\u007E]+$/;
 
 const DNS_NAME =
   /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -71,11 +71,18 @@ type Check =
   | { kind: "unavailable" };
 
 function isRefusedPublicPath(pathname: string): boolean {
-  if (isSessionRootPath(pathname)) return true;
+  if (isSessionRootPath(pathname)) {
+    return true;
+  }
 
-  if (pathname === "/api" || pathname.startsWith("/api/")) return true;
+  if (pathname === "/api" || pathname.startsWith("/api/")) {
+    return true;
+  }
 
-  if (pathname === "/_next" || pathname.startsWith("/_next/")) return true;
+  if (pathname === "/_next" || pathname.startsWith("/_next/")) {
+    return true;
+  }
+
   const slug = pathname.slice(1);
 
   if (
@@ -90,24 +97,38 @@ function isRefusedPublicPath(pathname: string): boolean {
 }
 
 export function publicReturnUrl(raw: string | null | undefined): string | null {
-  if (typeof raw !== "string" || raw.length > MAX_RETURN_LENGTH) return null;
-
-  if (!VISIBLE_ASCII.test(raw) || raw.includes("\\") || raw.includes("#"))
+  if (typeof raw !== "string" || raw.length > MAX_RETURN_LENGTH) {
     return null;
+  }
 
-  if (!raw.startsWith("https://")) return null;
+  if (!VISIBLE_ASCII.test(raw) || raw.includes("\\") || raw.includes("#")) {
+    return null;
+  }
+
+  if (!raw.startsWith("https://")) {
+    return null;
+  }
+
   const rest = raw.slice("https://".length);
   const slash = rest.indexOf("/");
 
-  if (slash <= 0) return null;
+  if (slash <= 0) {
+    return null;
+  }
+
   const host = rest.slice(0, slash);
 
-  if (!DNS_NAME.test(host) || host.length > 253) return null;
+  if (!DNS_NAME.test(host) || host.length > 253) {
+    return null;
+  }
+
   const pathAndQuery = rest.slice(slash);
   const query = pathAndQuery.indexOf("?");
   const pathname = query === -1 ? pathAndQuery : pathAndQuery.slice(0, query);
 
-  if (pathname.includes("//") || pathname.includes("%")) return null;
+  if (pathname.includes("//") || pathname.includes("%")) {
+    return null;
+  }
 
   if (
     pathname.split("/").some((segment) => segment === "." || segment === "..")
@@ -115,7 +136,10 @@ export function publicReturnUrl(raw: string | null | undefined): string | null {
     return null;
   }
 
-  if (isRefusedPublicPath(pathname)) return null;
+  if (isRefusedPublicPath(pathname)) {
+    return null;
+  }
+
   let parsed: URL;
 
   try {
@@ -145,18 +169,27 @@ async function checkHandOff(
   try {
     const client = createAnonymousClient();
 
-    if (!client) return { kind: "unavailable" };
+    if (!client) {
+      return { kind: "unavailable" };
+    }
 
     const { data, error } = await client.rpc("check_website_hand_off", {
       p_site_id: siteId,
       p_host: host,
     });
 
-    if (error || !Array.isArray(data)) return { kind: "unavailable" };
+    if (error || !Array.isArray(data)) {
+      return { kind: "unavailable" };
+    }
 
-    if (data.length === 0) return { kind: "refused" };
+    if (data.length === 0) {
+      return { kind: "refused" };
+    }
 
-    if (data.length !== 1) return { kind: "unavailable" };
+    if (data.length !== 1) {
+      return { kind: "unavailable" };
+    }
+
     const row = data[0] as { tenant_id?: unknown; host_admitted?: unknown };
 
     if (
@@ -180,7 +213,9 @@ async function checkHandOff(
 function coreRedirect(location: string, cookie?: string): Response {
   const headers = new Headers({ location, "cache-control": "no-store" });
 
-  if (cookie) headers.append("set-cookie", cookie);
+  if (cookie) {
+    headers.append("set-cookie", cookie);
+  }
 
   return new Response(null, { status: 303, headers });
 }
@@ -199,7 +234,9 @@ function readCookieValue(request: Request): string | null {
     .map((part) => part.trim())
     .filter((part) => part.startsWith(`${ENTRY_SITE_COOKIE}=`));
 
-  if (found.length !== 1) return null;
+  if (found.length !== 1) {
+    return null;
+  }
 
   return found[0]!.slice(ENTRY_SITE_COOKIE.length + 1);
 }
@@ -209,16 +246,27 @@ function readBinding(
 ): { siteId: string; returnUrl: string | null } | null {
   const value = readCookieValue(request);
 
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
+
   const parts = value.split(".");
 
-  if (parts.length !== 3) return null;
+  if (parts.length !== 3) {
+    return null;
+  }
+
   const [version, siteId, encoded] = parts as [string, string, string];
 
-  if (version !== VERSION || !CANONICAL_UUID.test(siteId)) return null;
+  if (version !== VERSION || !CANONICAL_UUID.test(siteId)) {
+    return null;
+  }
 
-  if (!/^[A-Za-z0-9_-]*$/.test(encoded)) return null;
-  const decoded = Buffer.from(encoded, "base64url").toString("utf8");
+  if (!/^[A-Za-z0-9_-]*$/.test(encoded)) {
+    return null;
+  }
+
+  const decoded = Buffer.from(encoded, "base64url").toString("utf-8");
 
   return {
     siteId,
@@ -231,7 +279,10 @@ export async function readEntrySite(
 ): Promise<EntrySite | null> {
   const binding = readBinding(request);
 
-  if (!binding) return null;
+  if (!binding) {
+    return null;
+  }
+
   const check = await checkHandOff(binding.siteId, null);
 
   return check.kind === "bound"
@@ -253,20 +304,28 @@ function checkoutDestination(
     ),
   );
 
-  if (target)
+  if (target) {
     gift.set(target.kind === "fund" ? "fund_id" : "missionary_id", target.id);
+  }
+
   const cents = parseCheckoutAmountCents(params.get("amount")?.trim());
 
-  if (cents !== null) gift.set("amount", (cents / 100).toFixed(2));
+  if (cents !== null) {
+    gift.set("amount", (cents / 100).toFixed(2));
+  }
 
-  if (params.get("frequency")?.trim().toLowerCase() === "monthly")
+  if (params.get("frequency")?.trim().toLowerCase() === "monthly") {
     gift.set("frequency", "monthly");
+  }
+
   gift.set("coverFees", params.get("coverFees")?.trim() === "1" ? "1" : "0");
 
   if (binding) {
     gift.set("sourceSiteId", binding.siteId);
 
-    if (binding.returnUrl) gift.set("return", binding.returnUrl);
+    if (binding.returnUrl) {
+      gift.set("return", binding.returnUrl);
+    }
   }
 
   return `/checkout?${gift.toString()}`;
@@ -292,10 +351,16 @@ export async function handOffGET(request: Request): Promise<Response> {
       ? organizationNameRefusalResponse()
       : coreRedirect(destination(null));
 
-  if (!CANONICAL_UUID.test(siteId)) return unbound();
+  if (!CANONICAL_UUID.test(siteId)) {
+    return unbound();
+  }
+
   const check = await checkHandOff(siteId, null);
 
-  if (check.kind !== "bound") return unbound();
+  if (check.kind !== "bound") {
+    return unbound();
+  }
+
   const returns = params.getAll("return");
 
   const returnUrl =
@@ -312,10 +377,15 @@ function configuredDonorAddress(env: Env): string | null {
     .map((value) => value?.trim() ?? "")
     .find((value) => value !== "");
 
-  if (configured) return configured;
+  if (configured) {
+    return configured;
+  }
+
   const production = env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
 
-  if (production) return `https://${production}`;
+  if (production) {
+    return `https://${production}`;
+  }
 
   return env.NODE_ENV === "development" ? LOCAL_CORE_DONOR_ORIGIN : null;
 }
@@ -323,7 +393,10 @@ function configuredDonorAddress(env: Env): string | null {
 export function coreDonorOrigin(env: Env = process.env): string | null {
   const address = configuredDonorAddress(env);
 
-  if (!address) return null;
+  if (!address) {
+    return null;
+  }
+
   let url: URL;
 
   try {
@@ -332,14 +405,19 @@ export function coreDonorOrigin(env: Env = process.env): string | null {
     return null;
   }
 
-  if (url.username !== "" || url.password !== "") return null;
+  if (url.username !== "" || url.password !== "") {
+    return null;
+  }
+
   const host = coreHostText(url.host);
 
   const secure =
     url.protocol === "https:" ||
     (url.protocol === "http:" && isCoreDevelopmentHost(host));
 
-  if (!secure || !isCoreName(url.host, env)) return null;
+  if (!secure || !isCoreName(url.host, env)) {
+    return null;
+  }
 
   return url.origin;
 }
@@ -353,19 +431,30 @@ export function websiteAccountHref(input: {
 }): string | null {
   const env = input.env ?? process.env;
 
-  if (isCoreName(input.host, env)) return DESTINATIONS[input.to]!;
+  if (isCoreName(input.host, env)) {
+    return DESTINATIONS[input.to]!;
+  }
+
   const siteId = input.siteId?.toLowerCase() ?? "";
 
-  if (!CANONICAL_UUID.test(siteId)) return null;
+  if (!CANONICAL_UUID.test(siteId)) {
+    return null;
+  }
+
   const origin = coreDonorOrigin(env);
 
-  if (!origin) return null;
+  if (!origin) {
+    return null;
+  }
+
   const params = new URLSearchParams({ site: siteId, to: input.to });
 
   const returnUrl =
     input.to === "claim" ? null : publicReturnUrl(input.returnUrl);
 
-  if (returnUrl) params.set("return", returnUrl);
+  if (returnUrl) {
+    params.set("return", returnUrl);
+  }
 
   return `${origin}/auth/hand-off?${params.toString()}`;
 }
@@ -377,18 +466,25 @@ type VerifiedHostRow = {
 };
 
 export async function readWebsiteSiteId(host: string): Promise<string | null> {
-  if (!host) return null;
+  if (!host) {
+    return null;
+  }
 
   try {
     const client = createAnonymousClient();
 
-    if (!client) return null;
+    if (!client) {
+      return null;
+    }
 
     const { data, error } = await client.rpc("resolve_verified_host", {
       p_host: host,
     });
 
-    if (error || !Array.isArray(data) || data.length !== 1) return null;
+    if (error || !Array.isArray(data) || data.length !== 1) {
+      return null;
+    }
+
     const row = data[0] as VerifiedHostRow;
 
     if (

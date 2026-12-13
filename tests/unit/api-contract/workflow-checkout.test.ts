@@ -21,28 +21,41 @@ export function checkoutOptions(
   workflow: string,
   job: string,
 ): Record<string, string> {
-  const lines = workflow.replace(/\r\n/g, "\n").split("\n");
+  const lines = workflow.replaceAll("\r\n", "\n").split("\n");
   const start = lines.findIndex((line) => line === `  ${job}:`);
 
-  if (start < 0) throw new Error(`no job ${job}`);
+  if (start === -1) {
+    throw new Error(`no job ${job}`);
+  }
+
   const end = lines.findIndex((line, i) => i > start && /^ {0,2}\S/.test(line));
-  const body = lines.slice(start + 1, end < 0 ? undefined : end);
+  const body = lines.slice(start + 1, end === -1 ? undefined : end);
 
   const at = body.findIndex((line) =>
     /^\s*- uses: actions\/checkout@/.test(line),
   );
 
-  if (at < 0) throw new Error(`job ${job} has no actions/checkout step`);
+  if (at === -1) {
+    throw new Error(`job ${job} has no actions/checkout step`);
+  }
+
   const stepIndent = body[at]!.indexOf("-");
   const options: Record<string, string> = {};
 
   for (const line of body.slice(at + 1)) {
-    if (line.trim() === "") continue;
+    if (line.trim() === "") {
+      continue;
+    }
 
-    if (line.search(/\S/) <= stepIndent) break;
+    if (line.search(/\S/) <= stepIndent) {
+      break;
+    }
+
     const option = /^\s+([\w-]+):\s*(\S.*?)\s*(?:#.*)?$/.exec(line);
 
-    if (option) options[option[1]!] = option[2]!;
+    if (option) {
+      options[option[1]!] = option[2]!;
+    }
   }
 
   return options;
@@ -50,7 +63,7 @@ export function checkoutOptions(
 
 describe("api-contract workflow checkout", () => {
   const options = checkoutOptions(
-    readFileSync(path.join(repoRoot, WORKFLOW), "utf8"),
+    readFileSync(path.join(repoRoot, WORKFLOW), "utf-8"),
     "api-contract",
   );
 

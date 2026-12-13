@@ -9,8 +9,9 @@ const { rpc, auth } = vi.hoisted(() => ({
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/auth/context")>()),
   requireCapability: (ctx: typeof auth, capability: string) => {
-    if (!ctx.grants.has(capability))
-      throw new Error("Forbidden: requires " + capability);
+    if (!ctx.grants.has(capability)) {
+      throw new Error(`Forbidden: requires ${capability}`);
+    }
   },
 }));
 
@@ -80,16 +81,17 @@ it.each([
     );
 
     expect(reply.status).toBe(status);
-    expect(await reply.json()).toEqual(body);
+    await expect(reply.json()).resolves.toEqual(body);
 
-    if (status === 401)
+    if (status === 401) {
       expect(reply.headers.get("cache-control")).toContain("no-store");
+    }
   },
 );
 
 it("uses the staff session for an explicit execution and keeps the original key and reviewed revision", async () => {
-  const giftId = "10000000-0000-4000-8000-000000000001",
-    key = "10000000-0000-4000-8000-000000000002";
+  const giftId = "10000000-0000-4000-8000-000000000001";
+  const key = "10000000-0000-4000-8000-000000000002";
 
   rpc.mockResolvedValue({ data: { id: key, status: "queued" }, error: null });
 
@@ -160,11 +162,13 @@ it.each([
 
     expect(res.status).toBe(status);
 
-    if (status === 403) expect(rpc).not.toHaveBeenCalled();
-    else
+    if (status === 403) {
+      expect(rpc).not.toHaveBeenCalled();
+    } else {
       expect(rpc.mock.calls[0]?.[0]).toBe(
         execute ? "apply_posted_gift_item" : "request_contribution_change",
       );
+    }
   },
 );
 

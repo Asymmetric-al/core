@@ -4,8 +4,8 @@ import * as address from "../../../packages/auth/tenant-address";
 import {
   decideNameAddress,
   listNameAddressChoices,
-  type AddressRow,
 } from "../../../packages/auth/tenant-address-decisions";
+import type { AddressRow } from "../../../packages/auth/tenant-address-decisions";
 
 import type { MembershipRole, StaffSubrole } from "@asym/database/types";
 

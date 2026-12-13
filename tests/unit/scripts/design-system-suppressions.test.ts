@@ -44,12 +44,12 @@ const cleanSource =
 const legacySource =
   'export const Legacy = () => <div className="bg-zinc-500" />;';
 
-type Diagnostics = Array<{
+type Diagnostics = {
   filePath: string;
   errorCount: number;
-  messages: Array<{ ruleId: string | null }>;
-  suppressedMessages: Array<{ ruleId: string | null }>;
-}>;
+  messages: { ruleId: string | null }[];
+  suppressedMessages: { ruleId: string | null }[];
+}[];
 
 function write(root: string, relative: string, source: string) {
   const file = path.join(root, relative);
@@ -128,11 +128,13 @@ function lint(
 
   const result = spawnSync(process.execPath, [eslintCli, ...invocation.args], {
     cwd: invocation.cwd,
-    encoding: "utf8",
+    encoding: "utf-8",
     timeout: 20_000,
   });
 
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw result.error;
+  }
 
   return {
     status: result.status,
@@ -158,11 +160,13 @@ function baseline(root: string) {
 
   const result = spawnSync(process.execPath, [eslintCli, ...args], {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf-8",
     timeout: 20_000,
   });
 
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw result.error;
+  }
 
   return result;
 }
@@ -170,13 +174,14 @@ function baseline(root: string) {
 function suppressionText(root: string) {
   return readFileSync(
     path.join(root, "tooling/eslint-config/suppressions.json"),
-    "utf8",
+    "utf-8",
   );
 }
 
 afterEach(() => {
-  for (const root of fixtures.splice(0))
+  for (const root of fixtures.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 describe("native design-system suppressions", () => {

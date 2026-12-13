@@ -44,9 +44,9 @@ const MUTATION_RUN_ENV = "ACC_2068_MUTANT_MODULE";
 const localeMatrixSkipReason: string | undefined =
   process.env[SKIP_LOCALE_MATRIX_ENV] === "1"
     ? `${SKIP_LOCALE_MATRIX_ENV}=1`
-    : process.env[MUTATION_RUN_ENV] !== undefined
-      ? `${MUTATION_RUN_ENV} is set (mutation run)`
-      : undefined;
+    : process.env[MUTATION_RUN_ENV] === undefined
+      ? undefined
+      : `${MUTATION_RUN_ENV} is set (mutation run)`;
 
 if (localeReportPath === undefined && localeMatrixSkipReason !== undefined) {
   console.warn(
@@ -195,15 +195,9 @@ describe("canonical serialization and the catalog digest", () => {
 // writes what it observed so the parent can prove the locale really took
 // effect (collator locale and two collation probes) instead of silently
 // falling back to English.
-const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-  "..",
-  "..",
-);
+const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..", "..");
 
-const THIS_FILE = path.relative(REPO_ROOT, fileURLToPath(import.meta.url));
+const THIS_FILE = path.relative(REPO_ROOT, import.meta.filename);
 
 interface LocaleReport {
   env: { LANG: string | null; LC_ALL: string | null };
@@ -229,7 +223,10 @@ function runThisFileUnder(
   const env: NodeJS.ProcessEnv = {};
 
   for (const [key, value] of Object.entries(process.env)) {
-    if (/^(VITEST|TINYPOOL|LC_|LANG)/.test(key)) continue;
+    if (/^(VITEST|TINYPOOL|LC_|LANG)/.test(key)) {
+      continue;
+    }
+
     env[key] = value;
   }
 
@@ -299,7 +296,7 @@ describe.skipIf(
         ).toBe(0);
 
         const report = JSON.parse(
-          readFileSync(reportPath, "utf8"),
+          readFileSync(reportPath, "utf-8"),
         ) as LocaleReport;
 
         // Proof the locale was active, so this cannot pass vacuously.

@@ -20,8 +20,8 @@ import {
   removeMailSides,
   historicalReceiptClient,
   serviceClient,
-  type MailSide,
 } from "./wp8b-3-p3-harness";
+import type { MailSide } from "./wp8b-3-p3-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job supplies its database",
@@ -105,6 +105,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
     await db.connect();
     await holdMailPart(db);
   }, MAIL_PART_WAIT_MS);
+
   afterAll(async () => {
     try {
       await db.query(
@@ -134,7 +135,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       await apply(event("email.sent", message, 3));
       await apply(event("email.delivery_delayed", message, 4));
       await apply(event(proof, message, 1));
-      expect(await recordsOf(db, s.tenant)).toEqual([
+      await expect(recordsOf(db, s.tenant)).resolves.toEqual([
         expect.objectContaining({
           id,
           status: "failed",
@@ -142,14 +143,14 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
           error_message: "reached_daily_quota",
         }),
       ]);
-      expect(await giftReceipt(db, s.gift)).toMatchObject({
+      await expect(giftReceipt(db, s.gift)).resolves.toMatchObject({
         receipt_status: "failed",
         receipt_send_log_id: id,
         last_error_code: "email.failed",
       });
       await apply(event(proof, message, 5));
       await apply(failure);
-      expect(await recordsOf(db, s.tenant)).toEqual([
+      await expect(recordsOf(db, s.tenant)).resolves.toEqual([
         expect.objectContaining({
           id,
           status: "sent",
@@ -157,7 +158,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
           error_message: null,
         }),
       ]);
-      expect(await giftReceipt(db, s.gift)).toMatchObject({
+      await expect(giftReceipt(db, s.gift)).resolves.toMatchObject({
         receipt_status: "sent",
         receipt_send_log_id: id,
         last_error_code: null,
@@ -181,7 +182,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
         status: "failed",
         error_message: null,
       });
-      expect(await giftReceipt(db, s.gift)).toMatchObject({
+      await expect(giftReceipt(db, s.gift)).resolves.toMatchObject({
         receipt_status: "failed",
         last_error_message: null,
       });
@@ -217,13 +218,15 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
   it("stores scheduled and unknown event types without changing delivery or gift", async () => {
     const { s, message } = await receipt();
 
-    const logs = await recordsOf(db, s.tenant),
-      gift = await giftReceipt(db, s.gift);
+    const logs = await recordsOf(db, s.tenant);
+    const gift = await giftReceipt(db, s.gift);
 
-    for (const type of ["email.scheduled", "email.future_status"])
+    for (const type of ["email.scheduled", "email.future_status"]) {
       await apply(event(type, message, 2));
-    expect(await recordsOf(db, s.tenant)).toEqual(logs);
-    expect(await giftReceipt(db, s.gift)).toEqual(gift);
+    }
+
+    await expect(recordsOf(db, s.tenant)).resolves.toEqual(logs);
+    await expect(giftReceipt(db, s.gift)).resolves.toEqual(gift);
 
     const stored = await db.query(
       "SELECT event_type FROM public.email_events WHERE tenant_id=$1 AND resend_message_id=$2 ORDER BY event_type",
@@ -263,11 +266,12 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
     expect(logs).toHaveLength(2);
     expect(successor).toMatchObject({ status: "sent" });
     await apply(failure);
-    expect(await giftReceipt(db, s.gift)).toMatchObject({
+    await expect(giftReceipt(db, s.gift)).resolves.toMatchObject({
       receipt_status: "sent",
       receipt_send_log_id: successor!.id,
     });
   });
+
   it("keeps a failed successor current when its parent gets a late proof", async () => {
     const { s, message, id } = await receipt();
     await apply(event("email.failed", message, 1));
@@ -293,8 +297,9 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
     expect(
       (await recordsOf(db, s.tenant)).find((row) => row.id === id)?.status,
     ).toBe("sent");
-    expect(await giftReceipt(db, s.gift)).toEqual(before);
+    await expect(giftReceipt(db, s.gift)).resolves.toEqual(before);
   });
+
   it("projects a delivery before a bounce in every arrival order", async () => {
     for (const order of [
       [0, 1, 2],
@@ -312,7 +317,10 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
         event("email.bounced", message, 3),
       ];
 
-      for (const index of order) await apply(events[index]!);
+      for (const index of order) {
+        await apply(events[index]!);
+      }
+
       expect((await recordsOf(db, s.tenant))[0]?.status).toBe("bounced");
       expect
         .soft(await giftReceipt(db, s.gift), order.join(","))
@@ -324,21 +332,25 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
         });
     }
   });
+
   it.each(["failure-first", "bounce-first"])(
     "retains the selected failure reason after a bounce in %s order",
     async (order) => {
       const { s, message } = await receipt();
 
       const failure = event("email.failed", message, 1, {
-          failure_reason: "domain_not_verified",
-        }),
-        bounce = event("email.bounced", message, 2);
+        failure_reason: "domain_not_verified",
+      });
+
+      const bounce = event("email.bounced", message, 2);
 
       for (const item of order === "failure-first"
         ? [failure, bounce]
-        : [bounce, failure])
+        : [bounce, failure]) {
         await apply(item);
-      expect(await giftReceipt(db, s.gift)).toMatchObject({
+      }
+
+      await expect(giftReceipt(db, s.gift)).resolves.toMatchObject({
         receipt_status: "failed",
         last_error_code: "email.failed",
         last_error_message: "domain_not_verified",
@@ -346,30 +358,32 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       expect((await recordsOf(db, s.tenant))[0]?.status).toBe("bounced");
     },
   );
+
   it("restores a displaced failure reason when a terminal bounce is reported out of provider order", async () => {
     const { s, message } = await receipt();
     await apply(event("email.failed", message, 1, { failure_reason: "quota" }));
     await apply(event("email.delivered", message, 3));
     expect((await giftReceipt(db, s.gift)).receipt_status).toBe("sent");
     await apply(event("email.bounced", message, 2));
-    expect(await giftReceipt(db, s.gift)).toMatchObject({
+    await expect(giftReceipt(db, s.gift)).resolves.toMatchObject({
       receipt_status: "failed",
       last_error_message: "quota",
     });
   });
+
   it("does not borrow a failure reason from a different event at the same provider instant", async () => {
     const { s, message } = await receipt();
 
     const winner = {
       ...event("email.failed", message, 1, { failure_reason: "quota" }),
-      event_id: "a-" + message,
+      event_id: `a-${message}`,
     };
 
     const other = {
       ...event("email.failed", message, 1, {
         failure_reason: "domain_not_verified",
       }),
-      event_id: "z-" + message,
+      event_id: `z-${message}`,
     };
 
     await apply(winner);
@@ -415,29 +429,32 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
     const before = await read();
     expect(before[0].error_message).toBe("quota");
     await apply(previous);
-    expect(await read()).toEqual(before);
+    await expect(read()).resolves.toEqual(before);
     await apply(
       event("email.failed", message, 2, { failure_reason: "not a token" }),
     );
     expect((await recordsOf(db, s.tenant))[0]?.error_message).toBeNull();
     expect((await giftReceipt(db, s.gift)).last_error_message).toBeNull();
   });
+
   it.each(["old-first", "new-first"])(
     "selects the latest provider failure reason in %s order",
     async (order) => {
       const { s, message } = await receipt();
 
       const old = event("email.failed", message, 1, {
-          failure_reason: "quota",
-          raw_event: { fixture: "first" },
-        }),
-        fresh = event("email.failed", message, 2, {
-          failure_reason: "domain_not_verified",
-          raw_event: { fixture: "second" },
-        });
+        failure_reason: "quota",
+        raw_event: { fixture: "first" },
+      });
 
-      for (const item of order === "old-first" ? [old, fresh] : [fresh, old])
+      const fresh = event("email.failed", message, 2, {
+        failure_reason: "domain_not_verified",
+        raw_event: { fixture: "second" },
+      });
+
+      for (const item of order === "old-first" ? [old, fresh] : [fresh, old]) {
         await apply(item);
+      }
 
       const versions = async () =>
         (
@@ -449,7 +466,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
 
       const before = await versions();
       await apply(fresh);
-      expect(await versions()).toEqual(before);
+      await expect(versions()).resolves.toEqual(before);
       expect((await recordsOf(db, s.tenant))[0]?.error_message).toBe(
         "domain_not_verified",
       );
@@ -469,6 +486,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       ]);
     },
   );
+
   it.each(["open", "repair"])(
     "keeps a failed gift on a bounced receipt %s without a send",
     async (path) => {
@@ -485,44 +503,51 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       });
       const transport = provider();
 
-      if (path === "open") await send(s, transport);
-      else
+      if (path === "open") {
+        await send(s, transport);
+      } else {
         await db.query(
           "SELECT public.mail_delivery_repair_anchored($1,$2,'receipt',$2)",
           [s.tenant, s.gift],
         );
+      }
+
       expect(transport.calls).toHaveLength(0);
-      expect(await giftReceipt(db, s.gift)).toEqual(before);
+      await expect(giftReceipt(db, s.gift)).resolves.toEqual(before);
     },
   );
+
   it.each([true, false])(
     "delivery wins a timestamp tie (failure first: %s)",
     async (failureFirst) => {
       const { s, id, message } = await receipt();
 
-      const failure = event("email.failed", message, 1),
-        proof = event("email.delivered", message, 1);
+      const failure = event("email.failed", message, 1);
+      const proof = event("email.delivered", message, 1);
 
-      for (const e of failureFirst ? [failure, proof] : [proof, failure])
+      for (const e of failureFirst ? [failure, proof] : [proof, failure]) {
         await apply(e);
+      }
+
       expect((await recordsOf(db, s.tenant))[0]).toMatchObject({
         status: "sent",
         error_code: null,
       });
-      expect(await giftReceipt(db, s.gift)).toMatchObject({
+      await expect(giftReceipt(db, s.gift)).resolves.toMatchObject({
         receipt_status: "sent",
         receipt_send_log_id: id,
         last_error_code: null,
       });
     },
   );
-  it("an owner replay keeps the conflict hold until that very event is repaired", async () => {
-    const owner = await side(),
-      other = await side();
 
-    const message = randomUUID(),
-      first = randomUUID(),
-      conflict = randomUUID();
+  it("an owner replay keeps the conflict hold until that very event is repaired", async () => {
+    const owner = await side();
+    const other = await side();
+
+    const message = randomUUID();
+    const first = randomUUID();
+    const conflict = randomUUID();
 
     const recipient = await inboundAddress(owner);
 
@@ -550,23 +575,23 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       ).rows;
 
     try {
-      expect(await store(owner.tenant, first)).toMatchObject({
+      await expect(store(owner.tenant, first)).resolves.toMatchObject({
         stored: true,
         created: true,
       });
-      expect(await store(other.tenant, conflict)).toMatchObject({
+      await expect(store(other.tenant, conflict)).resolves.toMatchObject({
         held: true,
         cause: "inbound_other_organization",
       });
       await store(owner.tenant, first);
-      expect(await holds()).toEqual([
+      await expect(holds()).resolves.toEqual([
         { provider_event_id: conflict, cause: "inbound_other_organization" },
       ]);
-      expect(await store(owner.tenant, conflict)).toMatchObject({
+      await expect(store(owner.tenant, conflict)).resolves.toMatchObject({
         stored: true,
         created: false,
       });
-      expect(await holds()).toEqual([]);
+      await expect(holds()).resolves.toEqual([]);
     } finally {
       await db.query(
         "DELETE FROM private.mail_event_holds WHERE message_id=$1",
@@ -578,11 +603,12 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       );
     }
   });
+
   it("requires the same event type for a legacy ID in attached events and holds", async () => {
     const { s, message } = await receipt();
 
-    const legacy = randomUUID(),
-      current = randomUUID();
+    const legacy = randomUUID();
+    const current = randomUUID();
 
     await apply(event("email.scheduled", message, 1, { event_id: legacy }));
 
@@ -591,19 +617,17 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       legacy_event_id: legacy,
     });
 
-    expect(await apply(delivered)).toMatchObject({
+    await expect(apply(delivered)).resolves.toMatchObject({
       attached: true,
       duplicate: false,
     });
-    expect(await apply(delivered)).toMatchObject({
+    await expect(apply(delivered)).resolves.toMatchObject({
       attached: true,
       duplicate: true,
     });
-    expect(
-      await apply(
-        event("email.scheduled", message, 3, { legacy_event_id: legacy }),
-      ),
-    ).toMatchObject({ duplicate: true });
+    await expect(
+      apply(event("email.scheduled", message, 3, { legacy_event_id: legacy })),
+    ).resolves.toMatchObject({ duplicate: true });
 
     const events = await db.query(
       "SELECT event_type FROM public.email_events WHERE tenant_id=$1 AND resend_message_id=$2 ORDER BY event_type",
@@ -615,9 +639,9 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       "email.scheduled",
     ]);
 
-    const missing = randomUUID(),
-      heldId = randomUUID(),
-      newId = randomUUID();
+    const missing = randomUUID();
+    const heldId = randomUUID();
+    const newId = randomUUID();
 
     try {
       await apply(event("email.opened", missing, 1, { event_id: heldId }));
@@ -627,16 +651,17 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
         legacy_event_id: heldId,
       });
 
-      expect(await apply(click)).toMatchObject({
+      await expect(apply(click)).resolves.toMatchObject({
         held: true,
         duplicate: false,
       });
-      expect(await apply(click)).toMatchObject({ held: true, duplicate: true });
-      expect(
-        await apply(
-          event("email.opened", missing, 3, { legacy_event_id: heldId }),
-        ),
-      ).toMatchObject({ held: true, duplicate: true });
+      await expect(apply(click)).resolves.toMatchObject({
+        held: true,
+        duplicate: true,
+      });
+      await expect(
+        apply(event("email.opened", missing, 3, { legacy_event_id: heldId })),
+      ).resolves.toMatchObject({ held: true, duplicate: true });
       const nextGift = await side();
       await send(nextGift, provider([{ ...accepted(), messageId: missing }]));
       await apply(click);
@@ -665,12 +690,13 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       );
     }
   });
+
   it("keeps a different legacy event type through an inbound conflict and its repair", async () => {
-    const owner = await side(),
-      other = await side(),
-      message = randomUUID(),
-      legacy = randomUUID(),
-      current = randomUUID();
+    const owner = await side();
+    const other = await side();
+    const message = randomUUID();
+    const legacy = randomUUID();
+    const current = randomUUID();
 
     const recipient = await inboundAddress(owner);
 
@@ -690,13 +716,17 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
     try {
       await store(owner.tenant, randomUUID());
       await apply(event("email.clicked", message, 1, { event_id: legacy }));
-      expect(await store(other.tenant, current, legacy)).toMatchObject({
-        held: true,
-        duplicate: false,
-      });
-      expect(await store(owner.tenant, current, legacy)).toMatchObject({
-        stored: true,
-      });
+      await expect(store(other.tenant, current, legacy)).resolves.toMatchObject(
+        {
+          held: true,
+          duplicate: false,
+        },
+      );
+      await expect(store(owner.tenant, current, legacy)).resolves.toMatchObject(
+        {
+          stored: true,
+        },
+      );
 
       const holds = await db.query(
         "SELECT provider_event_id,event_type FROM private.mail_event_holds WHERE message_id=$1",
@@ -717,19 +747,20 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       );
     }
   });
+
   it("stores inbound mail after the earlier hold of the same signed event commits", async () => {
-    const owner = await side(),
-      message = randomUUID(),
-      id = randomUUID(),
-      domain = owner.tenant + ".example.test";
+    const owner = await side();
+    const message = randomUUID();
+    const id = randomUUID();
+    const domain = `${owner.tenant}.example.test`;
 
     await db.query(
       "INSERT INTO public.tenant_email_settings(tenant_id,is_connected,default_from_email,inbound_domain_proven) VALUES($1,true,$2,$3)",
-      [owner.tenant, "help@" + domain, domain],
+      [owner.tenant, `help@${domain}`, domain],
     );
 
-    const a = new pg.Client({ connectionString: ADMIN_URL }),
-      b = new pg.Client({ connectionString: ADMIN_URL });
+    const a = new pg.Client({ connectionString: ADMIN_URL });
+    const b = new pg.Client({ connectionString: ADMIN_URL });
 
     let storing: Promise<pg.QueryResult> | undefined;
 
@@ -739,26 +770,26 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       const pid = (await b.query("SELECT pg_backend_pid() pid")).rows[0].pid;
       const holder = (await a.query("SELECT pg_backend_pid() pid")).rows[0].pid;
       await a.query("BEGIN");
-      expect(
-        await apply(
+      await expect(
+        apply(
           event("email.received", message, 1, {
             event_id: id,
             hold_cause: "inbound_no_organization",
           }),
           a,
         ),
-      ).toMatchObject({ held: true });
+      ).resolves.toMatchObject({ held: true });
       storing = b.query("SELECT public.mail_inbound_store($1) AS answer", [
         JSON.stringify({
           tenant_id: owner.tenant,
           resend_email_id: message,
           event_id: id,
-          to_recipients: ["help@" + domain],
+          to_recipients: [`help@${domain}`],
         }),
       ]);
 
-      let blocked = false,
-        done = false;
+      let blocked = false;
+      let done = false;
 
       void storing.then(
         () => {
@@ -777,7 +808,10 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
           ])
         ).rows[0].blocked;
 
-        if (blocked) break;
+        if (blocked) {
+          break;
+        }
+
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
 
@@ -814,13 +848,14 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       );
     }
   });
-  it("attaches a redelivery after an uncommitted hold for the same event", async () => {
-    const s = await side(),
-      ack = accepted(),
-      message = String(ack.messageId);
 
-    const entered = Promise.withResolvers<void>(),
-      release = Promise.withResolvers<void>();
+  it("attaches a redelivery after an uncommitted hold for the same event", async () => {
+    const s = await side();
+    const ack = accepted();
+    const message = String(ack.messageId);
+
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
 
     const p = provider([
       async () => {
@@ -831,8 +866,8 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       },
     ]);
 
-    const a = new pg.Client({ connectionString: ADMIN_URL }),
-      b = new pg.Client({ connectionString: ADMIN_URL });
+    const a = new pg.Client({ connectionString: ADMIN_URL });
+    const b = new pg.Client({ connectionString: ADMIN_URL });
 
     const notification = event("email.delivered", message, 1);
     let sending: ReturnType<typeof send> | undefined;
@@ -856,7 +891,9 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
           throw new Error("Receipt finished before the provider accepted");
         }),
       ]);
-      expect(await apply(notification, a)).toMatchObject({ held: true });
+      await expect(apply(notification, a)).resolves.toMatchObject({
+        held: true,
+      });
       release.resolve();
       await sending;
       let finished = false;
@@ -901,7 +938,10 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       }
 
       await a.query("COMMIT");
-      expect(await attaching).toMatchObject({ attached: true, held: false });
+      await expect(attaching).resolves.toMatchObject({
+        attached: true,
+        held: false,
+      });
       expect(
         (
           await db.query(
@@ -931,6 +971,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       );
     }
   });
+
   it("the migration corrects historical failure evidence once and reports unattached failures", async () => {
     const deployedStore = async () =>
       (
@@ -952,10 +993,10 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       await history.connect();
       const { receipt, apply, event } = outcomeFixtures(history, replay.url);
 
-      const failed = await receipt(),
-        delivered = await receipt(),
-        bounced = await receipt(),
-        orphan = await receipt();
+      const failed = await receipt();
+      const delivered = await receipt();
+      const bounced = await receipt();
+      const orphan = await receipt();
 
       const attempts = [failed, delivered, bounced, orphan];
 
@@ -1045,22 +1086,30 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
         error_code: "email.failed",
         error_message: null,
       });
-      expect(await giftReceipt(history, failed.s.gift)).toMatchObject({
+      await expect(giftReceipt(history, failed.s.gift)).resolves.toMatchObject({
         receipt_status: "failed",
         receipt_send_log_id: failed.id,
         last_error_code: "email.failed",
         last_error_message: null,
       });
-      expect(await recordsOf(history, delivered.s.tenant)).toEqual(proofBefore);
-      expect(await recordsOf(history, bounced.s.tenant)).toEqual(bounceBefore);
+      await expect(recordsOf(history, delivered.s.tenant)).resolves.toEqual(
+        proofBefore,
+      );
+      await expect(recordsOf(history, bounced.s.tenant)).resolves.toEqual(
+        bounceBefore,
+      );
       const liveGift = await giftReceipt(history, live.s.gift);
-      expect(await giftReceipt(history, bounced.s.gift)).toMatchObject({
-        receipt_status: liveGift.receipt_status,
-        last_error_code: liveGift.last_error_code,
-        last_error_message: liveGift.last_error_message,
-        receipt_send_log_id: bounced.id,
-      });
-      expect(await giftReceipt(history, delivered.s.gift)).toMatchObject({
+      await expect(giftReceipt(history, bounced.s.gift)).resolves.toMatchObject(
+        {
+          receipt_status: liveGift.receipt_status,
+          last_error_code: liveGift.last_error_code,
+          last_error_message: liveGift.last_error_message,
+          receipt_send_log_id: bounced.id,
+        },
+      );
+      await expect(
+        giftReceipt(history, delivered.s.gift),
+      ).resolves.toMatchObject({
         receipt_status: "sent",
       });
       expect((await recordsOf(history, orphan.s.tenant))[0]).toMatchObject({
@@ -1086,13 +1135,13 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
         ).rows;
 
       const expectedCounts = [{ corrected: 2, left_events: beforeLeft + 1 }];
-      expect(await releaseCounts()).toEqual(expectedCounts);
+      await expect(releaseCounts()).resolves.toEqual(expectedCounts);
       const originalTime = await changedAt();
       expect(rerun()).toContain(
         `mail failure history: corrected 0, left ${beforeLeft + 1}`,
       );
-      expect(await changedAt()).toBe(originalTime);
-      expect(await releaseCounts()).toEqual(expectedCounts);
+      await expect(changedAt()).resolves.toBe(originalTime);
+      await expect(releaseCounts()).resolves.toEqual(expectedCounts);
       expect(
         (await deployedStore()) === beforeReplay,
         "the migration case preserves the active inbound store",
@@ -1124,7 +1173,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
         "email.suppressed",
         "emaibounced",
         "other",
-      ])
+      ]) {
         for (const reason of ["550", "550 legacy detail"]) {
           await db.query(
             "UPDATE public.email_send_logs SET error_code=$2,error_message=$3 WHERE id=$1",
@@ -1155,10 +1204,12 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
             )
             .toBe(match.indexed);
         }
+      }
     } finally {
       await db.query("ROLLBACK");
     }
   });
+
   it("a slow clean event stage leaves time to clean a later delivery diagnostic", async () => {
     const { s, id, message } = await receipt();
     const clean = await receipt();
@@ -1200,6 +1251,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       await db.query("ROLLBACK");
     }
   });
+
   it("the scrub leaves a diagnostic reclassified between discovery and lock", async () => {
     const { s, id } = await receipt();
     const locker = new pg.Client({ connectionString: ADMIN_URL });
@@ -1238,7 +1290,9 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
           ])
         ).rows[0].blocked;
 
-        if (!waiting) await new Promise((resolve) => setTimeout(resolve, 20));
+        if (!waiting) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
       }
 
       expect(waiting).toBe(true);
@@ -1255,6 +1309,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       await scrubber.end();
     }
   });
+
   it("repairs a partial historical bounce without restoring free text from an older event", async () => {
     const { s, id, message } = await receipt();
     await db.query("BEGIN");

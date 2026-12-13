@@ -97,7 +97,7 @@ export function createEveSharedContextTool(specialistId: EveSpecialistId) {
           : createEveAuditStore(access.supabaseAdmin);
 
       if (request.operation === "read") {
-        return readEveSharedContext({
+        return await readEveSharedContext({
           identity,
           rootSessionId,
           store,
@@ -105,7 +105,7 @@ export function createEveSharedContextTool(specialistId: EveSpecialistId) {
       }
 
       if (request.operation === "resolve") {
-        return resolveEveSharedContextConflict({
+        return await resolveEveSharedContextConflict({
           accountableRunId: rootSessionId,
           auditStore,
           authorize: ({ targetKey }) =>
@@ -122,7 +122,7 @@ export function createEveSharedContextTool(specialistId: EveSpecialistId) {
         });
       }
 
-      return writeEveSharedContext({
+      return await writeEveSharedContext({
         accountableRunId: rootSessionId,
         auditStore,
         authorize: ({ targetKey }) =>

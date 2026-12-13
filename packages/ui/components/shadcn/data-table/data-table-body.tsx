@@ -7,20 +7,18 @@ import * as React from "react";
 
 import { cn } from "@asym/ui/lib/utils";
 
-import {
-  type ColumnDef,
-  type ColumnFiltersState,
-  type SortingState,
-  type VisibilityState,
-  type RowData,
-  type RowSelectionState,
-  type PaginationState,
-  type Row,
-  type Table as DataTableInstance,
-  type TableOptions,
-  dataTableFeatures,
-  flexRender,
-  useTable,
+import { dataTableFeatures, flexRender, useTable } from "./tanstack";
+import type {
+  ColumnDef,
+  ColumnFiltersState,
+  SortingState,
+  VisibilityState,
+  RowData,
+  RowSelectionState,
+  PaginationState,
+  Row,
+  Table as DataTableInstance,
+  TableOptions,
 } from "./tanstack";
 import { Checkbox } from "../checkbox";
 import {
@@ -357,7 +355,7 @@ function DataTableBodyTableFrame<TData extends RowData>({
   isLoading,
 }: {
   table: DataTableInstance<TData>;
-  tableColumns: ColumnDef<TData, unknown>[];
+  tableColumns: ColumnDef<TData>[];
   tableContainerRef: React.RefObject<HTMLDivElement | null>;
   isVirtualized: boolean;
   containerHeight?: number | string;
@@ -404,9 +402,9 @@ function DataTableBodyTableFrame<TData extends RowData>({
                         )}
                         style={{
                           width:
-                            header.getSize() !== 150
-                              ? header.getSize()
-                              : undefined,
+                            header.getSize() === 150
+                              ? undefined
+                              : header.getSize(),
                         }}
                       >
                         {header.isPlaceholder
@@ -542,7 +540,7 @@ export function DataTableBodyWithTableState<TData extends RowData, TValue>({
     manualFiltering = false,
   } = config;
 
-  const selectColumn = React.useMemo<ColumnDef<TData, unknown>>(
+  const selectColumn = React.useMemo<ColumnDef<TData>>(
     () => ({
       id: "select",
       header: ({ table }) => (
@@ -574,10 +572,10 @@ export function DataTableBodyWithTableState<TData extends RowData, TValue>({
     [],
   );
 
-  const tableColumns = React.useMemo<ColumnDef<TData, unknown>[]>(() => {
+  const tableColumns = React.useMemo<ColumnDef<TData>[]>(() => {
     // Columns with heterogeneous TValue collapse to `unknown` for the engine,
     // mirroring v8's `ColumnDef<TData, any>[]` table option.
-    const baseColumns = columns as ColumnDef<TData, unknown>[];
+    const baseColumns = columns as ColumnDef<TData>[];
 
     if (enableRowSelection) {
       return [selectColumn, ...baseColumns];
@@ -701,7 +699,9 @@ export function DataTableBodyWithTableState<TData extends RowData, TValue>({
       tabIndex={onRowClick ? 0 : undefined}
       onClick={() => onRowClick?.(row)}
       onKeyDown={(event) => {
-        if (event.target !== event.currentTarget) return;
+        if (event.target !== event.currentTarget) {
+          return;
+        }
 
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();

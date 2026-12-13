@@ -163,9 +163,9 @@ describe("sidebar attention counts say what they count", () => {
     fireEvent.focus(link);
     fireEvent.pointerEnter(link);
     fireEvent.mouseEnter(link);
-    expect(
-      await screen.findByText("Updates · 4 requests to follow you"),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("Updates · 4 requests to follow you"),
+    ).resolves.toBeTruthy();
   });
 
   it("shows the meaning in the mobile navigation drawer", async () => {

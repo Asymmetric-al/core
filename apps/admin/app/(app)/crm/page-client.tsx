@@ -43,16 +43,12 @@ import {
   crmUrlStateKey,
   readCrmUrlState,
   writeCrmUrlState,
-  type CrmUrlState,
-  type CrmView,
 } from "./crm-url-state";
+import type { CrmUrlState, CrmView } from "./crm-url-state";
 import { DetailDrawer } from "./detail-drawer";
 import { KanbanView } from "./kanban-view";
-import {
-  gridOwnerRead,
-  resolveCrmOwnerRead,
-  type CrmOwnerRead,
-} from "./record-owner";
+import { gridOwnerRead, resolveCrmOwnerRead } from "./record-owner";
+import type { CrmOwnerRead } from "./record-owner";
 import {
   CrmBoardActions,
   CrmBoardFilters,
@@ -288,7 +284,9 @@ export default function MissionControlCRM() {
         matchingSnapshot?.owner,
       );
 
-      if (!owner) return null;
+      if (!owner) {
+        return null;
+      }
 
       if (routeDonorRow) {
         const record = toCrmRecord(routeDonorRow);
@@ -342,7 +340,10 @@ export default function MissionControlCRM() {
       : resolvedRecordSnapshot;
 
   const selectedRecord = useMemo(() => {
-    if (!snapshot) return null;
+    if (!snapshot) {
+      return null;
+    }
+
     const { record, owner } = snapshot;
 
     return {
@@ -526,9 +527,13 @@ function linkedRecordFailureKind(error: unknown): LinkedRecordFailure {
   const status =
     error instanceof Error && "status" in error ? error.status : null;
 
-  if (status === 400 || status === 404) return "unavailable";
+  if (status === 400 || status === 404) {
+    return "unavailable";
+  }
 
-  if (status === 401 || status === 403) return "forbidden";
+  if (status === 401 || status === 403) {
+    return "forbidden";
+  }
 
   return "failed";
 }
@@ -594,7 +599,9 @@ export function CrmViewToolbar({
         onValueChange={(value) => {
           const next = value[0];
 
-          if (next === "table" || next === "kanban") setView(next);
+          if (next === "table" || next === "kanban") {
+            setView(next);
+          }
         }}
       >
         {/* Icon-only toggles: the tooltip shows sighted users what each

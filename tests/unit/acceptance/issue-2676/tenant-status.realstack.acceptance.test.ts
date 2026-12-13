@@ -18,6 +18,7 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
   const id = fixtureIds();
   const queryAs = asRole(db, id);
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
 
   it.each(["active", "suspended", "closed"])(
@@ -35,7 +36,7 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
                 and cmd in ('DELETE', 'ALL')
                 and roles && array['authenticated', 'public']::name[]`,
           )
-        ).rows as Array<{ permissive: string; qual: string }>;
+        ).rows as { permissive: string; qual: string }[];
 
         const permissive = policies
           .filter((policy) => policy.permissive === "PERMISSIVE")

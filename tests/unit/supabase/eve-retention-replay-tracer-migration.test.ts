@@ -7,7 +7,7 @@ const sql = readFileSync(
     "../../../supabase/migrations/20260718022535_eve_retention_replay_tracer.sql",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 describe("Eve retention and replay migration", () => {

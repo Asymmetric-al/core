@@ -35,8 +35,8 @@ type Fixture = {
 const outcome = (call: Promise<unknown>) =>
   call.then(
     () => "done",
-    (e) => {
-      const err = e as { code?: string; message?: string };
+    (error) => {
+      const err = error as { code?: string; message?: string };
 
       return `${err.code ?? "?"} ${err.message ?? ""}`;
     },
@@ -158,8 +158,10 @@ describe.skipIf(!ADMIN_URL)(
             "delete from public.parties where tenant_id = $1",
             "delete from authz.memberships where tenant_id = $1",
             "delete from public.legal_entities where tenant_id = $1",
-          ])
+          ]) {
             await admin.query(sql, [f.tenant]);
+          }
+
           await admin.query(
             "delete from auth.users where id = any($1::uuid[])",
             [users],
@@ -223,11 +225,11 @@ describe.skipIf(!ADMIN_URL)(
         await restrictor.query("commit");
         const post = await submission;
         await submitter.query("commit");
-        expect(await reviewState(observer, post)).toEqual({
+        await expect(reviewState(observer, post)).resolves.toEqual({
           review_state: "approved",
           worker_withheld: true,
         });
-        expect(await readers(f, observer, post)).toEqual({
+        await expect(readers(f, observer, post)).resolves.toEqual({
           anon: ANON_REFUSED,
           donorSees: false,
         });
@@ -249,13 +251,13 @@ describe.skipIf(!ADMIN_URL)(
 
         await waitsOn(observer, restrictorPid, submitterPid);
         await submitter.query("commit");
-        expect(await restriction).toBe("done");
+        await expect(restriction).resolves.toBe("done");
         await restrictor.query("commit");
-        expect(await reviewState(observer, post)).toEqual({
+        await expect(reviewState(observer, post)).resolves.toEqual({
           review_state: "approved",
           worker_withheld: true,
         });
-        expect(await readers(f, observer, post)).toEqual({
+        await expect(readers(f, observer, post)).resolves.toEqual({
           anon: ANON_REFUSED,
           donorSees: false,
         });
@@ -281,7 +283,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await waitsOn(observer, editorPid, revokerPid);
         await revoker.query("commit");
-        expect(await edit).toMatch(/^42501 /);
+        await expect(edit).resolves.toMatch(/^42501 /);
         await editor.query("rollback");
 
         const row = await observer.query(
@@ -312,11 +314,11 @@ describe.skipIf(!ADMIN_URL)(
         const approval = outcome(approver.query(APPROVE, [f.tenant, post]));
         await waitsOn(observer, approverPid, withdrawerPid);
         await withdrawer.query("commit");
-        expect(await approval).toBe(
+        await expect(approval).resolves.toBe(
           "22023 Only a submitted update can be approved",
         );
         await approver.query("rollback");
-        expect(await reviewState(observer, post)).toEqual({
+        await expect(reviewState(observer, post)).resolves.toEqual({
           review_state: "withdrawn",
           worker_withheld: false,
         });
@@ -339,13 +341,13 @@ describe.skipIf(!ADMIN_URL)(
 
         await waitsOn(observer, withdrawerPid, approverPid);
         await approver.query("commit");
-        expect(await withdrawal).toBe("done");
+        await expect(withdrawal).resolves.toBe("done");
         await withdrawer.query("commit");
-        expect(await reviewState(observer, post)).toEqual({
+        await expect(reviewState(observer, post)).resolves.toEqual({
           review_state: "withdrawn",
           worker_withheld: false,
         });
-        expect(await readers(f, observer, post)).toEqual({
+        await expect(readers(f, observer, post)).resolves.toEqual({
           anon: ANON_REFUSED,
           donorSees: false,
         });
@@ -361,11 +363,11 @@ describe.skipIf(!ADMIN_URL)(
         const approval = outcome(approver.query(APPROVE, [f.tenant, post]));
         await waitsOn(observer, approverPid, restrictorPid);
         await restrictor.query("commit");
-        expect(await approval).toBe(
+        await expect(approval).resolves.toBe(
           "22023 The worker's updates are withheld while they are restricted",
         );
         await approver.query("rollback");
-        expect(await reviewState(observer, post)).toEqual({
+        await expect(reviewState(observer, post)).resolves.toEqual({
           review_state: "submitted",
           worker_withheld: true,
         });
@@ -385,13 +387,13 @@ describe.skipIf(!ADMIN_URL)(
 
         await waitsOn(observer, restrictorPid, approverPid);
         await approver.query("commit");
-        expect(await restriction).toBe("done");
+        await expect(restriction).resolves.toBe("done");
         await restrictor.query("commit");
-        expect(await reviewState(observer, post)).toEqual({
+        await expect(reviewState(observer, post)).resolves.toEqual({
           review_state: "approved",
           worker_withheld: true,
         });
-        expect(await readers(f, observer, post)).toEqual({
+        await expect(readers(f, observer, post)).resolves.toEqual({
           anon: ANON_REFUSED,
           donorSees: false,
         });
@@ -410,9 +412,9 @@ describe.skipIf(!ADMIN_URL)(
         const approval = outcome(approver.query(APPROVE, [f.tenant, post]));
         await waitsOn(observer, approverPid, revokerPid);
         await revoker.query("commit");
-        expect(await approval).toMatch(/^42501 /);
+        await expect(approval).resolves.toMatch(/^42501 /);
         await approver.query("rollback");
-        expect(await reviewState(observer, post)).toEqual({
+        await expect(reviewState(observer, post)).resolves.toEqual({
           review_state: "submitted",
           worker_withheld: false,
         });

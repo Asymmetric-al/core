@@ -108,7 +108,9 @@ const catchAll = getRouteMatcher(getRouteRegex("/[[...cmsSlug]]"));
 function nextParams(rawPathname: string): string[] | undefined {
   const params = catchAll(rawPathname);
 
-  if (!params) throw new Error(`the catch-all does not match ${rawPathname}`);
+  if (!params) {
+    throw new Error(`the catch-all does not match ${rawPathname}`);
+  }
 
   return params.cmsSlug as string[] | undefined;
 }
@@ -116,13 +118,18 @@ function nextParams(rawPathname: string): string[] | undefined {
 function rendererHeaders(request: Request, response: Response): Headers {
   const overridden = response.headers.get("x-middleware-override-headers");
 
-  if (!overridden) return new Headers(request.headers);
+  if (!overridden) {
+    return new Headers(request.headers);
+  }
+
   const headers = new Headers();
 
   for (const name of overridden.split(",")) {
     const value = response.headers.get(`x-middleware-request-${name}`);
 
-    if (value !== null) headers.set(name, value);
+    if (value !== null) {
+      headers.set(name, value);
+    }
   }
 
   return headers;
@@ -262,6 +269,7 @@ describe("the index alias with its transport suffix retained or stripped", () =>
         .map((call) => call.args.p_path),
     ).toEqual(["/"]);
   });
+
   it.each(["/%69ndex", "/%69ndex.rsc", "/i%6edex", "/inde%78.rsc"])(
     "refuses %s before admission",
     async (raw) => {

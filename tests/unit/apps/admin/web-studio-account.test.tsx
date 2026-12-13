@@ -25,7 +25,7 @@ const payloadUiDir = path.join(adminDir, "node_modules/@payloadcms/ui/dist");
 
 const payloadConfigSource = readFileSync(
   path.join(adminDir, "payload.config.ts"),
-  "utf8",
+  "utf-8",
 );
 
 const accountComponentPath = payloadConfigSource.match(
@@ -135,7 +135,10 @@ vi.mock(
 afterEach(cleanup);
 
 async function renderAccountRoute() {
-  if (!accountComponentPath) throw new Error("No account view configured");
+  if (!accountComponentPath) {
+    throw new Error("No account view configured");
+  }
+
   const [file, exportName] = accountComponentPath.split("#");
 
   const module = (await import(
@@ -187,7 +190,7 @@ describe("Web Studio account route", () => {
         adminDir,
         "src/cms-ui/web-studio/shell/studio-account-view.tsx",
       ),
-      "utf8",
+      "utf-8",
     );
 
     expect(source).not.toMatch(/^["']use client["']/m);
@@ -221,7 +224,7 @@ describe("Web Studio account route", () => {
   it("still matches how the installed Payload renders the account form", () => {
     const accountView = readFileSync(
       path.join(payloadUiDir, "views/Account/index.js"),
-      "utf8",
+      "utf-8",
     );
 
     expect(accountView).toMatch(

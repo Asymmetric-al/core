@@ -85,7 +85,7 @@ describe.skipIf(!ADMIN_URL)(
     /** Runs the script as its owner runs it. */
     function run(args: string[]) {
       const r = spawnSync(process.execPath, [SCRIPT, ...args], {
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 60_000,
         env: { ...process.env, OPERATORS_DATABASE_URL: ADMIN_URL },
       });
@@ -105,7 +105,7 @@ describe.skipIf(!ADMIN_URL)(
         [userId],
       );
 
-      return r.rows as Array<{ added_by: string; reason: string }>;
+      return r.rows as { added_by: string; reason: string }[];
     }
 
     async function audits(userId: string) {
@@ -114,7 +114,7 @@ describe.skipIf(!ADMIN_URL)(
         [userId],
       );
 
-      return r.rows as Array<Record<string, unknown>>;
+      return r.rows as Record<string, unknown>[];
     }
 
     it("adds a login by email, writes one audit row with no tenant naming the actor and the reason, and adds nothing the second time", async () => {
@@ -135,7 +135,7 @@ describe.skipIf(!ADMIN_URL)(
         user_id: a.id,
         changed: true,
       });
-      expect(await onList(a.id)).toEqual([
+      await expect(onList(a.id)).resolves.toEqual([
         {
           added_by: "Release owner",
           reason: "First operator for the WP2c proof",
@@ -154,13 +154,13 @@ describe.skipIf(!ADMIN_URL)(
         },
       ];
 
-      expect(await audits(a.id)).toEqual(added);
+      await expect(audits(a.id)).resolves.toEqual(added);
 
       const again = run(args);
       expect(again.status, again.stderr).toBe(0);
       expect(again.result).toMatchObject({ user_id: a.id, changed: false });
-      expect(await onList(a.id)).toHaveLength(1);
-      expect(await audits(a.id)).toEqual(added);
+      await expect(onList(a.id)).resolves.toHaveLength(1);
+      await expect(audits(a.id)).resolves.toEqual(added);
     });
 
     it("removes an operator by login id while another remains, with one audit row, and removes nothing the second time", async () => {
@@ -193,7 +193,7 @@ describe.skipIf(!ADMIN_URL)(
         user_id: a.id,
         changed: true,
       });
-      expect(await onList(a.id)).toEqual([]);
+      await expect(onList(a.id)).resolves.toEqual([]);
 
       const removed = (await audits(a.id)).filter(
         (row) => row.action === "platform_operator_removed",
@@ -211,18 +211,18 @@ describe.skipIf(!ADMIN_URL)(
       const again = run(args);
       expect(again.status, again.stderr).toBe(0);
       expect(again.result).toMatchObject({ user_id: a.id, changed: false });
-      expect(await audits(a.id)).toHaveLength(2);
-      expect(await onList(b.id)).toHaveLength(1);
+      await expect(audits(a.id)).resolves.toHaveLength(2);
+      await expect(onList(b.id)).resolves.toHaveLength(1);
     });
 
     it("lists the operators, and refuses a login that does not exist without writing", async () => {
       const list = run(["list"]);
       expect(list.status, list.stderr).toBe(0);
 
-      const listed = list.result as unknown as Array<{
+      const listed = list.result as unknown as {
         user_id: string;
         email: string;
-      }>;
+      }[];
 
       expect(listed.map((o) => o.user_id)).toContain(b.id);
       expect(listed.map((o) => o.user_id)).not.toContain(a.id);
@@ -243,8 +243,8 @@ describe.skipIf(!ADMIN_URL)(
       expect(out.stderr).toContain(
         "operators: no login matches the given user",
       );
-      expect(await onList(ghost)).toEqual([]);
-      expect(await audits(ghost)).toEqual([]);
+      await expect(onList(ghost)).resolves.toEqual([]);
+      await expect(audits(ghost)).resolves.toEqual([]);
     });
 
     /**
@@ -260,7 +260,7 @@ describe.skipIf(!ADMIN_URL)(
       const { connection, env } = psqlConnection(ADMIN_URL);
 
       const r = spawnSync("psql", [connection, ...PSQL_ARGS], {
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 60_000,
         env: { ...env, ...psqlInputs(parsed) },
         input: `BEGIN;\n${setup}\n${operatorStatements(parsed.action)}${after}\nROLLBACK;\n`,
@@ -301,9 +301,9 @@ INSERT INTO authz.platform_operators (user_id, added_by, reason) VALUES ('${a.id
           "--reason",
           "Leaving",
         ],
-        "SELECT pg_catalog.count(*) FROM public.audit_logs WHERE action = 'platform_operator_removed' AND resource_id = '" +
-          a.id +
-          "' AND details ->> 'reason' = 'Leaving';",
+        `SELECT pg_catalog.count(*) FROM public.audit_logs WHERE action = 'platform_operator_removed' AND resource_id = '${
+          a.id
+        }' AND details ->> 'reason' = 'Leaving';`,
       );
 
       expect(out.status, out.stderr).toBe(0);

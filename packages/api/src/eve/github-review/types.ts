@@ -24,12 +24,12 @@ export interface EveGithubProtectedArea {
 
 export interface EveGithubPreparedReview {
   body: string;
-  comments: Array<{
+  comments: {
     body: string;
     line: number;
     path: string;
     side: "LEFT" | "RIGHT";
-  }>;
+  }[];
   event: "COMMENT";
   protectedAreas: EveGithubProtectedArea[];
 }

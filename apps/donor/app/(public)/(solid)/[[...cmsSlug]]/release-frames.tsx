@@ -63,10 +63,15 @@ function FrameShell({
 }
 
 function UpdateDate({ createdAt }: { createdAt: string | null }) {
-  if (createdAt === null) return null;
+  if (createdAt === null) {
+    return null;
+  }
+
   const when = new Date(createdAt);
 
-  if (Number.isNaN(when.getTime())) return null;
+  if (Number.isNaN(when.getTime())) {
+    return null;
+  }
 
   return (
     <time dateTime={createdAt} className="text-sm text-muted-foreground">
@@ -80,7 +85,9 @@ function WorkerUpdates({
 }: {
   updates: readonly PublicWorkerUpdate[];
 }) {
-  if (updates.length === 0) return null;
+  if (updates.length === 0) {
+    return null;
+  }
 
   return (
     <div className="flex flex-col gap-4 border-t border-border pt-4">
@@ -122,7 +129,9 @@ export async function WorkerFrame({
 }: FrameProps) {
   const frame = await readPublicWorkerFrame(host, path, releaseId);
 
-  if (!frame) return null;
+  if (!frame) {
+    return null;
+  }
 
   const accepted = await acceptedGivingTargets(host, [
     { missionary_id: frame.workerId },
@@ -157,7 +166,9 @@ export async function WorkerFrame({
 export async function ProjectFrame({ host, path, releaseId }: FrameProps) {
   const frame = await readPublicProjectFrame(host, path, releaseId);
 
-  if (!frame) return null;
+  if (!frame) {
+    return null;
+  }
 
   const accepted = await acceptedGivingTargets(host, [
     { fund_id: frame.fundId },

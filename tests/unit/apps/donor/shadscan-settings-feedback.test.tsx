@@ -37,8 +37,10 @@ it("retains profile fields after route eviction without retaining credentials", 
     target: { value: "Retained name" },
   });
 
-  for (let route = 1; route <= 5; route += 1)
+  for (let route = 1; route <= 5; route += 1) {
     view.rerender(<p>Route {route}</p>);
+  }
+
   view.rerender(<DonorSettingsPage />);
   expect(screen.getByRole("textbox", { name: "First name" })).toHaveProperty(
     "value",
@@ -171,7 +173,7 @@ it("announces profile saving and completion while keeping the save action disabl
   // A submit button is natively disabled, so Enter in a field cannot submit.
   expect(save.hasAttribute("disabled")).toBe(true);
   fireEvent.click(save);
-  expect(fixture.mutateAsync).toHaveBeenCalledTimes(1);
+  expect(fixture.mutateAsync).toHaveBeenCalledOnce();
   await act(async () => {
     complete();
   });
@@ -190,7 +192,9 @@ function pressEnterIn(field: HTMLInputElement) {
       element instanceof HTMLButtonElement && element.type === "submit",
   );
 
-  if (defaultButton && !defaultButton.disabled) defaultButton.click();
+  if (defaultButton && !defaultButton.disabled) {
+    defaultButton.click();
+  }
 }
 
 it("saves profile details once when Enter is pressed in a field", async () => {
@@ -212,7 +216,7 @@ it("saves profile details once when Enter is pressed in a field", async () => {
   expect(save.form).toBe(firstName.form);
 
   pressEnterIn(firstName);
-  await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledOnce());
   expect(fixture.mutateAsync.mock.calls[0]![0]).toMatchObject({
     firstName: "Entered name",
   });
@@ -345,7 +349,7 @@ it("saves a switch's changes in click order, so a slow save can't win", async ()
 
   fireEvent.click(news);
   fireEvent.click(news);
-  await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledOnce());
   // The second save waits for the first instead of racing it.
   expect(fixture.mutateAsync).toHaveBeenLastCalledWith({ doNotEmail: true });
   expect(news.getAttribute("aria-checked")).toBe("true");
@@ -356,7 +360,7 @@ it("saves a switch's changes in click order, so a slow save can't win", async ()
 });
 
 it("ignores an older switch failure while the latest choice is saving", async () => {
-  const reject: Array<(error: Error) => void> = [];
+  const reject: ((error: Error) => void)[] = [];
   fixture.mutateAsync.mockImplementation(
     () => new Promise<void>((_resolve, fail) => reject.push(fail)),
   );
@@ -370,7 +374,7 @@ it("ignores an older switch failure while the latest choice is saving", async ()
   const news = within(panel).getByRole("switch", { name: "News and appeals" });
   fireEvent.click(news);
   fireEvent.click(news);
-  await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledOnce());
   await act(async () => reject[0](new Error("Older save failed")));
   await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledTimes(2));
   expect(within(panel).queryByRole("alert")).toBeNull();
@@ -382,7 +386,7 @@ it("ignores an older switch failure while the latest choice is saving", async ()
 });
 
 it("preserves privacy save order when the donor leaves and reopens the tab", async () => {
-  const finish: Array<() => void> = [];
+  const finish: (() => void)[] = [];
   fixture.mutateAsync.mockImplementation(
     () => new Promise<void>((resolve) => finish.push(resolve)),
   );
@@ -396,14 +400,14 @@ it("preserves privacy save order when the donor leaves and reopens the tab", asy
 
   fireEvent.click(nameSwitch());
   fireEvent.click(nameSwitch());
-  await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledOnce());
   fireEvent.click(screen.getByRole("tab", { name: "Profile" }));
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
   fireEvent.click(nameSwitch());
   await act(async () => {});
 
   // The last choice must join the existing queue, even after a tab round trip.
-  expect(fixture.mutateAsync).toHaveBeenCalledTimes(1);
+  expect(fixture.mutateAsync).toHaveBeenCalledOnce();
   await act(async () => finish[0]());
   expect(fixture.mutateAsync).toHaveBeenCalledTimes(2);
   expect(fixture.mutateAsync).toHaveBeenLastCalledWith({
@@ -513,5 +517,5 @@ it("keeps readable edits but blocks resubmission after a mutation denial", async
   );
   expect(screen.getByDisplayValue("Readable name")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-  expect(fixture.mutateAsync).toHaveBeenCalledTimes(1);
+  expect(fixture.mutateAsync).toHaveBeenCalledOnce();
 });

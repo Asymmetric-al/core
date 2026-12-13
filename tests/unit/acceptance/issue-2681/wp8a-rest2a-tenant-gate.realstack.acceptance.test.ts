@@ -20,12 +20,17 @@ function gateStatements() {
     f.endsWith("_wp8a2_rest2a_tenant_not_null.sql"),
   );
 
-  if (!name) throw new Error("the tenant NOT NULL migration is missing");
-  const text = readFileSync(join(MIGRATIONS, name), "utf8");
+  if (!name) {
+    throw new Error("the tenant NOT NULL migration is missing");
+  }
+
+  const text = readFileSync(join(MIGRATIONS, name), "utf-8");
   const start = text.indexOf("-- gate: begin");
   const end = text.indexOf("-- gate: end");
 
-  if (start < 0 || end < start) throw new Error("the migration marks no gate");
+  if (start === -1 || end < start) {
+    throw new Error("the migration marks no gate");
+  }
 
   return text.slice(start, end);
 }
@@ -40,6 +45,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function beforeTheRule() {
@@ -140,17 +146,19 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         await beforeTheRule();
 
-        for (let i = 0; i < 2; i += 1)
+        for (let i = 0; i < 2; i += 1) {
           await db.query(
             "INSERT INTO public.donations (id, amount, currency, status) VALUES ($1, 500, 'usd', 'completed')",
             [randomUUID()],
           );
+        }
+
         await db.query("SAVEPOINT gate_detail");
 
         const detail = await db
           .query(gateStatements())
           .then(() => null)
-          .catch((e: { detail?: string }) => e.detail ?? null);
+          .catch((error: { detail?: string }) => error.detail ?? null);
 
         await db.query("ROLLBACK TO SAVEPOINT gate_detail");
         expect(detail).toBe(

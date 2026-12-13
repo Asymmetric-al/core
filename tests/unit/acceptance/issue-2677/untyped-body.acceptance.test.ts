@@ -85,8 +85,11 @@ describe("the shared JSON reader", () => {
       pull(controller) {
         pulls += 1;
 
-        if (pulls > 10_000) controller.close();
-        else controller.enqueue(new Uint8Array(1024).fill(123));
+        if (pulls > 10_000) {
+          controller.close();
+        } else {
+          controller.enqueue(new Uint8Array(1024).fill(123));
+        }
       },
     });
 
@@ -118,11 +121,9 @@ describe("the shared JSON reader", () => {
   });
 
   it("reads a JSON body typed as JSON", async () => {
-    expect(
-      await ensureJsonBody(
-        write("POST", json, "application/json; charset=utf-8"),
-      ),
-    ).toEqual({ content: "Edited" });
+    await expect(
+      ensureJsonBody(write("POST", json, "application/json; charset=utf-8")),
+    ).resolves.toEqual({ content: "Edited" });
   });
 
   it.each(["POST", "DELETE"])(
@@ -132,8 +133,8 @@ describe("the shared JSON reader", () => {
         status: 400,
         message: "Invalid JSON body",
       });
-      expect(await readJsonBodyOrNull(write(method))).toBeNull();
-      expect(await readJsonBodyOrNull(write(method, ""))).toBeNull();
+      await expect(readJsonBodyOrNull(write(method))).resolves.toBeNull();
+      await expect(readJsonBodyOrNull(write(method, ""))).resolves.toBeNull();
     },
   );
 });
@@ -148,6 +149,7 @@ describe("readers of multipart bodies need the type themselves", () => {
       message: "Invalid form data.",
     });
   });
+
   it("the email asset upload refuses an untyped body before any storage call", async () => {
     const response = await emailAssetPOST(write("POST", form) as never);
     expect(response.status).toBe(400);
@@ -174,7 +176,7 @@ describe("a handler that reads through the shared reader", () => {
   it("answers an untyped JSON body with 415 and changes nothing (D-18: AL-2677 WP4b Wave 3: the refusal now carries withOperation's request id)", async () => {
     const response = await edit(write("PATCH", json));
     expect(response.status).toBe(415);
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       error: "Unsupported mutation content type.",
       requestId: expect.any(String),
     });

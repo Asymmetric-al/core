@@ -90,18 +90,18 @@ function forwardMigrations() {
     .sort()
     .map((filename) => ({
       filename,
-      sql: readFileSync(new URL(filename, migrationsDir), "utf8"),
+      sql: readFileSync(new URL(filename, migrationsDir), "utf-8"),
     }));
 }
 
 /** Comment-free, whitespace-normalized statements; dollar-quoted bodies blanked. */
 function statements(sql: string) {
   return sql
-    .replace(/\/\*[\s\S]*?\*\//g, " ")
-    .replace(/--[^\n]*/g, " ")
-    .replace(/\$(\w*)\$[\s\S]*?\$\1\$/g, "$$$$")
+    .replaceAll(/\/\*[\s\S]*?\*\//g, " ")
+    .replaceAll(/--[^\n]*/g, " ")
+    .replaceAll(/\$(\w*)\$[\s\S]*?\$\1\$/g, "$$$$")
     .split(";")
-    .map((statement) => statement.replace(/\s+/g, " ").trim())
+    .map((statement) => statement.replaceAll(/\s+/g, " ").trim())
     .filter(Boolean);
 }
 
@@ -116,7 +116,9 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
             statement,
           )?.[1];
 
-        if (name && /\bSECURITY DEFINER\b/i.test(statement)) definers.add(name);
+        if (name && /\bSECURITY DEFINER\b/i.test(statement)) {
+          definers.add(name);
+        }
       }
     }
 

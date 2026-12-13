@@ -60,13 +60,15 @@ function resolveOne(args: string[]): Promise<string[]> {
         .split("\n")
         .find((candidate) => candidate.startsWith(RESULT_MARKER));
 
-      if (code !== 0 || line === undefined)
+      if (code !== 0 || line === undefined) {
         reject(
           new Error(
             `vitest-run-files ${JSON.stringify(args)} exited ${code}: ${stderr || stdout}`,
           ),
         );
-      else resolve(JSON.parse(line.slice(RESULT_MARKER.length)) as string[]);
+      } else {
+        resolve(JSON.parse(line.slice(RESULT_MARKER.length)) as string[]);
+      }
     });
   });
 }

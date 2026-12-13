@@ -27,8 +27,8 @@ it.runIf(REQUIRED && !READY)(
 
 const h = vi.hoisted(() => ({
   jar: new Map<string, string>(),
-  tasks: [] as Array<() => Promise<void> | void>,
-  sent: [] as Array<{ to: string; subject: string; text: string }>,
+  tasks: [] as (() => Promise<void> | void)[],
+  sent: [] as { to: string; subject: string; text: string }[],
 }));
 
 vi.mock("next/headers", () => ({
@@ -37,8 +37,11 @@ vi.mock("next/headers", () => ({
     get: (name: string) =>
       h.jar.has(name) ? { name, value: h.jar.get(name)! } : undefined,
     set: (name: string, value: string, options?: { maxAge?: number }) => {
-      if (!value || options?.maxAge === 0) h.jar.delete(name);
-      else h.jar.set(name, value);
+      if (!value || options?.maxAge === 0) {
+        h.jar.delete(name);
+      } else {
+        h.jar.set(name, value);
+      }
     },
   }),
   headers: async () => new Headers(),
@@ -180,7 +183,9 @@ describe.skipIf(!READY)(
 
       const row = rows[0];
 
-      if (row && !f.users.includes(row.id)) f.users.push(row.id);
+      if (row && !f.users.includes(row.id)) {
+        f.users.push(row.id);
+      }
 
       return row ?? null;
     }
@@ -264,14 +269,16 @@ describe.skipIf(!READY)(
         )
       ).rows[0]!.n;
 
-    function mailed(email: string): Array<Link & { subject: string }> {
+    function mailed(email: string): (Link & { subject: string })[] {
       return h.sent
         .filter((mail) => mail.to === email)
         .map((mail) => {
           const found = /open this link: (\S+)/.exec(mail.text);
 
-          if (!found)
+          if (!found) {
             return { selector: "", verifier: "", subject: mail.subject };
+          }
+
           const url = new URL(found[1]!);
 
           return {
@@ -293,9 +300,11 @@ describe.skipIf(!READY)(
           !value ||
           /max-age=0/i.test(line) ||
           /expires=thu, 01 jan 1970/i.test(line)
-        )
+        ) {
           who.cookies.delete(name);
-        else who.cookies.set(name, value);
+        } else {
+          who.cookies.set(name, value);
+        }
       }
     }
 
@@ -309,7 +318,7 @@ describe.skipIf(!READY)(
       fields: Record<string, string>,
       base: string,
     ) {
-      if (!who.cookies.has(csrfCookie))
+      if (!who.cookies.has(csrfCookie)) {
         keep(
           who,
           await doorwayGet(
@@ -319,6 +328,8 @@ describe.skipIf(!READY)(
             route(link),
           ),
         );
+      }
+
       h.jar = who.jar;
 
       const response = await doorwayPost(
@@ -393,7 +404,10 @@ describe.skipIf(!READY)(
 
       expect(answer.status, await answer.clone().text()).toBe(200);
 
-      while (h.tasks.length) await h.tasks.shift()!();
+      while (h.tasks.length) {
+        await h.tasks.shift()!();
+      }
+
       const [toCurrent] = mailed(person.email);
       const [toNew] = mailed(newEmail);
       expect(toCurrent?.selector, "a link to the current address").toBeTruthy();
@@ -416,13 +430,13 @@ describe.skipIf(!READY)(
       const made = await login(direct);
       expect(made).toMatchObject({ confirmed: false });
       await confirmElsewhere(made!.id);
-      expect(
-        await links.redeemProviderToken(
+      await expect(
+        links.redeemProviderToken(
           "signup",
           (token as { tokenHash: string }).tokenHash,
           null,
         ),
-      ).toBe("refused");
+      ).resolves.toBe("refused");
 
       const email = address("reg");
 
@@ -443,7 +457,10 @@ describe.skipIf(!READY)(
       h.sent.length = 0;
       expect((await register(request)).status).toBe(200);
 
-      while (h.tasks.length) await h.tasks.shift()!();
+      while (h.tasks.length) {
+        await h.tasks.shift()!();
+      }
+
       const [link] = mailed(email);
       expect(link?.selector).toBeTruthy();
       const before = await login(email);
@@ -459,13 +476,13 @@ describe.skipIf(!READY)(
       );
 
       expect(pressed.status).toBe(410);
-      expect(await linkStatus(link!)).toBe("issued");
-      expect(await login(email)).toMatchObject({
+      await expect(linkStatus(link!)).resolves.toBe("issued");
+      await expect(login(email)).resolves.toMatchObject({
         confirmed: true,
         hash: before!.hash,
       });
       expect(
-        [...pressing.jar.keys()].some((name) => /auth-token/.test(name)),
+        [...pressing.jar.keys()].some((name) => name.includes("auth-token")),
       ).toBe(false);
     });
 
@@ -476,18 +493,18 @@ describe.skipIf(!READY)(
       const newEmail = address("new");
       const before = await sessions(person.user);
       const { current, fresh } = await requestChange(who, person, newEmail);
-      expect(await sessions(person.user)).toBe(before);
+      await expect(sessions(person.user)).resolves.toBe(before);
 
       const stranger = browser();
       const signedOut = await press(stranger, fresh);
       expect(signedOut.status).toBe(401);
-      expect(await linkStatus(fresh)).toBe("issued");
+      await expect(linkStatus(fresh)).resolves.toBe("issued");
 
       expect((await press(who, current)).status).toBe(200);
       const first = await confirm(who, current);
       expect(first.status).toBe(200);
-      expect(await first.text()).toContain("One more step");
-      expect(await emailOf(person.user)).toBe(person.email);
+      await expect(first.text()).resolves.toContain("One more step");
+      await expect(emailOf(person.user)).resolves.toBe(person.email);
 
       const earlier = await f.issue(
         { user: person.user, email: person.email },
@@ -506,7 +523,7 @@ describe.skipIf(!READY)(
 
           if (
             failNext &&
-            /\/auth\/v1\/admin\/users\//.test(url) &&
+            url.includes("/auth/v1/admin/users/") &&
             (init?.method ?? "GET").toUpperCase() === "PUT"
           ) {
             failNext = false;
@@ -514,34 +531,36 @@ describe.skipIf(!READY)(
             return new Response("{}", { status: 503 });
           }
 
-          return realFetch(input, init);
+          return await realFetch(input, init);
         },
       );
 
       try {
         const failed = await confirm(who, fresh);
         expect(failed.status).toBe(503);
-        expect(await requestStatus(fresh)).toBe("recorded");
-        expect(await emailOf(person.user)).toBe(person.email);
+        await expect(requestStatus(fresh)).resolves.toBe("recorded");
+        await expect(emailOf(person.user)).resolves.toBe(person.email);
         const done = await confirm(who, fresh);
         expect(done.status).toBe(200);
-        expect(await done.text()).toContain("Your sign-in e-mail is changed");
+        await expect(done.text()).resolves.toContain(
+          "Your sign-in e-mail is changed",
+        );
       } finally {
         vi.unstubAllGlobals();
       }
 
-      expect(
-        await sessions(person.user),
-        "the change adds no live session of the login (PR 1's rule)",
-      ).toBe(before);
-      expect(await requestStatus(fresh)).toBe("applied");
-      expect(await emailOf(person.user)).toBe(newEmail);
-      expect(await login(newEmail)).toMatchObject({ confirmed: true });
-      expect(await signsIn(newEmail, person.password)).toBe(true);
-      expect(await signsIn(person.email, person.password)).toBe(false);
+      await expect(sessions(person.user)).resolves.toBe(before);
+      await expect(requestStatus(fresh)).resolves.toBe("applied");
+      await expect(emailOf(person.user)).resolves.toBe(newEmail);
+      await expect(login(newEmail)).resolves.toMatchObject({ confirmed: true });
+      await expect(signsIn(newEmail, person.password)).resolves.toBe(true);
+      await expect(signsIn(person.email, person.password)).resolves.toBe(false);
       expect((await f.press(earlier, f.landing())).status).toBe("refused");
 
-      while (h.tasks.length) await h.tasks.shift()!();
+      while (h.tasks.length) {
+        await h.tasks.shift()!();
+      }
+
       const notice = h.sent.filter((mail) => mail.to === person.email);
       expect(notice.map((mail) => mail.subject)).toContain(
         "Your sign-in e-mail was changed",
@@ -579,10 +598,10 @@ describe.skipIf(!READY)(
         await move(f.core.staff);
       }
 
-      expect(await linkStatus(current)).toBe("issued");
+      await expect(linkStatus(current)).resolves.toBe("issued");
       expect((await press(who, current)).status).toBe(200);
       const first = await confirm(who, current);
-      expect(await first.text()).toContain("One more step");
+      await expect(first.text()).resolves.toContain("One more step");
       expect((await press(who, fresh)).status).toBe(200);
       await move(moved);
 
@@ -592,9 +611,9 @@ describe.skipIf(!READY)(
         await move(f.core.staff);
       }
 
-      expect(await emailOf(person.user)).toBe(person.email);
+      await expect(emailOf(person.user)).resolves.toBe(person.email);
       expect((await confirm(who, fresh)).status).toBe(410);
-      expect(await emailOf(person.user)).toBe(person.email);
+      await expect(emailOf(person.user)).resolves.toBe(person.email);
     });
 
     it("never combines the links of two requests, and a newer request ends the older (D3 rules 1 and 3)", async () => {
@@ -608,8 +627,8 @@ describe.skipIf(!READY)(
       expect((await press(who, older.fresh)).status).toBe(410);
       expect((await press(who, newer.fresh)).status).toBe(200);
       const halfway = await confirm(who, newer.fresh);
-      expect(await halfway.text()).toContain("One more step");
-      expect(await emailOf(person.user)).toBe(person.email);
+      await expect(halfway.text()).resolves.toContain("One more step");
+      await expect(emailOf(person.user)).resolves.toBe(person.email);
     });
 
     it("changes nothing, and gives one sentence, when the new address already has a login (D3 rule 4)", async () => {
@@ -623,12 +642,12 @@ describe.skipIf(!READY)(
       expect((await press(who, taken.fresh)).status).toBe(200);
       const answer = await confirm(who, taken.fresh);
       expect(answer.status).toBe(200);
-      expect(await answer.text()).toContain(
+      await expect(answer.text()).resolves.toContain(
         "Your sign-in e-mail wasn’t changed",
       );
-      expect(await emailOf(person.user)).toBe(person.email);
-      expect(await emailOf(other.user)).toBe(other.email);
-      expect(await signsIn(person.email, person.password)).toBe(true);
+      await expect(emailOf(person.user)).resolves.toBe(person.email);
+      await expect(emailOf(other.user)).resolves.toBe(other.email);
+      await expect(signsIn(person.email, person.password)).resolves.toBe(true);
     });
   },
 );

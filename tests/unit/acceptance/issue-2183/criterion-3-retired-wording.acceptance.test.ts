@@ -40,12 +40,12 @@ import {
   FASTPR,
   IN_FILES,
   PR_LOOP,
-  type Block,
   markdownBlocks,
   readRepoFile,
   saysRetiredWithMonth,
   sentences,
 } from "./repo-scan";
+import type { Block } from "./repo-scan";
 
 const SUPPORT_WORDS =
   /\b(?:supported|support|verified|verify|kept|keep|keeps|preserv\w*|accept\w*|continu\w*)\b/i;
@@ -99,7 +99,7 @@ function blocksOf(file: string): Block[] {
 }
 
 function describeBlock(block: Block): string {
-  return `${block.file}:${block.startLine}: ${block.text.replace(/\s+/g, " ").slice(0, 200)}`;
+  return `${block.file}:${block.startLine}: ${block.text.replaceAll(/\s+/g, " ").slice(0, 200)}`;
 }
 
 describe("issue #2183 done criterion 3", () => {

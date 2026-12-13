@@ -102,7 +102,9 @@ function fakeSession() {
       let values: Row | null = null;
 
       const result = () => {
-        if (values) m.writes.push({ table, values });
+        if (values) {
+          m.writes.push({ table, values });
+        }
 
         return { data: values ? null : (m.rows[table] ?? null), error: null };
       };
@@ -261,7 +263,7 @@ describe("PATCH /api/profile image URLs (#2406)", () => {
     );
 
     expect(donorBad.status).toBe(400);
-    expect(typeof donorBad.body.error).toBe("string");
+    expect(donorBad.body.error).toBeTypeOf("string");
     expect(m.sessionRpc).not.toHaveBeenCalled();
     expect(m.writes).toEqual([]);
 
@@ -275,7 +277,7 @@ describe("PATCH /api/profile image URLs (#2406)", () => {
     );
 
     expect(staffBad.status).toBe(400);
-    expect(typeof staffBad.body.error).toBe("string");
+    expect(staffBad.body.error).toBeTypeOf("string");
     expect(checkProfileImageUrl).toHaveBeenCalledWith(
       "https://evil.example/x.webp",
       {

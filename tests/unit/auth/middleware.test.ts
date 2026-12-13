@@ -204,12 +204,13 @@ describe("createAuthMiddleware", () => {
         response.headers.get("x-middleware-request-x-asym-role-class"),
       ).toBe("donor");
 
-      if (pathname.startsWith("/api/"))
+      if (pathname.startsWith("/api/")) {
         expect(resolveUserRole).not.toHaveBeenCalled();
-      else
+      } else {
         expect(resolveUserRole).toHaveBeenCalledWith(
           expect.objectContaining({ roleClass: "donor" }),
         );
+      }
     },
   );
 
@@ -671,9 +672,7 @@ describe("createAuthMiddleware", () => {
     // Point at a production-looking ref that is NOT in the allowlist.
     mockSupabaseConfig.url = "https://prodxxxx.supabase.co";
 
-    const errorSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const errorSpy = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     const middleware = createAuthMiddleware({
       publicRoutes: ["/login"],
@@ -721,7 +720,7 @@ describe("preview role-gate diagnostics", () => {
     vi.stubEnv("E2E_AUTH_BYPASS", "false");
     vi.stubEnv("VERCEL_ENV", "preview");
     vi.stubEnv("VERCEL_TARGET_ENV", "preview");
-    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.spyOn(console, "warn").mockReturnValue(undefined);
   });
 
   afterEach(() => {
@@ -746,7 +745,7 @@ describe("preview role-gate diagnostics", () => {
       });
 
       const response = await middleware(
-        createRequest(pathname + "?private=secret-query"),
+        createRequest(`${pathname}?private=secret-query`),
       );
 
       expect(response.status).toBe(307);
@@ -794,7 +793,7 @@ describe("preview role-gate diagnostics", () => {
       expect(response.cookies.get("sb-access-token")?.value).toBe(
         "private-refresh-cookie",
       );
-      expect(console.warn).toHaveBeenCalledTimes(1);
+      expect(console.warn).toHaveBeenCalledOnce();
     },
   );
 

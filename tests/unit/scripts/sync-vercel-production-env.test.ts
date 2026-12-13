@@ -60,13 +60,14 @@ describe("sync Vercel production env helpers", () => {
   });
 
   it("syncs STRIPE_WEBHOOK_SECRET to no project (AL-2681 WP8b: it left the environment schema)", () => {
-    for (const project of ["admin", "donor", "missionary"])
+    for (const project of ["admin", "donor", "missionary"]) {
       expect(
         providerRequirementsForProject(project).filter((entry) =>
           entry.vercelKey.includes("STRIPE_WEBHOOK_SECRET"),
         ),
         project,
       ).toEqual([]);
+    }
   });
 
   it("validates required env names and value shapes before syncing", () => {

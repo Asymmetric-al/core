@@ -162,7 +162,7 @@ describe("PublicCmsPageMedia", () => {
               ...PUBLIC_MEDIA,
               // If a raw Payload doc ever slipped through serialization,
               // rendering still exposes only the resolved public fields.
-              filesize: 123456,
+              filesize: 123_456,
               focalX: 50,
               tenant: "cms-tenant-1",
               internalNotes: "never",

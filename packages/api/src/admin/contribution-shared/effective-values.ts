@@ -16,13 +16,13 @@ export interface ContributionAdjustmentEffectiveValues {
   missionaryId?: string | null;
   paymentStatus?: string;
   /** Replacement designation lines for allocation corrections. */
-  designationLines?: Array<{
+  designationLines?: {
     id: string;
     amountCents: number;
     fundId: string | null;
     missionaryId: string | null;
     memo: string | null;
-  }>;
+  }[];
 }
 
 export interface ContributionAdjustmentRecord {
@@ -176,8 +176,10 @@ export function deriveEffectiveContribution(input: {
   if (input.postedLines) {
     const lines = input.postedLines;
 
-    if (!lines.length)
+    if (!lines.length) {
       throw new Error("The posted gift has no projection lines.");
+    }
+
     effective.amountCents = lines.reduce(
       (total, line) => total + line.amount,
       0,
@@ -228,7 +230,7 @@ export function deriveEffectiveContribution(input: {
       const previous = originals.get(line.line_number);
 
       return {
-        id: previous?.id ?? line.donation_id + ":" + line.line_number,
+        id: previous?.id ?? `${line.donation_id}:${line.line_number}`,
         amountCents: line.amount,
         fundId: line.fund_id,
         missionaryId: line.missionary_id,
@@ -238,7 +240,7 @@ export function deriveEffectiveContribution(input: {
   }
 
   const changedFields: string[] = (
-    Object.keys(input.original) as Array<keyof OriginalContributionValues>
+    Object.keys(input.original) as (keyof OriginalContributionValues)[]
   ).filter((field) => effective[field] !== comparison[field]);
 
   if (designationsChanged) {

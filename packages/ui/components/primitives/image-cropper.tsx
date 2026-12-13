@@ -1,6 +1,7 @@
 "use client";
 
-import { getCroppedImg, type CropArea } from "@asym/lib/image-utils";
+import { getCroppedImg } from "@asym/lib/image-utils";
+import type { CropArea } from "@asym/lib/image-utils";
 import {
   AlertCircle,
   Loader2,
@@ -10,7 +11,8 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { useCallback, useEffect, useId, useReducer, useRef } from "react";
-import Cropper, { type Area, type Point } from "react-easy-crop";
+import Cropper from "react-easy-crop";
+import type { Area, Point } from "react-easy-crop";
 import { toast } from "sonner";
 
 import {
@@ -72,22 +74,37 @@ function cropperReducer(
   action: CropperAction,
 ): CropperState {
   switch (action.type) {
-    case "reset":
+    case "reset": {
       return INITIAL_CROPPER_STATE;
-    case "setCrop":
+    }
+
+    case "setCrop": {
       return { ...state, crop: action.crop };
-    case "setZoom":
+    }
+
+    case "setZoom": {
       return { ...state, zoom: action.zoom };
-    case "setRotation":
+    }
+
+    case "setRotation": {
       return { ...state, rotation: action.rotation };
-    case "setCroppedAreaPixels":
+    }
+
+    case "setCroppedAreaPixels": {
       return { ...state, croppedAreaPixels: action.croppedAreaPixels };
-    case "setIsProcessing":
+    }
+
+    case "setIsProcessing": {
       return { ...state, isProcessing: action.isProcessing };
-    case "setImageError":
+    }
+
+    case "setImageError": {
       return { ...state, imageError: action.imageError };
-    default:
+    }
+
+    default: {
       return state;
+    }
   }
 }
 
@@ -127,7 +144,9 @@ export function ImageCropper({
   }, []);
 
   const handleSave = useCallback(async () => {
-    if (!state.croppedAreaPixels || processingRef.current) return;
+    if (!state.croppedAreaPixels || processingRef.current) {
+      return;
+    }
 
     processingRef.current = true;
     dispatch({ type: "setIsProcessing", isProcessing: true });
@@ -163,7 +182,9 @@ export function ImageCropper({
   ]);
 
   const handleCancel = useCallback(() => {
-    if (state.isProcessing) return;
+    if (state.isProcessing) {
+      return;
+    }
 
     dispatch({ type: "reset" });
     processingRef.current = false;

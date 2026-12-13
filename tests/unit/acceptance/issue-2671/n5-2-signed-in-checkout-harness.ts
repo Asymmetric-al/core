@@ -15,9 +15,8 @@ import {
   uniqueEmail,
   work,
   worker,
-  type Attempt,
-  type Side,
 } from "../issue-2681/wp8a-rest2a-harness";
+import type { Attempt, Side } from "../issue-2681/wp8a-rest2a-harness";
 
 export {
   ADMIN_URL,
@@ -157,15 +156,17 @@ export async function giver(
   );
   const assignments: Record<string, string> = {};
 
-  for (const side of donorOf)
+  for (const side of donorOf) {
     assignments[side.tenant] = await donorAssignment(db, side.tenant, user);
+  }
 
-  for (const side of staffOf)
+  for (const side of staffOf) {
     await db.query(
       `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active)
        VALUES ($1, $2, 'staff', 'finance', true)`,
       [user, side.tenant],
     );
+  }
 
   return { user, email, confirmed, assignments };
 }
@@ -222,7 +223,7 @@ export type StepRequest = {
   actor?: Record<string, unknown> | null;
   key?: string;
   lines?: Line[];
-  targets?: Array<{ fund?: string; missionary?: string }>;
+  targets?: { fund?: string; missionary?: string }[];
   fee?: number;
   sourceSite?: string | null;
   repeatCheck?: string;
@@ -234,7 +235,7 @@ export type StepRequest = {
 
 export function stepRequest(r: StepRequest) {
   const actor =
-    r.actor !== undefined ? r.actor : r.giver ? actorOf(r.giver) : null;
+    r.actor === undefined ? (r.giver ? actorOf(r.giver) : null) : r.actor;
 
   return {
     host: CORE_DONOR_NAME,
@@ -307,7 +308,9 @@ export const said = (a: Attempt) =>
   a.ok ? "ok" : `${a.code} ${a.message ?? ""}`.trim();
 
 export function answer(a: Attempt) {
-  if (!a.ok) throw new Error(`refused: ${a.code} ${a.message}`);
+  if (!a.ok) {
+    throw new Error(`refused: ${a.code} ${a.message}`);
+  }
 
   return a.rows[0]!.r as Record<string, unknown>;
 }
@@ -449,10 +452,10 @@ export async function stepIn(
         ok: true as const,
         r: res.rows[0].r as Record<string, unknown>,
       }),
-      (e: { code?: string; message?: string }) => ({
+      (error: { code?: string; message?: string }) => ({
         ok: false as const,
-        code: e.code,
-        message: e.message,
+        code: error.code,
+        message: error.message,
       }),
     );
   } finally {

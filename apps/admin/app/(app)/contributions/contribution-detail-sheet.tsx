@@ -67,13 +67,14 @@ import {
   ContributionReceiptStatus,
   ContributionStatusBadge,
 } from "./contribution-status";
-import {
-  CorrectionApprovalPanel,
-  type ContributionCorrectionRequestView,
-  type GiftWriteHold,
+import { CorrectionApprovalPanel } from "./correction-approval-panel";
+import type {
+  ContributionCorrectionRequestView,
+  GiftWriteHold,
 } from "./correction-approval-panel";
 import { formatPaymentMethod } from "./data";
-import { GiftHoldsPanel, type GiftHoldView } from "./gift-holds-panel";
+import { GiftHoldsPanel } from "./gift-holds-panel";
+import type { GiftHoldView } from "./gift-holds-panel";
 import { effectiveContributionStatus } from "./hub-model";
 import {
   ReceiptFileField,
@@ -155,9 +156,13 @@ const STAGED_GIFT_STATUS_LABELS: Record<
 };
 
 function stagedGiftDotColor(status: Contribution["stagedGiftStatus"]) {
-  if (status === "posted") return "bg-success";
+  if (status === "posted") {
+    return "bg-success";
+  }
 
-  if (status === "failed") return "bg-destructive";
+  if (status === "failed") {
+    return "bg-destructive";
+  }
 
   return "bg-warning";
 }
@@ -207,7 +212,7 @@ function agreementStatusLabel(status: string | null): string {
   }
 
   // Unrecognized stored values still read as words, never snake_case.
-  const words = status.replace(/[_-]+/g, " ").trim().toLowerCase();
+  const words = status.replaceAll(/[_-]+/g, " ").trim().toLowerCase();
 
   return words.charAt(0).toUpperCase() + words.slice(1);
 }

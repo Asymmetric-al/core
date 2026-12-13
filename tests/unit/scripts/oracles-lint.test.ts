@@ -101,11 +101,12 @@ describe("the oracle lint preset", () => {
 
     expect(files.length).toBeGreaterThan(0);
 
-    for (const file of files)
+    for (const file of files) {
       await expect(
-        oracleRules(file, readFileSync(path.join(root, file), "utf8")),
+        oracleRules(file, readFileSync(path.join(root, file), "utf-8")),
         file,
       ).resolves.toEqual([]);
+    }
   });
 
   it("does not lint the gap check's working copies", async () => {
@@ -132,7 +133,7 @@ describe("the bulk-suppression file", () => {
     const suppressions = JSON.parse(
       readFileSync(
         path.join(root, "tooling/eslint-config/suppressions.json"),
-        "utf8",
+        "utf-8",
       ),
     ) as Record<string, Record<string, unknown>>;
 

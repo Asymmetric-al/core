@@ -138,13 +138,15 @@ describe("api/shared/queries", () => {
       ],
     );
 
-    expect(await findOwnDonor(client as never, person, "id, name")).toEqual({
+    await expect(
+      findOwnDonor(client as never, person, "id, name"),
+    ).resolves.toEqual({
       status: "found",
       donor: { id: "donor-1", name: "name of donor-1" },
     });
-    expect(
-      await findOwnDonor(client as never, { ...person, userId: "user-2" }),
-    ).toEqual({ status: "found", donor: { id: "donor-2" } });
+    await expect(
+      findOwnDonor(client as never, { ...person, userId: "user-2" }),
+    ).resolves.toEqual({ status: "found", donor: { id: "donor-2" } });
   });
 
   it("answers none, reading no donor, for a login with no account link in the tenant, although another login's lone link there names a donor and the login's own link in another organization names one", async () => {
@@ -153,7 +155,7 @@ describe("api/shared/queries", () => {
       [donorRow("donor-2", "tenant-1", "party-2")],
     );
 
-    expect(await findOwnDonor(client as never, person)).toEqual({
+    await expect(findOwnDonor(client as never, person)).resolves.toEqual({
       status: "none",
     });
     expect(client.calls).toEqual(["from:account_links"]);
@@ -162,17 +164,17 @@ describe("api/shared/queries", () => {
   it("answers none for a link whose Party has a donor only in another organization, and multiple, naming neither, for two donors on one Party, while another login is linked in the tenant", async () => {
     const otherLogin = link("tenant-1", "user-2", "party-2");
     const otherDonor = donorRow("donor-2", "tenant-1", "party-2");
-    expect(
-      await findOwnDonor(
+    await expect(
+      findOwnDonor(
         world(
           [link("tenant-1", "user-1", "party-elsewhere"), otherLogin],
           [otherDonor],
         ) as never,
         person,
       ),
-    ).toEqual({ status: "none" });
-    expect(
-      await findOwnDonor(
+    ).resolves.toEqual({ status: "none" });
+    await expect(
+      findOwnDonor(
         world(
           [link("tenant-1", "user-1", "party-1"), otherLogin],
           [
@@ -183,7 +185,7 @@ describe("api/shared/queries", () => {
         ) as never,
         person,
       ),
-    ).toEqual({ status: "multiple" });
+    ).resolves.toEqual({ status: "multiple" });
   });
 
   it("answers none for a relinked login whose new Party has no donor, although the old Party's donor still names the login by its legacy profile reference and another login now owns it", async () => {
@@ -199,12 +201,12 @@ describe("api/shared/queries", () => {
       ],
     );
 
-    expect(await findOwnDonor(client as never, person)).toEqual({
+    await expect(findOwnDonor(client as never, person)).resolves.toEqual({
       status: "none",
     });
-    expect(
-      await findOwnDonor(client as never, { ...person, userId: "user-2" }),
-    ).toEqual({ status: "found", donor: { id: "donor-old" } });
+    await expect(
+      findOwnDonor(client as never, { ...person, userId: "user-2" }),
+    ).resolves.toEqual({ status: "found", donor: { id: "donor-old" } });
   });
 
   it("throws when the link or the donor read fails", async () => {

@@ -7,7 +7,9 @@ export async function recordStaffProof(
 ): Promise<boolean> {
   const { client } = getAdminClient();
 
-  if (!client) throw new Error("Staff proof storage unavailable");
+  if (!client) {
+    throw new Error("Staff proof storage unavailable");
+  }
 
   const result = await client.rpc("record_staff_proof", {
     p_user_id: userId,
@@ -16,7 +18,9 @@ export async function recordStaffProof(
     p_method: "password",
   });
 
-  if (result.error) throw new Error("Staff proof storage unavailable");
+  if (result.error) {
+    throw new Error("Staff proof storage unavailable");
+  }
 
   return result.data === true;
 }

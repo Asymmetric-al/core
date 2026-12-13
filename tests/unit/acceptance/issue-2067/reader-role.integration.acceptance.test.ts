@@ -126,10 +126,12 @@ function psql(url: string, script: string, password?: string): PsqlResult {
       "-f",
       "-",
     ],
-    { input: script, encoding: "utf8", env, timeout: 60_000 },
+    { input: script, encoding: "utf-8", env, timeout: 60_000 },
   );
 
-  if (child.error) throw child.error;
+  if (child.error) {
+    throw child.error;
+  }
 
   return {
     status: child.status,
@@ -168,7 +170,9 @@ function readerUrl(adminUrl = ADMIN_URL): string {
     .filter((pair) => decodeURIComponent(pair.split("=")[0]!) !== "password")
     .join("&");
 
-  if (!url.hostname || url.hostname.startsWith("/")) url.hostname = "127.0.0.1";
+  if (!url.hostname || url.hostname.startsWith("/")) {
+    url.hostname = "127.0.0.1";
+  }
 
   return url.toString();
 }
@@ -246,7 +250,7 @@ function readerRoleDoBlocks(): string[] {
 
   return readdirSync(dir)
     .filter((file) => file.endsWith(".sql") && !file.startsWith("rollback"))
-    .map((file) => readFileSync(path.join(dir, file), "utf8"))
+    .map((file) => readFileSync(path.join(dir, file), "utf-8"))
     .filter((sql) =>
       /create\s+schema\s+(if\s+not\s+exists\s+)?"?document_cutover"?/i.test(
         sql,
@@ -278,7 +282,7 @@ describe.skipIf(!enabled)(
     }
 
     beforeAll(() => {
-      const version = spawnSync(PSQL, ["--version"], { encoding: "utf8" });
+      const version = spawnSync(PSQL, ["--version"], { encoding: "utf-8" });
 
       if (version.error || version.status !== 0) {
         throw new Error(
@@ -373,8 +377,9 @@ describe.skipIf(!enabled)(
           expect(mine, fn.name).toHaveLength(1);
 
           // A scalar SETOF would be a row stream, not a count.
-          if (mine[0]?.name === "")
+          if (mine[0]?.name === "") {
             expect(mine[0]?.retset, fn.name).toBe("false");
+          }
         }
       }
     });
@@ -734,7 +739,7 @@ describe.skipIf(!enabled)(
     it("criterion 3 (real connection): the gate run with DOCUMENT_CUTOVER_DATABASE_URL set to the admin connection exits non-zero with an identity blocker", () => {
       const child = spawnSync("bun", ["run", "cutover:assess:documents"], {
         cwd: REPO_ROOT,
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 120_000,
         env: {
           PATH: process.env.PATH,
@@ -768,7 +773,7 @@ describe.skipIf(!enabled)(
 
       const child = spawnSync("bun", ["run", "cutover:assess:documents"], {
         cwd: REPO_ROOT,
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 120_000,
         env: {
           PATH: process.env.PATH,
@@ -791,7 +796,7 @@ describe.skipIf(!enabled)(
 
       const child = spawnSync("bun", ["run", "cutover:assess:documents"], {
         cwd: REPO_ROOT,
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 120_000,
         env: {
           PATH: process.env.PATH,
@@ -815,7 +820,9 @@ describe.skipIf(!enabled)(
 describe.skipIf(enabled)(
   "issue #2067 addendum 4 — real stack (skipped)",
   () => {
-    it.skip("set DOCUMENT_CUTOVER_IT_ADMIN_DATABASE_URL (admin URL of a disposable Postgres 15+ DB with scripts/sql/supabase-compat-bootstrap.sql and all migrations applied, as in CI Integration) to run the real-stack test", () => {});
+    it.todo(
+      "set DOCUMENT_CUTOVER_IT_ADMIN_DATABASE_URL (admin URL of a disposable Postgres 15+ DB with scripts/sql/supabase-compat-bootstrap.sql and all migrations applied, as in CI Integration) to run the real-stack test",
+    );
   },
 );
 

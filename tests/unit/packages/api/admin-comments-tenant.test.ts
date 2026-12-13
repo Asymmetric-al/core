@@ -63,8 +63,10 @@ function commentsQuery(rows: unknown[]) {
     then?: PromiseLike<unknown>["then"];
   } = {};
 
-  for (const name of ["select", "eq", "order", "range"])
+  for (const name of ["select", "eq", "order", "range"]) {
     query[name] = vi.fn(() => query);
+  }
+
   query.then = (onFulfilled, onRejected) =>
     Promise.resolve({ data: rows, error: null, count: rows.length }).then(
       onFulfilled,
@@ -166,7 +168,7 @@ describe("admin comments tenant isolation", () => {
     });
 
     expect(response.status).toBe(404);
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledOnce();
   });
 
   it(`PATCH sends the caller's tenant and the edited content to update_admin_post_comment ${D18}`, async () => {
@@ -256,7 +258,7 @@ describe("admin comments tenant isolation", () => {
     expect(getRes.status).toBe(200);
 
     const getBody = (await getRes.json()) as {
-      comments: Array<{ author: { avatar_url: string | null } | null }>;
+      comments: { author: { avatar_url: string | null } | null }[];
     };
 
     expect(getBody.comments[0]?.author?.avatar_url).toBeNull();
@@ -268,7 +270,7 @@ describe("admin comments tenant isolation", () => {
               data: { id: "c-1", content: "Edited", user_id: "author" },
               error: null,
             }
-          : authors(),
+          : await authors(),
       ),
     };
 

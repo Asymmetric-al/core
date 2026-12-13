@@ -8,10 +8,8 @@ import {
   encryptResendApiKey,
   isUnderCurrentResendKey,
 } from "../../../../../packages/api/src/email/crypto";
-import {
-  reencryptStoredTenantEmailKeys,
-  type StoredTenantEmailKeys,
-} from "../../../../../packages/api/src/email/key-rotation";
+import { reencryptStoredTenantEmailKeys } from "../../../../../packages/api/src/email/key-rotation";
+import type { StoredTenantEmailKeys } from "../../../../../packages/api/src/email/key-rotation";
 import { runReencryption } from "../../../../../scripts/email/reencrypt-tenant-email-keys";
 
 type Config = { current: string; previous?: string };
@@ -31,8 +29,11 @@ function hold(config: Config): () => void {
 
   return () =>
     NAMES.forEach((name, index) => {
-      if (before[index] === undefined) delete process.env[name];
-      else process.env[name] = before[index];
+      if (before[index] === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = before[index];
+      }
     });
 }
 
@@ -60,7 +61,11 @@ function v1Value(secret: string, plain: string): string {
   const key = createHash("sha256").update(secret).digest();
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key, iv);
-  const payload = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
+
+  const payload = Buffer.concat([
+    cipher.update(plain, "utf-8"),
+    cipher.final(),
+  ]);
 
   return [
     "v1",
@@ -106,7 +111,10 @@ class Table implements StoredTenantEmailKeys {
     this.beforeReplace?.(tenantId);
     const replaced = this.rows.get(tenantId) === expected;
 
-    if (replaced) this.rows.set(tenantId, next);
+    if (replaced) {
+      this.rows.set(tenantId, next);
+    }
+
     this.afterReplace?.();
 
     return replaced;
@@ -126,8 +134,9 @@ function unreadable(table: Table, deployments: Config[]): string[] {
         read = null;
       }
 
-      if (read !== table.saved.get(tenantId))
+      if (read !== table.saved.get(tenantId)) {
         problems.push(`${tenantId} unreadable by deployment ${index}`);
+      }
     });
   }
 
@@ -188,7 +197,9 @@ async function reencryptUntilSettled(table: Table, config: Config) {
 
     reports.push(report);
 
-    if (report.changed === 0 && report.conflicted === 0) break;
+    if (report.changed === 0 && report.conflicted === 0) {
+      break;
+    }
   }
 
   return reports;
@@ -208,7 +219,9 @@ function documentedSteps() {
 
 describe("issue 2760: tenant email keys read with a current and a previous key", () => {
   afterEach(() => {
-    for (const name of NAMES) delete process.env[name];
+    for (const name of NAMES) {
+      delete process.env[name];
+    }
   });
 
   it("writes the v2 format with a key ID and never the key, and reads it back", () => {
@@ -263,8 +276,9 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
 
     expect(message).toMatch(/does not hold/);
 
-    for (const secret of [stranger, steps.swap.current, steps.swap.previous])
+    for (const secret of [stranger, steps.swap.current, steps.swap.previous]) {
       expect(message).not.toContain(secret);
+    }
   });
 
   it("rotates the key with tenant saves before, during and after each step, and no stored key is ever unreadable by a deployment holding the documented configuration", async () => {
@@ -333,13 +347,21 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
         const target = forward[index];
         const partial = index === step - 1 ? 2 : deployments.length;
 
-        if (target) rollout(table, deployments, target, checks, partial);
-        else await reencryptUntilSettled(table, steps.swap);
+        if (target) {
+          rollout(table, deployments, target, checks, partial);
+        } else {
+          await reencryptUntilSettled(table, steps.swap);
+        }
       }
 
-      if (step >= 4) rollout(table, deployments, steps.swap, checks);
+      if (step >= 4) {
+        rollout(table, deployments, steps.swap, checks);
+      }
 
-      if (step >= 2) rollout(table, deployments, steps.stage, checks);
+      if (step >= 2) {
+        rollout(table, deployments, steps.stage, checks);
+      }
+
       table.afterReplace = () => checks.push(unreadable(table, deployments));
       await reencryptUntilSettled(table, steps.stage);
       table.afterReplace = null;
@@ -538,23 +560,24 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
         }),
       );
 
-    expect(await run()).toBe(1);
+    await expect(run()).resolves.toBe(1);
     expect(JSON.parse(lines.at(-1)!)).toMatchObject({
       conflicted: 1,
       changed: 0,
     });
-    expect(await run()).toBe(0);
+    await expect(run()).resolves.toBe(0);
     expect(JSON.parse(lines.at(-1)!)).toMatchObject({
       conflicted: 0,
       changed: 1,
     });
-    expect(await run()).toBe(0);
+    await expect(run()).resolves.toBe(0);
     expect(JSON.parse(lines.at(-1)!)).toMatchObject({
       conflicted: 0,
       changed: 0,
       unreadable: 0,
     });
   });
+
   it("a damaged row that names the current key counts as unreadable, fails the script and is not rewritten", async () => {
     const steps = documentedSteps();
     const table = new Table();
@@ -613,12 +636,12 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
         }),
       );
 
-    expect(await run([])).toBe(0);
+    await expect(run([])).resolves.toBe(0);
     expect(replaceCalls).toBe(0);
     expect(table.rows).toEqual(before);
     const scanned = JSON.parse(lines.at(-1)!);
 
-    expect(await run(WRITE_LOCAL)).toBe(0);
+    await expect(run(WRITE_LOCAL)).resolves.toBe(0);
     const wrote = JSON.parse(lines.at(-1)!);
 
     expect(scanned).toEqual({
@@ -651,8 +674,8 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
         write: (line) => lines.push(line),
       });
 
-    expect(
-      await failWith(
+    await expect(
+      failWith(
         Object.assign(
           new Error(
             `canceling statement due to statement timeout: resend_api_key_encrypted=eq.${stored}`,
@@ -660,15 +683,15 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
           { code: "57014" },
         ),
       ),
-    ).toBe(1);
-    expect(
-      await failWith(
+    ).resolves.toBe(1);
+    await expect(
+      failWith(
         Object.assign(new Error(`write refused for ${stored}`), {
           status: 503,
         }),
       ),
-    ).toBe(1);
-    expect(await failWith(`thrown ${stored}`)).toBe(1);
+    ).resolves.toBe(1);
+    await expect(failWith(`thrown ${stored}`)).resolves.toBe(1);
 
     expect(lines).toEqual([
       LOCAL_HOST_LINE,
@@ -711,8 +734,9 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
       steps.swap.current,
       steps.swap.previous,
       table.saved.get("tenant-a")!,
-    ])
+    ]) {
       expect(lines.join("\n")).not.toContain(secret);
+    }
 
     table.save({ current: newKey() }, "tenant-b");
 
@@ -757,22 +781,19 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
   it("prints the database host on every run, and --write with no --project-ref or with another project's reads and writes nothing and exits 1", async () => {
     const { table, before, lines, run, reads } = targetedRuns();
 
-    expect(await run(["--write"], HOSTED_DATABASE)).toBe(1);
-    expect(
-      await run(
-        ["--write", "--project-ref", OTHER_PROJECT_REF],
-        HOSTED_DATABASE,
-      ),
-    ).toBe(1);
-    expect(
-      await run(["--write", "--project-ref", "local"], HOSTED_DATABASE),
-    ).toBe(1);
-    expect(
-      await run(["--write", "--project-ref", PROJECT_REF], LOCAL_DATABASE),
-    ).toBe(1);
-    expect(
-      await run(["--project-ref", OTHER_PROJECT_REF], HOSTED_DATABASE),
-    ).toBe(1);
+    await expect(run(["--write"], HOSTED_DATABASE)).resolves.toBe(1);
+    await expect(
+      run(["--write", "--project-ref", OTHER_PROJECT_REF], HOSTED_DATABASE),
+    ).resolves.toBe(1);
+    await expect(
+      run(["--write", "--project-ref", "local"], HOSTED_DATABASE),
+    ).resolves.toBe(1);
+    await expect(
+      run(["--write", "--project-ref", PROJECT_REF], LOCAL_DATABASE),
+    ).resolves.toBe(1);
+    await expect(
+      run(["--project-ref", OTHER_PROJECT_REF], HOSTED_DATABASE),
+    ).resolves.toBe(1);
 
     expect(reads()).toBe(0);
     expect(table.rows).toEqual(before);
@@ -795,7 +816,7 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     const address = HOSTED_DATABASE.replace("https:", "http:");
 
     for (const args of [[], ["--write", "--project-ref", PROJECT_REF]]) {
-      expect(await run(args, address)).toBe(1);
+      await expect(run(args, address)).resolves.toBe(1);
     }
 
     expect(reads()).toBe(0);
@@ -815,15 +836,15 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
   it("with --project-ref naming the host's project, or local for a loopback host, --write writes, and a scan needs no reference", async () => {
     const { table, before, lines, run, reads } = targetedRuns();
 
-    expect(await run([], HOSTED_DATABASE)).toBe(0);
+    await expect(run([], HOSTED_DATABASE)).resolves.toBe(0);
     expect(table.rows).toEqual(before);
     expect(lines).toHaveLength(2);
     expect(lines[0]).toBe(HOSTED_HOST_LINE);
     expect(JSON.parse(lines[1]!)).toMatchObject({ mode: "scan", changed: 1 });
 
-    expect(
-      await run(["--write", "--project-ref", PROJECT_REF], HOSTED_DATABASE),
-    ).toBe(0);
+    await expect(
+      run(["--write", "--project-ref", PROJECT_REF], HOSTED_DATABASE),
+    ).resolves.toBe(0);
     expect(lines[2]).toBe(HOSTED_HOST_LINE);
     expect(JSON.parse(lines[3]!)).toMatchObject({ mode: "write", changed: 1 });
     expect(table.rows.get("tenant-a")).not.toBe(before.get("tenant-a"));
@@ -832,8 +853,10 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
       "http://localhost:54321",
       LOCAL_DATABASE,
       "http://[::1]:54321",
-    ])
-      expect(await run(WRITE_LOCAL, address)).toBe(0);
+    ]) {
+      await expect(run(WRITE_LOCAL, address)).resolves.toBe(0);
+    }
+
     expect(
       lines.slice(4).filter((line) => line.startsWith("Database host: ")),
     ).toEqual([
@@ -858,7 +881,7 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
           ...args,
         ],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
           env: {
             PATH: process.env.PATH,
             NODE_ENV: "production",
@@ -877,13 +900,17 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
   it("stops before reading when the arguments are not understood or the database address is missing or not an address, and prints neither", async () => {
     const { table, before, lines, run, reads } = targetedRuns();
 
-    expect(await run(["--wrte"], HOSTED_DATABASE)).toBe(1);
-    expect(await run(["--write", "--project-ref"], HOSTED_DATABASE)).toBe(1);
-    expect(await run(["--project-ref", "Not.A.Ref"], HOSTED_DATABASE)).toBe(1);
-    expect(await run(["--write", "--write"], HOSTED_DATABASE)).toBe(1);
-    expect(await run([], undefined)).toBe(1);
-    expect(await run([], "")).toBe(1);
-    expect(await run(WRITE_LOCAL, "not an address")).toBe(1);
+    await expect(run(["--wrte"], HOSTED_DATABASE)).resolves.toBe(1);
+    await expect(
+      run(["--write", "--project-ref"], HOSTED_DATABASE),
+    ).resolves.toBe(1);
+    await expect(
+      run(["--project-ref", "Not.A.Ref"], HOSTED_DATABASE),
+    ).resolves.toBe(1);
+    await expect(run(["--write", "--write"], HOSTED_DATABASE)).resolves.toBe(1);
+    await expect(run([], undefined)).resolves.toBe(1);
+    await expect(run([], "")).resolves.toBe(1);
+    await expect(run(WRITE_LOCAL, "not an address")).resolves.toBe(1);
 
     expect(reads()).toBe(0);
     expect(table.rows).toEqual(before);

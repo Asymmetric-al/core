@@ -1,6 +1,7 @@
 // Lifecycle and readiness facts the pack records on a work item, and the
 // reconcile control, against the TEST-ONLY loopback fixtures.
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import {
   FIXTURE,

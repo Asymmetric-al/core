@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 const MIGRATION = readFileSync(
   "supabase/migrations/20261127035000_wp2c_rest_operator_reads.sql",
-  "utf8",
+  "utf-8",
 );
 
 function downParagraph(sql: string): string {
@@ -14,11 +14,14 @@ function downParagraph(sql: string): string {
   const out: string[] = [];
 
   for (const line of lines.slice(start)) {
-    if (!line.startsWith("--")) break;
+    if (!line.startsWith("--")) {
+      break;
+    }
+
     out.push(line.replace(/^--\s?/, ""));
   }
 
-  return out.join(" ").replace(/\s+/g, " ").trim();
+  return out.join(" ").replaceAll(/\s+/g, " ").trim();
 }
 
 describe("AL-2675 WP2c rest, F3 (review of #2855): the operator reads' Down", () => {
@@ -30,8 +33,10 @@ describe("AL-2675 WP2c rest, F3 (review of #2855): the operator reads' Down", ()
       "platform.eve_history(integer)",
       "public.tenant_operators(uuid)",
       "platform.tenant_operators(uuid)",
-    ])
+    ]) {
       expect(down).toContain(fn);
+    }
+
     expect(down).toMatch(/NOTIFY pgrst, 'reload schema';$/);
   });
 });

@@ -17,10 +17,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { formatSource } from "./lib/format-source.mts";
 
-const defaultRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-);
+const defaultRoot = path.resolve(import.meta.dirname, "..");
 
 const safeName = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 
@@ -32,11 +29,15 @@ async function regularPath(root, relative, directory) {
     current = path.join(current, part);
     const stat = await lstat(current);
 
-    if (stat.isSymbolicLink()) throw new Error(`Refusing symlink: ${current}`);
+    if (stat.isSymbolicLink()) {
+      throw new Error(`Refusing symlink: ${current}`);
+    }
+
     const expectedDirectory = index < parts.length - 1 || directory;
 
-    if (expectedDirectory ? !stat.isDirectory() : !stat.isFile())
+    if (expectedDirectory ? !stat.isDirectory() : !stat.isFile()) {
       throw new Error(`Unexpected file type: ${current}`);
+    }
   }
 
   return current;
@@ -50,11 +51,17 @@ async function payloadFiles(root, relative = "") {
   })) {
     const name = relative ? `${relative}/${entry.name}` : entry.name;
 
-    if (entry.isSymbolicLink()) throw new Error(`Refusing symlink: ${name}`);
+    if (entry.isSymbolicLink()) {
+      throw new Error(`Refusing symlink: ${name}`);
+    }
 
-    if (entry.isDirectory()) files.push(...(await payloadFiles(root, name)));
-    else if (entry.isFile()) files.push(name);
-    else throw new Error(`Unexpected payload file type: ${name}`);
+    if (entry.isDirectory()) {
+      files.push(...(await payloadFiles(root, name)));
+    } else if (entry.isFile()) {
+      files.push(name);
+    } else {
+      throw new Error(`Unexpected payload file type: ${name}`);
+    }
   }
 
   return files.sort();
@@ -67,17 +74,20 @@ async function updateHashes(repoRoot, names) {
     false,
   );
 
-  const audit = JSON.parse(await readFile(auditPath, "utf8"));
+  const audit = JSON.parse(await readFile(auditPath, "utf-8"));
 
-  if (audit.schemaVersion !== 1 || !Array.isArray(audit.skills))
+  if (audit.schemaVersion !== 1 || !Array.isArray(audit.skills)) {
     throw new Error("Unsupported skill source audit schema");
+  }
+
   const updates = [];
 
   for (const name of names) {
     const entries = audit.skills.filter((entry) => entry.name === name);
 
-    if (entries.length !== 1 || entries[0].ownership !== "canonical")
+    if (entries.length !== 1 || entries[0].ownership !== "canonical") {
       throw new Error(`Expected one canonical audit record: ${name}`);
+    }
 
     const canonical = await regularPath(
       repoRoot,
@@ -92,11 +102,14 @@ async function updateHashes(repoRoot, names) {
     if (
       canonicalFiles.length !== files.length ||
       canonicalFiles.some((file, index) => file !== files[index])
-    )
+    ) {
       throw new Error(`Canonical and installed skill payloads differ: ${name}`);
+    }
 
-    if (!files.includes("SKILL.md"))
+    if (!files.includes("SKILL.md")) {
       throw new Error(`Missing entrypoint: ${name}`);
+    }
+
     const treeHash = createHash("sha256");
     let entrypointHash;
 
@@ -104,14 +117,17 @@ async function updateHashes(repoRoot, names) {
       const bytes = await readFile(path.join(root, file));
       const canonicalBytes = await readFile(path.join(canonical, file));
 
-      if (!bytes.equals(canonicalBytes))
+      if (!bytes.equals(canonicalBytes)) {
         throw new Error(
           `Canonical and installed skill payloads differ: ${name}/${file}`,
         );
+      }
+
       treeHash.update(file).update("\0").update(bytes).update("\0");
 
-      if (file === "SKILL.md")
+      if (file === "SKILL.md") {
         entrypointHash = createHash("sha256").update(bytes).digest("hex");
+      }
     }
 
     updates.push({
@@ -122,8 +138,10 @@ async function updateHashes(repoRoot, names) {
   }
 
   // Validate every selection and payload before mutating any record or writing.
-  for (const { entry, entrypointHash, treeHash } of updates)
+  for (const { entry, entrypointHash, treeHash } of updates) {
     Object.assign(entry, { entrypointHash, treeHash });
+  }
+
   const temporary = `${auditPath}.${randomUUID()}.tmp`;
 
   try {
@@ -158,18 +176,23 @@ async function main() {
       return;
     }
 
-    if (arg === "--repo-root" && args[index + 1])
+    if (arg === "--repo-root" && args[index + 1]) {
       repoRoot = path.resolve(args[++index]);
-    else if (arg === "--skill" && safeName.test(args[index + 1] ?? ""))
+    } else if (arg === "--skill" && safeName.test(args[index + 1] ?? "")) {
       names.push(args[++index]);
-    else throw new Error(`Invalid argument: ${arg}`);
+    } else {
+      throw new Error(`Invalid argument: ${arg}`);
+    }
   }
 
-  if (names.length === 0)
+  if (names.length === 0) {
     throw new Error("Select at least one reviewed skill with --skill");
+  }
 
-  if (new Set(names).size !== names.length)
+  if (new Set(names).size !== names.length) {
     throw new Error("Duplicate skill selection");
+  }
+
   await updateHashes(repoRoot, names);
 }
 

@@ -3,16 +3,15 @@ import {
   hasContextCapability,
   requestScopeOf,
   requireCapability,
-  type AuthenticatedContext,
 } from "@asym/auth/context";
+import type { AuthenticatedContext } from "@asym/auth/context";
 import { isE2EAuthBypassEnabled } from "@asym/auth/e2e-auth";
-import {
-  getAdminClient,
-  type AdminSupabaseClient,
-} from "@asym/database/supabase/admin";
-import { type NextRequest, NextResponse } from "next/server";
+import { getAdminClient } from "@asym/database/supabase/admin";
+import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 
-import { type AdminContributionsListAnswer } from "./answers";
+import type { AdminContributionsListAnswer } from "./answers";
 import { parseAdminContributionsParams } from "./query";
 import { listAdminContributions } from "./service";
 import { toErrorResponse } from "../../shared/http-errors";
@@ -21,10 +20,8 @@ import {
   createRequestSessionClient,
   requestCarriesSupabaseSession,
 } from "../../shared/request-session-client";
-import {
-  asPostedContributionRowsClient,
-  type PostedContributionRowsClient,
-} from "../contribution-shared/posted-rows";
+import { asPostedContributionRowsClient } from "../contribution-shared/posted-rows";
+import type { PostedContributionRowsClient } from "../contribution-shared/posted-rows";
 
 const UNAVAILABLE_POSTED_ROWS_CLIENT: PostedContributionRowsClient = {
   rpc: async () => ({
@@ -80,13 +77,11 @@ function createLocalE2EPostedRowsClient(
       }
 
       const lineBasedIds = new Set(
-        ((lineBasedResult.data ?? []) as Array<{ id: string }>).map(
-          (row) => row.id,
-        ),
+        ((lineBasedResult.data ?? []) as { id: string }[]).map((row) => row.id),
       );
 
       const gifts = (
-        (postedResult.data ?? []) as Array<{ id: string; donation_id: string }>
+        (postedResult.data ?? []) as { id: string; donation_id: string }[]
       )
         .filter((row) => lineBasedIds.has(row.donation_id))
         .sort((left, right) =>
@@ -141,26 +136,26 @@ function createLocalE2EPostedRowsClient(
 
       const lineCounts = new Map<string, number>();
 
-      for (const row of (postedLinesResult.data ?? []) as Array<{
+      for (const row of (postedLinesResult.data ?? []) as {
         posted_gift_id: string;
-      }>) {
+      }[]) {
         lineCounts.set(
           row.posted_gift_id,
           (lineCounts.get(row.posted_gift_id) ?? 0) + 1,
         );
       }
 
-      const requestRows = (requestsResult.data ?? []) as Array<{
+      const requestRows = (requestsResult.data ?? []) as {
         posted_gift_id: string;
         requested_by_profile_id: string | null;
         status: string;
-      }>;
+      }[];
 
       const appliedPostedGiftIds = new Set([
         ...(
-          (correctionEntriesResult.data ?? []) as Array<{
+          (correctionEntriesResult.data ?? []) as {
             posted_gift_id: string;
-          }>
+          }[]
         ).map((row) => row.posted_gift_id),
         ...requestRows
           .filter((row) => row.status === "decision_approved")

@@ -157,11 +157,13 @@ export function renderSummary(summary, { headSha } = {}) {
     `Engine ${text(summary.engineVersion)}, ruleset ${text(summary.rulesetVersion)}. Pooled application score: **${summary.score ?? "unassessed"}/100**. Source coverage: **${text(summary.coverage?.source ?? "unavailable")}**.`,
   ];
 
-  if (summary.truncated > 0)
+  if (summary.truncated > 0) {
     lines.push(
       "",
       `Workspace discovery was truncated (${summary.truncated}); an application may be missing.`,
     );
+  }
+
   lines.push(
     "",
     `| Application | Overall | ${CATEGORIES.map((category) => category.title).join(" | ")} |`,
@@ -184,14 +186,15 @@ export function renderSummary(summary, { headSha } = {}) {
   lines.push("", "### Failing rules", "");
 
   for (const app of summary.applications) {
-    if (!app.discovered)
+    if (!app.discovered) {
       lines.push(`- ${code(app.packageDir)}: not discovered`);
-    else if (!app.failingRules?.length)
-      lines.push(`- ${code(app.packageDir)}: none`);
-    else
+    } else if (app.failingRules?.length) {
       lines.push(
         `- ${code(app.packageDir)} (${app.failingRules.length}): ${app.failingRules.map(code).join(", ")}`,
       );
+    } else {
+      lines.push(`- ${code(app.packageDir)}: none`);
+    }
   }
 
   lines.push(

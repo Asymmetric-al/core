@@ -4,7 +4,7 @@ export const LEASE_SECONDS = 120;
 export const CALL_TIMEOUT_MS = 60_000;
 export const REPORT_RESERVE_MS = 30_000;
 export const MIN_SEND_MS = 10_000;
-export const CALLER_REPORT_RESERVE_MS = 5_000;
+export const CALLER_REPORT_RESERVE_MS = 5000;
 
 export const LOWER_UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -16,8 +16,9 @@ export const ERROR_CODE = /^[a-z][a-z0-9_]{0,63}$/;
 const CENTS = /^(0|[1-9][0-9]*)$/;
 
 export function retryDelaySeconds(attempt: number): number {
-  if (!Number.isSafeInteger(attempt) || attempt < 1)
+  if (!Number.isSafeInteger(attempt) || attempt < 1) {
     throw new RangeError("An attempt is a positive integer.");
+  }
 
   return Math.min(3600, 30 * 2 ** (attempt - 1));
 }
@@ -60,11 +61,17 @@ export const providerRequestSchema = z
     const automatic = r.automatic_payment_methods !== undefined;
     const method = r.metadata.payment_method;
 
-    if (types === automatic) return false;
+    if (types === automatic) {
+      return false;
+    }
 
-    if (types !== (method !== undefined)) return false;
+    if (types !== (method !== undefined)) {
+      return false;
+    }
 
-    if (!types) return true;
+    if (!types) {
+      return true;
+    }
 
     return (
       r.payment_method_types?.[0] ===

@@ -101,7 +101,7 @@ export function listScanTargets(root = repoRoot) {
     ],
     {
       cwd: root,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: repositoryGitEnvironment(),
     },
   );
@@ -116,7 +116,10 @@ export function listScanTargets(root = repoRoot) {
       try {
         return lstatSync(path.join(root, rel)).isFile();
       } catch (error) {
-        if (error.code === "ENOENT") return false;
+        if (error.code === "ENOENT") {
+          return false;
+        }
+
         throw error;
       }
     });
@@ -152,22 +155,26 @@ async function isFile(filepath) {
 function stripComments(text) {
   let out = text;
   // /* ... */ block comments — keep newlines so line numbers match.
-  out = out.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
+  out = out.replaceAll(/\/\*[\s\S]*?\*\//g, (m) => m.replaceAll(/[^\n]/g, " "));
   // // ... line comments (JS/TS only — harmless on CSS since `//` isn't valid CSS).
-  out = out.replace(/\/\/[^\n]*/g, (m) => " ".repeat(m.length));
+  out = out.replaceAll(/\/\/[^\n]*/g, (m) => " ".repeat(m.length));
 
   return out;
 }
 
 function extractBalanced(text, openIndex) {
-  if (text[openIndex] !== "{") return null;
+  if (text[openIndex] !== "{") {
+    return null;
+  }
+
   let depth = 0;
 
   for (let index = openIndex; index < text.length; index += 1) {
     const char = text[index];
 
-    if (char === "{") depth += 1;
-    else if (char === "}") {
+    if (char === "{") {
+      depth += 1;
+    } else if (char === "}") {
       depth -= 1;
 
       if (depth === 0) {
@@ -186,10 +193,16 @@ function findObjectLiteralContents(text) {
   const contents = [];
 
   for (let index = 0; index < text.length; index += 1) {
-    if (text[index] !== "{") continue;
+    if (text[index] !== "{") {
+      continue;
+    }
+
     const extracted = extractBalanced(text, index);
 
-    if (!extracted) break;
+    if (!extracted) {
+      break;
+    }
+
     contents.push(extracted.content);
   }
 
@@ -197,7 +210,7 @@ function findObjectLiteralContents(text) {
 }
 
 function findNamedBindingContents(text, name) {
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escaped = name.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
   const binding = new RegExp(
     `(?:(?:const|let|var)\\s+)?\\b${escaped}\\s*=\\s*\\{`,
@@ -210,7 +223,9 @@ function findNamedBindingContents(text, name) {
   while ((match = binding.exec(text)) !== null) {
     const extracted = extractBalanced(text, match.index + match[0].length - 1);
 
-    if (extracted) contents.push(extracted.content);
+    if (extracted) {
+      contents.push(extracted.content);
+    }
   }
 
   return contents;
@@ -219,14 +234,21 @@ function findNamedBindingContents(text, name) {
 function objectsForMotionExpr(text, expr) {
   const trimmed = expr.trim();
 
-  if (trimmed.startsWith("{")) return [trimmed];
+  if (trimmed.startsWith("{")) {
+    return [trimmed];
+  }
 
-  if (IDENTIFIER.test(trimmed)) return findNamedBindingContents(text, trimmed);
+  if (IDENTIFIER.test(trimmed)) {
+    return findNamedBindingContents(text, trimmed);
+  }
 
   const objects = findObjectLiteralContents(trimmed);
 
   for (const ident of trimmed.match(/\b[A-Za-z_$][\w$]*\b/g) ?? []) {
-    if (JS_LITERALS.has(ident)) continue;
+    if (JS_LITERALS.has(ident)) {
+      continue;
+    }
+
     objects.push(...findNamedBindingContents(text, ident));
   }
 
@@ -236,7 +258,9 @@ function objectsForMotionExpr(text, expr) {
 function collectMotionLayoutViolations(rel, text) {
   const violations = [];
 
-  if (!rel.endsWith(".tsx") && !rel.endsWith(".jsx")) return violations;
+  if (!rel.endsWith(".tsx") && !rel.endsWith(".jsx")) {
+    return violations;
+  }
 
   MOTION_PROP_ASSIGNMENT.lastIndex = 0;
   let match;
@@ -244,17 +268,23 @@ function collectMotionLayoutViolations(rel, text) {
   while ((match = MOTION_PROP_ASSIGNMENT.exec(text)) !== null) {
     const extracted = extractBalanced(text, match.index + match[0].length - 1);
 
-    if (!extracted) continue;
+    if (!extracted) {
+      continue;
+    }
 
     let layoutProperty = null;
 
     for (const objectText of objectsForMotionExpr(text, extracted.content)) {
       layoutProperty = objectText.match(LAYOUT_PROPERTY)?.[1] ?? null;
 
-      if (layoutProperty) break;
+      if (layoutProperty) {
+        break;
+      }
     }
 
-    if (!layoutProperty) continue;
+    if (!layoutProperty) {
+      continue;
+    }
 
     violations.push({
       file: rel,
@@ -301,10 +331,15 @@ export function scanMotionSource(rel, raw) {
     // [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-[1.02]
     const before = text.slice(Math.max(0, m.index - 80), m.index);
 
-    if (before.includes(HOVER_GATE_LITERAL)) continue;
+    if (before.includes(HOVER_GATE_LITERAL)) {
+      continue;
+    }
 
     // Allow the file-level gate (e.g. globals.css utilities)
-    if (fileHasHoverGate) continue;
+    if (fileHasHoverGate) {
+      continue;
+    }
+
     violations.push({
       file: rel,
       line: lineNumberFor(text, m.index),
@@ -325,8 +360,11 @@ export function scanMotionSource(rel, raw) {
 async function scanFile(rel) {
   const abs = path.join(repoRoot, rel);
 
-  if (!(await isFile(abs))) return [];
-  const raw = await readFile(abs, "utf8");
+  if (!(await isFile(abs))) {
+    return [];
+  }
+
+  const raw = await readFile(abs, "utf-8");
 
   return scanMotionSource(rel, raw);
 }
@@ -348,7 +386,9 @@ async function main() {
   for (const rel of targets) {
     const v = await scanFile(rel);
 
-    if (v.length) all.push(...v);
+    if (v.length) {
+      all.push(...v);
+    }
   }
 
   if (all.length === 0) {
@@ -361,7 +401,10 @@ async function main() {
   const byFile = new Map();
 
   for (const v of all) {
-    if (!byFile.has(v.file)) byFile.set(v.file, []);
+    if (!byFile.has(v.file)) {
+      byFile.set(v.file, []);
+    }
+
     byFile.get(v.file).push(v);
   }
 
@@ -389,11 +432,11 @@ async function main() {
 
 const isDirectExecution =
   process.argv[1] !== undefined &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  path.resolve(process.argv[1]) === import.meta.filename;
 
 if (isDirectExecution) {
-  main().catch((err) => {
-    console.error(err);
+  main().catch((error) => {
+    console.error(error);
     process.exit(1);
   });
 }

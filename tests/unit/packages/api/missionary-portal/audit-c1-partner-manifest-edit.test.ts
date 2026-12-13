@@ -62,7 +62,7 @@ describe("Audit C1 F1 (D-16): a missionary edits only the partner fields the fie
     const manifest = JSON.parse(
       readFileSync(
         path.join(ROOT, "docs/security/field-policies/manifest.json"),
-        "utf8",
+        "utf-8",
       ),
     ) as {
       record_types: { donors: Record<string, { missionary?: string }> };

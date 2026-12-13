@@ -24,7 +24,7 @@ const SECRET = "middleware-web-studio-test-secret";
 const USER = "00000000-0000-4000-8000-0000000000c1";
 const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
-let nextId = 0x200;
+let nextId = 0x2_00;
 
 function row(
   tenant: string,
@@ -66,7 +66,7 @@ vi.mock("@supabase/ssr", () => ({
     options: {
       cookies: {
         setAll: (
-          cookies: Array<{ name: string; value: string }>,
+          cookies: { name: string; value: string }[],
           headers: Record<string, string>,
         ) => void;
       };
@@ -86,7 +86,9 @@ vi.mock("@supabase/ssr", () => ({
     rpc: async (fn: string) => {
       state.rpcCalls += 1;
 
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
 
       return { data: state.rows, error: null };
     },
@@ -127,7 +129,10 @@ function forwarded(response: Response, name: string) {
 function location(response: Response) {
   const value = response.headers.get("location");
 
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
+
   const url = new URL(value, "http://localhost:3330");
 
   return url.pathname + url.search;

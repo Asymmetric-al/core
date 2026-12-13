@@ -6,7 +6,8 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import React, { type ComponentType } from "react";
+import React from "react";
+import type { ComponentType } from "react";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 
 const loaded = { recurringGifts: [], recurringGiftsComplete: true };
@@ -57,7 +58,7 @@ beforeAll(async () => {
     await import("../../../../apps/donor/app/(dashboard)/donor-dashboard/pledges/page-client");
 
   RecurringGiftsPage = module.default;
-}, 20000);
+}, 20_000);
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -116,7 +117,7 @@ it("keeps focus on Try again while it retries, then moves it to the heading once
   state.refetch.mockReturnValue(pending.promise);
   const { view, retry } = failToLoad();
   fireEvent.click(retry);
-  expect(state.refetch).toHaveBeenCalledTimes(1);
+  expect(state.refetch).toHaveBeenCalledOnce();
 
   // With nothing cached, TanStack Query clears the error and loads again; the
   // button stays put instead of giving way to the skeleton.
@@ -149,7 +150,7 @@ it("shows Try again as busy while it retries over cached gifts, and refetches on
   expect(busy.getAttribute("aria-disabled")).toBe("true");
   expect(document.activeElement).toBe(busy);
   fireEvent.click(busy);
-  expect(state.refetch).toHaveBeenCalledTimes(1);
+  expect(state.refetch).toHaveBeenCalledOnce();
 
   state.error = null;
   await act(async () => pending.resolve({ isError: false, data: loaded }));

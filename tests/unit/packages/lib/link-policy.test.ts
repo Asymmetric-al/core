@@ -60,8 +60,9 @@ describe("posts/link-policy", () => {
       "mailto:@example.org",
       "mailto:pat@example",
       "mailto:pat@@example.org",
-    ])
+    ]) {
       expect(normalizePostLinkHref(refused), refused).toBe(null);
+    }
   });
 
   it("isAllowedPostLinkHref mirrors normalizePostLinkHref truthiness", () => {

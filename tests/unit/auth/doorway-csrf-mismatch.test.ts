@@ -81,7 +81,10 @@ beforeEach(() => {
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
 
-  for (const fn of Object.values(store)) fn.mockReset();
+  for (const fn of Object.values(store)) {
+    fn.mockReset();
+  }
+
   store.origin.mockResolvedValue({
     tenantId: TENANT,
     host: HOST,
@@ -95,9 +98,10 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-const mismatches: ReadonlyArray<
-  readonly [string, (cookie: string, other: string) => string]
-> = [
+const mismatches: readonly (readonly [
+  string,
+  (cookie: string, other: string) => string,
+])[] = [
   ["another doorway page's token", (_cookie, other) => other],
   ["the cookie's token with its last character changed", changedLastCharacter],
   ["the cookie's token with one character more", (cookie) => `${cookie}A`],

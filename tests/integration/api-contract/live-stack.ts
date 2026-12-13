@@ -11,17 +11,14 @@
  * Without them the live suites skip, unless API_CONTRACT_REQUIRE_STACK=1
  * (set by `stack.mjs test`), which turns a missing stack into a failure.
  */
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import pg from "pg";
 import { describe } from "vitest";
 import { createProviderSession } from "../../unit/acceptance/shared/provider-session";
 
-import {
-  claimsForAuthUser,
-  mintToken,
-  type AuthUserRow,
-  type JwtClaims,
-} from "./tokens";
+import { claimsForAuthUser, mintToken } from "./tokens";
+import type { AuthUserRow, JwtClaims } from "./tokens";
 
 export type LiveStack = {
   postgrestUrl: string;
@@ -34,13 +31,15 @@ export function liveStack(): LiveStack | null {
   const jwtSecret = process.env.API_CONTRACT_JWT_SECRET?.trim() ?? "";
   const databaseUrl = process.env.API_CONTRACT_DATABASE_URL?.trim() ?? "";
 
-  if (postgrestUrl && jwtSecret && databaseUrl)
+  if (postgrestUrl && jwtSecret && databaseUrl) {
     return { postgrestUrl, jwtSecret, databaseUrl };
+  }
 
-  if (process.env.API_CONTRACT_REQUIRE_STACK === "1")
+  if (process.env.API_CONTRACT_REQUIRE_STACK === "1") {
     throw new Error(
       "API_CONTRACT_REQUIRE_STACK=1 but the stack variables are missing; start it with scripts/api-contract/stack.mjs",
     );
+  }
 
   return null;
 }
@@ -52,8 +51,11 @@ export function describeLive(
 ): void {
   const stack = liveStack();
 
-  if (stack) describe(name, () => body(stack));
-  else describe.skip(`${name} (no API contract stack)`, () => {});
+  if (stack) {
+    describe(name, () => body(stack));
+  } else {
+    describe.skip(`${name} (no API contract stack)`, () => {});
+  }
 }
 
 /**
@@ -100,7 +102,9 @@ export async function claimsOfUser(
     [userId],
   );
 
-  if (!rows[0]) throw new Error(`auth.users has no row ${userId}`);
+  if (!rows[0]) {
+    throw new Error(`auth.users has no row ${userId}`);
+  }
 
   return {
     ...claimsForAuthUser(rows[0]),
@@ -132,7 +136,7 @@ export async function adminDatabase(stack: LiveStack): Promise<pg.Client> {
   return client;
 }
 
-const quoteIdent = (name: string) => `"${name.replace(/"/g, '""')}"`;
+const quoteIdent = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
 /**
  * Inserts (or updates on `conflict`) one fixture row through only the columns
@@ -154,7 +158,10 @@ export async function upsertFixture(
 
   const present = new Set(columns.map((c) => c.column_name));
 
-  if (present.size === 0) throw new Error(`${qualifiedTable} does not exist`);
+  if (present.size === 0) {
+    throw new Error(`${qualifiedTable} does not exist`);
+  }
+
   const keys = Object.keys(values).filter((key) => present.has(key));
   const target = `${quoteIdent(schema!)}.${quoteIdent(table!)}`;
 

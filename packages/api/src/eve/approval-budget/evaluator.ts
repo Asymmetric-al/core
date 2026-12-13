@@ -42,11 +42,13 @@ export function evaluateEveApprovalBudgetPolicy(input: {
     writeClass: action.writeClass,
   };
 
-  if (!governanceAllows(input.governance, input.action))
+  if (!governanceAllows(input.governance, input.action)) {
     return { ...identity, decision: "deny", reason: "governance_blocked" };
+  }
 
-  if (!input.action)
+  if (!input.action) {
     return { ...identity, decision: "deny", reason: "unknown_action" };
+  }
 
   const strictApproval = input.approvalLevel === "strict";
   const anyApproval = strictApproval || input.approvalLevel === "zone";
@@ -56,8 +58,9 @@ export function evaluateEveApprovalBudgetPolicy(input: {
   }
 
   if (input.action.writeClass === "operational") {
-    if (input.operationalMode === "deny" || !input.operationalMode)
+    if (input.operationalMode === "deny" || !input.operationalMode) {
       return { ...identity, decision: "deny", reason: "policy_denied" };
+    }
 
     if (
       (input.operationalMode === "require_approval" ||
@@ -68,8 +71,10 @@ export function evaluateEveApprovalBudgetPolicy(input: {
     }
   }
 
-  if (!input.budget)
+  if (!input.budget) {
     return { ...identity, decision: "pause", reason: "budget_exhausted" };
+  }
+
   const costs = input.action;
   const budget = input.budget;
 

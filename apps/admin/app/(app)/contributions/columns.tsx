@@ -581,13 +581,13 @@ export function getContributionColumns({
       ),
       cell: ({ row }) => (
         <div className="text-right text-sm whitespace-nowrap tabular-nums">
-          {row.original.amountNet != null ? (
+          {row.original.amountNet == null ? (
+            <span className="text-muted-foreground">Unavailable</span>
+          ) : (
             formatSharedContributionAmount(
               row.original.amountNet,
               row.original.shared.currencyCode,
             )
-          ) : (
-            <span className="text-muted-foreground">Unavailable</span>
           )}
         </div>
       ),

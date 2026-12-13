@@ -1,4 +1,5 @@
-import { spawnSync, type SpawnSyncOptions } from "node:child_process";
+import { spawnSync } from "node:child_process";
+import type { SpawnSyncOptions } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -38,19 +39,22 @@ function git(cwd: string, args: string[], env = process.env): string {
 
   const result = spawnSync("git", args, {
     cwd,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: isolatedEnv,
   });
 
-  if (result.status !== 0) throw new Error(result.stderr);
+  if (result.status !== 0) {
+    throw new Error(result.stderr);
+  }
 
   return result.stdout.trim();
 }
 
 describe("feature branch handoffs", () => {
   afterEach(() => {
-    for (const dir of created.splice(0))
+    for (const dir of created.splice(0)) {
       rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("requires full preflight for an authorized production-targeting push", () => {
@@ -84,7 +88,7 @@ describe("feature branch handoffs", () => {
     mkdirSync(child);
     git(parent, ["init", "-q"]);
     const configPath = path.join(parent, ".git", "config");
-    const configBefore = readFileSync(configPath, "utf8");
+    const configBefore = readFileSync(configPath, "utf-8");
 
     const env = Object.freeze({
       ...process.env,
@@ -108,7 +112,7 @@ describe("feature branch handoffs", () => {
         runCommand,
       }),
     ).toBe(0);
-    expect(readFileSync(configPath, "utf8")).toBe(configBefore);
+    expect(readFileSync(configPath, "utf-8")).toBe(configBefore);
     expect(git(parent, ["config", "--local", "--get", "core.bare"])).toBe(
       "false",
     );
@@ -266,7 +270,7 @@ describe("pre-push profile selection", () => {
   ])("runs the selected profile for a feature push with %s", (_, env, args) => {
     const runCommand = vi.fn(() => ({ status: 0 }));
     expect(runPrePush({ input: FEATURE_PUSH, env, runCommand })).toBe(0);
-    expect(runCommand).toHaveBeenCalledTimes(1);
+    expect(runCommand).toHaveBeenCalledOnce();
     expect(runCommand).toHaveBeenCalledWith(
       "bun",
       args,

@@ -17,14 +17,16 @@ describe("current MCP HTTP header contracts", () => {
       expect(encodeMcpHeader(value)).toBe(value);
     },
   );
+
   it.each([" padded ", "line1\nline2", "こんにちは", "=?base64?literal?="])(
     "encodes unsafe or sentinel-shaped values without header injection",
     (value) => {
       expect(encodeMcpHeader(value)).toBe(
-        `=?base64?${Buffer.from(value, "utf8").toString("base64")}?=`,
+        `=?base64?${Buffer.from(value, "utf-8").toString("base64")}?=`,
       );
     },
   );
+
   it("mirrors nested primitive values and omits missing/null values", () => {
     expect(
       mcpToolHeaders(
@@ -48,6 +50,7 @@ describe("current MCP HTTP header contracts", () => {
       "Mcp-Param-Enabled": "false",
     });
   });
+
   it.each(["", "Bad Header", "Line\r\nInjected"])(
     "rejects invalid annotation names before issuing requests",
     (name) => {
@@ -59,6 +62,7 @@ describe("current MCP HTTP header contracts", () => {
       ).toThrow("Invalid MCP header annotations");
     },
   );
+
   it("rejects case-insensitive duplicate header names", () => {
     expect(() =>
       mcpToolHeaders(
@@ -70,6 +74,7 @@ describe("current MCP HTTP header contracts", () => {
       ),
     ).toThrow("Invalid MCP header annotations");
   });
+
   it.each(["number", "array", "object"])(
     "rejects non-primitive annotation types %s",
     (type) => {
@@ -78,6 +83,7 @@ describe("current MCP HTTP header contracts", () => {
       ).toThrow("Invalid MCP header annotations");
     },
   );
+
   it.each([
     { items: { type: "string", "x-mcp-header": "Nested" } },
     { anyOf: [{ type: "string", "x-mcp-header": "Nested" }] },
@@ -87,6 +93,7 @@ describe("current MCP HTTP header contracts", () => {
       "Invalid MCP header annotations",
     );
   });
+
   it("does not interpret JSON example data as schema keywords", () => {
     expect(
       mcpToolHeaders(
@@ -100,6 +107,7 @@ describe("current MCP HTTP header contracts", () => {
       ),
     ).toEqual({});
   });
+
   it.each([1.5, Number.MAX_SAFE_INTEGER + 1, "42"])(
     "rejects values violating an integer header contract",
     (value) => {
@@ -111,6 +119,7 @@ describe("current MCP HTTP header contracts", () => {
       ).toThrow("MCP header argument violates its schema");
     },
   );
+
   it("does not resolve network references", () => {
     expect(
       mcpToolHeaders(

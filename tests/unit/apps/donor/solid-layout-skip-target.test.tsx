@@ -16,7 +16,9 @@ vi.mock("../../../../apps/donor/app/(public)/site-chrome", async () => {
 
   return {
     SiteHeader: function SiteHeader() {
-      if (!header.streamed) use(neverResolves);
+      if (!header.streamed) {
+        use(neverResolves);
+      }
 
       return (
         <SiteNavbar

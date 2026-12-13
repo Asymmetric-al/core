@@ -126,18 +126,18 @@ describe("the author sees where each update stands in review (AL-2680, WP7 pull 
 
   it("offers Withdraw on an update waiting for review or approved, and not on one already withdrawn or not approved", async () => {
     const onWithdraw = renderCard(post({ review_state: "submitted" }));
-    expect(await menuItems()).toContain("Withdraw");
+    await expect(menuItems()).resolves.toContain("Withdraw");
     fireEvent.click(screen.getByRole("menuitem", { name: "Withdraw" }));
-    expect(onWithdraw).toHaveBeenCalledTimes(1);
+    expect(onWithdraw).toHaveBeenCalledOnce();
     cleanup();
 
     renderCard(post({ review_state: "approved" }));
-    expect(await menuItems()).toContain("Withdraw");
+    await expect(menuItems()).resolves.toContain("Withdraw");
     cleanup();
 
     for (const state of ["withdrawn", "rejected"]) {
       renderCard(post({ review_state: state as never }));
-      expect(await menuItems(), state).not.toContain("Withdraw");
+      await expect(menuItems()).resolves.not.toContain("Withdraw");
       cleanup();
     }
   });

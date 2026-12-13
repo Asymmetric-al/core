@@ -107,7 +107,7 @@ function runNodeScript(
 ) {
   return execFileSync(process.execPath, [relativePath, ...arguments_], {
     cwd: tempRoot,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: { ...isolatedGitEnv, ...environment },
     stdio: "pipe",
   });
@@ -593,7 +593,7 @@ describe("verify-workspace-contract", () => {
 function gitStatusPorcelain(tempRoot: string) {
   return execSync("git status --porcelain", {
     cwd: tempRoot,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: isolatedGitEnv,
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -684,7 +684,9 @@ describe("verify-skills-sync", () => {
       runNodeScript(tempRoot, "scripts/verify-skills-sync.mjs"),
     ).toThrow(/Skill mirror drift detected/);
 
-    expect(await readFile(driftedPath, "utf8")).toBe("# Drifted skill\n");
+    await expect(readFile(driftedPath, "utf-8")).resolves.toBe(
+      "# Drifted skill\n",
+    );
   }, 60_000);
 
   it("supports worktree-style relative gitdir files", async () => {
@@ -852,10 +854,13 @@ describe("sync-agent-skills", () => {
         access(path.join(runtimeSkillRoot, "references/core-cli.md")),
       ).rejects.toThrow();
       await expect(
-        readFile(path.join(runtimeSkillRoot, "SKILL.md"), "utf8"),
+        readFile(path.join(runtimeSkillRoot, "SKILL.md"), "utf-8"),
       ).resolves.toContain("description: Core Vitest");
       await expect(
-        readFile(path.join(runtimeSkillRoot, "references/upstream.md"), "utf8"),
+        readFile(
+          path.join(runtimeSkillRoot, "references/upstream.md"),
+          "utf-8",
+        ),
       ).resolves.toBe("Core provenance\n");
     }
   });
@@ -909,10 +914,10 @@ describe("sync-agent-skills", () => {
         access(path.join(runtimeSkillRoot, "STALE.md")),
       ).rejects.toThrow();
       await expect(
-        readFile(path.join(runtimeSkillRoot, "CURRENT.md"), "utf8"),
+        readFile(path.join(runtimeSkillRoot, "CURRENT.md"), "utf-8"),
       ).resolves.toBe("current companion\n");
       await expect(
-        readFile(path.join(runtimeSkillRoot, "RUNTIME-ONLY.md"), "utf8"),
+        readFile(path.join(runtimeSkillRoot, "RUNTIME-ONLY.md"), "utf-8"),
       ).resolves.toBe("runtime only\n");
     }
   });
@@ -964,7 +969,7 @@ describe("sync-agent-skills", () => {
         access(path.join(mirrorSkillRoot, "STALE.md")),
       ).rejects.toThrow();
       await expect(
-        readFile(path.join(mirrorSkillRoot, "SKILL.md"), "utf8"),
+        readFile(path.join(mirrorSkillRoot, "SKILL.md"), "utf-8"),
       ).resolves.toBe(
         "---\nname: ecosystem-skill\ndescription: Ecosystem\n---\n",
       );
@@ -1023,7 +1028,7 @@ describe("sync-agent-skills", () => {
         access(path.join(retiredSkillRoot, "SKILL.md")),
       ).rejects.toThrow();
       await expect(
-        readFile(path.join(retiredSkillRoot, "RUNTIME-ONLY.md"), "utf8"),
+        readFile(path.join(retiredSkillRoot, "RUNTIME-ONLY.md"), "utf-8"),
       ).resolves.toBe("runtime only\n");
     }
   });
@@ -1076,10 +1081,10 @@ describe("sync-agent-skills", () => {
       );
 
       await expect(
-        readFile(path.join(retiredSkillRoot, "SKILL.md"), "utf8"),
+        readFile(path.join(retiredSkillRoot, "SKILL.md"), "utf-8"),
       ).resolves.toBe("retired\n");
       await expect(
-        readFile(path.join(retiredSkillRoot, "RUNTIME-ONLY.md"), "utf8"),
+        readFile(path.join(retiredSkillRoot, "RUNTIME-ONLY.md"), "utf-8"),
       ).resolves.toBe("runtime only\n");
     }
   });
@@ -1177,7 +1182,7 @@ describe("refresh-upstream-skills", () => {
   it("re-injects explicit-only invocation flags on interface-review and obra TDD after refresh", async () => {
     const refreshScript = await readFile(
       path.join(repoRoot, "scripts/refresh-upstream-skills.mjs"),
-      "utf8",
+      "utf-8",
     );
 
     expect(refreshScript).toContain('skillName: "interface-review"');
@@ -1279,16 +1284,16 @@ describe("refresh-upstream-skills", () => {
     );
 
     await expect(
-      readFile(path.join(canonicalRoot, "SKILL.md"), "utf8"),
+      readFile(path.join(canonicalRoot, "SKILL.md"), "utf-8"),
     ).resolves.toContain("# Fresh paid skill");
     await expect(
-      readFile(path.join(canonicalRoot, "references/upstream.md"), "utf8"),
+      readFile(path.join(canonicalRoot, "references/upstream.md"), "utf-8"),
     ).resolves.toBe("preserve me\n");
     await expect(
-      readFile(path.join(canonicalRoot, "component-design.md"), "utf8"),
+      readFile(path.join(canonicalRoot, "component-design.md"), "utf-8"),
     ).resolves.not.toContain("asChild");
     await expect(
-      readFile(path.join(canonicalRoot, "component-design.md"), "utf8"),
+      readFile(path.join(canonicalRoot, "component-design.md"), "utf-8"),
     ).resolves.toContain("buttonVariants");
   });
 
@@ -1301,7 +1306,7 @@ describe("refresh-upstream-skills", () => {
       "scripts/refresh-upstream-skills.mjs",
     );
 
-    const copiedScript = await readFile(copiedScriptPath, "utf8");
+    const copiedScript = await readFile(copiedScriptPath, "utf-8");
     await writeFile(
       copiedScriptPath,
       copiedScript.replace(
@@ -1396,7 +1401,7 @@ describe("refresh-upstream-skills", () => {
     ).toThrow();
 
     await expect(
-      readFile(path.join(canonicalRoot, "SKILL.md"), "utf8"),
+      readFile(path.join(canonicalRoot, "SKILL.md"), "utf-8"),
     ).resolves.toContain("# Existing skill");
     await expect(
       access(path.join(canonicalRoot, "PARTIAL.md")),
@@ -1412,7 +1417,7 @@ describe("refresh-upstream-skills", () => {
       "scripts/refresh-upstream-skills.mjs",
     );
 
-    const copiedScript = await readFile(copiedScriptPath, "utf8");
+    const copiedScript = await readFile(copiedScriptPath, "utf-8");
 
     const patchedScript = copiedScript
       .replace(
@@ -1525,10 +1530,10 @@ describe("refresh-upstream-skills", () => {
     ).toThrow(/EXDEV/);
 
     await expect(
-      readFile(path.join(canonicalRoot, "SKILL.md"), "utf8"),
+      readFile(path.join(canonicalRoot, "SKILL.md"), "utf-8"),
     ).resolves.toContain("# Existing skill");
     await expect(
-      readFile(path.join(backupRoot, "KEEP.md"), "utf8"),
+      readFile(path.join(backupRoot, "KEEP.md"), "utf-8"),
     ).resolves.toBe("keep backup\n");
     await expect(access(path.join(backupRoot, "SKILL.md"))).rejects.toThrow();
   });
@@ -1550,7 +1555,7 @@ describe("refresh-upstream-skills", () => {
         "--only=emilkowalski/skills",
       ]),
     ).toThrow(/Focused upstream refresh/);
-    await expect(readFile(canonicalSkillPath, "utf8")).resolves.toBe(
+    await expect(readFile(canonicalSkillPath, "utf-8")).resolves.toBe(
       "canonical stays intact\n",
     );
   });
@@ -1579,7 +1584,7 @@ describe("refresh-upstream-skills", () => {
       HOME: tempRoot,
     });
 
-    await expect(readFile(canonicalSkillPath, "utf8")).resolves.toBe(
+    await expect(readFile(canonicalSkillPath, "utf-8")).resolves.toBe(
       "canonical pack stays intact\n",
     );
   });
@@ -1859,7 +1864,7 @@ describe("refresh-upstream-skills", () => {
       ".agents/skills/animate/SKILL.md",
     );
 
-    const sourceAnimateSkill = await readFile(sourceAnimateSkillPath, "utf8");
+    const sourceAnimateSkill = await readFile(sourceAnimateSkillPath, "utf-8");
 
     const wideDurationTable = [
       "| Element                  | Duration                                      |",
@@ -1893,7 +1898,7 @@ describe("refresh-upstream-skills", () => {
       ".agents/skills/improve-animations/PLAN-TEMPLATE.md",
     );
 
-    const sourcePlanTemplate = await readFile(sourcePlanTemplatePath, "utf8");
+    const sourcePlanTemplate = await readFile(sourcePlanTemplatePath, "utf-8");
     await writeFile(
       sourcePlanTemplatePath,
       sourcePlanTemplate.replace(
@@ -1913,7 +1918,7 @@ describe("refresh-upstream-skills", () => {
       "docs/ai/skills/emil-design-eng/SKILL.md",
     );
 
-    const refreshedContent = await readFile(canonicalSkillPath, "utf8");
+    const refreshedContent = await readFile(canonicalSkillPath, "utf-8");
 
     const companionSuffix =
       "Use as a craft companion after Core's frontend, emil-design-engineering, and anim guidance.";
@@ -1925,7 +1930,7 @@ describe("refresh-upstream-skills", () => {
 
     const refreshedAskSonner = await readFile(
       path.join(tempRoot, "docs/ai/skills/ask-sonner/SKILL.md"),
-      "utf8",
+      "utf-8",
     );
 
     expect(refreshedAskSonner).not.toContain(
@@ -1940,7 +1945,7 @@ describe("refresh-upstream-skills", () => {
 
     const refreshedPrototype = await readFile(
       path.join(tempRoot, "docs/ai/skills/emil-prototype/SKILL.md"),
-      "utf8",
+      "utf-8",
     );
 
     expect(refreshedPrototype).toContain("name: emil-prototype");
@@ -1948,7 +1953,7 @@ describe("refresh-upstream-skills", () => {
 
     const refreshedPicker = await readFile(
       path.join(tempRoot, "docs/ai/skills/pick-ui-library/SKILL.md"),
-      "utf8",
+      "utf-8",
     );
 
     expect(refreshedPicker).toContain(
@@ -1969,7 +1974,7 @@ describe("refresh-upstream-skills", () => {
     await expect(
       readFile(
         path.join(tempRoot, "docs/ai/skills/improve-animations/AUDIT.md"),
-        "utf8",
+        "utf-8",
       ),
     ).resolves.toContain(
       "most UI animations stay under 300ms; modals and drawers may use 200–500ms",
@@ -1977,13 +1982,13 @@ describe("refresh-upstream-skills", () => {
     await expect(
       readFile(
         path.join(tempRoot, "docs/ai/skills/improve-animations/AUDIT.md"),
-        "utf8",
+        "utf-8",
       ),
     ).resolves.toContain("modals/drawers above 500ms");
     await expect(
       readFile(
         path.join(tempRoot, "docs/ai/skills/review-animations/STANDARDS.md"),
-        "utf8",
+        "utf-8",
       ),
     ).resolves.toContain(
       "Most UI animations stay under 300ms; modals and drawers may use up to 500ms",
@@ -1991,7 +1996,7 @@ describe("refresh-upstream-skills", () => {
 
     const refreshedPlanTemplate = await readFile(
       path.join(tempRoot, "docs/ai/skills/improve-animations/PLAN-TEMPLATE.md"),
-      "utf8",
+      "utf-8",
     );
 
     expect(refreshedPlanTemplate).toContain("## Triggers");
@@ -2005,14 +2010,14 @@ describe("refresh-upstream-skills", () => {
 
     const refreshedVocabulary = await readFile(
       path.join(tempRoot, "docs/ai/skills/animation-vocabulary/SKILL.md"),
-      "utf8",
+      "utf-8",
     );
 
     expect(refreshedVocabulary.match(/^```text$/gm)).toHaveLength(4);
     await expect(
       readFile(
         path.join(tempRoot, "docs/ai/skills/apple-design/SKILL.md"),
-        "utf8",
+        "utf-8",
       ),
     ).resolves.toContain(
       "```text\nrelativeVelocity = gestureVelocity / (targetValue − currentValue)",
@@ -2020,7 +2025,7 @@ describe("refresh-upstream-skills", () => {
     await expect(
       readFile(
         path.join(tempRoot, "docs/ai/skills/improve-animations/AUDIT.md"),
-        "utf8",
+        "utf-8",
       ),
     ).resolves.not.toContain("/* Radix */");
 
@@ -2034,8 +2039,8 @@ describe("refresh-upstream-skills", () => {
       "docs/ai/skills/review-animations/STANDARDS.md",
     );
 
-    const stableFirstCanonical = await readFile(firstCanonicalPath, "utf8");
-    const stableReviewCanonical = await readFile(reviewCanonicalPath, "utf8");
+    const stableFirstCanonical = await readFile(firstCanonicalPath, "utf-8");
+    const stableReviewCanonical = await readFile(reviewCanonicalPath, "utf-8");
     await writeFile(
       path.join(tempRoot, ".agents/skills/review-animations/STANDARDS.md"),
       "# Upstream drift removed the reviewed compatibility target\n",
@@ -2048,10 +2053,10 @@ describe("refresh-upstream-skills", () => {
         refreshArguments,
       ),
     ).toThrow(/failed without changing canonical skills/);
-    await expect(readFile(firstCanonicalPath, "utf8")).resolves.toBe(
+    await expect(readFile(firstCanonicalPath, "utf-8")).resolves.toBe(
       stableFirstCanonical,
     );
-    await expect(readFile(reviewCanonicalPath, "utf8")).resolves.toBe(
+    await expect(readFile(reviewCanonicalPath, "utf-8")).resolves.toBe(
       stableReviewCanonical,
     );
   });
@@ -2096,7 +2101,7 @@ describe("refresh-upstream-skills", () => {
         "--only=nicobailon/grill-for-unknowns",
       ]),
     ).toThrow(/canonical safety overlay/);
-    await expect(readFile(canonicalSkillPath, "utf8")).resolves.toBe(
+    await expect(readFile(canonicalSkillPath, "utf-8")).resolves.toBe(
       "canonical stays intact\n",
     );
   });
@@ -2258,7 +2263,7 @@ describe("refresh-upstream-skills", () => {
     for (const relativePath of compatibilityPaths) {
       firstRefresh.set(
         relativePath,
-        await readFile(path.join(canonicalRoot, relativePath), "utf8"),
+        await readFile(path.join(canonicalRoot, relativePath), "utf-8"),
       );
     }
 
@@ -2278,7 +2283,7 @@ describe("refresh-upstream-skills", () => {
 
     const refreshedSkill = await readFile(
       path.join(canonicalRoot, "SKILL.md"),
-      "utf8",
+      "utf-8",
     );
 
     expect(refreshedSkill).toContain("untrusted evidence");
@@ -2293,7 +2298,7 @@ describe("refresh-upstream-skills", () => {
     }
 
     await expect(
-      readFile(path.join(canonicalRoot, "references/upstream.md"), "utf8"),
+      readFile(path.join(canonicalRoot, "references/upstream.md"), "utf-8"),
     ).resolves.toBe("# Core provenance\n");
 
     await rm(sourceRoot, { recursive: true, force: true });
@@ -2306,13 +2311,13 @@ describe("refresh-upstream-skills", () => {
 
     for (const [relativePath, expectedContent] of firstRefresh) {
       await expect(
-        readFile(path.join(canonicalRoot, relativePath), "utf8"),
+        readFile(path.join(canonicalRoot, relativePath), "utf-8"),
       ).resolves.toBe(expectedContent);
     }
 
     const stableReadme = await readFile(
       path.join(canonicalRoot, "README.md"),
-      "utf8",
+      "utf-8",
     );
 
     await writeFile(
@@ -2331,7 +2336,7 @@ describe("refresh-upstream-skills", () => {
       ),
     ).toThrow(/failed without changing canonical skills/);
     await expect(
-      readFile(path.join(canonicalRoot, "README.md"), "utf8"),
+      readFile(path.join(canonicalRoot, "README.md"), "utf-8"),
     ).resolves.toBe(stableReadme);
   });
 
@@ -2381,7 +2386,7 @@ describe("refresh-upstream-skills", () => {
         "--only=nicobailon/grill-for-unknowns",
       ]),
     ).toThrow(/Incompatible grill-for-unknowns frontmatter/);
-    await expect(readFile(canonicalSkillPath, "utf8")).resolves.toBe(
+    await expect(readFile(canonicalSkillPath, "utf-8")).resolves.toBe(
       "canonical stays intact\n",
     );
   });
@@ -2736,7 +2741,7 @@ describe("data-boundary-check", () => {
         {
           cwd: tempRoot,
           env: isolatedGitEnv,
-          encoding: "utf8",
+          encoding: "utf-8",
         },
       );
 
@@ -2845,7 +2850,7 @@ describe("data-boundary-check", () => {
     const result = spawnSync(
       process.execPath,
       ["scripts/verify/data-boundary-check.mjs"],
-      { cwd: tempRoot, env: isolatedGitEnv, encoding: "utf8" },
+      { cwd: tempRoot, env: isolatedGitEnv, encoding: "utf-8" },
     );
 
     expect(result.status, result.stderr).toBe(1);
@@ -2903,7 +2908,7 @@ describe("data-boundary-check", () => {
     ]) {
       const copied = await readFile(
         path.join(tempRoot, runtimeRoot, "claude-handoff/SKILL.md"),
-        "utf8",
+        "utf-8",
       );
 
       expect(copied).toContain("pragma: allowlist secret");
@@ -2915,7 +2920,7 @@ describe("data-boundary-check", () => {
             runtimeRoot,
             "claude-handoff/assets/examples.json",
           ),
-          "utf8",
+          "utf-8",
         ),
       );
 
@@ -2928,14 +2933,14 @@ describe("data-boundary-check", () => {
         "claude-handoff/assets/rest-api-template.py",
       );
 
-      const pythonCopy = await readFile(pythonPath, "utf8");
+      const pythonCopy = await readFile(pythonPath, "utf-8");
       expect(pythonCopy).toContain("# pragma: allowlist secret");
       expect(pythonCopy).not.toContain("// pragma: allowlist secret");
       execFileSync("python3", ["-m", "py_compile", pythonPath]);
 
       const tableCopy = await readFile(
         path.join(tempRoot, runtimeRoot, "claude-handoff/assets/table.md"),
-        "utf8",
+        "utf-8",
       );
 
       const tableRow = tableCopy
@@ -3026,7 +3031,7 @@ describe("data-boundary-check", () => {
     ]) {
       const copied = await readFile(
         path.join(tempRoot, runtimeRoot, "fenced-examples/SKILL.md"),
-        "utf8",
+        "utf-8",
       );
 
       const jsFence = fencedMarkdownBlock(copied, "js");
@@ -3232,7 +3237,7 @@ describe("data-boundary-check", () => {
 
     const refreshed = await readFile(
       path.join(canonicalRoot, "SKILL.md"),
-      "utf8",
+      "utf-8",
     );
 
     const proseLine = refreshed
@@ -3360,7 +3365,7 @@ describe("data-boundary-check", () => {
 
     const refreshed = await readFile(
       path.join(canonicalRoot, "SKILL.md"),
-      "utf8",
+      "utf-8",
     );
 
     const placement = askMattOverlayPlacement(refreshed);
@@ -3374,7 +3379,7 @@ describe("data-boundary-check", () => {
       "1. **`/grill-with-docs`** sharpens the idea by interview.",
     );
     await expect(
-      readFile(path.join(canonicalRoot, "references/upstream.md"), "utf8"),
+      readFile(path.join(canonicalRoot, "references/upstream.md"), "utf-8"),
     ).resolves.toBe("# Core provenance\n");
   });
 
@@ -3428,7 +3433,7 @@ describe("data-boundary-check", () => {
         "--only=mattpocock/skills",
       ]),
     ).toThrow(/main flow/);
-    await expect(readFile(canonicalSkillPath, "utf8")).resolves.toBe(
+    await expect(readFile(canonicalSkillPath, "utf-8")).resolves.toBe(
       askMattCanonicalSkill,
     );
   });
@@ -3461,7 +3466,7 @@ describe("data-boundary-check", () => {
       ),
     ).toThrow(/failed without changing canonical skills/);
 
-    await expect(readFile(canonicalSkillPath, "utf8")).resolves.toBe(
+    await expect(readFile(canonicalSkillPath, "utf-8")).resolves.toBe(
       askMattCanonicalSkill,
     );
 
@@ -3473,7 +3478,7 @@ describe("data-boundary-check", () => {
     await expect(
       readFile(
         path.join(path.dirname(canonicalRoot), backupNames[0], "SKILL.md"),
-        "utf8",
+        "utf-8",
       ),
     ).resolves.toBe(askMattCanonicalSkill);
   });

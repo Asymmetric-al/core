@@ -60,9 +60,13 @@ function SelectTrigger({
       ref={(element) => {
         trigger?.register(element);
 
-        if (typeof ref === "function") return ref(element);
+        if (typeof ref === "function") {
+          return ref(element);
+        }
 
-        if (ref) ref.current = element;
+        if (ref) {
+          ref.current = element;
+        }
       }}
       data-slot="select-trigger"
       data-size={size}
@@ -91,13 +95,18 @@ function nameListboxAfterTrigger(
     !trigger ||
     list.hasAttribute("aria-label") ||
     list.hasAttribute("aria-labelledby")
-  )
+  ) {
     return;
+  }
+
   const label = trigger.getAttribute("aria-label");
   const labelledBy = trigger.getAttribute("aria-labelledby") || trigger.id;
 
-  if (label) list.setAttribute("aria-label", label);
-  else if (labelledBy) list.setAttribute("aria-labelledby", labelledBy);
+  if (label) {
+    list.setAttribute("aria-label", label);
+  } else if (labelledBy) {
+    list.setAttribute("aria-labelledby", labelledBy);
+  }
 }
 
 function SelectContent({

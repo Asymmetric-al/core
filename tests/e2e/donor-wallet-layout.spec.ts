@@ -26,18 +26,20 @@ test.beforeAll(async () => {
     ["--no-env-file", "tests/e2e/fixtures/build-donor-wallet.mjs", bundle],
     { cwd: root, stdio: "pipe", timeout: 30_000 },
   );
-  javascript = await readFile(bundle, "utf8");
+  javascript = await readFile(bundle, "utf-8");
   const stylesheet = path.join(root, "packages/ui/styles/globals.css");
   css = (
     await postcss([tailwind({ base: root, optimize: false })]).process(
-      await readFile(stylesheet, "utf8"),
+      await readFile(stylesheet, "utf-8"),
       { from: stylesheet },
     )
   ).css;
 });
 
 test.afterAll(async () => {
-  if (directory) await rm(directory, { recursive: true, force: true });
+  if (directory) {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 for (const theme of ["light", "dark"]) {

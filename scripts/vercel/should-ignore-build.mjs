@@ -144,10 +144,12 @@ export function resolveBuildDecision({ app, changedFiles }) {
 function listChangedFiles() {
   const previous = process.env.VERCEL_GIT_PREVIOUS_SHA;
 
-  if (!/^[a-f0-9]{40}$/.test(previous ?? "")) return [];
+  if (!/^[a-f0-9]{40}$/.test(previous ?? "")) {
+    return [];
+  }
 
   const repoRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], {
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
 
@@ -163,7 +165,7 @@ function listChangedFiles() {
     "git",
     ["-C", repoRoot, "diff", "--name-only", "-z", previous, "HEAD", "--"],
     {
-      encoding: "utf8",
+      encoding: "utf-8",
       stdio: ["ignore", "pipe", "pipe"],
     },
   );
@@ -174,7 +176,9 @@ function listChangedFiles() {
 function isRequestedQaPreviewBuild(app) {
   const marker = process.env.CORE_QA_FORCE_BUILD_SHA;
 
-  if (marker === undefined) return false;
+  if (marker === undefined) {
+    return false;
+  }
 
   let matched = false;
 
@@ -186,7 +190,7 @@ function isRequestedQaPreviewBuild(app) {
   ) {
     try {
       const head = execFileSync("git", ["rev-parse", "HEAD"], {
-        encoding: "utf8",
+        encoding: "utf-8",
         stdio: ["ignore", "pipe", "pipe"],
       }).trim();
 
@@ -208,7 +212,7 @@ function isRequestedQaPreviewBuild(app) {
 function headMatches(marker) {
   try {
     const head = execFileSync("git", ["rev-parse", "HEAD"], {
-      encoding: "utf8",
+      encoding: "utf-8",
       stdio: ["ignore", "pipe", "pipe"],
     }).trim();
 
@@ -227,7 +231,9 @@ function headMatches(marker) {
 function isRequestedReleaseBuild(app) {
   const marker = process.env.CORE_RELEASE_FORCE_BUILD_SHA;
 
-  if (marker === undefined) return false;
+  if (marker === undefined) {
+    return false;
+  }
 
   const matched =
     Object.hasOwn(APPS, app) &&
@@ -236,7 +242,9 @@ function isRequestedReleaseBuild(app) {
     marker === process.env.VERCEL_GIT_COMMIT_SHA &&
     headMatches(marker);
 
-  if (matched) console.log("[vercel-ignore] release job marker matched");
+  if (matched) {
+    console.log("[vercel-ignore] release job marker matched");
+  }
 
   return matched;
 }
@@ -244,9 +252,14 @@ function isRequestedReleaseBuild(app) {
 function runCli(argv) {
   const [app] = argv;
 
-  if (isRequestedQaPreviewBuild(app)) return 1;
+  if (isRequestedQaPreviewBuild(app)) {
+    return 1;
+  }
 
-  if (isRequestedReleaseBuild(app)) return 1;
+  if (isRequestedReleaseBuild(app)) {
+    return 1;
+  }
+
   let changedFiles;
 
   try {
@@ -268,6 +281,6 @@ function runCli(argv) {
 
 const executedPath = process.argv[1] ? path.resolve(process.argv[1]) : null;
 
-if (executedPath === fileURLToPath(import.meta.url)) {
+if (executedPath === import.meta.filename) {
   process.exitCode = runCli(process.argv.slice(2));
 }

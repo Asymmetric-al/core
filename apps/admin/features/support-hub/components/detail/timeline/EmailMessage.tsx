@@ -256,7 +256,9 @@ function InboundAttachmentState({
 
   const config = INBOUND_ATTACHMENT_TONES[status];
 
-  if (!config) return null;
+  if (!config) {
+    return null;
+  }
 
   const requestRetry = async (event: MouseEvent<HTMLButtonElement>) => {
     const button = event.currentTarget;
@@ -276,7 +278,10 @@ function InboundAttachmentState({
       );
 
       // A successful request removes Retry, so focus moves off it first.
-      if (response.ok && document.activeElement === button) onRetryRequested();
+      if (response.ok && document.activeElement === button) {
+        onRetryRequested();
+      }
+
       setRetryState(response.ok ? "requested" : "error");
     } catch {
       setRetryState("error");
@@ -316,10 +321,15 @@ function InboundAttachmentState({
 function renderableBody(message: SupportMessage): string {
   const html = message.body.html?.trim();
 
-  if (html) return html;
+  if (html) {
+    return html;
+  }
+
   const text = message.body.text?.trim();
 
-  if (text) return text;
+  if (text) {
+    return text;
+  }
 
   return "";
 }

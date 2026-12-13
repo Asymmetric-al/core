@@ -96,8 +96,10 @@ function code(action: () => unknown) {
   try {
     action();
   } catch (error) {
-    if (error instanceof Refusal)
+    if (error instanceof Refusal) {
       return (error as Refusal & { code: string }).code;
+    }
+
     throw error;
   }
 
@@ -248,12 +250,14 @@ describe("round budgets (lease-control#5)", () => {
       limits: LIMITS,
     });
 
-    for (let round = 2; round <= 11; round += 1)
+    for (let round = 2; round <= 11; round += 1) {
       document = cycle(document, `run-${round}`, {
         outcome: "continue",
         route: "feedback",
         limits: LIMITS,
       });
+    }
+
     expect({
       round: document.value.round,
       status: document.value.status,
@@ -270,12 +274,14 @@ describe("round budgets (lease-control#5)", () => {
   it("bounds feedback polling by maxFeedbackRounds", () => {
     let document = observed(assign());
 
-    for (let round = 1; round <= 12; round += 1)
+    for (let round = 1; round <= 12; round += 1) {
       document = cycle(document, `run-${round}`, {
         outcome: "continue",
         route: "feedback",
         limits: LIMITS,
       });
+    }
+
     const active = claimed(document, "run-13");
 
     const plan = finish(active, "run-13", {
@@ -300,12 +306,14 @@ describe("round budgets (lease-control#5)", () => {
   it("blocks the work round that would exceed maxRounds, keeping its route for retry", () => {
     let document = observed(assign());
 
-    for (let round = 1; round <= 7; round += 1)
+    for (let round = 1; round <= 7; round += 1) {
       document = cycle(document, `run-${round}`, {
         outcome: "continue",
         route: "repair",
         limits: LIMITS,
       });
+    }
+
     expect(document.value.status).toBe("waiting");
     const active = claimed(document, "run-8");
 
@@ -330,12 +338,14 @@ describe("round budgets (lease-control#5)", () => {
   it("does not count feedback rounds toward the work-round limit", () => {
     let document = observed(assign());
 
-    for (let round = 1; round <= 10; round += 1)
+    for (let round = 1; round <= 10; round += 1) {
       document = cycle(document, `run-${round}`, {
         outcome: "continue",
         route: round % 2 ? "repair" : "feedback",
         limits: LIMITS,
       });
+    }
+
     expect({
       status: document.value.status,
       workRounds: document.value.workRounds,
@@ -346,12 +356,14 @@ describe("round budgets (lease-control#5)", () => {
   it("gives retry a new baseline for both budgets", () => {
     let document = observed(assign());
 
-    for (let round = 1; round <= 8; round += 1)
+    for (let round = 1; round <= 8; round += 1) {
       document = cycle(document, `run-${round}`, {
         outcome: "continue",
         route: round === 8 ? "repair" : "feedback",
         limits: LIMITS,
       });
+    }
+
     document = cycle(document, "run-9", {
       outcome: "BLOCKED",
       blocker: { code: "readiness" },
@@ -374,12 +386,14 @@ describe("round budgets (lease-control#5)", () => {
   it("lets a retried round-limited issue take more work rounds", () => {
     let document = observed(assign());
 
-    for (let round = 1; round <= 8; round += 1)
+    for (let round = 1; round <= 8; round += 1) {
       document = cycle(document, `run-${round}`, {
         outcome: "continue",
         route: "repair",
         limits: LIMITS,
       });
+    }
+
     expect(document.value.blocker?.code).toBe("round-limit");
     document = control(document, "retry", "req-retry-0001");
     document = cycle(document, "run-9", {
@@ -520,12 +534,14 @@ describe("consecutive no-progress (lease-control#10)", () => {
       "fp-a",
       "fp-b",
       "fp-a",
-    ].entries())
+    ].entries()) {
       document = cycle(document, `run-${index + 1}`, {
         outcome: "continue",
         route: "repair",
         fingerprint,
       });
+    }
+
     expect(document.value.repeats).toEqual({ "fp-a": 1 });
   });
 

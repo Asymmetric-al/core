@@ -36,12 +36,12 @@ export const POLICIES = {
 } as const;
 
 export const read = (f: string) =>
-  existsSync(f) ? readFileSync(f, "utf8") : "";
+  existsSync(f) ? readFileSync(f, "utf-8") : "";
 
 /** SQL with comments removed (executable text only). */
 export const code = (sql: string) =>
-  sql.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/--[^\n]*/g, " ");
+  sql.replaceAll(/\/\*[\s\S]*?\*\//g, " ").replaceAll(/--[^\n]*/g, " ");
 
 /** The migration as a batch that runs inside a caller's transaction (top-level BEGIN;/COMMIT; dropped). */
 export const migrationBatch = () =>
-  read(MIGRATION).replace(/^\s*(BEGIN|COMMIT)\s*;\s*$/gim, "");
+  read(MIGRATION).replaceAll(/^\s*(BEGIN|COMMIT)\s*;\s*$/gim, "");

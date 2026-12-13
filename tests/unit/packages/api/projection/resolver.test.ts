@@ -32,6 +32,7 @@ describe("static ceiling and immutable floors", () => {
       projection: { display_name: "Ada", amount: 1250 },
     });
   });
+
   it("refuses mismatched policy set binding", () => {
     const x = fixture();
     expect(
@@ -41,6 +42,7 @@ describe("static ceiling and immutable floors", () => {
       }),
     ).toEqual({ kind: "refused" });
   });
+
   it.each([
     { visible: false, editable: true },
     { tenantId: "tenant-a" },
@@ -66,6 +68,7 @@ describe("static ceiling and immutable floors", () => {
       }),
     ).toEqual({ kind: "allowed", projection: { display_name: "Ada" } });
   });
+
   it("intersects read visibility with the selected current capability ceiling", () => {
     const x = fixture();
     expect(
@@ -78,6 +81,7 @@ describe("static ceiling and immutable floors", () => {
       }),
     ).toEqual({ kind: "allowed", projection: { amount: 1250 } });
   });
+
   it("uses exportable independently of visible for exact bulk export purpose", () => {
     const x = fixture("mission_control");
 
@@ -135,6 +139,7 @@ describe("static ceiling and immutable floors", () => {
         }),
       ).toEqual({ kind: "allowed", projection: {} });
     });
+
     it.each(["internal", "care", "security"])(
       `${surface} denies category %s despite positive flags`,
       (sensitivityCategory) => {
@@ -195,6 +200,7 @@ describe("value and authority preservation", () => {
       }),
     ).toEqual({ kind: "allowed", projection: values });
   });
+
   it("is deterministic with frozen inputs and never fabricates policy-only fields", () => {
     const x = fixture();
     Object.freeze(x.row);
@@ -214,6 +220,7 @@ describe("value and authority preservation", () => {
       },
     ]);
   });
+
   it("keeps unclassified derived fields absent even in Mission Control", () => {
     const x = fixture("mission_control");
     expect(
@@ -226,6 +233,7 @@ describe("value and authority preservation", () => {
       projection: { display_name: "Ada", amount: 1250 },
     });
   });
+
   it("has an explicit allowed-empty result when policy has no admissions", () => {
     const x = fixture();
     expect(
@@ -235,6 +243,7 @@ describe("value and authority preservation", () => {
       }),
     ).toEqual({ kind: "allowed", projection: {} });
   });
+
   it("never exposes inherited row or policy properties", () => {
     const x = fixture();
 
@@ -252,6 +261,7 @@ describe("value and authority preservation", () => {
       }),
     ).toEqual({ kind: "allowed", projection: {} });
   });
+
   it("denies a nondeterministic static lookup rather than selecting its wider return", () => {
     const x = fixture();
     let call = 0;
@@ -265,6 +275,7 @@ describe("value and authority preservation", () => {
       }),
     ).toEqual({ kind: "allowed", projection: {} });
   });
+
   it.each([
     "stripe_charge_id",
     "stripe_customer_id",
@@ -327,6 +338,7 @@ describe("value and authority preservation", () => {
       }),
     ).toEqual({ kind: "allowed", projection: {} });
   });
+
   it("rejects stale or unrelated finance facts", () => {
     const x = fixture("mission_control");
     expect(

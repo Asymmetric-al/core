@@ -2,8 +2,9 @@ import { plugin } from "bun";
 
 const origin = process.env.TP3_FAKE_COUNTER_ORIGIN;
 
-if (new URL(origin).hostname !== "127.0.0.1")
+if (new URL(origin).hostname !== "127.0.0.1") {
   throw new Error("Expected local fixture");
+}
 
 class Client {
   async connect() {}

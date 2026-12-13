@@ -42,9 +42,13 @@ const { runForWebStudioDocument, webStudioServerFunctionRefusal } =
 function claims(tenant?: string, assignment?: string): Headers {
   const headers = new Headers();
 
-  if (tenant) headers.set("x-asym-web-studio-tenant", tenant);
+  if (tenant) {
+    headers.set("x-asym-web-studio-tenant", tenant);
+  }
 
-  if (assignment) headers.set("x-asym-web-studio-assignment", assignment);
+  if (assignment) {
+    headers.set("x-asym-web-studio-assignment", assignment);
+  }
 
   return headers;
 }

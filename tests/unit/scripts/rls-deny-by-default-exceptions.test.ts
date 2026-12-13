@@ -22,7 +22,7 @@ type Entry = {
   reviewed_by: string;
 };
 
-const raw = readFileSync(path.join(root, LIST), "utf8");
+const raw = readFileSync(path.join(root, LIST), "utf-8");
 
 const doc = JSON.parse(raw) as {
   version: number;
@@ -32,10 +32,10 @@ const doc = JSON.parse(raw) as {
 
 const migrationSql = readdirSync(MIGRATIONS)
   .filter((f) => /^\d{14}_.+\.sql$/.test(f))
-  .map((f) => readFileSync(path.join(MIGRATIONS, f), "utf8"))
+  .map((f) => readFileSync(path.join(MIGRATIONS, f), "utf-8"))
   .join("\n");
 
-const read = (file: string) => readFileSync(path.join(root, file), "utf8");
+const read = (file: string) => readFileSync(path.join(root, file), "utf-8");
 
 /** `path/to/file.ts:123` -> [file, line]; null when it is not a file reference. */
 const fileRef = (p: string) => {
@@ -59,7 +59,7 @@ describe(LIST, () => {
 
   it("keeps one entry per line, sorted by table and unique", () => {
     const lines = raw.split("\n").filter((l) => l.includes('"table"'));
-    expect(lines.length).toBe(doc.entries.length);
+    expect(lines).toHaveLength(doc.entries.length);
     lines.forEach((l, i) =>
       expect(JSON.parse(l.trim().replace(/,$/, ""))).toEqual(doc.entries[i]),
     );
@@ -119,7 +119,7 @@ describe(LIST, () => {
 
     for (const e of doc.entries.filter(
       (x) => x.outcome === "service_role_needed",
-    ))
+    )) {
       for (const p of e.code_paths) {
         const ref = fileRef(p);
 
@@ -130,9 +130,11 @@ describe(LIST, () => {
           !ref ||
           !text.includes(`"${e.table}"`) ||
           ref[1] > text.split("\n").length
-        )
+        ) {
           bad.push(`${e.table}: ${p}`);
+        }
       }
+    }
 
     expect(bad).toEqual([]);
   });
@@ -140,7 +142,9 @@ describe(LIST, () => {
   it('names a deny_by_default reach as "none", an existing script line, or a migration-defined DEFINER function', () => {
     const bad: string[] = [];
 
-    for (const e of doc.entries.filter((x) => x.outcome === "deny_by_default"))
+    for (const e of doc.entries.filter(
+      (x) => x.outcome === "deny_by_default",
+    )) {
       for (const p of e.code_paths) {
         const ref = fileRef(p);
         const definer = DEFINER.exec(p);
@@ -158,8 +162,11 @@ describe(LIST, () => {
                   ).test(migrationSql)
                 : false;
 
-        if (!ok) bad.push(`${e.table}: ${p}`);
+        if (!ok) {
+          bad.push(`${e.table}: ${p}`);
+        }
       }
+    }
 
     expect(bad).toEqual([]);
   });

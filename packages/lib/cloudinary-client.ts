@@ -54,9 +54,13 @@ export async function uploadToCloudinary(
   formData.append("timestamp", timestamp);
   formData.append("signature", signature);
 
-  if (folder) formData.append("folder", folder);
+  if (folder) {
+    formData.append("folder", folder);
+  }
 
-  if (context) formData.append("context", context);
+  if (context) {
+    formData.append("context", context);
+  }
 
   const uploadResponse = await fetch(
     `https://api.cloudinary.com/v1_1/${cloudName}/image/upload`,
@@ -71,7 +75,7 @@ export async function uploadToCloudinary(
     throw new Error(error.error?.message || "Cloudinary upload failed");
   }
 
-  return uploadResponse.json();
+  return await uploadResponse.json();
 }
 
 export const isCloudinaryEnabled = clientEnv.NEXT_PUBLIC_CLOUDINARY_ENABLED;

@@ -211,7 +211,10 @@ describe("renderer qualification budget contract", () => {
 
     const missingField = buildFixtureContestInput();
     missingField.budgets = missingField.budgets.map((budget) => {
-      if (budget.metric !== "batch_completion_minutes") return budget;
+      if (budget.metric !== "batch_completion_minutes") {
+        return budget;
+      }
+
       const { basis: _basis, ...withoutBasis } = budget;
 
       return withoutBasis as typeof budget;
@@ -271,13 +274,13 @@ describe("renderer qualification budget contract", () => {
   it.each([
     ["short_item_latency_p50_ms", 203],
     ["short_item_latency_p95_ms", 304],
-    ["short_item_latency_p99_ms", 1_011],
+    ["short_item_latency_p99_ms", 1011],
     ["medium_item_latency_p50_ms", 506],
     ["medium_item_latency_p95_ms", 607],
-    ["medium_item_latency_p99_ms", 1_011],
+    ["medium_item_latency_p99_ms", 1011],
     ["long_item_latency_p50_ms", 809],
     ["long_item_latency_p95_ms", 910],
-    ["long_item_latency_p99_ms", 1_011],
+    ["long_item_latency_p99_ms", 1011],
   ] as const)("rejects incoherent %s ordering", (metric, limit) => {
     const input = buildFixtureContestInput();
     replaceBudget(input, metric, { limit });

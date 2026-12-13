@@ -300,7 +300,9 @@ function displayNameFromParts(row: {
 }) {
   const direct = trimmedText(row.display_name) ?? trimmedText(row.full_name);
 
-  if (direct) return direct;
+  if (direct) {
+    return direct;
+  }
 
   const parts = [row.first_name, row.last_name]
     .map((part) => trimmedText(part))
@@ -318,21 +320,23 @@ function designationFromDonation(
 ): DonorPortalDonation["designation"] {
   const line = donorLine(donation);
 
-  if (line?.missionary_id)
+  if (line?.missionary_id) {
     return {
       id: line.missionary_id,
       name: line.worker_public_name?.trim() || "Missionary support",
       type: "missionary",
       avatarUrl: null,
     };
+  }
 
-  if (line?.fund_id)
+  if (line?.fund_id) {
     return {
       id: line.fund_id,
       name: line.fund_name?.trim() || "Designated fund",
       type: "fund",
       avatarUrl: null,
     };
+  }
 
   if (donation.fund) {
     return {
@@ -372,7 +376,10 @@ function workerPublicName(worker: DonorPortalWorkerRow): string {
 }
 
 function giftMissionary(row: GiftTargetRow): DonorPortalGiftMissionary | null {
-  if (!row.missionary) return null;
+  if (!row.missionary) {
+    return null;
+  }
+
   const name = workerPublicName(row.missionary);
 
   return {
@@ -390,7 +397,9 @@ function lineMissionary(
 ): DonorPortalGiftMissionary | null {
   const line = donorLine(donation);
 
-  if (!line?.missionary_id) return null;
+  if (!line?.missionary_id) {
+    return null;
+  }
 
   return {
     id: line.missionary_id,
@@ -404,7 +413,9 @@ function lineFund(
 ): DonorPortalGiftFund | null {
   const line = donorLine(donation);
 
-  if (!line?.fund_id) return null;
+  if (!line?.fund_id) {
+    return null;
+  }
 
   return {
     id: line.fund_id,
@@ -413,7 +424,9 @@ function lineFund(
 }
 
 function giftFund(row: GiftTargetRow): DonorPortalGiftFund | null {
-  if (!row.fund) return null;
+  if (!row.fund) {
+    return null;
+  }
 
   return { id: row.fund.id, name: row.fund.name || "Designated fund" };
 }
@@ -457,21 +470,29 @@ function donationStatus(
   if (
     donation.intake_format === "line_based" &&
     donation.staged_gift?.status === "refunded"
-  )
+  ) {
     return "Refunded";
+  }
 
   if (
     donation.intake_format === "line_based" &&
     normalized === "completed" &&
     donation.staged_gift?.status !== "posted"
-  )
+  ) {
     return "Received";
+  }
 
-  if (SETTLED_DONATION_STATUSES.has(normalized)) return "Paid";
+  if (SETTLED_DONATION_STATUSES.has(normalized)) {
+    return "Paid";
+  }
 
-  if (FAILED_DONATION_STATUSES.has(normalized)) return "Failed";
+  if (FAILED_DONATION_STATUSES.has(normalized)) {
+    return "Failed";
+  }
 
-  if (REFUNDED_DONATION_STATUSES.has(normalized)) return "Refunded";
+  if (REFUNDED_DONATION_STATUSES.has(normalized)) {
+    return "Refunded";
+  }
 
   return "Processing";
 }
@@ -515,7 +536,9 @@ const PAYMENT_LABELS: Record<string, string> = {
 function paymentLabel(value: string | null | undefined): string {
   const trimmed = value?.trim() ?? "";
 
-  if (!trimmed) return "Saved payment method";
+  if (!trimmed) {
+    return "Saved payment method";
+  }
 
   return PAYMENT_LABELS[trimmed.toLowerCase()] ?? trimmed;
 }
@@ -635,8 +658,9 @@ export function buildDonorPortalSnapshot(input: {
             : `${first.gift_date}T00:00:00.000Z`,
         ).getUTCFullYear();
 
-        if (Number.isFinite(parsedYear))
+        if (Number.isFinite(parsedYear)) {
           refundedNonDonationYears.add(parsedYear);
+        }
       }
 
       continue;
@@ -737,13 +761,13 @@ export function buildDonorPortalSnapshot(input: {
         : postedCents + refundCents + reversedCents;
 
     const status =
-      postedCents !== undefined
-        ? postedCents > 0
+      postedCents === undefined
+        ? donationStatus(donation)
+        : postedCents > 0
           ? "Paid"
           : reversedCents > 0
             ? "Reversed"
-            : "Refunded"
-        : donationStatus(donation);
+            : "Refunded";
 
     const receipted = !lineBased.has(donation.id);
 
@@ -864,7 +888,10 @@ export function buildDonorPortalSnapshot(input: {
   const yearToDateTotals = new Map<string, number>();
 
   for (const donation of settledDonations) {
-    if (yearOf(donation) !== currentYear) continue;
+    if (yearOf(donation) !== currentYear) {
+      continue;
+    }
+
     yearToDateTotals.set(
       donation.currency,
       (yearToDateTotals.get(donation.currency) ?? 0) + centsOf([donation]),
@@ -1061,7 +1088,10 @@ const ADDRESS_KEYS = [
 
 /** A stored address (some older rows hold only city/state) for the form. */
 export function donorAddressFromRow(value: unknown): DonorPortalAddress | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+
   const row = value as Record<string, unknown>;
 
   const address = Object.fromEntries(

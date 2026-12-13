@@ -69,12 +69,12 @@ const CA = "-----BEGIN CERTIFICATE-----\nfixture\n-----END CERTIFICATE-----";
 
 /** Review M3: real certificates, for the steps that parse the CA. */
 const fixture = (name: string) =>
-  readFileSync(`tests/unit/scripts/release/fixtures/ca/${name}`, "utf8");
+  readFileSync(`tests/unit/scripts/release/fixtures/ca/${name}`, "utf-8");
 
 const REAL_CA = fixture("ca.crt");
 
 // The platform's default privileges, read from their one file (WP1.6).
-const DEFAULTS_SQL = readFileSync(HOSTED_DEFAULT_PRIVILEGES, "utf8");
+const DEFAULTS_SQL = readFileSync(HOSTED_DEFAULT_PRIVILEGES, "utf-8");
 
 function settings(environment: "production" | "preview" = "production") {
   return readReleaseSettings({
@@ -100,6 +100,7 @@ describe("release settings", () => {
       /login-fixture|query\+fixture/,
     );
   });
+
   it("reports a refused local query before staging the hosted CA", async () => {
     await expect(
       runStep("preflight", {
@@ -110,6 +111,7 @@ describe("release settings", () => {
       }),
     ).rejects.toThrow(/query or shape is refused/);
   });
+
   it("derives the cms_owner login on the same pooler host from the job's connection", () => {
     const url = new URL(settings().cmsOwnerDatabaseUrl!);
     expect(url.username).toBe(`cms_owner.${ref}`);
@@ -157,10 +159,10 @@ function fakeDatabase(state: {
    */
   cmsLogins?: string[];
   presentationsTable?: boolean;
-  presentations?: Array<{ id: string; tenant: string }>;
-  sites?: Array<{ id: string; tenantId: string }>;
+  presentations?: { id: string; tenant: string }[];
+  sites?: { id: string; tenantId: string }[];
   coreSurfaceHostsTable?: boolean;
-  coreSurfaceHosts?: Array<{ surface: string; host: string }>;
+  coreSurfaceHosts?: { surface: string; host: string }[];
   hostWriteLost?: boolean;
   rescreenWithdrawn?: unknown;
   rescreenFails?: string;
@@ -169,8 +171,8 @@ function fakeDatabase(state: {
     rescreenWithdrawn: 0 as unknown,
     rescreenFails: undefined as string | undefined,
     presentationsTable: true,
-    presentations: [] as Array<{ id: string; tenant: string }>,
-    sites: [] as Array<{ id: string; tenantId: string }>,
+    presentations: [] as { id: string; tenant: string }[],
+    sites: [] as { id: string; tenantId: string }[],
     coreSurfaceHostsTable: true,
     coreSurfaceHosts: [
       { surface: "donor_account", host: "give.asymmetric.al" },
@@ -205,17 +207,22 @@ function fakeDatabase(state: {
 
   const query = vi.fn(
     ({ sql, databaseUrl }: { sql: string; databaseUrl: string }) => {
-      if (sql.startsWith("SELECT count(*) FROM"))
+      if (sql.startsWith("SELECT count(*) FROM")) {
         return SEED_COUNTS[sql.slice("SELECT count(*) FROM ".length, -1)]!;
+      }
 
-      if (sql.includes("to_regprocedure")) return { exists: db.healthFunction };
+      if (sql.includes("to_regprocedure")) {
+        return { exists: db.healthFunction };
+      }
 
       // Review K3: the read after a failed reset, and preflight's check.
-      if (sql.includes("query_to_xml"))
+      if (sql.includes("query_to_xml")) {
         return { marker: db.environment, open: db.defaultsOpen };
+      }
 
-      if (sql.includes("'open'") && sql.includes("pg_default_acl"))
+      if (sql.includes("'open'") && sql.includes("pg_default_acl")) {
         return { open: db.defaultsOpen };
+      }
 
       if (sql.includes("public.platform_health()::text")) {
         return {
@@ -226,32 +233,43 @@ function fakeDatabase(state: {
         };
       }
 
-      if (sql.includes("'supabase', to_regclass"))
+      if (sql.includes("'supabase', to_regclass")) {
         return { supabase: true, payload: true };
+      }
 
-      if (sql.includes("to_regclass('supabase_migrations.schema_migrations')"))
+      if (
+        sql.includes("to_regclass('supabase_migrations.schema_migrations')")
+      ) {
         return true;
+      }
 
-      if (sql.includes("FROM supabase_migrations.schema_migrations"))
+      if (sql.includes("FROM supabase_migrations.schema_migrations")) {
         return db.supabase;
+      }
 
       if (sql.includes("FROM cms.payload_migrations")) {
         return { names: db.payload, devMarker: db.devMarker };
       }
 
-      if (sql.includes("FROM pg_roles")) return ["cms_owner", "cms_runtime"];
+      if (sql.includes("FROM pg_roles")) {
+        return ["cms_owner", "cms_runtime"];
+      }
 
       if (sql.includes("UPDATE auth.users")) {
         events.push("seeded logins");
 
-        if (db.replacementFails) throw new Error(db.replacementFails);
+        if (db.replacementFails) {
+          throw new Error(db.replacementFails);
+        }
+
         db.publishedLogins = db.publishedLeft ?? 0;
 
         return { seeded_logins: 1, published: db.publishedLeft ?? 0 };
       }
 
-      if (sql.includes("'published_logins'"))
+      if (sql.includes("'published_logins'")) {
         return { published_logins: db.publishedLogins };
+      }
 
       if (sql.includes("current_user")) {
         const user = decodeURIComponent(new URL(databaseUrl).username).split(
@@ -262,8 +280,9 @@ function fakeDatabase(state: {
           user.startsWith("cms_") &&
           db.cmsRefusal &&
           (!db.refusedRole || db.refusedRole === user)
-        )
+        ) {
           throw new Error(`log in as ${user}: psql exited 2. ${db.cmsRefusal}`);
+        }
 
         if (user.startsWith("cms_") && !db.cmsLogins.includes(user)) {
           throw new Error(
@@ -274,14 +293,17 @@ function fakeDatabase(state: {
         return { user };
       }
 
-      if (sql.includes("'presentations', to_regclass"))
+      if (sql.includes("'presentations', to_regclass")) {
         return { presentations: db.presentationsTable, sites: true };
+      }
 
-      if (sql.includes("FROM cms.site_presentations"))
+      if (sql.includes("FROM cms.site_presentations")) {
         return db.presentations.map((row) => ({ ...row }));
+      }
 
-      if (sql.includes("FROM public.sites"))
+      if (sql.includes("FROM public.sites")) {
         return db.sites.map((row) => ({ ...row }));
+      }
 
       if (sql.includes("private.core_surface_hosts")) {
         return {
@@ -295,7 +317,9 @@ function fakeDatabase(state: {
       if (sql.includes("'site_release.withdrawn_on_rescreen'")) {
         events.push("re-screen tally");
 
-        if (db.rescreenFails) throw new Error(db.rescreenFails);
+        if (db.rescreenFails) {
+          throw new Error(db.rescreenFails);
+        }
 
         return { withdrawn: db.rescreenWithdrawn };
       }
@@ -316,7 +340,10 @@ function fakeDatabase(state: {
       if (sql?.includes(DEFAULTS_SQL)) {
         events.push("default privileges");
 
-        if (db.defaultsFail) throw new Error(db.defaultsFail);
+        if (db.defaultsFail) {
+          throw new Error(db.defaultsFail);
+        }
+
         db.defaultsOpen = true;
       }
 
@@ -324,7 +351,9 @@ function fakeDatabase(state: {
         events.push("role password");
         const role = /ALTER ROLE (\w+)/.exec(sql ?? "")?.[1];
 
-        if (role && !db.cmsNeverAccept) db.cmsLogins.push(role);
+        if (role && !db.cmsNeverAccept) {
+          db.cmsLogins.push(role);
+        }
       }
 
       if ("RELEASE_HEAD" in variables) {
@@ -335,8 +364,9 @@ function fakeDatabase(state: {
         };
       }
 
-      if ("RELEASE_MARKER" in variables)
+      if ("RELEASE_MARKER" in variables) {
         db.environment = variables.RELEASE_MARKER;
+      }
 
       const hostVariables = Object.keys(variables).filter((key) =>
         key.startsWith("RELEASE_CORE_HOST_"),
@@ -345,12 +375,13 @@ function fakeDatabase(state: {
       if (hostVariables.length > 0) {
         events.push("core surface hosts");
 
-        if (!db.coreSurfaceHostsTable)
+        if (!db.coreSurfaceHostsTable) {
           throw new Error(
             'write the Core surface hosts: psql exited 3. ERROR:  relation "private.core_surface_hosts" does not exist',
           );
+        }
 
-        if (!db.hostWriteLost)
+        if (!db.hostWriteLost) {
           for (const key of hostVariables) {
             const surface = key
               .slice("RELEASE_CORE_HOST_".length)
@@ -361,6 +392,7 @@ function fakeDatabase(state: {
               { surface, host: variables[key]! },
             ];
           }
+        }
       }
 
       return "";
@@ -473,10 +505,11 @@ describe("release database steps", () => {
     const fake = fakeDatabase({ supabase: versions });
 
     const query = (call: { sql: string; databaseUrl: string }) => {
-      if (call.sql.includes("cms."))
+      if (call.sql.includes("cms.")) {
         throw Object.assign(new Error("private database detail"), {
           code: "42501",
         });
+      }
 
       return fake.query(call);
     };
@@ -491,8 +524,9 @@ describe("release database steps", () => {
     const fake = fakeDatabase({});
 
     const query = (call: { sql: string; databaseUrl: string }) => {
-      if (call.sql.includes("FROM cms.payload_migrations"))
+      if (call.sql.includes("FROM cms.payload_migrations")) {
         throw new Error("private database detail");
+      }
 
       return fake.query(call);
     };
@@ -739,8 +773,9 @@ describe("release database steps", () => {
     const order: string[] = [];
 
     const runCommand = vi.fn((command: string, args: string[]) => {
-      if (command === "supabase" && args[0] === "--version")
+      if (command === "supabase" && args[0] === "--version") {
         return { status: 0, stdout: `${pinnedSupabaseCliVersion()}\n` };
+      }
 
       if (command === "supabase") {
         fake.db.environment = "disposable";
@@ -872,8 +907,9 @@ describe("release database steps", () => {
       });
 
       const runCommand = vi.fn((command: string, args: string[]) => {
-        if (command === "supabase" && args[0] === "--version")
+        if (command === "supabase" && args[0] === "--version") {
           return { status: 0, stdout: `${pinnedSupabaseCliVersion()}\n` };
+        }
 
         if (args.includes("reset")) {
           fake.events.push("reset");
@@ -1073,9 +1109,13 @@ describe("release database steps", () => {
       const runCommand = vi.fn((command: string, args: string[]) => {
         const probe = pinnedCli(command, args);
 
-        if (probe) return probe;
+        if (probe) {
+          return probe;
+        }
 
-        if (args.includes("reset")) fake.db.environment = "disposable";
+        if (args.includes("reset")) {
+          fake.db.environment = "disposable";
+        }
 
         return { status: 0 };
       });
@@ -1312,7 +1352,10 @@ describe("release database steps", () => {
       const runCommand = vi.fn((command: string, args: string[]) => {
         const probe = pinnedCli(command, args);
 
-        if (probe) return probe;
+        if (probe) {
+          return probe;
+        }
+
         // The reset seeded the logins and then failed.
         fake.db.publishedLogins = 1;
 
@@ -1373,8 +1416,10 @@ describe("release database steps", () => {
           /may still carry the password published in the repository.*do not use the database.*replace-seeded-login-passwords/s,
         );
 
-        if (resetStatus)
+        if (resetStatus) {
           await expect(failure).rejects.toThrow(/The reset failed/);
+        }
+
         expect(
           fake.run.mock.calls.map(([call]) => call.sql?.includes(DEFAULTS_SQL)),
         ).toEqual([true]);
@@ -1407,7 +1452,7 @@ describe("release database steps", () => {
       preflight({ settings: settings(), query: fake.query, log: silent }),
     ).toThrow(/carry a password published in the repository/);
 
-    for (const seed of [undefined, "demo-password"])
+    for (const seed of [undefined, "demo-password"]) {
       expect(() =>
         repairSeededLoginPasswords({
           settings: settings(),
@@ -1416,6 +1461,8 @@ describe("release database steps", () => {
           log: silent,
         }),
       ).toThrow(/RELEASE_SEED_LOGIN_PASSWORD must be 32 to 72/);
+    }
+
     expect(fake.events).toEqual([]);
     expect(
       repairSeededLoginPasswords({
@@ -1467,8 +1514,9 @@ describe("release database steps", () => {
       // on the root package.json's overrides inside the repository.
       expect(command).not.toBe("npx");
 
-      if (command === "supabase" && args[0] === "--version")
+      if (command === "supabase" && args[0] === "--version") {
         return { status: 0, stdout: `${pinnedSupabaseCliVersion()}\n` };
+      }
 
       if (command === "supabase") {
         expect(args.slice(0, 2)).toEqual(["db", "reset"]);
@@ -1550,7 +1598,7 @@ describe("release database steps", () => {
       ).rejects.toThrow(
         `needs the Supabase CLI ${pinnedSupabaseCliVersion()} on the PATH (found ${found})`,
       );
-      expect(runCommand).toHaveBeenCalledTimes(1);
+      expect(runCommand).toHaveBeenCalledOnce();
       expect(fake.run).not.toHaveBeenCalled();
     },
   );
@@ -1573,8 +1621,10 @@ describe("release database steps", () => {
           run: fake.run,
           runCommand: vi.fn((command: string, args: string[]) => {
             // The first rebuild checks the installed CLI's version first.
-            if (args[0] === "--version")
+            if (args[0] === "--version") {
               return { status: 0, stdout: pinnedSupabaseCliVersion() };
+            }
+
             commands.push(command);
             // The reset ran, but the marker migration wrote nothing.
             fake.db.environment = null;
@@ -1820,7 +1870,7 @@ describe("release database steps", () => {
       stopped = error;
     }
 
-    expect(runCommand).toHaveBeenCalledTimes(1);
+    expect(runCommand).toHaveBeenCalledOnce();
     expect(fake.run).not.toHaveBeenCalled();
     expect(stopped).toBeInstanceOf(ReleaseStop);
     const message = (stopped as Error).message;
@@ -1853,10 +1903,11 @@ describe("release database steps", () => {
     let pushed = false;
 
     const query = vi.fn((call: { sql: string; databaseUrl: string }) => {
-      if (pushed && call.sql.includes("cms."))
+      if (pushed && call.sql.includes("cms.")) {
         throw new Error(
           "read Payload ledger: psql exited 1. permission denied for schema cms",
         );
+      }
 
       return fake.query(call);
     });
@@ -2012,10 +2063,11 @@ describe("release database steps", () => {
       if (
         pushed &&
         call.sql.includes("FROM supabase_migrations.schema_migrations")
-      )
+      ) {
         throw Object.assign(new Error("private driver detail"), {
           code: "ECONNREFUSED",
         });
+      }
 
       return fake.query(call);
     });
@@ -2074,11 +2126,13 @@ describe("release database steps", () => {
     });
     expect(fake.events).not.toContain("default privileges");
 
-    for (const [call] of fake.run.mock.calls)
+    for (const [call] of fake.run.mock.calls) {
       expect(call.sql ?? "").not.toMatch(/default privileges/i);
+    }
 
-    for (const [, args] of runCommand.mock.calls)
+    for (const [, args] of runCommand.mock.calls) {
       expect(args.join(" ")).not.toContain(HOSTED_DEFAULT_PRIVILEGES);
+    }
   });
 
   describe("3b: the migrate step prints how many live releases the name re-screen withdrew", () => {
@@ -2172,12 +2226,12 @@ describe("release database steps", () => {
     try {
       const { query, run } = fakeDatabase({});
 
-      const children: Array<{
+      const children: {
         command: string;
         args: string[];
         env: Record<string, string>;
         ca?: string;
-      }> = [];
+      }[] = [];
 
       migrate({
         settings: settings(),
@@ -2191,7 +2245,7 @@ describe("release database steps", () => {
             options: { env: Record<string, string> },
           ) => {
             const ca = options.env.PGSSLROOTCERT
-              ? readFileSync(options.env.PGSSLROOTCERT, "utf8")
+              ? readFileSync(options.env.PGSSLROOTCERT, "utf-8")
               : undefined;
 
             children.push({ command, args, env: options.env, ca });
@@ -2365,10 +2419,13 @@ describe("CMS role passwords through a hosted pooler", () => {
 
     const query = vi.fn(
       ({ sql, databaseUrl }: { sql: string; databaseUrl: string }) => {
-        if (sql.includes("FROM pg_roles")) return ["cms_owner", "cms_runtime"];
+        if (sql.includes("FROM pg_roles")) {
+          return ["cms_owner", "cms_runtime"];
+        }
 
-        if (!sql.includes("current_user"))
+        if (!sql.includes("current_user")) {
           throw new Error(`unexpected query: ${sql.slice(0, 60)}`);
+        }
 
         const role = decodeURIComponent(new URL(databaseUrl).username).split(
           ".",
@@ -2376,9 +2433,13 @@ describe("CMS role passwords through a hosted pooler", () => {
 
         const next = script[role]!.shift();
 
-        if (next === undefined) throw new Error(`no more logins for ${role}`);
+        if (next === undefined) {
+          throw new Error(`no more logins for ${role}`);
+        }
 
-        if (next !== "ok") throw new Error(next);
+        if (next !== "ok") {
+          throw new Error(next);
+        }
 
         return { user: role };
       },
@@ -2438,7 +2499,7 @@ describe("CMS role passwords through a hosted pooler", () => {
       });
 
       call(h);
-      expect(h.run).toHaveBeenCalledTimes(1);
+      expect(h.run).toHaveBeenCalledOnce();
 
       const set = h.run.mock.calls[0]![0] as {
         label: string;
@@ -2478,7 +2539,7 @@ describe("CMS role passwords through a hosted pooler", () => {
     expect(message).toContain("3 attempts over 90 seconds");
     expect(message).not.toContain(passwords.RELEASE_CMS_OWNER_PASSWORD);
     expect(message).not.toContain("SCRAM-SHA-256");
-    expect(h.run).toHaveBeenCalledTimes(1);
+    expect(h.run).toHaveBeenCalledOnce();
     expect(h.sleeps).toEqual([30_000, 60_000]);
   });
 
@@ -2546,7 +2607,7 @@ describe("CMS role passwords through a hosted pooler", () => {
     });
 
     expect(() => call(h)).toThrow(/Circuit breaker open/);
-    expect(h.run).toHaveBeenCalledTimes(1);
+    expect(h.run).toHaveBeenCalledOnce();
     expect(h.sleeps).toEqual([]);
   });
 
@@ -2592,10 +2653,12 @@ describe("the CA file of a hosted release", () => {
       expect(before).toBe(withQuery);
       const file = decodeURIComponent(added!);
       expect(path.dirname(path.dirname(file))).toBe(root);
-      expect(readFileSync(file, "utf8")).toBe(REAL_CA);
+      expect(readFileSync(file, "utf-8")).toBe(REAL_CA);
 
-      if (process.platform !== "win32")
+      if (process.platform !== "win32") {
         expect(statSync(file).mode & 0o777).toBe(0o600);
+      }
+
       expect(ca.settings.cmsOwnerDatabaseUrl).toBe(base.cmsOwnerDatabaseUrl);
       ca.remove();
       expect(readdirSync(root)).toEqual([]);
@@ -2757,8 +2820,10 @@ describe("the project's CA, as the job reads it", () => {
         expect(message).toMatch(words);
         expect(message).toMatch(/RELEASE_DATABASE_SSL_CA/);
 
-        for (const certificate of [REAL_CA, fixture("leaf.crt")])
+        for (const certificate of [REAL_CA, fixture("leaf.crt")]) {
           expect(message).not.toContain(body(certificate));
+        }
+
         expect(readdirSync(root)).toEqual([]);
       } finally {
         rmSync(root, { recursive: true, force: true });
@@ -2771,7 +2836,7 @@ describe("the project's CA, as the job reads it", () => {
 
     try {
       const ca = withDatabaseCaFile(
-        settingsWith(`\n${REAL_CA.replace(/\n/g, "\r\n")}\n\n`),
+        settingsWith(`\n${REAL_CA.replaceAll("\n", "\r\n")}\n\n`),
         { tempRoot: root },
       );
 
@@ -2858,7 +2923,7 @@ describe("the psql a hosted release needs", () => {
 // step for that, which says where the new CA comes from and how to check it;
 // it never asks for a comparison the new CA cannot pass.
 describe("an expired or rotated CA", () => {
-  const RUNBOOK = readFileSync("docs/ops/release-job.md", "utf8");
+  const RUNBOOK = readFileSync("docs/ops/release-job.md", "utf-8");
   const STEP = "If the CA is rotated or expires";
 
   it("stops with a pointer to the runbook's step, not to a fingerprint comparison", () => {
@@ -2949,7 +3014,7 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
   type Child = {
     args: string[];
     env: Record<string, string>;
-    sites: Array<{ id: string; tenantId: string }>;
+    sites: { id: string; tenantId: string }[];
     stdio: unknown;
   };
 
@@ -2972,8 +3037,9 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
           stdio?: unknown;
         },
       ) => {
-        if (command === "supabase" && args[0] === "--version")
+        if (command === "supabase" && args[0] === "--version") {
           return { status: 0, stdout: `${pinnedSupabaseCliVersion()}\n` };
+        }
 
         if (command === "bun" && args[0] === SWEEP) {
           fake.events.push("sweep");
@@ -2986,8 +3052,9 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
           });
           const { write, status } = child(sites);
 
-          for (const site of write)
+          for (const site of write) {
             fake.db.presentations.push({ id: site.id, tenant: site.tenantId });
+          }
 
           return { status };
         }
@@ -3583,8 +3650,10 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
       "scripts/release",
       "supabase/migrations",
       "apps/admin/src/migrations",
-    ])
+    ]) {
       mkdirSync(path.join(root, directory), { recursive: true });
+    }
+
     writeFileSync(path.join(root, "supabase/seed.sql"), "");
 
     return root;
@@ -3753,7 +3822,7 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
     "admin..example",
     "admin.-x.example",
     "admin.x-.example",
-    "a".repeat(64) + ".example",
+    `${"a".repeat(64)}.example`,
     ["a".repeat(63), "b".repeat(63), "c".repeat(63), "d".repeat(62)].join("."),
     "admin.asymmetric.al/",
     "admin.asymmetric.al:443",
@@ -3816,7 +3885,9 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
 
     expect(readsAfter.length).toBeGreaterThan(0);
     expect(
-      result.lines.find((line) => /Core surface hosts: verified/.test(line)),
+      result.lines.find((line) =>
+        line.includes("Core surface hosts: verified"),
+      ),
     ).toMatch(
       /donor_account donor\.asymmetric\.al.*missionary missionary\.asymmetric\.al.*staff admin\.asymmetric\.al/,
     );
@@ -3884,9 +3955,9 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
       );
       expect(result.stopped?.message).toMatch(pattern);
       expect(result.fake.events).toEqual(["supabase", "core surface hosts"]);
-      expect(result.lines.filter((line) => /moved from/.test(line))).toEqual(
-        [],
-      );
+      expect(
+        result.lines.filter((line) => line.includes("moved from")),
+      ).toEqual([]);
     },
   );
 
@@ -3933,10 +4004,15 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
     let written = false;
 
     const run = vi.fn((call: Parameters<typeof fake.run>[0]) => {
-      if (isHostWrite(call)) lines.push(WRITE);
+      if (isHostWrite(call)) {
+        lines.push(WRITE);
+      }
+
       const result = options.run?.(call) ?? fake.run(call);
 
-      if (isHostWrite(call)) written = true;
+      if (isHostWrite(call)) {
+        written = true;
+      }
 
       return result;
     });
@@ -3977,10 +4053,10 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
     const after = moved.lines.slice(moved.writeAt + 1);
 
     const verifiedAt = after.findIndex((line) =>
-      /Core surface hosts: verified/.test(line),
+      line.includes("Core surface hosts: verified"),
     );
 
-    const notes = after.filter((line) => /moved from/.test(line));
+    const notes = after.filter((line) => line.includes("moved from"));
     expect(notes).toEqual([
       expect.stringMatching(
         /staff moved from old-admin\.asymmetric\.al to admin\.asymmetric\.al: every link, landing and pending invitation issued on old-admin\.asymmetric\.al stops working/,
@@ -4003,10 +4079,11 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
   it("claims no move when the write fails, and tells the operator to read the mapping before acting on it", () => {
     const failed = moveStaff({
       run: (call) => {
-        if (isHostWrite(call))
+        if (isHostWrite(call)) {
           throw new Error(
             "write the Core surface hosts: psql exited 3. ERROR:  canceling statement due to lock timeout",
           );
+        }
 
         return undefined;
       },
@@ -4032,10 +4109,11 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
   it("says a write whose read-back cannot connect may already be live and is unverified, with the same fresh-dispatch recovery", () => {
     const unread = moveStaff({
       query: (call) => {
-        if (call.sql.includes("private.core_surface_hosts"))
+        if (call.sql.includes("private.core_surface_hosts")) {
           throw new Error(
             'check whether private.core_surface_hosts exists: psql exited 2. psql: error: connection to server at "aws-0-us-east-1.pooler.supabase.com" failed: Connection refused',
           );
+        }
 
         return undefined;
       },
@@ -4129,18 +4207,20 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
     (_label, content, pattern) => {
       const root = temporaryRoot();
 
-      if (content !== null)
+      if (content !== null) {
         writeFileSync(
           path.join(root, "scripts/release/core-surface-hosts.json"),
           content,
         );
+      }
+
       expectRefusedBeforePush(migrateHosts({ root }), pattern);
     },
   );
 
   it("the repository's file maps each surface to the production domain the release promotes for its app", () => {
     const file = JSON.parse(
-      readFileSync("scripts/release/core-surface-hosts.json", "utf8"),
+      readFileSync("scripts/release/core-surface-hosts.json", "utf-8"),
     ) as Record<string, Record<string, string>>;
 
     expect(file.production).toEqual({

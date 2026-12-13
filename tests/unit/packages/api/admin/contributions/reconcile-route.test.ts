@@ -27,7 +27,7 @@ import { POST } from "../../../../../../packages/api/src/admin/contributions/rec
 function run(query = "") {
   return POST(
     new NextRequest(
-      "http://localhost/api/admin/contributions/reconcile" + query,
+      `http://localhost/api/admin/contributions/reconcile${query}`,
       { method: "POST" },
     ),
   );
@@ -45,11 +45,11 @@ describe("staff reconciliation POST", () => {
 
     for (const cursor of [null, "10000000-0000-4000-8000-000000000001"]) {
       const response = await run(
-        cursor ? "?after=" + cursor + "&tenantId=ignored" : "",
+        cursor ? `?after=${cursor}&tenantId=ignored` : "",
       );
 
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         reconciliation: page,
         requestId: "review",
       });
@@ -71,7 +71,7 @@ describe("staff reconciliation POST", () => {
 
     const response = await run();
     expect(response.status).toBe(401);
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       code: "SESSION_EXPIRED",
       error: "Sign in again.",
     });

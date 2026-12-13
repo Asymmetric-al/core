@@ -1,10 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import {
-  withOperatorOperation,
-  type OperatorRouteContext,
-} from "../shared/with-operator-operation";
+import { withOperatorOperation } from "../shared/with-operator-operation";
+import type { OperatorRouteContext } from "../shared/with-operator-operation";
 
 const tenantStatusSchema = z.enum(["active", "suspended", "closed"]);
 

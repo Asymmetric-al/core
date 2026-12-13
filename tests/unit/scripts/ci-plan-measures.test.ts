@@ -16,7 +16,7 @@ it("keeps missing local evidence distinct from a measured zero and counts waits 
       'import runpy, sys; from datetime import date; from pathlib import Path; m=runpy.run_path(sys.argv[1]); m["local_measures"](date(2020,1,1),Path(sys.argv[2]))';
 
     const run = () =>
-      spawnSync(python, ["-c", code, script, dir], { encoding: "utf8" });
+      spawnSync(python, ["-c", code, script, dir], { encoding: "utf-8" });
 
     expect(run().stdout).toContain("unavailable");
     mkdirSync(path.join(dir, "handoffs"));
@@ -43,7 +43,7 @@ it("rejects invalid sample sizes before contacting GitHub", () => {
   const result = spawnSync(
     python,
     [script, "--since", "2026-12-02", "--runs", "0"],
-    { encoding: "utf8" },
+    { encoding: "utf-8" },
   );
 
   expect(result.status).toBe(2);
@@ -63,7 +63,7 @@ it("uses the first actual gate outcome even when a workflow later passed", () =>
     "f(date(2026,12,2))",
   ].join("\n");
 
-  const run = spawnSync(python, ["-c", fixture, script], { encoding: "utf8" });
+  const run = spawnSync(python, ["-c", fixture, script], { encoding: "utf-8" });
   expect(run.status).toBe(0);
   expect(run.stdout).toContain("1 of 1 (100.0%)");
   expect(run.stdout).toContain("1 missing/cancelled");
@@ -85,7 +85,7 @@ it("counts a cancelled gate with GitHub's job deadline annotation as a failed fi
   ].join("\n");
 
   const result = spawnSync(python, ["-c", fixture, script], {
-    encoding: "utf8",
+    encoding: "utf-8",
   });
 
   expect(result.status).toBe(0);
@@ -106,7 +106,7 @@ it("reports the oldest date covered when the gate query hits GitHub's cap", () =
   ].join("\n");
 
   const result = spawnSync(python, ["-c", fixture, script], {
-    encoding: "utf8",
+    encoding: "utf-8",
   });
 
   expect(result.status, result.stderr).toBe(0);
@@ -129,7 +129,7 @@ it("excludes rerun waits from the browser-round duration", () => {
   ].join("\n");
 
   const result = spawnSync(python, ["-c", fixture, script], {
-    encoding: "utf8",
+    encoding: "utf-8",
   });
 
   expect(result.status, result.stderr).toBe(0);

@@ -17,7 +17,7 @@ const scratch = mkdtempSync(
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 const fixtureText = (name: string) =>
-  readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
+  readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf-8");
 
 /** Type-checks one fixture with packages/api's compiler options (pattern: payload-collection-type-boundary.test.ts). */
 function compile(fixture: string) {
@@ -48,7 +48,7 @@ function compile(fixture: string) {
       "--project",
       config,
     ],
-    { cwd: repoRoot, encoding: "utf8", shell: false, timeout: 30_000 },
+    { cwd: repoRoot, encoding: "utf-8", shell: false, timeout: 30_000 },
   );
 
   expect(result.error).toBeUndefined();

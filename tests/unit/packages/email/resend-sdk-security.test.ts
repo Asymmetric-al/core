@@ -18,7 +18,7 @@ const payload = JSON.stringify({
   data: { email_id: "email_local_fixture" },
 });
 
-function signedHeaders(timestamp = Math.floor(Date.now() / 1_000)) {
+function signedHeaders(timestamp = Math.floor(Date.now() / 1000)) {
   const id = "msg_local_fixture";
 
   const signature = createHmac("sha256", signingKey)
@@ -96,7 +96,7 @@ describe("real Resend SDK security boundaries", () => {
       apiKey: "re_local_fixture",
       secret,
       payload,
-      headers: signedHeaders(Math.floor(Date.now() / 1_000) - 600),
+      headers: signedHeaders(Math.floor(Date.now() / 1000) - 600),
     });
 
     expect(result).toMatchObject({
@@ -163,13 +163,15 @@ describe("real Resend SDK security boundaries", () => {
           { status: 200, headers: { "Content-Type": "application/json" } },
         ),
       );
-    expect(await getReceivedEmail("re_local_fixture", emailId)).toMatchObject({
+    await expect(
+      getReceivedEmail("re_local_fixture", emailId),
+    ).resolves.toMatchObject({
       success: true,
       data: { id: emailId, subject: "Local fixture" },
     });
-    expect(
-      await listReceivedEmailAttachments("re_local_fixture", emailId),
-    ).toMatchObject({
+    await expect(
+      listReceivedEmailAttachments("re_local_fixture", emailId),
+    ).resolves.toMatchObject({
       success: true,
       data: [{ id: "attachment_local", filename: "fixture.txt" }],
     });

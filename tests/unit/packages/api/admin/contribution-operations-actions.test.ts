@@ -1246,7 +1246,7 @@ describe("contribution operations action executor", () => {
       }),
     ).rejects.toThrow(/returned no reference/i);
 
-    expect(refundContribution).toHaveBeenCalledTimes(1);
+    expect(refundContribution).toHaveBeenCalledOnce();
     expect(createCorrectionRecord).not.toHaveBeenCalled();
     expect(linkAndReconcilePendingRefundAttempt).not.toHaveBeenCalled();
     expect(appendAuditEvent).not.toHaveBeenCalled();
@@ -1260,7 +1260,7 @@ describe("contribution operations action executor", () => {
     { amount: -500 },
     { amount: Number.MAX_SAFE_INTEGER + 1 },
     {},
-  ] as Array<Record<string, unknown>>)(
+  ] as Record<string, unknown>[])(
     "does not call Stripe when refund amount is %j",
     async (payload) => {
       const refundContribution = vi.fn();
@@ -1326,8 +1326,8 @@ describe("contribution operations action executor", () => {
   });
 
   it("F3: a replay returns the recovered correction and audit without recording them again", async () => {
-    const createCorrectionRecord = vi.fn(),
-      appendAuditEvent = vi.fn();
+    const createCorrectionRecord = vi.fn();
+    const appendAuditEvent = vi.fn();
 
     const result = await executeContributionAction({
       tenantId: "tenant_1",
@@ -1785,7 +1785,7 @@ describe("contribution operations action executor", () => {
       },
     });
 
-    expect(createCorrectionRequest).toHaveBeenCalledTimes(1);
+    expect(createCorrectionRequest).toHaveBeenCalledOnce();
     expect(createCorrectionRequest).toHaveBeenCalledWith(
       expect.objectContaining({
         payload: { amount: 1500 },

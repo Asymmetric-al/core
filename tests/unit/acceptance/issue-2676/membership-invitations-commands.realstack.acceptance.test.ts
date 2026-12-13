@@ -60,7 +60,7 @@ async function runAs(
 
     const headers = {
       ...(opts?.tenant ? { "x-asym-tenant": opts.tenant } : {}),
-      ...(opts?.headers ?? {}),
+      ...opts?.headers,
     };
 
     await client.query("select set_config('request.headers', $1, true)", [
@@ -134,7 +134,7 @@ async function runCommittedAs(
 
     const headers = {
       ...(opts?.tenant ? { "x-asym-tenant": opts.tenant } : {}),
-      ...(opts?.headers ?? {}),
+      ...opts?.headers,
     };
 
     await client.query("select set_config('request.headers', $1, true)", [
@@ -290,7 +290,7 @@ async function cleanupCommittedFixture(
 }
 
 function flipVerifierChar(verifier: string): string {
-  const first = verifier[0] === "A" ? "B" : "A";
+  const first = verifier.startsWith("A") ? "B" : "A";
 
   return first + verifier.slice(1);
 }
@@ -306,6 +306,7 @@ describe.skipIf(!ADMIN_URL)(
     const db = new pg.Client({ connectionString: ADMIN_URL });
 
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function tx(
@@ -330,7 +331,7 @@ describe.skipIf(!ADMIN_URL)(
     type World = ReturnType<typeof makeIds>;
 
     const address = (i: World) =>
-      "invitee-staff-" + i.tenantA.slice(0, 8) + "@example.org";
+      `invitee-staff-${i.tenantA.slice(0, 8)}@example.org`;
 
     async function sender(i: World, name: string | null = "Finance") {
       await db.query(
@@ -441,18 +442,24 @@ describe.skipIf(!ADMIN_URL)(
           return result.rows[0]!.r;
         };
 
-        expect(
-          await read(i.tenantA, first.dispatch_id!, first.invitation_id!),
-        ).toMatchObject({ inviter_user_id: i.adminA, host_remapped: false });
-        expect(
-          await read(i.tenantA, second.dispatch_id!, second.invitation_id!),
-        ).toMatchObject({ inviter_user_id: i.adminA2, host_remapped: false });
-        expect(
-          await read(i.tenantB, first.dispatch_id!, first.invitation_id!),
-        ).toBeNull();
-        expect(
-          await read(i.tenantA, first.dispatch_id!, second.invitation_id!),
-        ).toBeNull();
+        await expect(
+          read(i.tenantA, first.dispatch_id!, first.invitation_id!),
+        ).resolves.toMatchObject({
+          inviter_user_id: i.adminA,
+          host_remapped: false,
+        });
+        await expect(
+          read(i.tenantA, second.dispatch_id!, second.invitation_id!),
+        ).resolves.toMatchObject({
+          inviter_user_id: i.adminA2,
+          host_remapped: false,
+        });
+        await expect(
+          read(i.tenantB, first.dispatch_id!, first.invitation_id!),
+        ).resolves.toBeNull();
+        await expect(
+          read(i.tenantA, first.dispatch_id!, second.invitation_id!),
+        ).resolves.toBeNull();
         expect(
           (
             await db.query(
@@ -499,7 +506,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(claim.rows[0]?.r).toMatchObject({ claimed: true, attempt: 1 });
-        expect(await read()).toMatchObject({ host_remapped: false });
+        await expect(read()).resolves.toMatchObject({ host_remapped: false });
 
         await db.query("savepoint unminted_remapped");
         expect(
@@ -512,7 +519,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await worker(mintSql, [queued.dispatch_id, 1])).code).toBe(
           "42501",
         );
-        expect(await read()).toMatchObject({ host_remapped: true });
+        await expect(read()).resolves.toMatchObject({ host_remapped: true });
 
         for (const mutation of [
           "update public.membership_invitations set status='revoked', revoked_at=now() where id=$1",
@@ -523,7 +530,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(
             (await db.query(mutation, [queued.invitation_id])).rowCount,
           ).toBe(1);
-          expect(await read()).toMatchObject({ host_remapped: false });
+          await expect(read()).resolves.toMatchObject({ host_remapped: false });
           await db.query("rollback to savepoint inactive_under_remap");
         }
 
@@ -541,7 +548,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await worker(mintSql, [queued.dispatch_id, 1])).code).toBe(
           "42501",
         );
-        expect(await read()).toMatchObject({ host_remapped: false });
+        await expect(read()).resolves.toMatchObject({ host_remapped: false });
       }));
 
     it("lists only bounded delivery outcomes from the matching tenant, invitation and dispatch", () =>
@@ -665,13 +672,13 @@ describe.skipIf(!ADMIN_URL)(
           (await call(randomUUID(), i.adminA, i.mAdminA, i.tenantB)).code,
         ).toBe("42501");
 
-        const key = randomUUID(),
-          first = await call(key);
+        const key = randomUUID();
+        const first = await call(key);
 
         expect(first.code).toBeNull();
         const hand = first.rows[0]?.r as Record<string, unknown>;
         expect(hand.outcome).toBe("handoff");
-        expect(typeof hand.verifier).toBe("string");
+        expect(hand.verifier).toBeTypeOf("string");
         await sender(i);
         const repeated = await call(key);
         expect(repeated.code).toBeNull();
@@ -698,6 +705,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
         ).toEqual([{ n: 1 }]);
       }));
+
     it("keeps the producer dormant and atomically creates one unredeemable invitation and dispatch for a proved administrator", () =>
       tx(async (i) => {
         const key = randomUUID();
@@ -752,7 +760,7 @@ describe.skipIf(!ADMIN_URL)(
           "alter table public.audit_logs add constraint fixture_refuse_invitation check (action <> 'membership_invitation_issued') not valid",
         );
         const other = randomUUID();
-        expect(await prepare(i, other)).toMatchObject({
+        await expect(prepare(i, other)).resolves.toMatchObject({
           code: "23514",
           message: expect.stringContaining(
             'relation "audit_logs" violates check constraint "fixture_refuse_invitation"',
@@ -833,7 +841,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toBe(1);
         const refusedReplay = await worker(mintSql, args);
         expect(refusedReplay.code).toBe("42501");
-        expect(refusedReplay.rows.length).toBe(0);
+        expect(refusedReplay.rows).toHaveLength(0);
         await db.query("rollback to savepoint remapped");
         const replay = await worker(mintSql, args);
         expect(replay.rows[0]?.r).toMatchObject({
@@ -928,7 +936,9 @@ describe.skipIf(!ADMIN_URL)(
       "requires one addressable bare mailbox before preparing %s",
       (mode) =>
         tx(async (i) => {
-          if (mode === "email") await sender(i);
+          if (mode === "email") {
+            await sender(i);
+          }
 
           const prepareAddress = (email: string) =>
             runAs(db, "tenant_guard", i.adminA, queueSql, {
@@ -957,7 +967,7 @@ describe.skipIf(!ADMIN_URL)(
         const key = randomUUID();
         const hand = await opened(i, key, "member_handoff");
         expect(hand.outcome).toBe("handoff");
-        expect(typeof hand.verifier).toBe("string");
+        expect(hand.verifier).toBeTypeOf("string");
         expect(
           Object.hasOwn(await opened(i, key, "member_handoff"), "verifier"),
         ).toBe(false);
@@ -984,9 +994,9 @@ describe.skipIf(!ADMIN_URL)(
           expect(
             (
               await db.query(
-                "update public.tenant_email_settings set " +
-                  change +
-                  " where tenant_id=$1",
+                `update public.tenant_email_settings set ${
+                  change
+                } where tenant_id=$1`,
                 [i.tenantA],
               )
             ).rowCount,
@@ -1047,6 +1057,7 @@ describe.skipIf(!ADMIN_URL)(
           "55000",
         );
       }));
+
     it("serializes simultaneous consumers without crossing organizations that share a Core host", async () => {
       const i = makeIds();
       const s2 = new pg.Client({ connectionString: ADMIN_URL });
@@ -1138,7 +1149,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         const minted = values.find((r) => r.outcome === "minted")!;
         const replay = values.find((r) => r.outcome === "already_minted")!;
-        expect(typeof minted.verifier).toBe("string");
+        expect(minted.verifier).toBeTypeOf("string");
         expect(Object.hasOwn(replay, "verifier")).toBe(false);
         expect(values.every((r) => r.submission_id === first.dispatch_id)).toBe(
           true,
@@ -1157,6 +1168,7 @@ describe.skipIf(!ADMIN_URL)(
         await cleanupCommittedFixture(db, i);
       }
     });
+
     it("a handoff admits only its verified invitee and remains bound to the mapped Core surface until acceptance", () =>
       tx(async (i) => {
         const hand = await opened(i, randomUUID(), "member_handoff");
@@ -1179,7 +1191,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rowCount,
         ).toBe(1);
-        expect(await accept(i.inviteeStaff)).toMatchObject({
+        await expect(accept(i.inviteeStaff)).resolves.toMatchObject({
           code: "42501",
           message: "Invitation is invalid or no longer available",
         });
@@ -1189,6 +1201,7 @@ describe.skipIf(!ADMIN_URL)(
           user_id: i.inviteeStaff,
         });
       }));
+
     it("item 2: invite_member issues staff and missionary invitations, audits without secrets, writes no mail dispatch, and refuses unauthorized or invalid calls", () =>
       tx(async (i) => {
         const staffEmail = `invitee-staff-${i.tenantA.slice(0, 8)}@example.org`;
@@ -2695,7 +2708,10 @@ describe.skipIf(!ADMIN_URL)(
             [pid],
           );
 
-          if (res.rows[0]?.wait_event_type === "Lock") return;
+          if (res.rows[0]?.wait_event_type === "Lock") {
+            return;
+          }
+
           await new Promise((r) => setTimeout(r, 20));
         }
 

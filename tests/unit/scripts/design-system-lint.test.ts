@@ -25,7 +25,7 @@ describe("Core design-system lint", () => {
 
     for (const cwd of [root, path.join(root, "apps/admin")]) {
       const eslint = new ESLint({ cwd, overrideConfigFile: uiConfig });
-      expect(await eslint.isPathIgnored(generated)).toBe(true);
+      await expect(eslint.isPathIgnored(generated)).resolves.toBe(true);
       const config = await eslint.calculateConfigForFile(authored);
       expect(config.rules["shadcn/no-restyle"][0]).toBe(2);
     }
@@ -62,6 +62,7 @@ describe("Core design-system lint", () => {
       ),
     ).toHaveLength(2);
   });
+
   it.each(uiWorkspaces)(
     "keeps root and %s workspace decisions equivalent without erasing the parser or import boundary",
     async (workspace) => {
@@ -122,8 +123,9 @@ describe("Core design-system lint", () => {
       "no-inline-styles",
       "no-unknown-classes",
       "require-static-classes",
-    ])
+    ]) {
       expect(config.rules[`shadcn/${name}`]?.[0]).toBe(2);
+    }
   });
 
   it("does not grant new shared feature files primitive authoring privileges", async () => {
@@ -159,8 +161,9 @@ describe("Core design-system lint", () => {
         "no-arbitrary-values",
         "no-inline-styles",
         "no-unknown-classes",
-      ])
+      ]) {
         expect(config.rules[`shadcn/${name}`][0]).toBe(2);
+      }
     }
   });
 

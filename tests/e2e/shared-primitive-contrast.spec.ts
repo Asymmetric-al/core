@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 const root = process.cwd();
 const rootRequire = createRequire(path.join(root, "package.json"));
@@ -20,7 +21,7 @@ let javascript: string;
 let css: string;
 
 async function waitForFixtureAnimations(fixture: Locator) {
-  return fixture.evaluate(async (element) => {
+  return await fixture.evaluate(async (element) => {
     let finishedAnimations = 0;
 
     while (true) {
@@ -30,7 +31,10 @@ async function waitForFixtureAnimations(fixture: Locator) {
           (animation) => animation.playState === "running" || animation.pending,
         );
 
-      if (animations.length === 0) return finishedAnimations;
+      if (animations.length === 0) {
+        return finishedAnimations;
+      }
+
       await Promise.allSettled(
         animations.map((animation) => animation.finished),
       );
@@ -43,7 +47,7 @@ async function measureTextContrast(
   page: Page,
   selector = '[data-slot="alert-title"], [data-slot="alert-description"], [data-slot="avatar-fallback"], [data-slot="avatar-group-count"], [data-slot="field-label"], [data-slot="field-error"], [data-slot="field-description"], [data-slot="field"] input',
 ) {
-  return page.evaluate((selector) => {
+  return await page.evaluate((selector) => {
     const context = document.createElement("canvas").getContext("2d")!;
 
     const channels = (color: string) => {
@@ -134,11 +138,11 @@ test.beforeAll(async () => {
     ],
     { cwd: root, stdio: "pipe", timeout: 30_000 },
   );
-  javascript = await readFile(bundle, "utf8");
+  javascript = await readFile(bundle, "utf-8");
   const stylesheet = path.join(root, "packages/ui/styles/globals.css");
   css = (
     await postcss([tailwindPostcss({ base: root, optimize: false })]).process(
-      await readFile(stylesheet, "utf8"),
+      await readFile(stylesheet, "utf-8"),
       { from: stylesheet },
     )
   ).css;
@@ -210,11 +214,12 @@ for (const theme of ["light", "dark"] as const) {
       for (const state of states) {
         expect(state.samples).toHaveLength(2);
 
-        for (const sample of state.samples)
+        for (const sample of state.samples) {
           expect(
             sample.ratio,
             `${theme}: ${state.focused}`,
           ).toBeGreaterThanOrEqual(4.5);
+        }
       }
 
       const colors = await remove.evaluate((element) => ({

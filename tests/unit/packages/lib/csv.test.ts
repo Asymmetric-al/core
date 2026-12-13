@@ -24,7 +24,7 @@ describe("csvSafeCell — formula injection neutralization", () => {
   });
 
   it("neutralizes a formula after a leading no-break space without removing it", () => {
-    expect(csvSafeCell("\u00a0=cmd")).toBe(`"'\u00a0=cmd"`);
+    expect(csvSafeCell("\u00A0=cmd")).toBe(`"'\u00A0=cmd"`);
   });
 
   it("neutralizes leading CR and LF", () => {
@@ -47,15 +47,15 @@ describe("csvSafeCell — formula injection neutralization", () => {
   });
 
   it("neutralizes a HYPERLINK payload after a leading no-break space and doubles its quotes", () => {
-    const payload = '\u00a0=HYPERLINK("http://evil.example","x")';
+    const payload = '\u00A0=HYPERLINK("http://evil.example","x")';
     expect(csvSafeCell(payload)).toBe(
-      `"'\u00a0=HYPERLINK(""http://evil.example"",""x"")"`,
+      `"'\u00A0=HYPERLINK(""http://evil.example"",""x"")"`,
     );
   });
 
   it("prefixes negative numbers per OWASP guidance but leaves positives intact", () => {
     expect(csvSafeCell(-5)).toBe(`"'-5"`);
-    expect(csvSafeCell(12500)).toBe(`"12500"`);
+    expect(csvSafeCell(12_500)).toBe(`"12500"`);
   });
 });
 
@@ -65,7 +65,7 @@ describe("csvSafeCell — RFC 4180 quoting", () => {
   });
 
   it("preserves benign values after leading no-break spaces", () => {
-    expect(csvSafeCell("\u00a0Ada Lovelace")).toBe(`"\u00a0Ada Lovelace"`);
+    expect(csvSafeCell("\u00A0Ada Lovelace")).toBe(`"\u00A0Ada Lovelace"`);
   });
 
   it("doubles embedded double quotes", () => {
@@ -92,7 +92,7 @@ describe("csvSafeCell — RFC 4180 quoting", () => {
 describe("CSV constants", () => {
   it("exposes a single-character UTF-8 BOM", () => {
     expect(CSV_UTF8_BOM).toHaveLength(1);
-    expect(CSV_UTF8_BOM.charCodeAt(0)).toBe(0xfeff);
+    expect(CSV_UTF8_BOM.charCodeAt(0)).toBe(0xfe_ff);
   });
 
   it("exposes a CRLF record separator", () => {

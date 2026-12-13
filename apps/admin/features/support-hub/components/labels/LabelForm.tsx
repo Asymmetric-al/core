@@ -19,11 +19,8 @@ import { toast } from "sonner";
 
 import { LABEL_BADGE_VARIANTS } from "./label-badge-variants";
 import { useSaveSupportLabel } from "../../hooks/use-support-mutations";
-import {
-  SUPPORT_LABEL_TONES,
-  type SupportLabel,
-  type SupportLabelTone,
-} from "../../types/label";
+import { SUPPORT_LABEL_TONES } from "../../types/label";
+import type { SupportLabel, SupportLabelTone } from "../../types/label";
 
 interface LabelFormProps {
   /** When set, the form edits an existing label; otherwise it creates one. */
@@ -123,7 +120,9 @@ export function LabelForm({
       onSubmit={(event) => {
         event.preventDefault();
 
-        if (!saveLabel.isPending) void handleSave();
+        if (!saveLabel.isPending) {
+          void handleSave();
+        }
       }}
       className="flex flex-col gap-3"
     >
@@ -165,7 +164,9 @@ export function LabelForm({
               (option) => option === values[0],
             );
 
-            if (next) setTone(next);
+            if (next) {
+              setTone(next);
+            }
           }}
           spacing={2}
           size="sm"
@@ -228,7 +229,7 @@ export function LabelForm({
 function slugify(value: string): string {
   return value
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
+    .replaceAll(/[^a-z0-9]+/g, "-")
+    .replaceAll(/^-+|-+$/g, "")
     .slice(0, 60);
 }

@@ -11,8 +11,8 @@ import {
   ChartLegendContent,
   ChartTooltip,
   ChartTooltipContent,
-  type ChartConfig,
 } from "@asym/ui/components/shadcn/chart";
+import type { ChartConfig } from "@asym/ui/components/shadcn/chart";
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 
 import { formatMoney, YEAR_OVER_YEAR_SERIES } from "./analytics-model";
@@ -46,7 +46,9 @@ export default function YearOverYearChart({
   data: YearOverYearPoint[];
   currency: string;
 }) {
-  if (!moneyCurrency(currency)) return <p>{MONEY_UNAVAILABLE}</p>;
+  if (!moneyCurrency(currency)) {
+    return <p>{MONEY_UNAVAILABLE}</p>;
+  }
 
   return (
     <ChartContainer config={chartConfig} layout="fill" className="w-full">

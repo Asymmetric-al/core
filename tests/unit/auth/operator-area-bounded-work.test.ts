@@ -11,7 +11,10 @@ const work = vi.hoisted(() => ({
 }));
 
 function spend(text: unknown, form: boolean) {
-  if (form) work.forms += 1;
+  if (form) {
+    work.forms += 1;
+  }
+
   work.characters += typeof text === "string" ? text.length : 0;
 
   if (work.forms > work.formBudget || work.characters > work.characterBudget) {
@@ -61,7 +64,7 @@ const OPS = "ops.example:3130";
 const UPPER = "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA";
 const FORM_BOUND = 400;
 const CHARACTER_FACTOR = 200;
-const REPEATS = 2_000;
+const REPEATS = 2000;
 
 const SHAPES: [string, (repeats: number) => string][] = [
   [
@@ -156,7 +159,7 @@ async function measure(base: string, path: string) {
 
 beforeEach(() => {
   vi.stubEnv("OPERATIONS_NAMES", OPS);
-  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockReturnValue(undefined);
 });
 
 afterEach(() => {

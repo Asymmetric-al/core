@@ -10,16 +10,18 @@ import {
 import {
   deriveEffectiveContribution,
   mapContributionAdjustmentRow,
-  type ContributionAdjustmentRecord,
 } from "../admin/contribution-shared/effective-values";
+import type { ContributionAdjustmentRecord } from "../admin/contribution-shared/effective-values";
 import {
   defaultMailDependencies,
   deliverMail,
   mailClient,
-  type MailDependencies,
-  type MailOutcome,
-  type MailSubmission,
-  type PostedReceiptFacts,
+} from "../email/gateway";
+import type {
+  MailDependencies,
+  MailOutcome,
+  MailSubmission,
+  PostedReceiptFacts,
 } from "../email/gateway";
 import { formatMoney } from "../money";
 import {
@@ -62,10 +64,10 @@ function formatReceiptDate(value: Date) {
 
 function escapeHtml(value: string) {
   return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
 }
 
 async function loadDonorReceiptIdentity(input: {
@@ -179,14 +181,21 @@ export function buildDonationReceiptEmail(input: {
 
 function consentSkipMessage(reason: EmailConsentBlockReason | null): string {
   switch (reason) {
-    case "do_not_contact":
+    case "do_not_contact": {
       return "Recipient has opted out of all outbound contact (do_not_contact).";
-    case "do_not_email":
+    }
+
+    case "do_not_email": {
       return "Recipient has opted out of email (do_not_email).";
-    case "suppressed":
+    }
+
+    case "suppressed": {
       return "Recipient address is on the email suppression list.";
-    default:
+    }
+
+    default: {
       return "The consent check refused this email.";
+    }
   }
 }
 
@@ -228,19 +237,25 @@ export function receiptAnswer(
   }
 
   switch (outcome.status) {
-    case "sent":
+    case "sent": {
       return {
         sendLogId,
         status: outcome.called || answer === "row" ? "sent" : "already_sent",
       };
+    }
+
     case "bounced":
-    case "complained":
+    case "complained": {
       return { sendLogId, status: "bounced" };
+    }
+
     case "failed":
     case "suppressed":
-    case "unknown":
+    case "unknown": {
       return { sendLogId, status: outcome.status };
-    case "not_sent":
+    }
+
+    case "not_sent": {
       if (outcome.errorCode === "sender_missing") {
         throw new ApiHttpError(
           409,
@@ -251,8 +266,11 @@ export function receiptAnswer(
       }
 
       return { sendLogId, status: "not_sent" };
-    default:
+    }
+
+    default: {
       return { sendLogId, status: "in_progress" };
+    }
   }
 }
 
@@ -267,7 +285,9 @@ export async function receiptRecipientDonorId(input: {
   tenantId: string;
   stagedGiftId: string | null;
 }): Promise<string | null> {
-  if (!input.stagedGiftId) return null;
+  if (!input.stagedGiftId) {
+    return null;
+  }
 
   const gift = await loadStagedGiftById({
     supabaseAdmin: input.supabaseAdmin,
@@ -326,13 +346,18 @@ async function loadReceiptGift(
     .eq("status", "applied")
     .order("created_at", { ascending: true });
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 
   const corrections = (Array.isArray(data) ? data : [])
     .filter(isRecord)
     .map(mapContributionAdjustmentRow);
 
-  if (corrections.length === 0) return gift;
+  if (corrections.length === 0) {
+    return gift;
+  }
+
   const corrected = { ...gift, corrections };
 
   return {
@@ -490,7 +515,9 @@ export function receiptWithheld(gift: {
 async function receiptClock(client: SupabaseAdminClient): Promise<string> {
   const clock = await mailClient(client).rpc("mail_receipt_clock", {});
 
-  if (clock.error) throw new Error(clock.error.message);
+  if (clock.error) {
+    throw new Error(clock.error.message);
+  }
 
   if (
     typeof clock.data !== "string" ||
@@ -518,14 +545,16 @@ export async function prepareStagedGiftReceipt(input: {
     throw new ApiHttpError(409, UNPOSTED_LINE_BASED_RECEIPT_REASON);
   }
 
-  if (input.reviewedUnknown && needsCorrectedReceiptFile(gift.corrections))
+  if (input.reviewedUnknown && needsCorrectedReceiptFile(gift.corrections)) {
     throw correctedReceiptFileUnavailable();
+  }
 
-  if (input.reviewedUnknown && receiptWithheld(gift))
+  if (input.reviewedUnknown && receiptWithheld(gift)) {
     throw new ApiHttpError(
       409,
       "This gift is no longer eligible for this receipt.",
     );
+  }
 
   const submission = receiptSubmission(
     gift,
@@ -552,13 +581,18 @@ function existingReceiptStatus(status: string): ReceiptSendStatus {
     case "failed":
     case "not_sent":
     case "suppressed":
-    case "unknown":
+    case "unknown": {
       return status;
+    }
+
     case "bounced":
-    case "complained":
+    case "complained": {
       return "bounced";
-    default:
+    }
+
+    default: {
       return "in_progress";
+    }
   }
 }
 
@@ -591,25 +625,28 @@ export async function reviewReceiptResend(input: {
           input.resendOf,
         );
 
-  if (!parent || !input.donorId || parent.recipient_id !== input.donorId)
+  if (!parent || !input.donorId || parent.recipient_id !== input.donorId) {
     throw new ApiHttpError(404, "Receipt delivery not found.");
+  }
 
-  if (!latest || (latest.id !== parent.id && latest.resend_of !== parent.id))
+  if (!latest || (latest.id !== parent.id && latest.resend_of !== parent.id)) {
     throw new ApiHttpError(
       409,
       "Reload and review the current receipt delivery before sending another copy.",
     );
+  }
 
   if (input.authorization) {
     if (
       parent.purpose !== input.expectedSource.purpose ||
       parent.source_id !== input.expectedSource.id ||
       !input.expectedSource.id
-    )
+    ) {
       throw new ApiHttpError(
         409,
         "The reviewed delivery does not belong to the current receipt.",
       );
+    }
 
     if (latest.resend_of === parent.id) {
       if (
@@ -618,11 +655,13 @@ export async function reviewReceiptResend(input: {
           parent.id,
           input.authorization.requestKey,
         )
-      )
+      ) {
         throw new ApiHttpError(
           409,
           "A linked resend already exists. Reload the gift to review its delivery.",
         );
+      }
+
       input.authorization.onReplay();
 
       return {
@@ -634,11 +673,13 @@ export async function reviewReceiptResend(input: {
       };
     }
 
-    if (parent.status !== "unknown")
+    if (parent.status !== "unknown") {
       throw new ApiHttpError(
         409,
         "This delivery is no longer unknown. Reload the gift.",
       );
+    }
+
     await input.authorization.authorize(input.tenantId, parent.id);
   }
 
@@ -654,16 +695,19 @@ export async function reviewReceiptResend(input: {
       },
     );
 
-    if (result.error)
+    if (result.error) {
       throw new Error("Could not check receipt reconciliation.");
+    }
+
     reconciled = result.data === true;
   }
 
-  if (!latest || (!reconciled && !receiptDeliveryIsResolved(parent.status)))
+  if (!latest || (!reconciled && !receiptDeliveryIsResolved(parent.status))) {
     throw new ApiHttpError(
       409,
       "Delivery is unresolved. Review the provider outcome before sending another receipt.",
     );
+  }
 
   const inProgress =
     latest.resend_of === parent.id &&
@@ -673,11 +717,12 @@ export async function reviewReceiptResend(input: {
     !inProgress &&
     !receiptDeliveryIsResolved(latest.status) &&
     !(reconciled && latest.id === parent.id)
-  )
+  ) {
     throw new ApiHttpError(
       409,
       "Delivery is unresolved. Review the provider outcome before sending another receipt.",
     );
+  }
 
   return { parent, latest, reconciled, inProgress, replay: null };
 }
@@ -706,12 +751,17 @@ export async function sendStagedGiftReceipt(input: {
         expectedSource: { purpose: "receipt", id: input.stagedGiftId },
       });
 
-    if (replay) return { sendLogId: latest.id, status: replay };
+    if (replay) {
+      return { sendLogId: latest.id, status: replay };
+    }
 
-    if (inProgress) return { sendLogId: latest.id, status: "in_progress" };
+    if (inProgress) {
+      return { sendLogId: latest.id, status: "in_progress" };
+    }
 
-    if (parent.purpose === "updated_receipt")
+    if (parent.purpose === "updated_receipt") {
       throw correctedReceiptFileUnavailable();
+    }
 
     if (latest.resend_of === parent.id) {
       submission.submissionKey = latest.idempotency_key;
@@ -719,11 +769,12 @@ export async function sendStagedGiftReceipt(input: {
       submission.resendOf = parent.id;
       submission.reconciled = reconciled;
 
-      if (input.authorization)
+      if (input.authorization) {
         submission.metadata = {
           ...submission.metadata,
           receipt_resend_request_key: input.authorization.requestKey,
         };
+      }
     }
 
     submission.followUp = false;
@@ -749,7 +800,9 @@ export async function rebuildStagedGiftReceipt(input: {
   const gift = await loadReceiptGift(input);
   const withheld = receiptWithheld(gift);
 
-  if (withheld !== null) return { withheld, submission: null };
+  if (withheld !== null) {
+    return { withheld, submission: null };
+  }
 
   return {
     withheld: null,

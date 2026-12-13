@@ -10,14 +10,16 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 );
 
 const FILE = "supabase/migrations/20261208010000_wp7_4b_anon_reads_closed.sql";
-const text = readFileSync(FILE, "utf8");
+const text = readFileSync(FILE, "utf-8");
 const lines = text.split("\n");
 
 function headerBetween(first: string, last: string) {
   const start = lines.indexOf(first);
   const end = lines.indexOf(last);
 
-  if (start < 0 || end < start) throw new Error(`no ${first} in ${FILE}`);
+  if (start === -1 || end < start) {
+    throw new Error(`no ${first} in ${FILE}`);
+  }
 
   return lines
     .slice(start + 1, end)
@@ -31,7 +33,7 @@ const BODY = lines.filter((line) => !/^(BEGIN|COMMIT);$/.test(line)).join("\n");
 
 const WAVE3_LOCATIONS_DOWN = readFileSync(
   "supabase/migrations/20270144010000_wp4b_wave3_settings_ops.sql",
-  "utf8",
+  "utf-8",
 )
   .split("\n")
   .filter((line) =>
@@ -151,13 +153,13 @@ describe.skipIf(!ADMIN_URL)(
           "REVOKE SELECT ON TABLE public.locations FROM authenticated;",
           "REVOKE SELECT, INSERT, UPDATE, DELETE ON TABLE public.locations FROM tenant_guard;",
         ]);
-        expect(await committed()).toBe(false);
-        expect(await anonReads()).toEqual([
+        await expect(committed()).resolves.toBe(false);
+        await expect(anonReads()).resolves.toEqual([
           { relation: "currency_metadata", columns: 6 },
         ]);
-        expect(await anonPolicies()).toEqual([]);
-        expect(await currencyRows()).toBe(30);
-        expect(await signedInOnLocations()).toEqual({
+        await expect(anonPolicies()).resolves.toEqual([]);
+        await expect(currencyRows()).resolves.toBe(30);
+        await expect(signedInOnLocations()).resolves.toEqual({
           privileges: ["SELECT"],
           columns: true,
           policies: [
@@ -166,8 +168,8 @@ describe.skipIf(!ADMIN_URL)(
           ],
         });
         await db.query(WAVE3_LOCATIONS_DOWN);
-        expect(await committed()).toBe(true);
-        expect(await signedInOnLocations()).toEqual({
+        await expect(committed()).resolves.toBe(true);
+        await expect(signedInOnLocations()).resolves.toEqual({
           privileges: [],
           columns: false,
           policies: [],
@@ -177,11 +179,11 @@ describe.skipIf(!ADMIN_URL)(
 
     it("the Down and the file each run twice, and the check answers false under the Down and true after the file", async () => {
       await rolledBack(async () => {
-        expect(await committed()).toBe(true);
+        await expect(committed()).resolves.toBe(true);
         await db.query(DOWN);
         await db.query(DOWN);
-        expect(await committed()).toBe(false);
-        expect(await anonReads()).toEqual([
+        await expect(committed()).resolves.toBe(false);
+        await expect(anonReads()).resolves.toEqual([
           { relation: "currency_metadata", columns: 6 },
           ...CLOSED.filter((table) => table !== "posts").map((relation) => ({
             relation,
@@ -189,7 +191,7 @@ describe.skipIf(!ADMIN_URL)(
           })),
           { relation: "posts", columns: 18 },
         ]);
-        expect(await anonPolicies()).toEqual([
+        await expect(anonPolicies()).resolves.toEqual([
           "locations tanstack browser read",
           "post_comments post_comments anonymous read",
           "post_fires post_fires anonymous read",
@@ -197,8 +199,8 @@ describe.skipIf(!ADMIN_URL)(
           "post_prayers post_prayers anonymous read",
           "posts posts anonymous approved read",
         ]);
-        expect(await currencyRows()).toBe(0);
-        expect(await signedInOnLocations()).toEqual({
+        await expect(currencyRows()).resolves.toBe(0);
+        await expect(signedInOnLocations()).resolves.toEqual({
           privileges: ["SELECT"],
           columns: true,
           policies: ["tanstack browser read anon,authenticated"],
@@ -206,13 +208,13 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(BODY);
         await db.query(BODY);
-        expect(await committed()).toBe(true);
-        expect(await anonReads()).toEqual([
+        await expect(committed()).resolves.toBe(true);
+        await expect(anonReads()).resolves.toEqual([
           { relation: "currency_metadata", columns: 6 },
         ]);
-        expect(await anonPolicies()).toEqual([]);
-        expect(await currencyRows()).toBe(30);
-        expect(await signedInOnLocations()).toEqual({
+        await expect(anonPolicies()).resolves.toEqual([]);
+        await expect(currencyRows()).resolves.toBe(30);
+        await expect(signedInOnLocations()).resolves.toEqual({
           privileges: [],
           columns: false,
           policies: [],
@@ -228,7 +230,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const error = await db.query(BODY).then(
           () => null,
-          (caught: { code?: string; message?: string }) => caught,
+          (error_: { code?: string; message?: string }) => error_,
         );
 
         expect(error?.code).toBe("23514");
@@ -241,11 +243,11 @@ describe.skipIf(!ADMIN_URL)(
     it("the check answers false while a signed-in reader still reads locations", async () => {
       await rolledBack(async () => {
         await db.query(BODY);
-        expect(await committed()).toBe(true);
+        await expect(committed()).resolves.toBe(true);
         await db.query(
           "grant select on table public.locations to authenticated",
         );
-        expect(await committed()).toBe(false);
+        await expect(committed()).resolves.toBe(false);
       });
     });
 
@@ -257,7 +259,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const error = await db.query(BODY).then(
           () => null,
-          (caught: { code?: string; message?: string }) => caught,
+          (error_: { code?: string; message?: string }) => error_,
         );
 
         expect(error?.code).toBe("23514");
@@ -275,7 +277,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const error = await db.query(BODY).then(
           () => null,
-          (caught: { code?: string; message?: string }) => caught,
+          (error_: { code?: string; message?: string }) => error_,
         );
 
         expect(error?.code).toBe("23514");
@@ -286,9 +288,9 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     const bodyRefusal = async () =>
-      db.query(BODY).then(
+      await db.query(BODY).then(
         () => null,
-        (caught: { code?: string; message?: string }) => caught,
+        (error: { code?: string; message?: string }) => error,
       );
 
     it.each([
@@ -340,9 +342,9 @@ describe.skipIf(!ADMIN_URL)(
       async (table) => {
         await rolledBack(async () => {
           await db.query(BODY);
-          expect(await committed()).toBe(true);
+          await expect(committed()).resolves.toBe(true);
           await db.query(`grant select on table public.${table} to anon`);
-          expect(await committed()).toBe(false);
+          await expect(committed()).resolves.toBe(false);
         });
       },
     );

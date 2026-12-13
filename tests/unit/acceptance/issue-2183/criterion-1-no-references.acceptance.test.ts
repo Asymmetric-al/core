@@ -25,12 +25,12 @@ import {
   ACCEPTANCE_DIR,
   CRITERION_2_TEST_FILE,
   DATE_PATTERN,
-  type GrepHit,
   formatHits,
   grepTracked,
   markdownSections,
   readRepoFile,
 } from "./repo-scan";
+import type { GrepHit } from "./repo-scan";
 
 const ARCHIVE = "openspec/changes/archive/";
 
@@ -39,7 +39,10 @@ function headingChain(hit: GrepHit): string[] {
   const chain: { level: number; heading: string }[] = [];
 
   for (const section of markdownSections(readRepoFile(hit.file))) {
-    if (section.startLine > hit.line) break;
+    if (section.startLine > hit.line) {
+      break;
+    }
+
     const level = (/^#+/.exec(section.heading) as RegExpExecArray)[0].length;
 
     while (
@@ -56,13 +59,17 @@ function headingChain(hit: GrepHit): string[] {
 }
 
 function isDatedEvidenceLine(hit: GrepHit): boolean {
-  if (!hit.file.endsWith(".md")) return false;
+  if (!hit.file.endsWith(".md")) {
+    return false;
+  }
 
   const evidenceHeadings = headingChain(hit).filter((heading) =>
     /evidence/i.test(heading),
   );
 
-  if (evidenceHeadings.length === 0) return false;
+  if (evidenceHeadings.length === 0) {
+    return false;
+  }
 
   return (
     DATE_PATTERN.test(hit.text) ||

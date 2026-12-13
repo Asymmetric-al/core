@@ -1,8 +1,6 @@
 import { PRINCIPAL_LINKS_SLUG } from "../access/tenant-context";
-import {
-  normalizeSitePagePath,
-  type SitePageSubject,
-} from "../publish-serializer";
+import { normalizeSitePagePath } from "../publish-serializer";
+import type { SitePageSubject } from "../publish-serializer";
 import { idOf } from "../tenancy/reference-id";
 
 import type {
@@ -51,7 +49,10 @@ export function isServicePortRequest(
 }
 
 function errorText(error: unknown): string {
-  if (!error || typeof error !== "object") return String(error ?? "");
+  if (!error || typeof error !== "object") {
+    return String(error ?? "");
+  }
+
   const parts: string[] = [];
   let current: unknown = error;
 
@@ -63,11 +64,18 @@ function errorText(error: unknown): string {
       cause?: unknown;
     };
 
-    if (typeof value.code === "string") parts.push(`code:${value.code}`);
+    if (typeof value.code === "string") {
+      parts.push(`code:${value.code}`);
+    }
 
-    if (typeof value.message === "string") parts.push(value.message);
+    if (typeof value.message === "string") {
+      parts.push(value.message);
+    }
 
-    if (value.data) parts.push(JSON.stringify(value.data));
+    if (value.data) {
+      parts.push(JSON.stringify(value.data));
+    }
+
     current = value.cause;
   }
 
@@ -121,14 +129,19 @@ export async function ensurePrincipalLink(
         overrideAccess: true,
       })) as unknown as PrincipalLinkRow;
     } catch (error) {
-      if (!isUniqueViolation(error)) throw error;
+      if (!isUniqueViolation(error)) {
+        throw error;
+      }
+
       row = (await findOne(
         payload,
         PRINCIPAL_LINKS_SLUG,
         where,
       )) as PrincipalLinkRow | null;
 
-      if (!row) throw error;
+      if (!row) {
+        throw error;
+      }
     }
   }
 
@@ -171,7 +184,9 @@ async function createOwnedRow(
 
   const existing = owned(await findOne(payload, collection, where));
 
-  if (existing) return existing;
+  if (existing) {
+    return existing;
+  }
 
   try {
     return (await payload.create({
@@ -182,10 +197,15 @@ async function createOwnedRow(
       overrideAccess: true,
     })) as unknown as Doc;
   } catch (error) {
-    if (!isUniqueViolation(error)) throw error;
+    if (!isUniqueViolation(error)) {
+      throw error;
+    }
+
     const row = owned(await findOne(payload, collection, where));
 
-    if (!row) throw error;
+    if (!row) {
+      throw error;
+    }
 
     return row;
   }
@@ -195,7 +215,7 @@ export async function createSitePresentation(
   payload: PayloadStore,
   site: { siteId: string; tenantId: string },
 ): Promise<Doc> {
-  return createOwnedRow(payload, "site-presentations", {
+  return await createOwnedRow(payload, "site-presentations", {
     id: site.siteId,
     tenant: site.tenantId,
   });
@@ -213,7 +233,7 @@ export async function registerMediaRecord(
   payload: PayloadStore,
   media: MediaRecordInput,
 ): Promise<Doc> {
-  return createOwnedRow(payload, "media", {
+  return await createOwnedRow(payload, "media", {
     id: media.id,
     tenant: media.tenantId,
     alt: media.alt,
@@ -237,7 +257,9 @@ export async function deleteMediaRecord(
   const tenant = tenantId.toLowerCase();
   const row = await findOne(payload, "media", { id: { equals: key } });
 
-  if (!row) return;
+  if (!row) {
+    return;
+  }
 
   if (String(row.tenant).toLowerCase() !== tenant) {
     throw new Error(`The media row ${key} belongs to another organization.`);
@@ -251,7 +273,9 @@ export async function deleteMediaRecord(
       overrideAccess: true,
     });
   } catch (error) {
-    if (!isNotFound(error)) throw error;
+    if (!isNotFound(error)) {
+      throw error;
+    }
   }
 }
 
@@ -432,7 +456,9 @@ export async function readPublishDocuments(
         version?: unknown;
       } | null;
     } catch (error) {
-      if (!isNotFound(error)) throw error;
+      if (!isNotFound(error)) {
+        throw error;
+      }
     }
 
     const parentId = idOf(found?.parent)?.toLowerCase() ?? null;

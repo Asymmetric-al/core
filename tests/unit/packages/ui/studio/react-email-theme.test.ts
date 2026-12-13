@@ -8,7 +8,7 @@ const root = process.cwd();
 
 const globals = readFileSync(
   path.join(root, "packages/ui/styles/globals.css"),
-  "utf8",
+  "utf-8",
 );
 
 const requireFromUi = createRequire(
@@ -17,7 +17,7 @@ const requireFromUi = createRequire(
 
 const upstreamTheme = readFileSync(
   requireFromUi.resolve("@react-email/editor/themes/default.css"),
-  "utf8",
+  "utf-8",
 );
 
 function declaredVariables(css: string) {
@@ -61,10 +61,10 @@ describe("React Email editor canvas", () => {
   // Flat rules only: this section has no nested blocks or at-rules.
   const rules = [
     ...section
-      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replaceAll(/\/\*[\s\S]*?\*\//g, "")
       .matchAll(/([^{}]+)\{([^}]*)\}/g),
   ].map(([, selector, body]) => ({
-    selector: selector!.trim().replace(/\s+/g, " "),
+    selector: selector!.trim().replaceAll(/\s+/g, " "),
     body: body!,
   }));
 
@@ -102,7 +102,10 @@ describe("React Email editor canvas", () => {
     // element, and the sent email's <Body> uses the same styles. A canvas
     // rule that beat them would show an email that is not the one sent.
     for (const { selector, body } of rules) {
-      if (!selector.includes(".tiptap")) continue;
+      if (!selector.includes(".tiptap")) {
+        continue;
+      }
+
       expect(body, selector).not.toMatch(
         /(^|[\s;])(background|color|padding)[a-z-]*:/,
       );

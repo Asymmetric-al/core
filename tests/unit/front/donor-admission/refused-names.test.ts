@@ -43,7 +43,7 @@ vi.mock("@supabase/ssr", () => ({
     options: {
       cookies: {
         setAll: (
-          cookies: Array<{ name: string; value: string }>,
+          cookies: { name: string; value: string }[],
           headers: Record<string, string>,
         ) => void;
       };
@@ -63,7 +63,9 @@ vi.mock("@supabase/ssr", () => ({
       },
     },
     rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
 
       return { data: state.rows, error: null };
     },
@@ -80,7 +82,10 @@ vi.mock("@supabase/supabase-js", () => ({
 
     return {
       rpc: (fn: string, args: { p_host: string }) => {
-        if (fn !== "resolve_verified_host") throw new Error(fn);
+        if (fn !== "resolve_verified_host") {
+          throw new Error(fn);
+        }
+
         state.lookups.push(args.p_host);
         const answer = state.answer(args.p_host, state.lookups.length);
 

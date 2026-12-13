@@ -88,7 +88,10 @@ function logFrontConfigIssueOnce(
   variable: string,
   reason: "missing" | "invalid",
 ): void {
-  if (loggedFrontConfigIssues.has(variable)) return;
+  if (loggedFrontConfigIssues.has(variable)) {
+    return;
+  }
+
   loggedFrontConfigIssues.add(variable);
   console.error(
     `[front] ${variable} is ${reason}; refusing request while CORE_SERVE_UNDER_PATHS=1.`,
@@ -146,7 +149,7 @@ const DASHBOARD_PREFIXES = [
 
 const ASSISTANT_PATH_PREFIX = `${APP_BASE_PATHS.admin}/eve/v1/`;
 
-const ASSISTANT_ROUTES: ReadonlyArray<{ method: string; remainder: RegExp }> = [
+const ASSISTANT_ROUTES: readonly { method: string; remainder: RegExp }[] = [
   { method: "GET", remainder: /^health$/ },
   { method: "POST", remainder: /^session$/ },
   { method: "POST", remainder: /^session\/[^/]+$/ },
@@ -243,7 +246,9 @@ export function dashboardsFromEnv(
 export function frontOrigin(request: NextRequest): string | null {
   const host = request.headers.get("host")?.trim().toLowerCase() ?? "";
 
-  if (!host) return null;
+  if (!host) {
+    return null;
+  }
 
   return canonicalOrigin(`${request.nextUrl.protocol}//${host}`);
 }
@@ -263,7 +268,9 @@ export async function routeToDashboard(
   const pathname = request.nextUrl.pathname;
   const prefix = matchesDashboardPrefix(pathname);
 
-  if (!prefix) return null;
+  if (!prefix) {
+    return null;
+  }
 
   const dashboards = dashboardsFromEnv(env, { log: true });
   const dashboard = dashboards?.find((entry) => entry.prefix === prefix);
@@ -298,7 +305,10 @@ export async function routeToDashboard(
   const visitor = platformVisitor(request);
   headers.set(FRONT_ORIGIN_HEADER, origin);
 
-  if (visitor) headers.set(FRONT_VISITOR_HEADER, visitor);
+  if (visitor) {
+    headers.set(FRONT_VISITOR_HEADER, visitor);
+  }
+
   headers.set(
     FRONT_STAMP_HEADER,
     await signFrontStamp(origin, dashboard.prefix, dashboard.key, now, visitor),
@@ -317,7 +327,9 @@ function platformVisitor(request: NextRequest): string {
 }
 
 export function hasDotOrBackslashSegment(decodedPathname: string): boolean {
-  if (decodedPathname.includes("\\")) return true;
+  if (decodedPathname.includes("\\")) {
+    return true;
+  }
 
   return decodedPathname
     .split("/")
@@ -412,7 +424,9 @@ export function asStampedRequest(
   const host = new URL(origin).host;
   stripFrontHeaders(headers);
 
-  if (visitor) headers.set(FRONT_VISITOR_HEADER, visitor);
+  if (visitor) {
+    headers.set(FRONT_VISITOR_HEADER, visitor);
+  }
 
   for (const name of PROTECTION_BYPASS_HEADERS) {
     headers.delete(name);
@@ -429,10 +443,16 @@ export function rebaseLocation<T extends Response>(
   ownOrigin: string,
   publicOrigin: string,
 ): T {
-  if (isStaffExpiryRedirect(response)) return response;
+  if (isStaffExpiryRedirect(response)) {
+    return response;
+  }
+
   const location = response.headers.get("location");
 
-  if (!location) return response;
+  if (!location) {
+    return response;
+  }
+
   let url: URL;
 
   try {
@@ -441,7 +461,10 @@ export function rebaseLocation<T extends Response>(
     return response;
   }
 
-  if (url.origin !== ownOrigin) return response;
+  if (url.origin !== ownOrigin) {
+    return response;
+  }
+
   response.headers.set(
     "location",
     `${publicOrigin}${url.pathname}${url.search}${url.hash}`,
@@ -472,7 +495,10 @@ export async function admitExemptRequest(
   const cleaned = withoutFrontHeaders(request);
   const refusal = await admitApiMutation(cleaned, pathname, roleClass);
 
-  if (refusal) return refusal;
+  if (refusal) {
+    return refusal;
+  }
+
   const headers = new Headers(cleaned.headers);
   const isApi = pathname.startsWith("/api/");
   stripTrustedProxyHeaders(headers, { keepApiScopeClaims: isApi });
@@ -481,8 +507,11 @@ export async function admitExemptRequest(
   if (isApi) {
     headers.set(PATHNAME_HEADER, pathname);
 
-    if (roleClass) headers.set(ROLE_CLASS_HEADER, roleClass);
-    else headers.delete(ROLE_CLASS_HEADER);
+    if (roleClass) {
+      headers.set(ROLE_CLASS_HEADER, roleClass);
+    } else {
+      headers.delete(ROLE_CLASS_HEADER);
+    }
   } else {
     headers.delete(ROLE_CLASS_HEADER);
   }

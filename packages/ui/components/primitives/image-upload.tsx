@@ -15,7 +15,8 @@ import {
   formatFileSize,
 } from "@asym/lib/image-utils";
 import { Loader2, Upload, X } from "lucide-react";
-import Image, { type ImageLoader } from "next/image";
+import Image from "next/image";
+import type { ImageLoader } from "next/image";
 import * as React from "react";
 import { useState, useRef, useCallback } from "react";
 import { toast } from "sonner";
@@ -26,8 +27,8 @@ import { ImageCropper } from "./image-cropper";
 import {
   imageUploadClonedTriggerProps,
   isImageUploadButtonLike,
-  type ImageUploadTriggerProps,
 } from "./image-upload-helpers";
+import type { ImageUploadTriggerProps } from "./image-upload-helpers";
 import { mergeBaseUIClassName } from "../../lib/base-ui";
 import { Button } from "../shadcn/button";
 
@@ -60,7 +61,9 @@ function resolveImageUploadChildren(
   children: React.ReactNode,
   props: ImageUploadChildProps,
 ): React.ReactNode {
-  if (!children) return null;
+  if (!children) {
+    return null;
+  }
 
   if (typeof children === "function") {
     return (children as ImageUploadChildrenRenderer)(props);
@@ -283,7 +286,7 @@ export function ImageUpload({
           `Large file (${formatFileSize(file.size)}) will be optimized on upload`,
         );
       }
-    } catch (_error) {
+    } catch {
       toast.error("Failed to read the image file");
     }
   }, []);
@@ -327,7 +330,9 @@ export function ImageUpload({
       e.stopPropagation();
       setIsDragging(false);
 
-      if (disabled || isUploading) return;
+      if (disabled || isUploading) {
+        return;
+      }
 
       const file = e.dataTransfer.files?.[0];
 
@@ -340,7 +345,10 @@ export function ImageUpload({
 
   const handleCropComplete = useCallback(
     async (croppedBlob: Blob) => {
-      if (uploadInProgressRef.current) return;
+      if (uploadInProgressRef.current) {
+        return;
+      }
+
       uploadInProgressRef.current = true;
 
       setIsCropperOpen(false);

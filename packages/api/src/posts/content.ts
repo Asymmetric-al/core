@@ -10,12 +10,15 @@ function isRichTextRecord(value: unknown): value is RichTextRecord {
 }
 
 function nodeHasContent(node: unknown): boolean {
-  if (!isRichTextRecord(node)) return false;
+  if (!isRichTextRecord(node)) {
+    return false;
+  }
 
-  if (node.type === "image")
+  if (node.type === "image") {
     return (
       isRichTextRecord(node.attrs) && custodyImagePath(node.attrs.src) !== null
     );
+  }
 
   if (typeof node.text === "string" && node.text.trim().length > 0) {
     return true;
@@ -30,7 +33,9 @@ function nodeHasContent(node: unknown): boolean {
  * empty update a client let through.
  */
 export function postContentHasSubstance(content: string): boolean {
-  if (!content.trim()) return false;
+  if (!content.trim()) {
+    return false;
+  }
 
   try {
     const parsed = JSON.parse(content) as unknown;

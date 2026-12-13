@@ -9,10 +9,8 @@ import {
   beginArgs,
   removeTwoTenants,
   rest2aWorld,
-  type Fixture,
-  type Hosts,
-  type Side,
 } from "../issue-2681/wp8a-rest2a-harness";
+import type { Fixture, Hosts, Side } from "../issue-2681/wp8a-rest2a-harness";
 import { createProviderSession } from "../shared/provider-session";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
@@ -32,9 +30,9 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 function settle(query: Promise<pg.QueryResult>): Promise<Settled> {
   return query.then(
     (res) => ({ code: null, message: "", result: res.rows[0]?.r }),
-    (e: { code?: string; message?: string }) => ({
-      code: e.code ?? "?",
-      message: e.message ?? String(e),
+    (error: { code?: string; message?: string }) => ({
+      code: error.code ?? "?",
+      message: error.message ?? String(error),
     }),
   );
 }
@@ -112,7 +110,10 @@ describe.skipIf(!ADMIN_URL)(
 
         await admin.query("commit");
 
-        for (const fx of fixtures) await removeTwoTenants(admin, fx);
+        for (const fx of fixtures) {
+          await removeTwoTenants(admin, fx);
+        }
+
         await admin.query("begin");
         await admin.query(
           "delete from authz.platform_operators where user_id = $1",
@@ -186,7 +187,10 @@ describe.skipIf(!ADMIN_URL)(
           [pid],
         );
 
-        if (r.rows[0]?.wait_event_type === "Lock") return true;
+        if (r.rows[0]?.wait_event_type === "Lock") {
+          return true;
+        }
+
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
 
@@ -217,16 +221,10 @@ describe.skipIf(!ADMIN_URL)(
       await holdSiteDomain(world);
       await beginCheckout();
       const gift = checkoutGift(world);
-      expect(
-        await waitsOnLock(checkoutPid, gift),
-        "the checkout pauses at the Site, after it has taken the organization",
-      ).toBe(true);
+      await expect(waitsOnLock(checkoutPid, gift)).resolves.toBe(true);
       await beginAsOperator("read committed");
       const close = settle(closer.query(CLOSE_SQL, [world.side.tenant]));
-      expect(
-        await waitsOnLock(closerPid, close),
-        "the close must wait for the checkout's organization lock",
-      ).toBe(true);
+      await expect(waitsOnLock(closerPid, close)).resolves.toBe(true);
       await blocker.query("rollback");
       const created = await gift;
       expect(created.code, created.message).toBeNull();
@@ -238,8 +236,8 @@ describe.skipIf(!ADMIN_URL)(
         "40001",
         "tenant_has_active_obligations",
       ]);
-      expect(await tenantStatus(world.side.tenant)).toBe("active");
-      expect(await giftWork(world.side.tenant)).toEqual({
+      await expect(tenantStatus(world.side.tenant)).resolves.toBe("active");
+      await expect(giftWork(world.side.tenant)).resolves.toEqual({
         gifts: 1,
         requests: 1,
       });
@@ -252,10 +250,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(closed.code, closed.message).toBeNull();
       await beginCheckout();
       const gift = checkoutGift(world);
-      expect(
-        await waitsOnLock(checkoutPid, gift),
-        "the checkout must wait for the closing organization",
-      ).toBe(true);
+      await expect(waitsOnLock(checkoutPid, gift)).resolves.toBe(true);
       await closer.query("commit");
       const refused = await gift;
       await checkout.query("rollback");
@@ -263,8 +258,8 @@ describe.skipIf(!ADMIN_URL)(
         "55000",
         "organization_inactive",
       ]);
-      expect(await tenantStatus(world.side.tenant)).toBe("closed");
-      expect(await giftWork(world.side.tenant)).toEqual({
+      await expect(tenantStatus(world.side.tenant)).resolves.toBe("closed");
+      await expect(giftWork(world.side.tenant)).resolves.toEqual({
         gifts: 0,
         requests: 0,
       });
@@ -281,7 +276,7 @@ describe.skipIf(!ADMIN_URL)(
       await checkout.query("commit");
       const outcome = await close;
       await closer.query(outcome.code ? "rollback" : "commit");
-      expect(await giftWork(world.side.tenant)).toEqual({
+      await expect(giftWork(world.side.tenant)).resolves.toEqual({
         gifts: 1,
         requests: 1,
       });
@@ -304,7 +299,7 @@ describe.skipIf(!ADMIN_URL)(
         "25001",
         "read_committed_required",
       ]);
-      expect(await tenantStatus(world.side.tenant)).toBe("active");
+      await expect(tenantStatus(world.side.tenant)).resolves.toBe("active");
     });
   },
 );
@@ -360,12 +355,12 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(`release savepoint ${sp}`);
 
         return { code: null, message: "", result: res.rows[0]?.r };
-      } catch (err) {
+      } catch (error) {
         await db.query(`rollback to savepoint ${sp}`);
         await db.query(`release savepoint ${sp}`);
-        const e = err as { code?: string; message?: string };
+        const e = error as { code?: string; message?: string };
 
-        return { code: e.code ?? "?", message: e.message ?? String(err) };
+        return { code: e.code ?? "?", message: e.message ?? String(error) };
       }
     }
 

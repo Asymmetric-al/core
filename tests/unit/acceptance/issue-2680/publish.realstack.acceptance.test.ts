@@ -20,9 +20,8 @@ import {
   fixtureSql,
   lit,
   who,
-  type Ids,
-  type Who,
 } from "./harness";
+import type { Ids, Who } from "./harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -586,8 +585,8 @@ describe.skipIf(!ADMIN_URL)(
       expect(directGuardFulfil.message).toMatch(
         /^permission denied for function fulfil_site_publish$/,
       );
-      expect(
-        await rows(
+      await expect(
+        rows(
           `select n.nspname as schema, p.pronargs as args,
                   has_function_privilege('authenticated', p.oid, 'EXECUTE') as granted
              from pg_proc as p
@@ -595,7 +594,7 @@ describe.skipIf(!ADMIN_URL)(
             where p.proname = 'fulfil_site_publish'
             order by n.nspname, p.pronargs`,
         ),
-      ).toEqual([
+      ).resolves.toEqual([
         { schema: "public", args: 16, granted: false },
         { schema: "tenant_guard", args: 17, granted: false },
       ]);
@@ -784,11 +783,11 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(movedFulfil.ok).toBe(false);
       expect(movedFulfil.code).toBe("22023");
-      expect(
-        await rows("select id from public.site_releases where intent_id = $1", [
+      await expect(
+        rows("select id from public.site_releases where intent_id = $1", [
           movedIntent,
         ]),
-      ).toHaveLength(0);
+      ).resolves.toHaveLength(0);
 
       const okFulfil = await runService(
         fulfilPublishSql({
@@ -2209,12 +2208,12 @@ describe.skipIf(!ADMIN_URL)(
         "update public.parties set do_not_publish = true where id = $1",
         [dnpWorker.partyId],
       );
-      expect(
-        await scalar<string>(
+      await expect(
+        scalar<string>(
           "select status, withdrawal_cause from public.site_release_heads where tenant_id = $1 and doc_id = $2",
           [id.TA, dnpDoc],
         ),
-      ).toMatchObject({
+      ).resolves.toMatchObject({
         status: "withdrawn",
         withdrawal_cause: "worker_restriction",
       });
@@ -3270,10 +3269,10 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(aliasFul.ok, aliasFul.message).toBe(true);
 
-      const refusedBodies: Array<{
+      const refusedBodies: {
         label: string;
         body: Record<string, unknown>;
-      }> = [
+      }[] = [
         {
           label: "folded display name in caption",
           body: {
@@ -4216,9 +4215,9 @@ describe.skipIf(!ADMIN_URL)(
           "update public.parties set security_level = 'restricted' where tenant_id = $1 and id = $2",
           [id.TA, partyId],
         );
-        expect(await headStatus(refDoc)).toBe("withdrawn");
-        expect(await headStatus(textDoc)).toBe("withdrawn");
-        expect(await headStatus(linkDoc)).toBe("withdrawn");
+        await expect(headStatus(refDoc)).resolves.toBe("withdrawn");
+        await expect(headStatus(textDoc)).resolves.toBe("withdrawn");
+        await expect(headStatus(linkDoc)).resolves.toBe("withdrawn");
         await tx.query("rollback to savepoint baseline");
 
         await tx.query("savepoint m_when_restricted");
@@ -4239,7 +4238,7 @@ describe.skipIf(!ADMIN_URL)(
           "update public.parties set security_level = 'restricted' where tenant_id = $1 and id = $2",
           [id.TA, partyId],
         );
-        expect(await headStatus(refDoc)).toBe("live");
+        await expect(headStatus(refDoc)).resolves.toBe("live");
         await tx.query("rollback to savepoint m_when_restricted");
 
         await tx.query("savepoint m_when_high_risk");
@@ -4268,7 +4267,7 @@ describe.skipIf(!ADMIN_URL)(
           "update public.parties set security_level = 'high_risk' where tenant_id = $1 and id = $2",
           [id.TA, partyId],
         );
-        expect(await headStatus(refDoc)).toBe("live");
+        await expect(headStatus(refDoc)).resolves.toBe("live");
         await tx.query("rollback to savepoint m_when_high_risk");
 
         await tx.query("savepoint m_when_dnp");
@@ -4289,7 +4288,7 @@ describe.skipIf(!ADMIN_URL)(
           "update public.parties set do_not_publish = true where tenant_id = $1 and id = $2",
           [id.TA, partyId],
         );
-        expect(await headStatus(refDoc)).toBe("live");
+        await expect(headStatus(refDoc)).resolves.toBe("live");
         await tx.query("rollback to savepoint m_when_dnp");
 
         await tx.query("savepoint m_body_workers");
@@ -4305,7 +4304,7 @@ describe.skipIf(!ADMIN_URL)(
           "update public.parties set security_level = 'restricted' where tenant_id = $1 and id = $2",
           [id.TA, partyId],
         );
-        expect(await headStatus(refDoc)).toBe("live");
+        await expect(headStatus(refDoc)).resolves.toBe("live");
         await tx.query("rollback to savepoint m_body_workers");
 
         await tx.query("savepoint m_body_screened");
@@ -4321,7 +4320,7 @@ describe.skipIf(!ADMIN_URL)(
           "update public.parties set security_level = 'restricted' where tenant_id = $1 and id = $2",
           [id.TA, partyId],
         );
-        expect(await headStatus(textDoc)).toBe("live");
+        await expect(headStatus(textDoc)).resolves.toBe("live");
         await tx.query("rollback to savepoint m_body_screened");
 
         await tx.query("savepoint m_link_target");
@@ -4337,7 +4336,7 @@ describe.skipIf(!ADMIN_URL)(
           "update public.parties set security_level = 'restricted' where tenant_id = $1 and id = $2",
           [id.TA, partyId],
         );
-        expect(await headStatus(linkDoc)).toBe("live");
+        await expect(headStatus(linkDoc)).resolves.toBe("live");
         await tx.query("rollback to savepoint m_link_target");
 
         expect(trigDef).toContain("parties_withdraw_site_releases");
@@ -4706,7 +4705,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const makeRichBody = (
         slug: string,
-        children: Array<Record<string, unknown>>,
+        children: Record<string, unknown>[],
       ) => ({
         schemaVersion: 1,
         family: "standard",
@@ -4835,7 +4834,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const publishPage = async (
         slugPrefix: string,
-        children: Array<Record<string, unknown>>,
+        children: Record<string, unknown>[],
       ) => {
         const docId = randomUUID();
         const verId = randomUUID();
@@ -4895,11 +4894,11 @@ describe.skipIf(!ADMIN_URL)(
           )
         )?.status;
 
-      expect(await statusOf(preBold.docId)).toBe("withdrawn");
-      expect(await statusOf(preLink.docId)).toBe("withdrawn");
-      expect(await statusOf(preBreak.docId)).toBe("withdrawn");
-      expect(await statusOf(preSibling.docId)).toBe("live");
-      expect(await statusOf(preList.docId)).toBe("live");
+      await expect(statusOf(preBold.docId)).resolves.toBe("withdrawn");
+      await expect(statusOf(preLink.docId)).resolves.toBe("withdrawn");
+      await expect(statusOf(preBreak.docId)).resolves.toBe("withdrawn");
+      await expect(statusOf(preSibling.docId)).resolves.toBe("live");
+      await expect(statusOf(preList.docId)).resolves.toBe("live");
 
       for (const [label, children] of [
         ["bold", boldChildren],
@@ -5305,31 +5304,31 @@ describe.skipIf(!ADMIN_URL)(
         "update public.profiles set display_name = 'The Smith Family' where id = $1",
         [johnUser],
       );
-      expect(await statusOf(teamDoc)).toBe("withdrawn");
-      expect(await statusOf(aliasDoc)).toBe("live");
+      await expect(statusOf(teamDoc)).resolves.toBe("withdrawn");
+      await expect(statusOf(aliasDoc)).resolves.toBe("live");
 
       await db.query(
         "update public.parties set display_name = 'Harbor Ridge Fellowship' where tenant_id = $1 and id = $2",
         [id.TA, johnParty],
       );
-      expect(await statusOf(partyNameDoc)).toBe("withdrawn");
-      expect(await statusOf(aliasDoc)).toBe("live");
+      await expect(statusOf(partyNameDoc)).resolves.toBe("withdrawn");
+      await expect(statusOf(aliasDoc)).resolves.toBe("live");
 
       await db.query(
         `insert into public.ministry_profile_revisions (tenant_id, ministry_assignment_id, author_user_id, story, display_name, review_state)
          values ($1, $2, $3, 'Draft', 'Meadow Creek Team', 'withdrawn')`,
         [id.TA, johnWorker, johnUser],
       );
-      expect(await statusOf(revNameDoc)).toBe("withdrawn");
-      expect(await statusOf(aliasDoc)).toBe("live");
+      await expect(statusOf(revNameDoc)).resolves.toBe("withdrawn");
+      await expect(statusOf(aliasDoc)).resolves.toBe("live");
 
       await db.query(
         `insert into public.funds (id, tenant_id, legal_entity_id, name, description, is_active, missionary_id, system_purpose)
          values ($1, $2, $2, 'Sunrise Basin Project', 'Support', true, $3, null)`,
         [randomUUID(), id.TA, johnWorker],
       );
-      expect(await statusOf(fundNameDoc)).toBe("withdrawn");
-      expect(await statusOf(aliasDoc)).toBe("live");
+      await expect(statusOf(fundNameDoc)).resolves.toBe("withdrawn");
+      await expect(statusOf(aliasDoc)).resolves.toBe("live");
 
       const linkedUser = randomUUID();
       extraUsers.push(linkedUser);
@@ -5352,8 +5351,8 @@ describe.skipIf(!ADMIN_URL)(
          values ($1, $2, $3, 'invitation')`,
         [id.TA, johnParty, linkedUser],
       );
-      expect(await statusOf(linkUserDoc)).toBe("withdrawn");
-      expect(await statusOf(aliasDoc)).toBe("live");
+      await expect(statusOf(linkUserDoc)).resolves.toBe("withdrawn");
+      await expect(statusOf(aliasDoc)).resolves.toBe("live");
 
       const freshStoryDoc = await pubStandard(
         "n3-fresh-legal",
@@ -5390,7 +5389,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(setId.ok, setId.message).toBe(true);
-      expect(await statusOf(freshStoryDoc)).toBe("withdrawn");
+      await expect(statusOf(freshStoryDoc)).resolves.toBe("withdrawn");
     });
 
     it("N5: limits link references and restriction withdrawals to one hop (page subject or named address) so transitive chains keep home and menu live in both publish orders", async () => {
@@ -5580,12 +5579,12 @@ describe.skipIf(!ADMIN_URL)(
         "update public.parties set security_level = 'restricted' where tenant_id = $1 and id = $2",
         [id.TA, jane1.partyId],
       );
-      expect(await statusOf(jane1Doc)).toBe("withdrawn");
-      expect(await statusOf(team1Doc)).toBe("withdrawn");
-      expect(await statusOf(home1Doc)).toBe("live");
-      expect(await statusOf(menu1Doc)).toBe("live");
-      expect(await statusOf(mention1Doc)).toBe("withdrawn");
-      expect(await statusOf(hub1Doc)).toBe("live");
+      await expect(statusOf(jane1Doc)).resolves.toBe("withdrawn");
+      await expect(statusOf(team1Doc)).resolves.toBe("withdrawn");
+      await expect(statusOf(home1Doc)).resolves.toBe("live");
+      await expect(statusOf(menu1Doc)).resolves.toBe("live");
+      await expect(statusOf(mention1Doc)).resolves.toBe("withdrawn");
+      await expect(statusOf(hub1Doc)).resolves.toBe("live");
 
       const jane2 = await makeWorker("N5 Jane Beta");
       const jane2Slug = `n5-jane-2-${jane2.workerId.slice(0, 8)}`;
@@ -5647,13 +5646,13 @@ describe.skipIf(!ADMIN_URL)(
         "update public.parties set security_level = 'restricted' where tenant_id = $1 and id = $2",
         [id.TA, jane2.partyId],
       );
-      expect(await statusOf(jane2Doc)).toBe("withdrawn");
-      expect(await statusOf(team2Doc)).toBe("withdrawn");
-      expect(await statusOf(home2Doc)).toBe("live");
-      expect(await statusOf(menu2Doc)).toBe("live");
-      expect(await statusOf(namedAddrDoc)).toBe("withdrawn");
-      expect(await statusOf(index2Doc)).toBe("withdrawn");
-      expect(await statusOf(top2Doc)).toBe("live");
+      await expect(statusOf(jane2Doc)).resolves.toBe("withdrawn");
+      await expect(statusOf(team2Doc)).resolves.toBe("withdrawn");
+      await expect(statusOf(home2Doc)).resolves.toBe("live");
+      await expect(statusOf(menu2Doc)).resolves.toBe("live");
+      await expect(statusOf(namedAddrDoc)).resolves.toBe("withdrawn");
+      await expect(statusOf(index2Doc)).resolves.toBe("withdrawn");
+      await expect(statusOf(top2Doc)).resolves.toBe("live");
     });
   },
 );

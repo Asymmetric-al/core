@@ -121,7 +121,7 @@ describe("issue #2067 addendum 4 ruling 11 — counts only", () => {
         query: (
           text: string,
           values?: unknown[],
-        ) => Promise<{ rows: Array<Record<string, unknown>> }>;
+        ) => Promise<{ rows: Record<string, unknown>[] }>;
       };
     };
 

@@ -7,8 +7,8 @@ import {
   readPdfTemplate,
   PdfTemplateStorageUnavailableError,
   updatePdfTemplate,
-  type PdfTemplateRow,
 } from "../../../../packages/api/src/pdf-templates/store";
+import type { PdfTemplateRow } from "../../../../packages/api/src/pdf-templates/store";
 
 type QueryResponse = {
   data?: unknown;
@@ -19,12 +19,12 @@ type QueryRecord = {
   table: string;
   action?: string;
   payload?: unknown;
-  filters: Array<[string, unknown]>;
+  filters: [string, unknown][];
   selected?: string;
 };
 
 class FakeQuery {
-  readonly filters: Array<[string, unknown]> = [];
+  readonly filters: [string, unknown][] = [];
   action?: string;
   payload?: unknown;
   selected?: string;
@@ -86,7 +86,7 @@ function createFakeSupabase(
   commandResponse: QueryResponse = {},
 ) {
   const records: QueryRecord[] = [];
-  const commands: Array<[string, Record<string, unknown>]> = [];
+  const commands: [string, Record<string, unknown>][] = [];
 
   const client = {
     from(table: string) {
@@ -197,12 +197,12 @@ describe("pdf template store", () => {
       ]);
 
       for (const row of legacyRows) {
-        expect(await readPdfTemplate(client, "tenant_1", row.id)).toMatchObject(
-          {
-            category: "custom",
-            engine,
-          },
-        );
+        await expect(
+          readPdfTemplate(client, "tenant_1", row.id),
+        ).resolves.toMatchObject({
+          category: "custom",
+          engine,
+        });
       }
 
       expect(legacyRows[0]?.category).toBe("receipt");

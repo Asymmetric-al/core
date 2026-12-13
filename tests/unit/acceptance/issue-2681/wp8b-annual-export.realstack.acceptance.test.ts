@@ -12,8 +12,8 @@ import {
   seedTwoTenants,
   staff,
   worker,
-  type Side,
 } from "./wp8a-rest1-harness";
+import type { Side } from "./wp8a-rest1-harness";
 
 const sql =
   "SELECT * FROM public.donor_annual_activity($1::integer) ORDER BY page_number";
@@ -26,6 +26,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
 
   async function viewer(
@@ -36,15 +37,17 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
     const user = randomUUID();
     await db.query("INSERT INTO auth.users(id,email) VALUES($1,$2)", [
       user,
-      user + "@example.test",
+      `${user}@example.test`,
     ]);
 
-    if (withProfile)
+    if (withProfile) {
       await db.query(
         "INSERT INTO public.profiles(id,email) VALUES($1,$2) ON CONFLICT(id) DO NOTHING",
-        [user, user + "@example.test"],
+        [user, `${user}@example.test`],
       );
-    else await db.query("DELETE FROM public.profiles WHERE user_id=$1", [user]);
+    } else {
+      await db.query("DELETE FROM public.profiles WHERE user_id=$1", [user]);
+    }
 
     const assignment = (
       await db.query(
@@ -55,7 +58,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
 
     const donor = await existingDonor(db, side, {
       name: "Avery Donor",
-      email: user + "@example.test",
+      email: `${user}@example.test`,
     });
 
     await db.query(
@@ -68,10 +71,10 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
 
   it("returns 1,001 owned gifts once across numbered pages, including an anonymous previous-system gift, with separate currency and refund/dispute reversal amounts (D-18, AL-2681: refunded includes dispute_reversal net of dispute_reinstatement so gross - refunded matches donor_portal_login_lifetime)", () =>
     inTx(db, async () => {
-      const { A, B } = await seedTwoTenants(db),
-        owner = await viewer(A),
-        peer = await viewer(A),
-        outsider = await viewer(B);
+      const { A, B } = await seedTwoTenants(db);
+      const owner = await viewer(A);
+      const peer = await viewer(A);
+      const outsider = await viewer(B);
 
       const legacy = await db.query(
         "INSERT INTO public.donations(tenant_id,donor_id,amount,currency,status,gift_date) SELECT $1,$2,125,'jpy','completed','2024-02-01'::date FROM generate_series(1,999) RETURNING id",
@@ -135,11 +138,13 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         );
       }
 
-      for (const other of [peer, outsider])
+      for (const other of [peer, outsider]) {
         await db.query(
           "INSERT INTO public.donations(tenant_id,donor_id,amount,currency,status,gift_date) VALUES($1,$2,999,'usd','completed','2024-02-01')",
           [other.tenant, other.donor],
         );
+      }
+
       await db.query("SET CONSTRAINTS ALL IMMEDIATE");
       const result = await asCaller(db, owner, sql, [2024]);
       expect(result.message).toBeUndefined();
@@ -164,12 +169,12 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         gifts
           .filter((row) => row.currency === "JPY")
           .reduce((sum, row) => sum + row.gross, 0),
-      ).toBe(124875);
+      ).toBe(124_875);
       expect(
         gifts
           .filter((row) => row.currency === "USD")
           .reduce((sum, row) => sum + row.gross, 0),
-      ).toBe(13000);
+      ).toBe(13_000);
       expect(gifts.find((row) => row.id === posted)).toMatchObject({
         gross: 1000,
         refunded: 0,
@@ -177,7 +182,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         source: "posted",
       });
       expect(gifts.find((row) => row.id === imported)).toMatchObject({
-        gross: 12000,
+        gross: 12_000,
         refunded: 1900,
         currency: "USD",
         source: "previous_system",
@@ -221,7 +226,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         await viewer(A, "missionary"),
         await viewer(A, "donor", false),
       ]) {
-        expect(await asCaller(db, who, sql, [2024])).toEqual({
+        await expect(asCaller(db, who, sql, [2024])).resolves.toEqual({
           ok: true,
           rows: [],
         });
@@ -368,27 +373,31 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       const gift = await postedLine();
       await gift.names("fund_name", "R1a fund");
     }));
+
   it("names the corrected fund from giving history", () =>
     inTx(db, async () => {
       const gift = await postedLine();
       await gift.move(gift.newFund);
       await gift.names("fund_name", "Field education");
     }));
+
   it("names the public worker after a transfer to a worker fund", () =>
     inTx(db, async () => {
       const gift = await postedLine();
       await gift.move(gift.workerFund);
       await gift.names("worker_public_name", "Field partner");
     }));
+
   it("exports Project when a transfer targets a do-not-publish worker whose alias history can show", () =>
     inTx(db, async () => {
       const gift = await postedLine();
       await gift.protectWorker(true);
       await gift.move(gift.workerFund);
-      expect(
-        await gift.names("worker_public_name", "Field partner", "Project"),
-      ).not.toContain("Field partner");
+      await expect(
+        gift.names("worker_public_name", "Field partner", "Project"),
+      ).resolves.not.toContain("Field partner");
     }));
+
   it("names the new fund after a transfer away from a do-not-publish worker", () =>
     inTx(db, async () => {
       const gift = await postedLine("worker");
@@ -396,21 +405,24 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       await gift.move(gift.newFund);
       await gift.names("fund_name", "Field education");
     }));
+
   it("names the current designation from giving history", () =>
     inTx(db, async () => {
       const gift = await postedLine();
       await gift.designate("Training places");
       await gift.names("fund_name", "Training places");
     }));
+
   it("drops a superseded designation when the next correction changes the fund", () =>
     inTx(db, async () => {
       const gift = await postedLine();
       await gift.designate("Former designation");
       await gift.move(gift.newFund);
-      expect(await gift.names("fund_name", "Field education")).not.toContain(
-        "Former designation",
-      );
+      await expect(
+        gift.names("fund_name", "Field education"),
+      ).resolves.not.toContain("Former designation");
     }));
+
   it("withdraws a worker's corrected label from the whole export when publication stops", () =>
     inTx(db, async () => {
       const gift = await postedLine("worker");
@@ -427,14 +439,15 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       expect(document).not.toContain("Field team placement");
       expect(document).not.toContain("Field partner");
     }));
+
   it("applies receipt designation safety when a worker with a corrected label becomes restricted", () =>
     inTx(db, async () => {
       const gift = await postedLine("worker");
       await gift.designate("Field team placement");
       await gift.protectWorker(false, "restricted");
-      expect(await gift.names("fund_name", "Field partner")).not.toContain(
-        "Field team placement",
-      );
+      await expect(
+        gift.names("fund_name", "Field partner"),
+      ).resolves.not.toContain("Field team placement");
     }));
 
   it("omits an imported_void gift from rows and counts while keeping amount-corrected, fully refunded, fund-corrected, and legacy controls (D-18, AL-2681: amount_correction adjusts gross so gross - refunded matches donor_portal_login_lifetime)", () =>
@@ -578,13 +591,13 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       expect(Number(annual.rows[0]!.page_number)).toBe(1);
       expect(Number(annual.rows[0]!.gift_count)).toBe(4);
 
-      const gifts = annual.rows[0]!.gifts as Array<{
+      const gifts = annual.rows[0]!.gifts as {
         id: string;
         gross: number;
         refunded: number;
         designation: string;
         source: string;
-      }>;
+      }[];
 
       expect(gifts.map((g) => g.id)).toEqual([
         amountCorrected,
@@ -641,7 +654,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         [owner.donor],
       );
       await db.query(
-        "UPDATE public.profiles SET display_name = E' \t\u00a0 ', full_name = E'\n  Profile Full Name \t', email = E'\r\n\t' WHERE user_id = $1",
+        "UPDATE public.profiles SET display_name = E' \t\u00A0 ', full_name = E'\n  Profile Full Name \t', email = E'\r\n\t' WHERE user_id = $1",
         [owner.user],
       );
       const tabNewline = await asCaller(db, owner, sql, [2024]);
@@ -654,11 +667,11 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
 
       await db.query(
         "UPDATE public.donors SET name = $1, email = 'victor@example.com' WHERE id = $2",
-        ["\u000b\f", owner.donor],
+        ["\u000B\f", owner.donor],
       );
       await db.query(
         "UPDATE public.profiles SET display_name = 'Slav', email = $1 WHERE user_id = $2",
-        ["\u000b", owner.user],
+        ["\u000B", owner.user],
       );
       const vBoundary = await asCaller(db, owner, sql, [2024]);
       expect(vBoundary.ok, vBoundary.message).toBe(true);
@@ -794,7 +807,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
 
       const partialDispute = await postGift(A, owner.donor, {
         date: "2024-01-10",
-        amount: 10000,
+        amount: 10_000,
       });
 
       await addEntry(
@@ -868,7 +881,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
 
       const combined = await postGift(A, owner.donor, {
         date: "2024-06-10",
-        amount: 10000,
+        amount: 10_000,
       });
 
       const feeCovered = await postGift(A, owner.donor, {
@@ -1041,14 +1054,14 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         expect(res.ok, res.message).toBe(true);
         expect(res.rows).toHaveLength(1);
 
-        return res.rows[0]!.gifts as Array<{
+        return res.rows[0]!.gifts as {
           id: string;
           gross: number;
           refunded: number;
           designation: string;
           currency: string;
           source: string;
-        }>;
+        }[];
       };
 
       const readLifetimeAndEffective = async (
@@ -1120,7 +1133,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
 
       expect(
         afterWin.find((g) => g.id === partialDispute.giftId),
-      ).toMatchObject({ gross: 10000, refunded: 3500 });
+      ).toMatchObject({ gross: 10_000, refunded: 3500 });
       expect(afterWin.find((g) => g.id === fullDispute.giftId)).toMatchObject({
         gross: 8000,
         refunded: 8000,
@@ -1173,7 +1186,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         0,
       );
 
-      expect(annualNet).toBe(38950);
+      expect(annualNet).toBe(38_950);
       expect(annualNet).toBe(afterTotals.lifetimeCents);
       expect(annualNet).toBe(afterTotals.effectiveCents);
 

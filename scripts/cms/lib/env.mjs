@@ -10,8 +10,10 @@ import { rootEnvPath } from "./paths.mjs";
 import { maskValue } from "./process.mjs";
 
 export function isLocalCmsVerificationTarget(apiUrl, databaseUrl) {
-  if (!isLoopbackDatabaseUrl(databaseUrl) || !URL.canParse(apiUrl))
+  if (!isLoopbackDatabaseUrl(databaseUrl) || !URL.canParse(apiUrl)) {
     return false;
+  }
+
   const url = new URL(apiUrl);
 
   return (
@@ -99,7 +101,7 @@ export function readEnvFile(filePath = rootEnvPath) {
     };
   }
 
-  const lines = fs.readFileSync(filePath, "utf8").split(/\r?\n/);
+  const lines = fs.readFileSync(filePath, "utf-8").split(/\r?\n/);
   const entries = new Map();
 
   lines.forEach((line, index) => {
@@ -218,9 +220,9 @@ export function writeLocalEnv({
     }
   }
 
-  const finalLines = lines.filter((line, index) => {
-    return index < lines.length - 1 || line !== "";
-  });
+  const finalLines = lines.filter(
+    (line, index) => index < lines.length - 1 || line !== "",
+  );
 
   fs.writeFileSync(filePath, `${finalLines.join("\n")}\n`);
 

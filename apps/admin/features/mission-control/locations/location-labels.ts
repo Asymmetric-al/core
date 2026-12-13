@@ -6,7 +6,7 @@ export const LOCATION_TYPE_LABELS = {
 } as const;
 
 export const LOCATION_TYPE_OPTIONS = (
-  Object.keys(LOCATION_TYPE_LABELS) as Array<keyof typeof LOCATION_TYPE_LABELS>
+  Object.keys(LOCATION_TYPE_LABELS) as (keyof typeof LOCATION_TYPE_LABELS)[]
 ).map((value) => ({ value, label: LOCATION_TYPE_LABELS[value] }));
 
 const LOCATION_TYPE_TONES = {

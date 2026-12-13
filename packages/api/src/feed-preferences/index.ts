@@ -3,8 +3,8 @@ import {
   hasContextRoleClass,
   requestScopeOf,
   scopeRefusedHeaders,
-  type AuthContext,
 } from "@asym/auth/context";
+import type { AuthContext } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -14,10 +14,8 @@ import {
   readJsonBodyOrNull,
   respondToSessionOutage,
 } from "../shared/http-errors";
-import {
-  createRequestSessionClient,
-  type RequestSessionClient,
-} from "../shared/request-session-client";
+import { createRequestSessionClient } from "../shared/request-session-client";
+import type { RequestSessionClient } from "../shared/request-session-client";
 
 import type { DonorFeedPreferences } from "@asym/database/types";
 
@@ -58,7 +56,7 @@ interface DonorIdentity {
 
 type FeedContextRpcClient = {
   rpc(fn: "donor_own_feed_context"): PromiseLike<{
-    data: Array<{ donor_id?: string | null }> | null;
+    data: { donor_id?: string | null }[] | null;
     error: { code?: string; message?: string } | null;
   }>;
 };
@@ -74,7 +72,9 @@ type AuthenticatedDonorLookup =
 async function openDonorSession(request: Request) {
   const auth = await getAuthContext(request).catch(respondToSessionOutage);
 
-  if (auth instanceof Response) return { refusal: auth } as const;
+  if (auth instanceof Response) {
+    return { refusal: auth } as const;
+  }
 
   if (!auth.isAuthenticated) {
     return {
@@ -145,27 +145,36 @@ async function findDonorByAuthenticatedUser(
 
 function donorLookupFailure(lookup: AuthenticatedDonorLookup) {
   switch (lookup.status) {
-    case "unauthenticated":
+    case "unauthenticated": {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    case "forbidden":
+    }
+
+    case "forbidden": {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    case "missing-tenant":
+    }
+
+    case "missing-tenant": {
       return NextResponse.json(
         { error: "Tenant context required" },
         { status: 403 },
       );
-    case "multiple-donors":
+    }
+
+    case "multiple-donors": {
       return NextResponse.json(
         { error: "Multiple donor records for this account" },
         { status: 409 },
       );
-    default:
+    }
+
+    default: {
       return null;
+    }
   }
 }
 
 async function readRequestBody(request: Request) {
-  return readJsonBodyOrNull(request);
+  return await readJsonBodyOrNull(request);
 }
 
 function parseFeedPreferencesUpdate(body: unknown) {
@@ -231,7 +240,10 @@ export async function GET(request: Request) {
   try {
     const session = await openDonorSession(request);
 
-    if ("refusal" in session) return session.refusal;
+    if ("refusal" in session) {
+      return session.refusal;
+    }
+
     const { auth, supabase } = session;
     const donorLookup = await findDonorByAuthenticatedUser(supabase, auth);
     const failure = donorLookupFailure(donorLookup);
@@ -279,7 +291,10 @@ export async function POST(request: Request) {
   try {
     const session = await openDonorSession(request);
 
-    if ("refusal" in session) return session.refusal;
+    if ("refusal" in session) {
+      return session.refusal;
+    }
+
     const { auth, supabase } = session;
     const donorLookup = await findDonorByAuthenticatedUser(supabase, auth);
     const failure = donorLookupFailure(donorLookup);

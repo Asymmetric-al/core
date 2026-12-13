@@ -8,7 +8,7 @@ const vitestCli = fileURLToPath(
 );
 
 const bunVersionScript = fileURLToPath(
-  new URL("./bun-version.mjs", import.meta.url),
+  new URL("bun-version.mjs", import.meta.url),
 );
 
 // The acceptance directory runs once, in the dedicated acceptance-tests CI job
@@ -49,7 +49,9 @@ function runVitest(args, spawn = spawnSync, platform = process.platform) {
     stdio: "inherit",
   });
 
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw result.error;
+  }
 
   return result.status ?? 1;
 }
@@ -60,13 +62,16 @@ export function runBunVersionGuard(spawn = spawnSync) {
     stdio: "inherit",
   });
 
-  if (result.error)
+  if (result.error) {
     result = spawn("bun", ["run", "verify:bun-version"], {
       shell: false,
       stdio: "inherit",
     });
+  }
 
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw result.error;
+  }
 
   return result.status ?? 1;
 }
@@ -74,10 +79,15 @@ export function runBunVersionGuard(spawn = spawnSync) {
 function defaultOptionName(argument) {
   const match = /^--(?:no-)?([^=]+)(?:=.*)?$/.exec(argument);
 
-  if (!match) return null;
+  if (!match) {
+    return null;
+  }
+
   const name = match[1].replaceAll("-", "").toLowerCase();
 
-  if (name === "coverage" || name === "coverage.enabled") return "coverage";
+  if (name === "coverage" || name === "coverage.enabled") {
+    return "coverage";
+  }
 
   return [
     "maxworkers",
@@ -97,7 +107,9 @@ export function runUnitTests(
   if (platform === "win32") {
     const status = runBunVersionGuard(spawn);
 
-    if (status !== 0) return status;
+    if (status !== 0) {
+      return status;
+    }
   }
 
   // Preserve the Windows resource policy. Direct argument arrays prevent cmd.exe
@@ -121,7 +133,7 @@ export function runUnitTests(
 
   const explicit = new Set(
     args
-      .slice(0, boundary < 0 ? args.length : boundary)
+      .slice(0, boundary === -1 ? args.length : boundary)
       .map(defaultOptionName)
       .filter(Boolean),
   );
@@ -141,7 +153,8 @@ const isMain =
   typeof process.argv[1] === "string" &&
   import.meta.url === pathToFileURL(process.argv[1]).href;
 
-if (isMain)
+if (isMain) {
   process.exit(
     runUnitTests(process.platform, spawnSync, process.argv.slice(2)),
   );
+}

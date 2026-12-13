@@ -100,7 +100,7 @@ function request(method: string, path: string, body?: unknown) {
   // caller's Supabase bearer session for Wave 2A handlers; assertions unchanged.
   const token = tokens.get(caller);
 
-  return new NextRequest("http://localhost" + path, {
+  return new NextRequest(`http://localhost${path}`, {
     method,
     headers: {
       ...(token ? { authorization: `Bearer ${token}` } : {}),
@@ -169,16 +169,20 @@ describe.skipIf(!configured)(
     }
 
     beforeAll(async () => {
-      if (!url || !anon || !key || !database)
-        throw Error(
+      if (!url || !anon || !key || !database) {
+        throw new Error(
           "Set all four MISSIONARY_IT settings for the disposable local stack",
         );
+      }
 
-      for (const addr of [url, database])
+      for (const addr of [url, database]) {
         if (
           !["localhost", "127.0.0.1", "[::1]"].includes(new URL(addr).hostname)
-        )
-          throw Error("Only a local disposable stack is supported");
+        ) {
+          throw new Error("Only a local disposable stack is supported");
+        }
+      }
+
       process.env.NEXT_PUBLIC_SUPABASE_URL = url;
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = anon;
       const primary = await createAuthUser();
@@ -192,11 +196,12 @@ describe.skipIf(!configured)(
       await db.query("begin");
 
       try {
-        for (const org of orgs)
+        for (const org of orgs) {
           await db.query(
             "insert into public.tenants(id,name,slug) values ($1::uuid,'WP2H',$1::uuid::text)",
             [org.tenant],
           );
+        }
 
         for (const org of orgs) {
           await db.query(
@@ -239,8 +244,11 @@ describe.skipIf(!configured)(
         throw error;
       }
     });
+
     afterAll(async () => {
-      if (!db) return;
+      if (!db) {
+        return;
+      }
 
       try {
         if (installed) {
@@ -250,11 +258,13 @@ describe.skipIf(!configured)(
             "donor_activities",
             "follower_requests",
             "missionary_tasks",
-          ])
+          ]) {
             await db.query(
-              "delete from public." + table + " where donor_id=any($1::uuid[])",
+              `delete from public.${table} where donor_id=any($1::uuid[])`,
               [orgs.map((org) => org.donor)],
             );
+          }
+
           await db.query("delete from public.donors where id=any($1::uuid[])", [
             orgs.map((org) => org.donor),
           ]);
@@ -264,11 +274,13 @@ describe.skipIf(!configured)(
           );
           await db.query("delete from auth.users where id=$1", [person]);
 
-          for (const table of ["missionaries", "parties", "legal_entities"])
+          for (const table of ["missionaries", "parties", "legal_entities"]) {
             await db.query(
               `delete from public.${table} where tenant_id=any($1::uuid[])`,
               [orgs.map((org) => org.tenant)],
             );
+          }
+
           await db.query(
             "delete from public.tenants where id=any($1::uuid[])",
             [orgs.map((org) => org.tenant)],
@@ -276,16 +288,22 @@ describe.skipIf(!configured)(
           await db.query("commit");
         }
       } finally {
-        if (publicEnv.url === undefined)
+        if (publicEnv.url === undefined) {
           delete process.env.NEXT_PUBLIC_SUPABASE_URL;
-        else process.env.NEXT_PUBLIC_SUPABASE_URL = publicEnv.url;
+        } else {
+          process.env.NEXT_PUBLIC_SUPABASE_URL = publicEnv.url;
+        }
 
-        if (publicEnv.key === undefined)
+        if (publicEnv.key === undefined) {
           delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-        else process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = publicEnv.key;
+        } else {
+          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = publicEnv.key;
+        }
+
         await db.end();
       }
     });
+
     it.each([false, true])(
       "PATCH preserves the masked donor link (other tenant: %s)",
       async (elsewhere) => {
@@ -306,7 +324,7 @@ describe.skipIf(!configured)(
                 await task.PATCH(
                   request(
                     "PATCH",
-                    "/api/missionary/tasks/" + scope.task,
+                    `/api/missionary/tasks/${scope.task}`,
                     patch,
                   ),
                   { params: Promise.resolve({ taskId: scope.task }) },
@@ -330,6 +348,7 @@ describe.skipIf(!configured)(
         }
       },
     );
+
     it("keeps the task but not its former donor after reassignment within the tenant (D-18, AL-2678 WP5-Expand: the new owner reaches its worker through its account link, not missionaries.profile_id)", async () => {
       const org = orgs[0]!;
       selected = org;
@@ -359,7 +378,7 @@ describe.skipIf(!configured)(
         expect(
           (
             await json(
-              await tasks.GET(request("GET", path + "?donorId=" + org.donor)),
+              await tasks.GET(request("GET", `${path}?donorId=${org.donor}`)),
               200,
             )
           ).tasks,
@@ -368,7 +387,7 @@ describe.skipIf(!configured)(
           (
             await json(
               await task.PATCH(
-                request("PATCH", path + "/" + org.task, { title: "retained" }),
+                request("PATCH", `${path}/${org.task}`, { title: "retained" }),
                 { params: Promise.resolve({ taskId: org.task }) },
               ),
               200,
@@ -392,6 +411,7 @@ describe.skipIf(!configured)(
         await db.query("delete from auth.users where id=$1", [newOwner]);
       }
     });
+
     it.each(orgs)(
       "returns only the selected organization's rows ($tenant)",
       async (org) => {
@@ -400,7 +420,7 @@ describe.skipIf(!configured)(
 
         const listed = await json(
           await tasks.GET(
-            request("GET", "/api/missionary/tasks?donorId=" + org.donor),
+            request("GET", `/api/missionary/tasks?donorId=${org.donor}`),
           ),
           200,
         );
@@ -415,7 +435,7 @@ describe.skipIf(!configured)(
               await tasks.GET(
                 request(
                   "GET",
-                  "/api/missionary/tasks?donorId=" + foreign.donor,
+                  `/api/missionary/tasks?donorId=${foreign.donor}`,
                 ),
               ),
               200,
@@ -442,7 +462,7 @@ describe.skipIf(!configured)(
           (
             await json(
               await task.PATCH(
-                request("PATCH", "/api/missionary/tasks/" + org.task, {
+                request("PATCH", `/api/missionary/tasks/${org.task}`, {
                   title: "edited",
                 }),
                 params,
@@ -486,11 +506,10 @@ describe.skipIf(!configured)(
 
         const activity = () =>
           POST_ACTIVITY(
-            request(
-              "POST",
-              "/api/missionary/donors/" + org.donor + "/activities",
-              { note: "called", activityType: "note" },
-            ),
+            request("POST", `/api/missionary/donors/${org.donor}/activities`, {
+              note: "called",
+              activityType: "note",
+            }),
             { params: Promise.resolve({ donorId: org.donor }) },
           );
 
@@ -571,15 +590,15 @@ describe.skipIf(!configured)(
           expect(result.data, fn).toEqual([]);
         }
 
-        expect(
-          await json(
-            await task.DELETE(request("DELETE", taskPath + "/" + created.id), {
+        await expect(
+          json(
+            await task.DELETE(request("DELETE", `${taskPath}/${created.id}`), {
               params: Promise.resolve({ taskId: created.id }),
             }),
             200,
           ),
-        ).toEqual({ success: true });
-        const followerPath = "/api/follower-requests/" + org.follower;
+        ).resolves.toEqual({ success: true });
+        const followerPath = `/api/follower-requests/${org.follower}`;
 
         const followerParams = {
           params: Promise.resolve({ requestId: org.follower }),
@@ -604,15 +623,15 @@ describe.skipIf(!configured)(
           access_level: "comment",
           donor: { id: org.donor, name: org.donor },
         });
-        expect(
-          await json(
+        await expect(
+          json(
             await follower.DELETE(
               request("DELETE", followerPath),
               followerParams,
             ),
             200,
           ),
-        ).toEqual({ success: true });
+        ).resolves.toEqual({ success: true });
         role = "donor";
 
         const wrong = await client
@@ -627,13 +646,13 @@ describe.skipIf(!configured)(
         expect(wrong.error?.code).toBe("PGRST116");
         await json(
           await tasks.GET(
-            request("GET", "/api/missionary/tasks?donorId=" + org.donor),
+            request("GET", `/api/missionary/tasks?donorId=${org.donor}`),
           ),
           403,
         );
         await json(
           await task.PATCH(
-            request("PATCH", "/api/missionary/tasks/" + org.task, {
+            request("PATCH", `/api/missionary/tasks/${org.task}`, {
               title: "wrong",
             }),
             params,

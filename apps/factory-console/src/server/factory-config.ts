@@ -49,8 +49,9 @@ function safe(value: string) {
 }
 
 function absolute(key: string, value: string) {
-  if (!safe(value) || !path.isAbsolute(value))
+  if (!safe(value) || !path.isAbsolute(value)) {
     throw new FactoryConfigurationError(key);
+  }
 
   return value;
 }
@@ -70,8 +71,10 @@ function command(key: string, value: string): string[] {
       !Array.isArray(parsed) ||
       parsed.length === 0 ||
       parsed.some((part) => typeof part !== "string" || !part || !safe(part))
-    )
+    ) {
       throw new FactoryConfigurationError(key);
+    }
+
     absolute(key, parsed[0] as string);
 
     return parsed as string[];
@@ -83,8 +86,9 @@ function command(key: string, value: string): string[] {
 function integer(key: string, value: string, minimum: number, maximum: number) {
   const parsed = Number(value);
 
-  if (!Number.isInteger(parsed) || parsed < minimum || parsed > maximum)
+  if (!Number.isInteger(parsed) || parsed < minimum || parsed > maximum) {
     throw new FactoryConfigurationError(key);
+  }
 
   return parsed;
 }
@@ -93,7 +97,7 @@ export function factoryFixtureLabel(
   env: Record<string, string | undefined> = process.env,
 ) {
   return (
-    env.FACTORY_FIXTURE_LABEL?.replace(/[\u0000-\u001f\u007f]/g, " ")
+    env.FACTORY_FIXTURE_LABEL?.replaceAll(/[\u0000-\u001F\u007F]/g, " ")
       .trim()
       .slice(0, 160) || null
   );
@@ -104,19 +108,27 @@ export function factoryConfiguration(
 ) {
   const repository = pick(env, "FACTORY_REPOSITORY");
 
-  if (!/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(repository))
+  if (!/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(repository)) {
     throw new FactoryConfigurationError("FACTORY_REPOSITORY");
+  }
+
   const userId = pick(env, "FACTORY_ARCHON_USER_ID");
 
-  if (!/^[A-Za-z0-9._-]{1,64}$/.test(userId))
+  if (!/^[A-Za-z0-9._-]{1,64}$/.test(userId)) {
     throw new FactoryConfigurationError("FACTORY_ARCHON_USER_ID");
+  }
+
   const project = pick(env, "FACTORY_STATE_PROJECT");
 
-  if (!/^[A-Za-z0-9_./-]{1,200}$/.test(project))
+  if (!/^[A-Za-z0-9_./-]{1,200}$/.test(project)) {
     throw new FactoryConfigurationError("FACTORY_STATE_PROJECT");
+  }
+
   const searchPath = pick(env, "FACTORY_PATH");
 
-  if (!safe(searchPath)) throw new FactoryConfigurationError("FACTORY_PATH");
+  if (!safe(searchPath)) {
+    throw new FactoryConfigurationError("FACTORY_PATH");
+  }
 
   // TEST-ONLY: set by the Playwright fixture run so every view says the data
   // is synthetic. Production never sets it.
@@ -178,9 +190,13 @@ export function factoryEnvironment(
 ): Record<string, string> {
   const windows: Record<string, string> = {};
 
-  if (platform === "win32")
-    for (const key of ["SystemRoot", "windir"])
-      if (process.env[key]) windows[key] = process.env[key] as string;
+  if (platform === "win32") {
+    for (const key of ["SystemRoot", "windir"]) {
+      if (process.env[key]) {
+        windows[key] = process.env[key] as string;
+      }
+    }
+  }
 
   return {
     ...windows,
@@ -270,7 +286,7 @@ export async function readFactoryPolicy(file: string): Promise<FactoryPolicy> {
   let text: string;
 
   try {
-    text = await readFile(file, "utf8");
+    text = await readFile(file, "utf-8");
   } catch {
     return {
       owners: null,

@@ -108,7 +108,11 @@ describe("release blockers query edge cases", () => {
   });
 
   it("asks github.com by name whatever host the environment names", () => {
-    const source = readFileSync("scripts/release/release-blockers.mjs", "utf8");
+    const source = readFileSync(
+      "scripts/release/release-blockers.mjs",
+      "utf-8",
+    );
+
     expect(source).toMatch(/GH_HOST: RELEASE_HOST/);
     expect(source).toMatch(/export const RELEASE_HOST = "github\.com";/);
   });

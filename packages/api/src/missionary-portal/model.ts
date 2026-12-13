@@ -7,8 +7,8 @@ import {
   redactDonorRelationshipForMissionary,
   redactGiftForMissionary,
   redactTaskDonorForMissionary,
-  type GivingPreferences,
 } from "./redaction";
+import type { GivingPreferences } from "./redaction";
 
 import type { RawProfileForPublic } from "../public-giving/types";
 
@@ -121,12 +121,16 @@ export type MissionaryPortalPostRow = {
 };
 
 function postImageUrl(post: MissionaryPortalPostRow): string | null {
-  if (!Array.isArray(post.media)) return null;
+  if (!Array.isArray(post.media)) {
+    return null;
+  }
 
   for (const item of post.media) {
     const path = item?.type === "image" ? custodyImagePath(item.url) : null;
 
-    if (path) return path;
+    if (path) {
+      return path;
+    }
   }
 
   return null;
@@ -243,7 +247,9 @@ function displayNameFromParts(row: {
 }) {
   const direct = row.display_name || row.full_name;
 
-  if (direct?.trim()) return direct.trim();
+  if (direct?.trim()) {
+    return direct.trim();
+  }
 
   const parts = [row.first_name, row.last_name]
     .filter((part): part is string => Boolean(part?.trim()))
@@ -273,9 +279,11 @@ function giftType(
 }
 
 function excerpt(value: string | null | undefined): string {
-  const normalized = value?.replace(/\s+/g, " ").trim();
+  const normalized = value?.replaceAll(/\s+/g, " ").trim();
 
-  if (!normalized) return "Ministry update";
+  if (!normalized) {
+    return "Ministry update";
+  }
 
   return normalized.length > 140
     ? `${normalized.slice(0, 137).trimEnd()}...`
@@ -313,7 +321,9 @@ const TASK_PRIORITIES = new Set(["none", "low", "medium", "high"]);
 function normalizeTaskStatus(status: string | null): string {
   const value = status?.trim().toLowerCase() ?? "";
 
-  if (TASK_STATUSES.has(value)) return value;
+  if (TASK_STATUSES.has(value)) {
+    return value;
+  }
 
   return LEGACY_TASK_STATUSES[value] ?? "not_started";
 }
@@ -327,7 +337,9 @@ function normalizeTaskType(taskType: string | null): string {
 function normalizeTaskPriority(priority: string | null): string {
   const value = priority?.trim().toLowerCase() ?? "";
 
-  if (TASK_PRIORITIES.has(value)) return value;
+  if (TASK_PRIORITIES.has(value)) {
+    return value;
+  }
 
   return value === "urgent" ? "high" : "none";
 }
@@ -398,12 +410,20 @@ function committedPledges(pledges: readonly MissionaryPortalPledgeRow[]) {
   const byDonor = new Map<string, MissionaryPortalPledgeRow>();
 
   for (const pledge of pledges) {
-    if (pledge.status?.toLowerCase() !== "active") continue;
+    if (pledge.status?.toLowerCase() !== "active") {
+      continue;
+    }
 
-    if (byDonor.has(pledge.donor_id)) continue;
+    if (byDonor.has(pledge.donor_id)) {
+      continue;
+    }
+
     const periods = PERIODS_PER_YEAR[pledge.frequency?.toLowerCase() ?? ""];
 
-    if (!periods) continue;
+    if (!periods) {
+      continue;
+    }
+
     byDonor.set(pledge.donor_id, pledge);
   }
 
@@ -415,7 +435,9 @@ export function monthlyCommittedCents(
 ): number | null {
   const committed = [...committedPledges(pledges).values()];
 
-  if (!commonMoneyCurrency(committed)) return null;
+  if (!commonMoneyCurrency(committed)) {
+    return null;
+  }
 
   // Keep one common denominator until the final rounding. Floating-point
   // division per pledge can put an exact half-unit just below its boundary.

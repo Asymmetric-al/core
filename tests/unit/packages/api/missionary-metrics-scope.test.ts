@@ -17,7 +17,7 @@ const ROW = "00000000-0000-4000-8000-00000000b0b1";
 
 const h = vi.hoisted(() => ({
   auth: vi.fn(),
-  clientOptions: [] as Array<{ global?: { headers?: Record<string, string> } }>,
+  clientOptions: [] as { global?: { headers?: Record<string, string> } }[],
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({

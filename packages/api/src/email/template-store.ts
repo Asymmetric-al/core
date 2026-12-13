@@ -5,9 +5,9 @@ import {
   isContributionCorrectionTemplateFamily,
   isContributionCorrectionTemplateVariantForFamily,
 } from "./contribution-correction-template-validation";
-import {
-  type EmailTemplateRowAnswer,
-  type EmailTemplateVersionRowAnswer,
+import type {
+  EmailTemplateRowAnswer,
+  EmailTemplateVersionRowAnswer,
 } from "./template-answers";
 import { commandHttpError } from "../shared/command-rpc";
 import { ApiHttpError } from "../shared/http-errors";
@@ -199,10 +199,14 @@ function throwCommandError(error: {
 }): never {
   const storageError = normalizeStorageError(error);
 
-  if (storageError) throw storageError;
+  if (storageError) {
+    throw storageError;
+  }
 
-  if (error.code === "P0002" && error.details === "version_not_found")
+  if (error.code === "P0002" && error.details === "version_not_found") {
     throw new ApiHttpError(404, "Email template version not found");
+  }
+
   throw commandHttpError(error, {
     notFound: "Email template not found",
     fallback: "Email template storage error",
@@ -218,8 +222,9 @@ function savedTemplate(data: unknown): {
     typeof data !== "object" ||
     !("template" in data) ||
     !("version" in data)
-  )
+  ) {
     throw new ApiHttpError(500, "Email template storage error");
+  }
 
   return data as {
     template: EmailTemplateRow;
@@ -249,23 +254,37 @@ function toTemplatePayload(input: EmailTemplateMutationInput) {
 function toPatchPayload(input: EmailTemplatePatchInput) {
   const payload: Record<string, unknown> = {};
 
-  if (input.name !== undefined) payload.name = input.name;
+  if (input.name !== undefined) {
+    payload.name = input.name;
+  }
 
-  if (input.description !== undefined) payload.description = input.description;
+  if (input.description !== undefined) {
+    payload.description = input.description;
+  }
 
-  if (input.category !== undefined) payload.category = input.category;
+  if (input.category !== undefined) {
+    payload.category = input.category;
+  }
 
-  if (input.builder !== undefined) payload.builder = input.builder;
+  if (input.builder !== undefined) {
+    payload.builder = input.builder;
+  }
 
   if (input.builderVersion !== undefined) {
     payload.builder_version = input.builderVersion;
   }
 
-  if (input.designJson !== undefined) payload.design_json = input.designJson;
+  if (input.designJson !== undefined) {
+    payload.design_json = input.designJson;
+  }
 
-  if (input.htmlContent !== undefined) payload.html_content = input.htmlContent;
+  if (input.htmlContent !== undefined) {
+    payload.html_content = input.htmlContent;
+  }
 
-  if (input.textContent !== undefined) payload.text_content = input.textContent;
+  if (input.textContent !== undefined) {
+    payload.text_content = input.textContent;
+  }
 
   if (input.defaultSubject !== undefined) {
     payload.default_subject = input.defaultSubject;
@@ -283,7 +302,9 @@ function toPatchPayload(input: EmailTemplatePatchInput) {
     payload.legacy_unlayer_project_id = input.legacyUnlayerProjectId;
   }
 
-  if (input.isActive !== undefined) payload.is_active = input.isActive;
+  if (input.isActive !== undefined) {
+    payload.is_active = input.isActive;
+  }
 
   return payload;
 }
@@ -299,7 +320,9 @@ export async function listEmailTemplates(
     .eq("is_active", true)
     .order("updated_at", { ascending: false });
 
-  if (error) throwSupabaseError(error);
+  if (error) {
+    throwSupabaseError(error);
+  }
 
   return (data as unknown as EmailTemplateRow[]) ?? [];
 }
@@ -316,7 +339,9 @@ export async function readEmailTemplate(
     .eq("id", templateId)
     .maybeSingle();
 
-  if (error) throwSupabaseError(error);
+  if (error) {
+    throwSupabaseError(error);
+  }
 
   return (data as unknown as EmailTemplateRow | null) ?? null;
 }
@@ -346,7 +371,9 @@ export async function createEmailTemplate(input: {
     p_binding: bindingOf(input.template.editorMetadata ?? {}),
   });
 
-  if (error) throwCommandError(error);
+  if (error) {
+    throwCommandError(error);
+  }
 
   return savedTemplate(data);
 }
@@ -376,7 +403,9 @@ export async function updateEmailTemplate(input: {
     p_sync_bindings: Boolean(binding || bindingOf(current.editor_metadata)),
   });
 
-  if (error) throwCommandError(error);
+  if (error) {
+    throwCommandError(error);
+  }
 
   return savedTemplate(data);
 }
@@ -391,7 +420,9 @@ export async function deleteEmailTemplate(
     p_template_id: templateId,
   });
 
-  if (error) throwCommandError(error);
+  if (error) {
+    throwCommandError(error);
+  }
 }
 
 export async function duplicateEmailTemplate(input: {
@@ -412,7 +443,9 @@ export async function duplicateEmailTemplate(input: {
     p_binding: bindingOf(source.editor_metadata),
   });
 
-  if (error) throwCommandError(error);
+  if (error) {
+    throwCommandError(error);
+  }
 
   return savedTemplate(data);
 }
@@ -429,7 +462,9 @@ export async function listEmailTemplateVersions(
     .eq("template_id", templateId)
     .order("version", { ascending: false });
 
-  if (error) throwSupabaseError(error);
+  if (error) {
+    throwSupabaseError(error);
+  }
 
   return (data as unknown as EmailTemplateVersionRow[]) ?? [];
 }
@@ -454,7 +489,9 @@ export async function restoreEmailTemplateVersion(input: {
     .eq("version", input.version)
     .maybeSingle();
 
-  if (versionError) throwSupabaseError(versionError);
+  if (versionError) {
+    throwSupabaseError(versionError);
+  }
 
   if (!versionRow) {
     throw new ApiHttpError(404, "Email template version not found");
@@ -475,7 +512,9 @@ export async function restoreEmailTemplateVersion(input: {
     },
   );
 
-  if (error) throwCommandError(error);
+  if (error) {
+    throwCommandError(error);
+  }
 
   return savedTemplate(data);
 }

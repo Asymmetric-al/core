@@ -199,11 +199,16 @@ select string_agg(concat_ws(' ', f, pg_get_userbyid(proowner), prosecdef, coales
 
 /** Bare (unqualified) targets after FROM|JOIN|INTO|UPDATE|TABLE, ignoring declared variables (criterion 14 lint). */
 function bareTargets(src: string, args: string[]): string[] {
-  const body = src.replace(/--[^\n]*/g, "").replace(/'(?:[^']|'')*'/g, "''");
+  const body = src
+    .replaceAll(/--[^\n]*/g, "")
+    .replaceAll(/'(?:[^']|'')*'/g, "''");
+
   const decl = /\bdeclare\b([\s\S]*?)\bbegin\b/i.exec(body)?.[1] ?? "";
   const ok = new Set([..."set skip nowait strict of only".split(" "), ...args]);
 
-  for (const m of decl.matchAll(/(\w+)\s+[^;]+;/g)) ok.add(m[1]!.toLowerCase());
+  for (const m of decl.matchAll(/(\w+)\s+[^;]+;/g)) {
+    ok.add(m[1]!.toLowerCase());
+  }
 
   return [
     ...body.matchAll(
@@ -250,15 +255,17 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     try {
       await db.query(`begin; set local role ${role}`);
 
-      for (const sql of script.trim().split("\n"))
+      for (const sql of script.trim().split("\n")) {
         res.push(await db.query(sql));
+      }
+
       await db.query(end);
 
       return out();
-    } catch (e) {
+    } catch (error) {
       await db.query("rollback");
 
-      return out((e as Error).message, (e as { code: string }).code);
+      return out((error as Error).message, (error as { code: string }).code);
     }
   }
 
@@ -280,6 +287,7 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     ids.a = await v(`${ins(a, "seed")} returning id::text v`);
     ids.b = await v(`${ins(b, "seed")} returning id::text v`);
   });
+
   afterAll(async () => {
     await db.query("rollback");
     await db.query(
@@ -289,8 +297,9 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     await db.end();
   });
 
-  it.each(CATALOG)("%s", async (_title, sql, want) =>
-    expect(await v(sql)).toBe(want),
+  it.each(CATALOG)(
+    "%s",
+    async (_title, sql, want) => await expect(v(sql)).resolves.toBe(want),
   );
 
   it("17: an EXECUTE grant to tenant_guard outside the inventory changes the value (D-18: AL-2671: criterion 17 fires on an unreviewed grant; D-18, AL-2675: the planted grant was on authz.is_super_admin(), which WP2c rest B dropped, and is now on authz.staff_read(), another authz function the guard must not hold)", async () => {
@@ -351,14 +360,16 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
       let expected: string[];
 
       if (fn.f.startsWith("tenant_guard.") && fn.owner === "tenant_guard")
-        // An entry point: one lane, never both, never PUBLIC or anon.
+      // An entry point: one lane, never both, never PUBLIC or anon.
+      {
         expected = ["authenticated", "service_role"].map(
           (g) => `tenant_guard definer sp=true acl=true ${g}`,
         );
-      else if (fn.f.startsWith("tenant_guard."))
-        // A helper: only the guard runs it.
+      } else if (fn.f.startsWith("tenant_guard."))
+      // A helper: only the guard runs it.
+      {
         expected = ["postgres invoker sp=true acl=true tenant_guard"];
-      else {
+      } else {
         // A wrapper: the lane of what it calls in tenant_guard, read from
         // its code with comments removed.
         const targets = callsIntoCommandSchemas(fn.body).filter((t: string) =>
@@ -374,7 +385,9 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
         ];
       }
 
-      if (!expected.includes(shape(fn))) problems.push(`${fn.f}: ${shape(fn)}`);
+      if (!expected.includes(shape(fn))) {
+        problems.push(`${fn.f}: ${shape(fn)}`);
+      }
     }
 
     return { problems, names: fns.map((fn) => fn.f) };
@@ -427,15 +440,17 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     const problems: string[] = [];
 
     for (const f of fns) {
-      for (const target of bareTargets(f.prosrc, f.a))
+      for (const target of bareTargets(f.prosrc, f.a)) {
         problems.push(`${f.f}: bare ${target}`);
+      }
 
       if (
         /(?<![\w.])(enter|current_tenant_id|set_config|current_setting)\s*\(/i.test(
           f.prosrc,
         )
-      )
+      ) {
         problems.push(`${f.f}: unqualified guard helper or setting`);
+      }
     }
 
     return { problems, names: fns.map((f) => f.f as string) };
@@ -475,7 +490,7 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
       update ${CLAIMS} set claimed_by = 'hijack' where id = '${ids.b}'`);
 
     expect(u.err + u.n).toBe("0");
-    expect(await snapshot()).toBe(before);
+    await expect(snapshot()).resolves.toBe(before);
   });
 
   it("7: a guarded write followed by RAISE leaves no row", async () => {
@@ -484,7 +499,7 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     );
 
     expect(r.err).toContain("acc2250-atomic");
-    expect(await snapshot()).not.toContain('"atomic"');
+    await expect(snapshot()).resolves.not.toContain('"atomic"');
   });
 
   it("9: a JWT carrying tenant B does not widen enter(A); authenticated with the GUC = B still reads 0 claims", async () => {
@@ -511,23 +526,25 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     expect(`${r.err}|${r.last?.r?.acquired}|${r.last?.r?.tenant_id}`).toBe(
       `|true|${A}`,
     );
-    expect(await status(r.last?.r?.claim_id, "tenant_id")).toBe(A);
+    await expect(status(r.last?.r?.claim_id, "tenant_id")).resolves.toBe(A);
   });
 
   it("3: release(A, B's claim) returns released false and B stays active", async () => {
-    expect(await rpc(rel(a, ids.b!), "released")).toBe("|false");
-    expect(await status(ids.b!)).toBe("active");
+    await expect(rpc(rel(a, ids.b!), "released")).resolves.toBe("|false");
+    await expect(status(ids.b!)).resolves.toBe("active");
   });
 
   it("3: release(A, A's claim) releases it", async () => {
     const id = (await tx("service_role", acq(a, "rel"))).last?.r?.claim_id;
-    expect(await rpc(rel(a, id), "released", "tenant_id")).toBe(`|true|${A}`);
-    expect(await status(id)).toBe("released");
+    await expect(rpc(rel(a, id), "released", "tenant_id")).resolves.toBe(
+      `|true|${A}`,
+    );
+    await expect(status(id)).resolves.toBe("released");
   });
 
   it("3: a duplicate active claim still returns acquired false", async () => {
     await tx("service_role", acq(a, "dup"));
-    expect(await rpc(acq(a, "dup"), "acquired", "tenant_id")).toBe(
+    await expect(rpc(acq(a, "dup"), "acquired", "tenant_id")).resolves.toBe(
       `|false|${A}`,
     );
   });
@@ -551,7 +568,7 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
       (await tx("service_role", rel("''", ids.a!))).code,
     ];
 
-    expect(codes.join()).toBe("22P02,22P02");
+    expect(codes.join(",")).toBe("22P02,22P02");
   });
 
   it("8: app.current_tenant_id is transaction-local: a fresh transaction on the same pooled connection sees it unset or empty after the guarded call's COMMIT (and ROLLBACK)", async () => {
@@ -570,7 +587,7 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
 
   it("uppercase tenant id is the same tenant (compared as uuid): echo is A, and re-entering A in upper case is allowed", async () => {
     const U = `'${A.toUpperCase()}'`;
-    expect(await rpc(acq(U, "upper"), "acquired", "tenant_id")).toBe(
+    await expect(rpc(acq(U, "upper"), "acquired", "tenant_id")).resolves.toBe(
       `|true|${A}`,
     );
     expect((await tg(`${enter(a)}\n${enter(U)}`, "rollback")).err).toBe("");

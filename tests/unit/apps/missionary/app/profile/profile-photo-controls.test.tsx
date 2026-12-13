@@ -97,7 +97,7 @@ it.each(["submitted", "approved"] as const)(
     });
     const button = screen.getByRole("button", { name: "Withdraw revision" });
     fireEvent.click(button);
-    expect(onWithdraw).toHaveBeenCalledTimes(1);
+    expect(onWithdraw).toHaveBeenCalledOnce();
   },
 );
 
@@ -121,7 +121,7 @@ it("offers an explicit Submit for review control when withdrawn or rejected", ()
     onSubmitPublicProfile,
   });
   fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
-  expect(onSubmitPublicProfile).toHaveBeenCalledTimes(1);
+  expect(onSubmitPublicProfile).toHaveBeenCalledOnce();
 });
 
 it("marks existing stored story or tagline as not yet submitted for review when no revision exists yet (R6)", () => {
@@ -135,5 +135,5 @@ it("marks existing stored story or tagline as not yet submitted for review when 
     "Not yet submitted for review",
   );
   fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
-  expect(onSubmitPublicProfile).toHaveBeenCalledTimes(1);
+  expect(onSubmitPublicProfile).toHaveBeenCalledOnce();
 });

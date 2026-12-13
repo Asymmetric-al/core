@@ -113,10 +113,15 @@ function PostPhoto({ src, alt }: { src: string; alt: string }) {
 function PostPhotos({ post }: { post: Post }) {
   const photos = post.images ?? [];
 
-  if (photos.length === 0) return null;
+  if (photos.length === 0) {
+    return null;
+  }
+
   const alt = post.title?.trim() || "Photo from this update";
 
-  if (photos.length === 1) return <PostPhoto src={photos[0]!} alt={alt} />;
+  if (photos.length === 1) {
+    return <PostPhoto src={photos[0]!} alt={alt} />;
+  }
 
   return (
     <Carousel
@@ -268,9 +273,14 @@ function revealFocusedChip(event: React.FocusEvent<HTMLElement>) {
     '[data-slot="scroll-area-viewport"]',
   );
 
-  if (!rail || !(chip instanceof HTMLElement) || chip === rail) return;
+  if (!rail || !(chip instanceof HTMLElement) || chip === rail) {
+    return;
+  }
 
-  if (!chip.matches(":focus-visible")) return;
+  if (!chip.matches(":focus-visible")) {
+    return;
+  }
+
   const railBounds = rail.getBoundingClientRect();
   const chipBounds = chip.getBoundingClientRect();
 
@@ -299,7 +309,9 @@ function FeedFilters({
   author: string;
   onAuthorChange: (value: string) => void;
 }) {
-  if (categories.length < 2 && authors.length < 2) return null;
+  if (categories.length < 2 && authors.length < 2) {
+    return null;
+  }
 
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -321,7 +333,9 @@ function FeedFilters({
             onValueChange={(next) => {
               const value = next[0];
 
-              if (value) onCategoryChange(value);
+              if (value) {
+                onCategoryChange(value);
+              }
             }}
             className="flex w-max gap-2 p-1"
           >
@@ -355,7 +369,9 @@ function FeedFilters({
           ]}
           value={author}
           onValueChange={(next) => {
-            if (next !== null) onAuthorChange(next);
+            if (next !== null) {
+              onAuthorChange(next);
+            }
           }}
         >
           <SelectTrigger aria-label="Missionary">
@@ -409,10 +425,14 @@ export default function DonorFeedPage() {
   const authors = useMemo(() => {
     const byId = new Map<string, string>();
 
-    for (const post of posts) byId.set(post.workerId, post.workerName);
+    for (const post of posts) {
+      byId.set(post.workerId, post.workerName);
+    }
 
     // The chosen missionary stays on offer, so the filter still names them.
-    if (author && !byId.has(author.id)) byId.set(author.id, author.name);
+    if (author && !byId.has(author.id)) {
+      byId.set(author.id, author.name);
+    }
 
     return [...byId.entries()]
       .map(([id, name]) => ({ id, name }))
@@ -480,13 +500,22 @@ export default function DonorFeedPage() {
   // A link to one update ("#update-…") opens the feed on it once it loads.
   const openedLinkedUpdate = useRef(false);
   useEffect(() => {
-    if (openedLinkedUpdate.current || posts.length === 0) return;
+    if (openedLinkedUpdate.current || posts.length === 0) {
+      return;
+    }
+
     const id = window.location.hash.slice(1);
 
-    if (!id.startsWith(updateAnchor(""))) return;
+    if (!id.startsWith(updateAnchor(""))) {
+      return;
+    }
+
     const target = document.getElementById(id);
 
-    if (!target) return;
+    if (!target) {
+      return;
+    }
+
     openedLinkedUpdate.current = true;
     target.scrollIntoView({ block: "start" });
     target.focus({ preventScroll: true });

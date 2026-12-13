@@ -1,14 +1,12 @@
 import {
   Extension,
   Suggestion,
-  type SuggestionOptions,
 } from "@asym/ui/components/shadcn/rich-text-editor";
+import type { SuggestionOptions } from "@asym/ui/components/shadcn/rich-text-editor";
 
 import { buildSuggestionRenderer } from "./use-suggestion-renderer";
-import {
-  applyMergeVariables,
-  type MergeVariableContext,
-} from "../../../../lib/merge-variables";
+import { applyMergeVariables } from "../../../../lib/merge-variables";
+import type { MergeVariableContext } from "../../../../lib/merge-variables";
 
 import type { SuggestionItem } from "./SuggestionList";
 import type { SupportCannedResponse } from "../../../../types";
@@ -101,15 +99,21 @@ export const CannedResponseSuggestionExtension =
   });
 
 function matchesCanned(row: SupportCannedResponse, query: string): boolean {
-  if (!query) return true;
+  if (!query) {
+    return true;
+  }
+
   const haystack = `${row.title} ${row.shortCode}`.toLowerCase();
 
   return haystack.includes(query.toLowerCase());
 }
 
 function previewBody(text: string | null | undefined): string {
-  if (!text) return "";
-  const collapsed = text.replace(/\s+/g, " ").trim();
+  if (!text) {
+    return "";
+  }
+
+  const collapsed = text.replaceAll(/\s+/g, " ").trim();
 
   return collapsed.length > 80 ? `${collapsed.slice(0, 80)}…` : collapsed;
 }

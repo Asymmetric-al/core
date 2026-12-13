@@ -52,7 +52,7 @@ describe("SupportFailureBanner", () => {
       </SupportFailureRecoveryProvider>,
     );
 
-    expect(container.children.length).toBe(0);
+    expect(container.children).toHaveLength(0);
   });
 
   it("renders an aria-live banner with Retry + Dismiss when a failure is reported", () => {

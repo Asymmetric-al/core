@@ -61,7 +61,7 @@ async function signOutDuringCheck(
     await other.query("commit");
   }
 
-  return checking;
+  return await checking;
 }
 
 describe.skipIf(!ADMIN_URL)(
@@ -93,15 +93,15 @@ describe.skipIf(!ADMIN_URL)(
       async (change) => {
         expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
 
-        const actor = new pg.Client({ connectionString: ADMIN_URL }),
-          other = new pg.Client({ connectionString: ADMIN_URL });
+        const actor = new pg.Client({ connectionString: ADMIN_URL });
+        const other = new pg.Client({ connectionString: ADMIN_URL });
 
-        const user = randomUUID(),
-          tenant = randomUUID(),
-          session = randomUUID(),
-          membership = randomUUID(),
-          targetUser = randomUUID(),
-          target = randomUUID();
+        const user = randomUUID();
+        const tenant = randomUUID();
+        const session = randomUUID();
+        const membership = randomUUID();
+        const targetUser = randomUUID();
+        const target = randomUUID();
 
         await actor.connect();
 
@@ -110,7 +110,7 @@ describe.skipIf(!ADMIN_URL)(
           await other.query("begin");
           await other.query(
             "insert into public.tenants(id,name,slug) values ($1,'Session fixture',$2)",
-            [tenant, "n6-" + tenant],
+            [tenant, `n6-${tenant}`],
           );
           await other.query("insert into auth.users(id) values ($1),($2)", [
             user,
@@ -177,7 +177,9 @@ describe.skipIf(!ADMIN_URL)(
                       )
                     : null;
 
-              if (!query) throw Error("Unexpected role command");
+              if (!query) {
+                throw new Error("Unexpected role command");
+              }
 
               return { data: query.rows[0].data, error: null };
             },
@@ -225,16 +227,17 @@ describe.skipIf(!ADMIN_URL)(
             await actor.query("rollback");
           }
 
-          if (change === "revoke membership")
+          if (change === "revoke membership") {
             await other.query(
               "update authz.memberships set is_active=false where tenant_id=$1 and user_id=$2",
               [tenant, user],
             );
-          else if (change === "expire session")
+          } else if (change === "expire session") {
             await other.query(
               "update private.staff_sessions set ended_at=clock_timestamp() where session_id=$1",
               [session],
             );
+          }
 
           const refusal =
             change === "concurrent provider sign-out"

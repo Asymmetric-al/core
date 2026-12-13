@@ -61,7 +61,7 @@ function ChartContainer({
   >["children"];
 }) {
   const uniqueId = React.useId();
-  const chartId = `chart-${id || uniqueId.replace(/:/g, "")}`;
+  const chartId = `chart-${id || uniqueId.replaceAll(":", "")}`;
   const contextValue = React.useMemo(() => ({ config }), [config]);
 
   return (
@@ -142,7 +142,9 @@ function ChartTooltipContent({
   }) {
   const { config } = useChart();
 
-  if (!active || !payload?.length) return null;
+  if (!active || !payload?.length) {
+    return null;
+  }
 
   const tooltipLabel = (() => {
     if (hideLabel || !payload?.length) {
@@ -184,7 +186,7 @@ function ChartTooltipContent({
         className,
       )}
     >
-      {!nestLabel ? tooltipLabel : null}
+      {nestLabel ? null : tooltipLabel}
       <div className="grid gap-1.5">
         {visiblePayload.map((item, index) => {
           const key = `${nameKey || item.name || item.dataKey || "value"}`;
@@ -296,7 +298,10 @@ function ChartLegendContent({
       )}
     >
       {payload.flatMap((item) => {
-        if (!(item.type !== "none")) return [];
+        if (!(item.type !== "none")) {
+          return [];
+        }
+
         const key = `${nameKey || item.dataKey || "value"}`;
         const itemConfig = getPayloadConfigFromPayload(config, item, key);
 

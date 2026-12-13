@@ -27,7 +27,7 @@ describe("TimeAgo source contracts", () => {
         "../../../../packages/lib/hooks/use-time-ago.tsx",
         import.meta.url,
       ),
-      "utf8",
+      "utf-8",
     );
 
     expect(source).not.toMatch(/\bfunction formatDate\b/);

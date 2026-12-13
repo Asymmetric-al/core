@@ -34,7 +34,7 @@ import { describe, expect, it } from "vitest";
 
 const ls = (...dirs: string[]) =>
   spawnSync("git", ["ls-files", "-co", "--exclude-standard", ...dirs], {
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer: 1 << 28,
   })
     .stdout.split("\n")
@@ -75,9 +75,11 @@ describe("AL-2675 sweep: no handler passes or fails on a role-name string", () =
     const found: Record<string, number> = {};
 
     for (const f of ls("packages/api/src", "packages/graphql")) {
-      const n = roleNameHits(readFileSync(f, "utf8"));
+      const n = roleNameHits(readFileSync(f, "utf-8"));
 
-      if (n > 0) found[f] = n;
+      if (n > 0) {
+        found[f] = n;
+      }
     }
 
     expect(found).toEqual(
@@ -87,17 +89,19 @@ describe("AL-2675 sweep: no handler passes or fails on a role-name string", () =
 
   it("every allowed hit is a super_admin branch or the demo persona chooser", () => {
     for (const f of Object.keys(ALLOWED)) {
-      const text = readFileSync(f, "utf8");
+      const text = readFileSync(f, "utf-8");
 
-      for (const re of PATTERNS)
+      for (const re of PATTERNS) {
         for (const m of text.matchAll(re)) {
           const near = text.slice(m.index!, m.index! + 160);
           expect(
-            /super_admin/.test(near) ||
-              (f.endsWith("demo-account.ts") && /role === "admin"/.test(near)),
+            near.includes("super_admin") ||
+              (f.endsWith("demo-account.ts") &&
+                near.includes('role === "admin"')),
             `${f}: ${near.split("\n")[0]!.trim()}`,
           ).toBe(true);
         }
+      }
     }
   });
 
@@ -109,16 +113,18 @@ describe("AL-2675 sweep: no handler passes or fails on a role-name string", () =
       'if ("super_admin" !== ctx.role) throw new Error("Forbidden");',
       "const role = auth.profileRole;",
       'hasAnyContextRole(ctx, ["missionary"]);',
-    ])
+    ]) {
       expect(roleNameHits(planted), planted).toBeGreaterThan(0);
+    }
 
     for (const clean of [
       'requireCapability(auth, "admin.crm.manage");',
       "requireTenantAdministrator(auth);",
       'withOperation(handler, { roleClasses: ["donor", "staff"] });',
       'hasContextRoleClass(ctx, "missionary");',
-    ])
+    ]) {
       expect(roleNameHits(clean), clean).toBe(0);
+    }
   });
 });
 
@@ -137,7 +143,7 @@ describe("AL-2675 sweep: no route reads the token claim (WP2 exit, routes)", () 
     ];
 
     expect(files.length).toBeGreaterThan(100);
-    expect(files.filter((f) => CLAIM.test(readFileSync(f, "utf8")))).toEqual(
+    expect(files.filter((f) => CLAIM.test(readFileSync(f, "utf-8")))).toEqual(
       [],
     );
   });
@@ -147,7 +153,8 @@ describe("AL-2675 sweep: no route reads the token claim (WP2 exit, routes)", () 
       "const t = user.app_metadata?.tenant_id;",
       "const { data } = await supabase.auth.getClaims();",
       "const r = user.user_metadata.role;",
-    ])
+    ]) {
       expect(CLAIM.test(planted), planted).toBe(true);
+    }
   });
 });

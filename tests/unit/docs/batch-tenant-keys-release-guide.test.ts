@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const releaseGuide = readFileSync("docs/ops/release-job.md", "utf8");
-const tenantGuardDoc = readFileSync("docs/security/tenant-guard.md", "utf8");
+const releaseGuide = readFileSync("docs/ops/release-job.md", "utf-8");
+const tenantGuardDoc = readFileSync("docs/security/tenant-guard.md", "utf-8");
 
 const batchKeysRollback = readFileSync(
   "supabase/migrations/rollback_20270152010000_batch_tenant_keys.sql",
-  "utf8",
+  "utf-8",
 );
 
 const BATCH_TENANT_KEYS_FOREIGN_KEYS = [
@@ -100,7 +100,7 @@ describe("AL-2671 batch tenant key and donor key release guide", () => {
 
     expect(batchKeysBlock).toBeDefined();
 
-    const normalizedSql = (batchKeysBlock ?? "").replace(/\s+/g, " ");
+    const normalizedSql = (batchKeysBlock ?? "").replaceAll(/\s+/g, " ");
 
     for (const fk of BATCH_TENANT_KEYS_FOREIGN_KEYS) {
       expect(normalizedSql, fk.name).toContain(`'${fk.name}'`);

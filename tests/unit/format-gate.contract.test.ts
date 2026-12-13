@@ -16,11 +16,11 @@ function isOxfmtCommand(command: string): boolean {
 }
 
 const packageJson = JSON.parse(
-  readFileSync(PACKAGE_JSON_PATH, "utf8"),
+  readFileSync(PACKAGE_JSON_PATH, "utf-8"),
 ) as PackageJson;
 
 const lintStagedConfig = packageJson["lint-staged"];
-const preCommitHook = readFileSync(PRE_COMMIT_HOOK_PATH, "utf8");
+const preCommitHook = readFileSync(PRE_COMMIT_HOOK_PATH, "utf-8");
 
 const globsRunningOxfmt = Object.entries(lintStagedConfig)
   .filter(([, commands]) => commands.some(isOxfmtCommand))

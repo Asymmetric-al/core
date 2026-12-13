@@ -90,11 +90,17 @@ describe("Support ticket server time", () => {
       ).toBe(expectedVisitor);
       expect(container.querySelectorAll("time")).toHaveLength(2);
     } finally {
-      if (root) await act(async () => root?.unmount());
+      if (root) {
+        await act(async () => root?.unmount());
+      }
+
       container.remove();
 
-      if (originalTz === undefined) delete process.env.TZ;
-      else process.env.TZ = originalTz;
+      if (originalTz === undefined) {
+        delete process.env.TZ;
+      } else {
+        process.env.TZ = originalTz;
+      }
     }
   });
 });
@@ -127,11 +133,14 @@ describe("Support tickets grid", () => {
       "Donor care",
       "Waiting",
       "High",
-    ])
+    ]) {
       expect(screen.getByText(text)).toBeTruthy();
+    }
+
     expect(screen.getByText("Follow-up")).toBeTruthy();
     expect(screen.getByText("Updated")).toBeTruthy();
   });
+
   it("distinguishes a filtered empty result from no tickets", () => {
     const { rerender } = render(
       <SupportTicketsTable tickets={[]} queues={[]} filtered />,

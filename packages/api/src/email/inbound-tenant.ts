@@ -10,7 +10,9 @@ export async function isInboundTenantActive(
     .eq("id", tenantId)
     .maybeSingle();
 
-  if (error) throw new Error("inbound_tenant_status_failed: " + error.message);
+  if (error) {
+    throw new Error(`inbound_tenant_status_failed: ${error.message}`);
+  }
 
   return (data as { status?: string } | null)?.status === "active";
 }

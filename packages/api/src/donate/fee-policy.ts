@@ -76,10 +76,14 @@ function scheduleForPaymentMethod(
 ): FeeSchedule {
   switch (paymentMethod) {
     case "card":
-    case "wallet":
+    case "wallet": {
       return CARD_WALLET_SCHEDULE;
-    case "ach":
+    }
+
+    case "ach": {
       return ACH_SCHEDULE;
+    }
+
     default: {
       const exhaustive: never = paymentMethod;
       throw new GiftProcessingFeePolicyError(
@@ -105,10 +109,12 @@ function assertSafeIntegerCents(value: number, message: string): void {
 
 function grossUpChargedCents(giftCents: number, schedule: FeeSchedule): number {
   switch (schedule.kind) {
-    case "percent_plus_fixed":
+    case "percent_plus_fixed": {
       return Math.round(
         (giftCents + schedule.fixedCents) / (1 - schedule.percent),
       );
+    }
+
     case "percent_capped": {
       const uncappedCharged = Math.round(giftCents / (1 - schedule.percent));
       const uncappedFee = Math.round(uncappedCharged * schedule.percent);
@@ -134,13 +140,17 @@ function estimateStripeFeeCents(
   schedule: FeeSchedule,
 ): number {
   switch (schedule.kind) {
-    case "percent_plus_fixed":
+    case "percent_plus_fixed": {
       return Math.round(chargedCents * schedule.percent) + schedule.fixedCents;
-    case "percent_capped":
+    }
+
+    case "percent_capped": {
       return Math.min(
         Math.round(chargedCents * schedule.percent),
         schedule.capCents,
       );
+    }
+
     default: {
       const exhaustive: never = schedule;
       throw new GiftProcessingFeePolicyError(

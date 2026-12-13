@@ -344,7 +344,9 @@ export function App() {
     window.__checkPattern = async (selector, pattern) => {
       const root = document.querySelector(selector);
 
-      if (!root) return [`No element matches ${selector}`];
+      if (!root) {
+        return [`No element matches ${selector}`];
+      }
 
       try {
         await checkPattern(root, pattern as Parameters<typeof checkPattern>[1]);
@@ -354,7 +356,7 @@ export function App() {
         return String(error instanceof Error ? error.message : error)
           .split("\n")
           .filter((line) => line.startsWith("- "))
-          .map((line) => line.slice(2).replace(/#[\w:-]+/g, ""));
+          .map((line) => line.slice(2).replaceAll(/#[\w:-]+/g, ""));
       }
     };
 

@@ -13,7 +13,8 @@ import { PageHeader } from "@asym/ui/components/page-header";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { pageHeading, useLoadRetry } from "@asym/ui/hooks";
 import { AlertCircle } from "lucide-react";
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef } from "react";
+import type { ReactNode } from "react";
 
 import { ProfileFormColumn } from "./profile-form-column";
 import {
@@ -63,7 +64,10 @@ export function ProfilePageClient() {
     const ended = !wasRevoked.current && vm.readRevoked;
     wasRevoked.current = vm.readRevoked;
 
-    if (!ended) return;
+    if (!ended) {
+      return;
+    }
+
     const active = document.activeElement;
 
     if (!active || active === document.body) {
@@ -214,7 +218,7 @@ export function ProfilePageClient() {
           </motion.div>
         ) : (
           <>
-            {refreshFailure !== null ? (
+            {refreshFailure === null ? null : (
               <RefreshFailure
                 error={refreshFailure}
                 failedRetries={refreshRetry.failedRetries}
@@ -223,7 +227,7 @@ export function ProfilePageClient() {
                 retryRef={refreshRetryButton}
                 returnFocusTo={headerRef}
               />
-            ) : null}
+            )}
             {vm.publicProfileNotice ? (
               <p role="alert" className="text-sm text-destructive">
                 {vm.publicProfileNotice}

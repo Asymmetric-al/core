@@ -31,7 +31,7 @@ describe("JSON-LD components", () => {
 
     const BreadcrumbJsonLd = seo.BreadcrumbJsonLd as (props: {
       origin: string;
-      items: Array<{ name: string; href: string }>;
+      items: { name: string; href: string }[];
     }) => React.ReactElement;
 
     const markup = renderToStaticMarkup(
@@ -49,7 +49,7 @@ describe("JSON-LD components", () => {
     expect(jsonText).not.toContain("givehope.org");
 
     const parsed = JSON.parse(jsonText) as {
-      itemListElement: Array<{ name: string; item: string }>;
+      itemListElement: { name: string; item: string }[];
     };
 
     expect(parsed.itemListElement[0]?.name).toBe(unsafeName);

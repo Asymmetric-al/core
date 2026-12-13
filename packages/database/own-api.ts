@@ -176,7 +176,10 @@ let lastFile: { url: string; timer: ReturnType<typeof setTimeout> } | null =
   null;
 
 function releaseLastFile(): void {
-  if (!lastFile) return;
+  if (!lastFile) {
+    return;
+  }
+
   clearTimeout(lastFile.timer);
   URL.revokeObjectURL(lastFile.url);
   lastFile = null;
@@ -186,7 +189,10 @@ function keepFileAddress(url: string): void {
   releaseLastFile();
 
   const timer = setTimeout(() => {
-    if (lastFile?.url === url) lastFile = null;
+    if (lastFile?.url === url) {
+      lastFile = null;
+    }
+
     URL.revokeObjectURL(url);
   }, FILE_ADDRESS_LIFETIME_MS);
 

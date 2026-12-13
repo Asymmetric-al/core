@@ -9,10 +9,8 @@ import {
   role,
   seedTwoTenants,
   uniqueEmail,
-  type Attempt,
-  type Fixture,
-  type Side,
 } from "./wp8a-rest1-harness";
+import type { Attempt, Fixture, Side } from "./wp8a-rest1-harness";
 
 export * from "./wp8a-rest1-harness";
 
@@ -237,7 +235,10 @@ export async function donorOfDesignation(db: pg.Client, r: GiftRequest) {
   const first = r.lines[0];
   const user = (r.actor as { user_id?: unknown } | null | undefined)?.user_id;
 
-  if (!first || typeof user !== "string" || !UUID.test(user)) return;
+  if (!first || typeof user !== "string" || !UUID.test(user)) {
+    return;
+  }
+
   await role(db, null);
   await db.query(
     `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
@@ -269,7 +270,7 @@ export async function signedInStep(
 
   const a = await attempt(
     db,
-    first.fund !== undefined ? SIGNED_IN_SQL.fund : SIGNED_IN_SQL.missionary,
+    first.fund === undefined ? SIGNED_IN_SQL.missionary : SIGNED_IN_SQL.fund,
     [
       first.fund ?? first.missionary,
       step,
@@ -295,7 +296,9 @@ export async function begin(db: pg.Client, r: GiftRequest): Promise<Attempt> {
 }
 
 export function begun(a: Attempt) {
-  if (!a.ok) throw new Error(`begin_line_gift refused: ${a.code} ${a.message}`);
+  if (!a.ok) {
+    throw new Error(`begin_line_gift refused: ${a.code} ${a.message}`);
+  }
 
   return a.rows[0]!.r as {
     outcome: string;
@@ -326,7 +329,7 @@ export async function intakeCounts(db: pg.Client, tenant: string) {
 export async function configRead(
   db: pg.Client,
   host: string,
-  targets: Array<{ fund?: string; missionary?: string }>,
+  targets: { fund?: string; missionary?: string }[],
   surface = "website",
   sourceSite: string | null = null,
 ) {
@@ -362,7 +365,7 @@ export async function configRead(
 export async function configFor(
   db: pg.Client,
   host: string,
-  targets: Array<{ fund?: string; missionary?: string }>,
+  targets: { fund?: string; missionary?: string }[],
   surface = "website",
 ) {
   return (await configRead(db, host, targets, surface)).map((row) => ({
@@ -409,7 +412,7 @@ export async function attemptGift(
 }
 
 type Answer =
-  | { ok: true; rows: Array<Record<string, unknown>> }
+  | { ok: true; rows: Record<string, unknown>[] }
   | { ok: false; code?: string; message?: string };
 
 export function launch(
@@ -419,10 +422,10 @@ export function launch(
 ): Promise<Answer> {
   return client.query(sql, params).then(
     (res) => ({ ok: true as const, rows: res.rows }),
-    (e: { code?: string; message?: string }) => ({
+    (error: { code?: string; message?: string }) => ({
       ok: false as const,
-      code: e.code,
-      message: e.message,
+      code: error.code,
+      message: error.message,
     }),
   );
 }
@@ -435,7 +438,10 @@ export async function blockedBy(db: pg.Client, pid: number) {
     const blockers = (await db.query("SELECT pg_blocking_pids($1) AS b", [pid]))
       .rows[0].b as number[];
 
-    if (blockers.length > 0) return true;
+    if (blockers.length > 0) {
+      return true;
+    }
+
     await new Promise((r) => setTimeout(r, 50));
   }
 
@@ -485,7 +491,9 @@ export async function twoSessions<T>(
     );
     await db.query("ROLLBACK").catch(() => undefined);
 
-    if (fx) await removeRest2aTenants(db, fx);
+    if (fx) {
+      await removeRest2aTenants(db, fx);
+    }
   }
 }
 
@@ -505,10 +513,12 @@ export async function removeRest2aTenants(db: pg.Client, fx: Fixture) {
       "public.sites",
       "public.giving_source_codes",
       "private.intake_rate_attempts",
-    ])
+    ]) {
       await db.query(`DELETE FROM ${table} WHERE tenant_id = ANY($1::uuid[])`, [
         tenants,
       ]);
+    }
+
     await db.query("COMMIT");
   } catch (error) {
     await db.query("ROLLBACK");

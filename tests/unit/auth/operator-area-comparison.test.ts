@@ -37,9 +37,9 @@ const NOT_FOUND = JSON.stringify({
   body: "",
 });
 
-const SEED = Number(process.env.OPERATOR_AREA_COMPARISON_SEED ?? 0x5eed2910);
+const SEED = Number(process.env.OPERATOR_AREA_COMPARISON_SEED ?? 0x5e_ed_29_10);
 const CLASSIFIED_PATHS = 20_000;
-const ADMITTED_PATHS = 3_000;
+const ADMITTED_PATHS = 3000;
 const OPS = "ops.example:3130";
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const UPPER = "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA";
@@ -169,7 +169,7 @@ function random(seed: number) {
   let state = seed >>> 0;
 
   return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
+    state = (state + 0x6d_2b_79_f5) >>> 0;
     let mixed = state;
     mixed = Math.imul(mixed ^ (mixed >>> 15), mixed | 1);
     mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
@@ -187,7 +187,7 @@ function pathGenerator(seed: number, raw: boolean) {
   const pieces = raw ? [...TAILS, ...WORDS, ...RAW_ONLY] : [...TAILS, ...WORDS];
 
   const flipCase = (text: string) =>
-    text.replace(/[A-Za-z]/g, (letter) =>
+    text.replaceAll(/[A-Za-z]/g, (letter) =>
       next() < 0.08
         ? letter === letter.toLowerCase()
           ? letter.toUpperCase()
@@ -198,7 +198,10 @@ function pathGenerator(seed: number, raw: boolean) {
   const encodeOneLetter = (text: string) => {
     const letters = [...text.matchAll(/[a-z~.]/gi)];
 
-    if (letters.length === 0) return text;
+    if (letters.length === 0) {
+      return text;
+    }
+
     const { index } = pick(letters);
     const escape = `%${text.charCodeAt(index).toString(16)}`;
     const shaped = next() < 0.5 ? escape.toUpperCase() : escape;
@@ -210,23 +213,34 @@ function pathGenerator(seed: number, raw: boolean) {
     const from = Math.floor(next() * text.length);
     const to = from + Math.floor(next() * (text.length - from + 1));
 
-    return `${text.slice(0, from)}${text.slice(from, to).replace(/%/g, "%25")}${text.slice(to)}`;
+    return `${text.slice(0, from)}${text.slice(from, to).replaceAll("%", "%25")}${text.slice(to)}`;
   };
 
   return () => {
     let path = pick(HEADS);
 
-    if (next() < 0.2) path += pick([";x", "//", "%2F", ";"]);
+    if (next() < 0.2) {
+      path += pick([";x", "//", "%2F", ";"]);
+    }
+
     path += pick(WORDS);
     const tails = Math.floor(next() * 5);
 
-    for (let count = 0; count < tails; count += 1) path += pick(pieces);
+    for (let count = 0; count < tails; count += 1) {
+      path += pick(pieces);
+    }
 
-    if (next() < 0.3) path = encodeOneLetter(path);
+    if (next() < 0.3) {
+      path = encodeOneLetter(path);
+    }
 
-    if (next() < 0.3) path = addLayer(path);
+    if (next() < 0.3) {
+      path = addLayer(path);
+    }
 
-    if (next() < 0.3) path = flipCase(path);
+    if (next() < 0.3) {
+      path = flipCase(path);
+    }
 
     return path.startsWith("/") ? path : `/${path}`;
   };
@@ -300,7 +314,9 @@ function requestFor(base: string, path: string, variant: Variant) {
 }
 
 async function answerOf(response: Response | null) {
-  if (response === null) return "not the gate's";
+  if (response === null) {
+    return "not the gate's";
+  }
 
   return JSON.stringify({
     status: response.status,
@@ -357,22 +373,21 @@ async function compare(mode: (typeof MODES)[number], path: string) {
       ),
     );
 
-    expect(
-      await answerOf(
-        bounded.refuseEveOffOperations(
-          requestFor(mode.base, path, variant),
-          process.env,
-        ),
-      ),
-      `${mode.name} ${variant.name} Eve ${path}`,
-    ).toBe(
-      await answerOf(
-        unbounded.refuseEveOffOperations(
-          requestFor(mode.base, path, variant),
-          process.env,
-        ),
+    const boundedAnswer = await answerOf(
+      bounded.refuseEveOffOperations(
+        requestFor(mode.base, path, variant),
+        process.env,
       ),
     );
+
+    const unboundedAnswer = await answerOf(
+      unbounded.refuseEveOffOperations(
+        requestFor(mode.base, path, variant),
+        process.env,
+      ),
+    );
+
+    expect(boundedAnswer).toBe(unboundedAnswer);
     answers.push(before);
     const seen = requestFor(mode.base, path, variant).nextUrl.pathname;
 
@@ -383,7 +398,10 @@ async function compare(mode: (typeof MODES)[number], path: string) {
     if (reason) {
       expect(after, `${reason} ${path}`).toBe(NOT_FOUND);
 
-      if (after !== before) differences.add(reason);
+      if (after !== before) {
+        differences.add(reason);
+      }
+
       continue;
     }
 
@@ -396,7 +414,7 @@ async function compare(mode: (typeof MODES)[number], path: string) {
 beforeEach(() => {
   vi.stubEnv("OPERATIONS_NAMES", OPS);
   vi.stubEnv("FRONT_STAMP_KEY", "0123456789abcdef0123456789abcdef");
-  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockReturnValue(undefined);
 });
 
 afterEach(() => {
@@ -505,8 +523,11 @@ describe("AL-2910 lane A2d: the bounded host gate answers as the unbounded gate 
       for (const path of paths) {
         const [signedOutRead] = await compare(mode, path);
 
-        if (signedOutRead === "not the gate's") passed += 1;
-        else if (signedOutRead?.startsWith('{"status":404')) refused += 1;
+        if (signedOutRead === "not the gate's") {
+          passed += 1;
+        } else if (signedOutRead?.startsWith('{"status":404')) {
+          refused += 1;
+        }
       }
 
       expect(refused).toBeGreaterThan(paths.length / 10);

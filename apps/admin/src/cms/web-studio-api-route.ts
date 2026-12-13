@@ -20,10 +20,10 @@ import {
 } from "@asym/auth/request-headers";
 import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
 
-import {
-  createWebStudioCallerResolver,
-  type WebStudioCaller,
-  type WebStudioCallerInput,
+import { createWebStudioCallerResolver } from "./auth/supabase-strategy";
+import type {
+  WebStudioCaller,
+  WebStudioCallerInput,
 } from "./auth/supabase-strategy";
 import { webStudioRefusalResponse } from "./auth/web-studio-refusal";
 
@@ -39,7 +39,9 @@ export function claimedCallsOnly<Args>(
   resolveCaller: ResolveCaller = createWebStudioCallerResolver(),
 ): RouteHandler<Args> {
   return async (request, args) => {
-    if (!isServeUnderPathsEnabled()) return handler(request, args);
+    if (!isServeUnderPathsEnabled()) {
+      return await handler(request, args);
+    }
 
     const caller = await resolveCaller({
       headers: request.headers,
@@ -51,7 +53,7 @@ export function claimedCallsOnly<Args>(
       (caller.generation.kind === "valid" ||
         readNameTenantState(request.headers).kind === "off")
     ) {
-      return handler(request, args);
+      return await handler(request, args);
     }
 
     if (caller.kind === "unavailable") {
@@ -78,7 +80,9 @@ export const OVERRIDE_LOCK_WRITE_MESSAGE =
   "Web Studio does not accept overrideLock on REST writes.";
 
 function originOf(value: string | null): string | null {
-  if (!value || value === "null") return null;
+  if (!value || value === "null") {
+    return null;
+  }
 
   try {
     const { origin } = new URL(value);
@@ -96,9 +100,14 @@ function isSameOrigin(
   requestOrigin: string,
   candidate: string | null,
 ): boolean {
-  if (!candidate) return false;
+  if (!candidate) {
+    return false;
+  }
 
-  if (candidate === requestOrigin) return true;
+  if (candidate === requestOrigin) {
+    return true;
+  }
+
   const a = new URL(requestOrigin);
   const b = new URL(candidate);
 
@@ -113,13 +122,21 @@ function isSameOrigin(
 export function isSameOriginWrite(request: Request): boolean {
   const expectedOrigin = requestOrigin(request);
 
-  if (!expectedOrigin) return false;
+  if (!expectedOrigin) {
+    return false;
+  }
+
   const origin = request.headers.get("origin");
 
-  if (origin !== null) return isSameOrigin(expectedOrigin, originOf(origin));
+  if (origin !== null) {
+    return isSameOrigin(expectedOrigin, originOf(origin));
+  }
+
   const site = request.headers.get("sec-fetch-site");
 
-  if (site !== null) return site === "same-origin";
+  if (site !== null) {
+    return site === "same-origin";
+  }
 
   return isSameOrigin(expectedOrigin, originOf(request.headers.get("referer")));
 }
@@ -177,6 +194,6 @@ export function sameOriginWrites<Args>(
       }
     }
 
-    return handler(request, args);
+    return await handler(request, args);
   };
 }

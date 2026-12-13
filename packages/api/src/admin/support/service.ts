@@ -49,8 +49,8 @@ type SupportContactRow = {
 
 function escapeSearchTerm(value: string) {
   return value
-    .replace(/[%(),{}\\"*]/g, " ")
-    .replace(/\s+/g, " ")
+    .replaceAll(/[%(),{}\\"*]/g, " ")
+    .replaceAll(/\s+/g, " ")
     .trim();
 }
 
@@ -279,10 +279,15 @@ export async function getSupportTicket(
     );
   }
 
-  if (!data) return null;
+  if (!data) {
+    return null;
+  }
+
   const ticket = mapTicketRow(data as SupportTicketRow);
 
-  if (!ticket.assignedTo) return ticket;
+  if (!ticket.assignedTo) {
+    return ticket;
+  }
 
   // The assignee is named when their login holds a membership in this
   // tenant, a revoked one included (AL-2675, NR-68).
@@ -301,12 +306,12 @@ export async function getSupportTicket(
           | undefined)
       : undefined;
 
-  const assignedToName = !profile
-    ? undefined
-    : [profile.first_name, profile.last_name]
+  const assignedToName = profile
+    ? [profile.first_name, profile.last_name]
         .filter(Boolean)
         .join(" ")
-        .trim() || undefined;
+        .trim() || undefined
+    : undefined;
 
   return { ...ticket, assignedToName };
 }

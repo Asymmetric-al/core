@@ -16,8 +16,8 @@ import {
   EditorRoot,
   LegacyRichTextEditor,
   useEditorContext,
-  type Editor,
 } from "@asym/ui/components/shadcn/rich-text-editor";
+import type { Editor } from "@asym/ui/components/shadcn/rich-text-editor";
 import { buildMentionExtension } from "../../../../apps/admin/features/support-hub/components/detail/composer/extensions/mention-suggestion";
 import { SupportTipTapEditor } from "../../../../apps/admin/features/support-hub/components/detail/composer/SupportTipTapEditor";
 
@@ -63,7 +63,9 @@ beforeEach(() => {
 function CaptureEditor({ capture }: { capture: (editor: Editor) => void }) {
   const { editor } = useEditorContext();
   React.useEffect(() => {
-    if (editor) capture(editor);
+    if (editor) {
+      capture(editor);
+    }
   }, [capture, editor]);
 
   return null;
@@ -92,8 +94,9 @@ async function mountEditor() {
     '[contenteditable="true"]',
   );
 
-  if (!instance || !editable)
+  if (!instance || !editable) {
     throw new Error("Real Tiptap editor did not initialize");
+  }
 
   return { view, editable, editor: instance, selected };
 }
@@ -104,7 +107,7 @@ async function openSuggestions(editor: Editor, editable: HTMLElement) {
     editor.commands.insertContent("@");
   });
 
-  return screen.findByRole("listbox");
+  return await screen.findByRole("listbox");
 }
 
 function ControlledEditor({ capture }: { capture: (editor: Editor) => void }) {
@@ -145,8 +148,11 @@ afterEach(async () => {
     ["getBoundingClientRect", rangeRectDescriptor],
     ["getClientRects", rangeRectsDescriptor],
   ] as const) {
-    if (descriptor) Object.defineProperty(Range.prototype, name, descriptor);
-    else Reflect.deleteProperty(Range.prototype, name);
+    if (descriptor) {
+      Object.defineProperty(Range.prototype, name, descriptor);
+    } else {
+      Reflect.deleteProperty(Range.prototype, name);
+    }
   }
 });
 
@@ -158,7 +164,10 @@ describe("Support real Tiptap suggestion focus", () => {
       '[contenteditable="true"]',
     );
 
-    if (!host) throw new Error("Actual legacy editable host did not mount");
+    if (!host) {
+      throw new Error("Actual legacy editable host did not mount");
+    }
+
     expect(host.getAttribute("aria-label")).toBe("Ministry post content");
 
     const editable = screen.getByRole("textbox", {
@@ -172,6 +181,7 @@ describe("Support real Tiptap suggestion focus", () => {
       editable,
     );
   });
+
   it.each(["reply", "note"] as const)(
     "names the actual %s composer editable host",
     async (tone) => {
@@ -185,6 +195,7 @@ describe("Support real Tiptap suggestion focus", () => {
       expect(editable.getAttribute("aria-multiline")).toBe("true");
     },
   );
+
   it("preserves the actual controlled editor textbox role across option updates", async () => {
     let editor: Editor | undefined;
 
@@ -199,8 +210,10 @@ describe("Support real Tiptap suggestion focus", () => {
       '[contenteditable="true"]',
     );
 
-    if (!editor || !editable)
+    if (!editor || !editable) {
       throw new Error("Actual controlled editor did not mount");
+    }
+
     await act(async () => {
       editable.focus();
       editor?.commands.insertContent("@");
@@ -218,6 +231,7 @@ describe("Support real Tiptap suggestion focus", () => {
     expect(editor.getJSON().content).toHaveLength(2);
     expect(editable.getAttribute("aria-multiline")).toBe("true");
   });
+
   it("keeps keyboard focus in the editor and connects its active option to a named popup", async () => {
     const { editor, editable, selected } = await mountEditor();
     const listbox = await openSuggestions(editor, editable);
@@ -255,8 +269,10 @@ describe("Support real Tiptap suggestion focus", () => {
       "aria-activedescendant": "previous-option",
     };
 
-    for (const [name, value] of Object.entries(previous))
+    for (const [name, value] of Object.entries(previous)) {
       editable.setAttribute(name, value);
+    }
+
     await openSuggestions(editor, editable);
     expect(editable.getAttribute("aria-controls")).not.toBe(
       previous["aria-controls"],
@@ -265,8 +281,10 @@ describe("Support real Tiptap suggestion focus", () => {
     await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
     expect(document.activeElement).toBe(editable);
 
-    for (const [name, value] of Object.entries(previous))
+    for (const [name, value] of Object.entries(previous)) {
       expect(editable.getAttribute(name)).toBe(value);
+    }
+
     await act(async () => {
       editor.commands.clearContent();
     });
@@ -274,8 +292,9 @@ describe("Support real Tiptap suggestion focus", () => {
     view.unmount();
     await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
 
-    for (const [name, value] of Object.entries(previous))
+    for (const [name, value] of Object.entries(previous)) {
       expect(editable.getAttribute(name)).toBe(value);
+    }
   });
 
   it("clears the active reference for no matches and preserves attributes taken over by another editor feature", async () => {

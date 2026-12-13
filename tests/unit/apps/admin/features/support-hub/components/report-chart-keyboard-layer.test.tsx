@@ -106,7 +106,7 @@ afterAll(() => {
 afterEach(cleanup);
 
 async function renderedSurface(container: HTMLElement) {
-  return waitFor(
+  return await waitFor(
     () => {
       const svg = container.querySelector("svg.recharts-surface");
       expect(svg).not.toBeNull();

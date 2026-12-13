@@ -82,7 +82,7 @@ catch (e) { console.log(JSON.stringify({ thrown: String(e?.message ?? e) })); }`
 
   const r = spawnSync(process.execPath, ["--input-type=module", "-e", code], {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: { ...process.env, ACC_URL: ADMIN_URL, ACC_PSQL: psqlBin },
   });
 
@@ -101,7 +101,7 @@ const pairs = (r: Result) =>
         .replace(/\(.*$/, "")
         .split(".")
         .pop()!
-        .replace(/"/g, ""),
+        .replaceAll('"', ""),
     ])
     .sort();
 
@@ -295,10 +295,13 @@ describe.skipIf(!ADMIN_URL)(
         entries: Record<string, unknown>[];
       };
 
-      if (variant === "dup") doc.entries.push(doc.entries[0]!);
+      if (variant === "dup") {
+        doc.entries.push(doc.entries[0]!);
+      }
 
-      if (variant === "notable")
+      if (variant === "notable") {
         doc.entries.push({ outcome: "deny_by_default", reason: "x" });
+      }
 
       const text =
         variant === null ? null : variant === "{" ? "{" : JSON.stringify(doc);
@@ -323,7 +326,7 @@ case "$*" in *"${MARKER}"*) echo gate >> ${log};; *) echo census >> ${log}; exec
       const psql = shim(drift, body);
 
       const r = spawnSync(process.execPath, [VERIFIER], {
-        encoding: "utf8",
+        encoding: "utf-8",
         env: { ...process.env, DATABASE_URL: ADMIN_URL, PSQL_BIN: psql },
       });
 

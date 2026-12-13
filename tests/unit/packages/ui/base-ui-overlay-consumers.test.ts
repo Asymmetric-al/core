@@ -9,7 +9,7 @@ const sourceRoot = process.cwd();
 function parse(file: string) {
   return ts.createSourceFile(
     file,
-    readFileSync(resolve(sourceRoot, file), "utf8"),
+    readFileSync(resolve(sourceRoot, file), "utf-8"),
     ts.ScriptTarget.Latest,
     true,
     ts.ScriptKind.TSX,
@@ -20,7 +20,10 @@ function walkFiles(directory: string): string[] {
   return readdirSync(resolve(sourceRoot, directory), {
     withFileTypes: true,
   }).flatMap((entry) => {
-    if (entry.name.startsWith(".") || entry.name === "node_modules") return [];
+    if (entry.name.startsWith(".") || entry.name === "node_modules") {
+      return [];
+    }
+
     const path = `${directory}/${entry.name}`;
 
     return entry.isDirectory()
@@ -78,7 +81,10 @@ describe("Base UI overlay consumer semantics", () => {
       ".cursor/skills/shadcn-ui/examples/data-table.tsx",
       ".claude/skills/shadcn-ui/examples/data-table.tsx",
     ]) {
-      if (file === "packages/ui/components/shadcn/menubar.tsx") continue;
+      if (file === "packages/ui/components/shadcn/menubar.tsx") {
+        continue;
+      }
+
       const source = parse(file);
 
       function visit(node: ts.Node) {
@@ -105,18 +111,20 @@ describe("Base UI overlay consumer semantics", () => {
                 parent.openingElement.tagName.getText(source),
               )
             )
-          )
+          ) {
             parent = parent.parent;
+          }
 
           if (
             !parent ||
             !new RegExp(
               `<${family}(?:Item|CheckboxItem|RadioItem|SubTrigger)\\b`,
             ).test(parent.getText(source))
-          )
+          ) {
             invalid.push(
               `${file}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`,
             );
+          }
         }
 
         ts.forEachChild(node, visit);
@@ -173,10 +181,11 @@ describe("Base UI overlay consumer semantics", () => {
                   .getText(source)
                   .includes('className="hidden sm:inline capitalize"')) &&
               !/aria-label(?:ledby)?=/.test(opening.getText(source))
-            )
+            ) {
               invalid.push(
                 `${file}:${source.getLineAndCharacterOfPosition(opening.getStart()).line + 1}`,
               );
+            }
           }
         }
 
@@ -206,10 +215,12 @@ describe("Base UI overlay consumer semantics", () => {
       if (
         opening?.tagName.getText(source) === "TooltipTrigger" &&
         !/aria-label(?:ledby)?=/.test(opening.getText(source))
-      )
+      ) {
         unnamed.push(
           source.getLineAndCharacterOfPosition(opening.getStart()).line + 1,
         );
+      }
+
       ts.forEachChild(node, visit);
     }
 

@@ -26,13 +26,16 @@ const productFiles = (...pattern: string[]) => {
         ":!*.spec.*",
         ":!*.md",
       ],
-      { encoding: "utf8" },
+      { encoding: "utf-8" },
     )
       .split("\n")
       .filter(Boolean)
       .sort();
   } catch (error) {
-    if ((error as { status?: number }).status === 1) return [];
+    if ((error as { status?: number }).status === 1) {
+      return [];
+    }
+
     throw error;
   }
 };
@@ -50,12 +53,12 @@ const VARIABLE_FROM = /\.from\(\s*[A-Za-z_$][\w$]*\s*\)/g;
 
 const STAGED_GIFTS = "packages/api/src/giving/staged-gifts.ts";
 
-const TABLE_FILES: ReadonlyArray<{
+const TABLE_FILES: readonly {
   file: string;
   tableCalls: number;
   writes: number;
   reason: string;
-}> = [
+}[] = [
   {
     file: "packages/api/src/admin/contribution-operations/detail-read-model.ts",
     tableCalls: 0,
@@ -97,12 +100,12 @@ const TABLE_FILES: ReadonlyArray<{
   },
 ];
 
-const SQL_WRITERS: ReadonlyArray<{
+const SQL_WRITERS: readonly {
   fn: string;
   rpc: string;
   callers: string[];
   reason: string;
-}> = [
+}[] = [
   {
     fn: "private.parked_held_collection",
     rpc: "resolve_parked_provider_work",
@@ -146,7 +149,7 @@ describe("AL-2681 WP8d PR 1 (R1): no road places a line-based gift's line in a c
       expect(productFiles("-w", "staged_gift_allocations")).toEqual(
         TABLE_FILES.map((entry) => entry.file).sort(),
       );
-      const text = readFileSync(file, "utf8");
+      const text = readFileSync(file, "utf-8");
       const table = chains(text, TABLE_FROM);
       expect(table).toHaveLength(tableCalls);
       expect(table.filter((call) => WRITE_CALL.test(call.text))).toHaveLength(
@@ -161,7 +164,7 @@ describe("AL-2681 WP8d PR 1 (R1): no road places a line-based gift's line in a c
   );
 
   it("the one product write sits in ensureInitialAllocation, only stageGiftFromStripeDonation calls that, and no file calls stageGiftFromStripeDonation", () => {
-    const text = readFileSync(STAGED_GIFTS, "utf8");
+    const text = readFileSync(STAGED_GIFTS, "utf-8");
     const helper = text.indexOf("\nasync function ensureInitialAllocation(");
 
     const stage = text.indexOf(
@@ -209,6 +212,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     const functionsWhere = async (pattern: string) =>
@@ -235,11 +239,11 @@ describe.skipIf(!ADMIN_URL)(
       ).rows.map((row) => row.prosrc as string);
 
     it("the functions whose body writes public.staged_gift_allocations are exactly the listed ones", async () => {
-      expect(
-        await functionsWhere(
+      await expect(
+        functionsWhere(
           String.raw`(insert\s+into|update|delete\s+from)\s+public\.staged_gift_allocations\M`,
         ),
-      ).toEqual(SQL_WRITERS.map((writer) => writer.fn).sort());
+      ).resolves.toEqual(SQL_WRITERS.map((writer) => writer.fn).sort());
     });
 
     it("payment apply and held adoption have only their listed callers and both intake-line writers lock and check fund availability", async () => {
@@ -251,17 +255,17 @@ describe.skipIf(!ADMIN_URL)(
         "tenant_guard.apply_payment_outcome",
         "tenant_guard.resolve_parked_provider_work",
       ]);
-      expect(
-        await functionsWhere(
+      await expect(
+        functionsWhere(
           String.raw`(insert\s+into|update|delete\s+from)\s+public\.donation_intake_lines\M`,
         ),
-      ).toEqual([
+      ).resolves.toEqual([
         "private.parked_held_collection",
         "tenant_guard.begin_line_gift",
       ]);
-      expect(
-        await functionsWhere(String.raw`private\.parked_held_collection\M`),
-      ).toEqual(["tenant_guard.resolve_parked_provider_work"]);
+      await expect(
+        functionsWhere(String.raw`private\.parked_held_collection\M`),
+      ).resolves.toEqual(["tenant_guard.resolve_parked_provider_work"]);
       const [held] = await bodiesOf("private.parked_held_collection");
       expect(held).toContain("ORDER BY f.id FOR SHARE");
       expect(held).toContain("f.is_active AND f.public_visibility<>'hidden'");
@@ -317,15 +321,14 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           "GRANT UPDATE (fund_id) ON public.staged_gift_allocations TO authenticated",
         );
-        expect(
-          await writesHeld(),
-          "a column-only grant is a write the signed-in role holds",
-        ).toEqual(["authenticated public.staged_gift_allocations UPDATE"]);
+        await expect(writesHeld()).resolves.toEqual([
+          "authenticated public.staged_gift_allocations UPDATE",
+        ]);
       } finally {
         await db.query("ROLLBACK");
       }
 
-      expect(await writesHeld()).toEqual([]);
+      await expect(writesHeld()).resolves.toEqual([]);
     });
   },
 );

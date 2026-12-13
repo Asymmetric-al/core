@@ -51,7 +51,10 @@ export function getTenantContext(req: PayloadRequest): TenantContext {
 export function readCmsActor(req: PayloadRequest): CmsActor | null {
   const user = (req.user ?? null) as CmsRequestUser | null;
 
-  if (!user || user.collection !== PRINCIPAL_LINKS_SLUG) return null;
+  if (!user || user.collection !== PRINCIPAL_LINKS_SLUG) {
+    return null;
+  }
+
   const context = getTenantContext(req);
 
   if (!context.userId || !context.tenantId || !context.assignmentId) {

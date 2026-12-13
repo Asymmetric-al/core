@@ -791,20 +791,20 @@ PAYLOAD_SECRET="[sensitive]"
       type === "sensitive"
         ? {
             configurationId: null,
-            createdAt: 1700000000000,
+            createdAt: 1_700_000_000_000,
             key,
             target: ["production"],
             type,
-            updatedAt: 1700000000000,
+            updatedAt: 1_700_000_000_000,
             visibility: "sensitive",
           }
         : {
             configurationId: null,
-            createdAt: 1700000000000,
+            createdAt: 1_700_000_000_000,
             key,
             target: ["production"],
             type,
-            updatedAt: 1700000000000,
+            updatedAt: 1_700_000_000_000,
             value: `enc_${key.toLowerCase()}`,
             visibility: "public",
           };

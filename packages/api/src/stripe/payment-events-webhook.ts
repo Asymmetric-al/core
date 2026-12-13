@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { serverEnv } from "@asym/env";
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 
 import { createStripeClient } from "./client";
 import {
@@ -100,14 +101,20 @@ const AMOUNT_TOKEN = /"amount[a-z_]*"\s*:\s*([-+0-9.eE]+)/g;
 const PLAIN_INTEGER = /^-?(?:0|[1-9][0-9]*)$/;
 
 function amountsAreIntegers(rawBody: string): boolean {
-  for (const match of rawBody.matchAll(AMOUNT_TOKEN))
-    if (!PLAIN_INTEGER.test(match[1]!)) return false;
+  for (const match of rawBody.matchAll(AMOUNT_TOKEN)) {
+    if (!PLAIN_INTEGER.test(match[1]!)) {
+      return false;
+    }
+  }
 
   return true;
 }
 
 function isPaymentEvent(value: unknown): value is PaymentEvent {
-  if (typeof value !== "object" || value === null) return false;
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+
   const event = value as Record<string, unknown>;
 
   return (
@@ -223,7 +230,10 @@ export function createStripePaymentEventsWebhookHandler(
         .eq("livemode", false)
         .maybeSingle();
 
-      if (res.error) return retryLater(event.id, "account_lookup_failed");
+      if (res.error) {
+        return retryLater(event.id, "account_lookup_failed");
+      }
+
       tenantId = res.data?.tenant_id ?? null;
     }
 
@@ -256,8 +266,9 @@ export function createStripePaymentEventsWebhookHandler(
     let storedTenant = insertRes.data?.tenant_id ?? null;
 
     if (insertRes.error) {
-      if (insertRes.error.code !== "23505")
+      if (insertRes.error.code !== "23505") {
         return retryLater(event.id, "store_failed");
+      }
 
       const existing = await db
         .from("stripe_connect_events")
@@ -265,8 +276,10 @@ export function createStripePaymentEventsWebhookHandler(
         .eq("stripe_event_id", event.id)
         .maybeSingle();
 
-      if (existing.error || !existing.data)
+      if (existing.error || !existing.data) {
         return retryLater(event.id, "store_failed");
+      }
+
       storedId = existing.data.id;
       storedTenant = existing.data.tenant_id;
     }
@@ -288,17 +301,20 @@ export function createStripePaymentEventsWebhookHandler(
       p_lease_seconds: PAYMENT_EVENT_LEASE_SECONDS,
     });
 
-    if (claim.error || !claim.data) return retryLater(event.id, "claim_failed");
+    if (claim.error || !claim.data) {
+      return retryLater(event.id, "claim_failed");
+    }
 
     if (claim.data.claimed !== true) {
       const outcome = String(claim.data.outcome ?? "skipped");
 
-      if (claim.data.terminal === true)
+      if (claim.data.terminal === true) {
         return NextResponse.json({
           received: true,
           eventId: event.id,
           outcome,
         });
+      }
 
       return retryLater(event.id, outcome);
     }
@@ -313,7 +329,7 @@ export function createStripePaymentEventsWebhookHandler(
     );
 
     if (applied.error) {
-      if (applied.error.code !== "55000")
+      if (applied.error.code !== "55000") {
         await db.rpc("record_provider_event_failure", {
           p_event_id: storedId,
           p_attempt: attempt,
@@ -322,6 +338,7 @@ export function createStripePaymentEventsWebhookHandler(
           p_retryable: true,
           p_retry_delay_seconds: PAYMENT_EVENT_RETRY_DELAY_SECONDS,
         });
+      }
 
       return retryLater(event.id, "apply_failed");
     }
@@ -331,10 +348,11 @@ export function createStripePaymentEventsWebhookHandler(
     if (
       typeof cancelOperation === "string" &&
       OPERATION_ID.test(cancelOperation)
-    )
+    ) {
       await Promise.resolve()
         .then(() => sendCancel(cancelOperation))
         .catch(() => undefined);
+    }
 
     return NextResponse.json({
       received: true,

@@ -73,7 +73,9 @@ describe("an unconfirmed decision (WP7 1c, items 19, 20, 21 and 22)", () => {
     const before = fetcher.mock.calls.length;
     await rejectWaiting();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(await screen.findByText(unconfirmed("Clinic opens"))).toBeTruthy();
+    await expect(
+      screen.findByText(unconfirmed("Clinic opens")),
+    ).resolves.toBeTruthy();
     expect(unconfirmedAlerts()).toHaveLength(1);
     expect(screen.getByText("Waiting update")).toBeTruthy();
     expect(sent).toHaveLength(1);
@@ -88,7 +90,9 @@ describe("an unconfirmed decision (WP7 1c, items 19, 20, 21 and 22)", () => {
     mount();
     await screen.findByText("Waiting update");
     await rejectWaiting();
-    expect(await screen.findByText(unconfirmed("Clinic opens"))).toBeTruthy();
+    await expect(
+      screen.findByText(unconfirmed("Clinic opens")),
+    ).resolves.toBeTruthy();
     await rejectWaiting();
     await waitFor(() => expect(unconfirmedAlerts()).toHaveLength(0));
   });
@@ -113,9 +117,9 @@ describe("an unconfirmed decision (WP7 1c, items 19, 20, 21 and 22)", () => {
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Withdraw update" }),
     );
-    expect(
-      await screen.findByText(unconfirmed("Term two begins")),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText(unconfirmed("Term two begins")),
+    ).resolves.toBeTruthy();
     expect(screen.getByText(unconfirmed("Clinic opens"))).toBeTruthy();
     expect(unconfirmedAlerts()).toHaveLength(2);
   });
@@ -147,7 +151,9 @@ describe("an unconfirmed decision (WP7 1c, items 19, 20, 21 and 22)", () => {
     await screen.findByText("Waiting update");
     await rejectWaiting();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(await screen.findByText(unconfirmed("Clinic opens"))).toBeTruthy();
+    await expect(
+      screen.findByText(unconfirmed("Clinic opens")),
+    ).resolves.toBeTruthy();
     expect(unconfirmedAlerts()).toHaveLength(1);
   });
 
@@ -168,11 +174,11 @@ describe("an unconfirmed decision (WP7 1c, items 19, 20, 21 and 22)", () => {
       within(dialog).getByRole("button", { name: "Save policy" }),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(
-      await screen.findByText(
+    await expect(
+      screen.findByText(
         "Couldn’t confirm whether your change to Lee’s publication policy went through. Check the policy before you try again.",
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(unconfirmedAlerts()).toHaveLength(1);
   });
 
@@ -203,11 +209,11 @@ describe("an unconfirmed decision (WP7 1c, items 19, 20, 21 and 22)", () => {
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Don’t approve" }),
     );
-    expect(
-      await within(dialog).findByRole("heading", {
+    await expect(
+      within(dialog).findByRole("heading", {
         name: "Don’t approve “Clinic reopened”",
       }),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(within(dialog).getByText("Waiting update, revised")).toBeTruthy();
   });
 
@@ -222,7 +228,9 @@ describe("an unconfirmed decision (WP7 1c, items 19, 20, 21 and 22)", () => {
       mount();
       await screen.findByText("Waiting update");
       await rejectWaiting();
-      expect(await screen.findByText(unconfirmed("Clinic opens"))).toBeTruthy();
+      await expect(
+        screen.findByText(unconfirmed("Clinic opens")),
+      ).resolves.toBeTruthy();
       const dialog = await rejectWaiting();
       expect((await within(dialog).findByRole("alert")).textContent).toBe(
         words,
@@ -243,7 +251,9 @@ describe("an unconfirmed decision (WP7 1c, items 19, 20, 21 and 22)", () => {
       await screen.findByText("Waiting update");
       await rejectWaiting();
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      expect(await screen.findByText(unconfirmed("Clinic opens"))).toBeTruthy();
+      await expect(
+        screen.findByText(unconfirmed("Clinic opens")),
+      ).resolves.toBeTruthy();
     },
   );
 
@@ -284,11 +294,11 @@ describe("an unconfirmed decision (WP7 1c, items 19, 20, 21 and 22)", () => {
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Don’t approve" }),
     );
-    expect(
-      await within(dialog).findByRole("heading", {
+    await expect(
+      within(dialog).findByRole("heading", {
         name: "Don’t approve “Lee”",
       }),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
   });
 
   it("announces an earlier lost approval after the later rejection was refused", async () => {
@@ -304,7 +314,9 @@ describe("an unconfirmed decision (WP7 1c, items 19, 20, 21 and 22)", () => {
     await within(dialog).findByText(NOTHING_CHANGED);
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     gate.resolve();
-    expect(await screen.findByText(unconfirmed("Clinic opens"))).toBeTruthy();
+    await expect(
+      screen.findByText(unconfirmed("Clinic opens")),
+    ).resolves.toBeTruthy();
   });
 
   it("announces an earlier lost policy change after a later change was refused", async () => {
@@ -341,9 +353,9 @@ describe("an unconfirmed decision (WP7 1c, items 19, 20, 21 and 22)", () => {
     await within(dialog).findByText(NOTHING_CHANGED);
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     gate.resolve();
-    expect(
-      await screen.findByText(/Couldn’t confirm whether your change to Lee/),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText(/Couldn’t confirm whether your change to Lee/),
+    ).resolves.toBeTruthy();
   });
 
   it("lets only the latest decision sent on an update speak for it: an earlier approval lost after a later rejection was answered says nothing (fix round F5)", async () => {
@@ -375,7 +387,9 @@ describe("an unconfirmed decision (WP7 1c, items 19, 20, 21 and 22)", () => {
       screen.getByRole("button", { name: "Approve Clinic opens" }),
     );
     await rejectWaiting();
-    expect(await screen.findByText(unconfirmed("Clinic opens"))).toBeTruthy();
+    await expect(
+      screen.findByText(unconfirmed("Clinic opens")),
+    ).resolves.toBeTruthy();
     const before = fetcher.mock.calls.length;
     gate.resolve();
     await waitFor(() =>
@@ -398,8 +412,10 @@ it.each([
     mount();
     await screen.findByText("Waiting update");
 
-    if (allPosts)
+    if (allPosts) {
       fireEvent.click(screen.getByRole("tab", { name: "All posts" }));
+    }
+
     fireEvent.click(await screen.findByRole("button", { name: trigger }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {
@@ -453,7 +469,9 @@ describe("an unconfirmed decision holds its item until a read shows it (note 7)"
       "[role='alert']",
     ) as HTMLElement;
 
-    expect(await within(alert).findByText(READ_FAILED_TOO)).toBeTruthy();
+    await expect(
+      within(alert).findByText(READ_FAILED_TOO),
+    ).resolves.toBeTruthy();
     expect(within(alert).queryByRole("button", { name: "Dismiss" })).toBeNull();
 
     return alert;

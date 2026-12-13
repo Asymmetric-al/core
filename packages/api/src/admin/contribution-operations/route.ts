@@ -1,13 +1,15 @@
-import { requestScopeOf, type AuthenticatedContext } from "@asym/auth/context";
-import { NextResponse, type NextRequest } from "next/server";
+import { requestScopeOf } from "@asym/auth/context";
+import type { AuthenticatedContext } from "@asym/auth/context";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { RETIRED_CRM_POSTING_REASON } from "./action-availability";
 import { executeContributionAction } from "./actions";
-import {
-  type ContributionActionAnswer,
-  type ContributionDetailAnswer,
-  type CorrectionDecisionAnswer,
+import type {
+  ContributionActionAnswer,
+  ContributionDetailAnswer,
+  CorrectionDecisionAnswer,
 } from "./answers";
 import { recordCorrectionApprovalOutcome } from "./approval-notifications";
 import { parseContributionCommand } from "./command";
@@ -32,8 +34,8 @@ import { loadContributionDetailFromSupabase } from "./store";
 import {
   CONTRIBUTION_ACTION_TYPES,
   CONTRIBUTION_SOURCE_SURFACES,
-  type ContributionPermission,
 } from "./types";
+import type { ContributionPermission } from "./types";
 import {
   projectContributionActionResultForViewer,
   projectContributionDetailForViewer,
@@ -43,11 +45,8 @@ import {
   isLinkedReceiptReplay,
   readGiftReceiptAttempt,
 } from "../../giving/receipt-attempt";
-import {
-  receiptWithheld,
-  sendStagedGiftReceipt,
-  type LinkedReceiptAuthorization,
-} from "../../giving/receipts";
+import { receiptWithheld, sendStagedGiftReceipt } from "../../giving/receipts";
+import type { LinkedReceiptAuthorization } from "../../giving/receipts";
 import { staffRefusalError } from "../../identity/staff-refusal";
 import { needsCorrectedReceiptFile } from "../../receipt-files/mail-attachment";
 import { revalidateAdminContributionsCache } from "../../shared/cache-tags";
@@ -61,12 +60,10 @@ import { isRecord } from "../../shared/json-coerce";
 import {
   createRequestSessionClient,
   requestCarriesSupabaseSession,
-  type RequestSessionClient,
 } from "../../shared/request-session-client";
-import {
-  withPlatformOperation,
-  type OperationRouteContext,
-} from "../../shared/with-operation";
+import type { RequestSessionClient } from "../../shared/request-session-client";
+import { withPlatformOperation } from "../../shared/with-operation";
+import type { OperationRouteContext } from "../../shared/with-operation";
 
 export { projectContributionActionResultForViewer } from "./viewer-projection";
 
@@ -133,11 +130,12 @@ export const actionRequestSchema = z
         !z.guid().safeParse(body.payload.resendOf).success ||
         (body.payload.currentReceipt !== undefined &&
           !isValidCurrentReceiptEmailSelection(body.payload.currentReceipt)))
-    )
+    ) {
       ctx.addIssue({
         code: "custom",
         message: "Review the receipt delivery before authorizing a resend.",
       });
+    }
   })
   .transform((body) =>
     body.actionType === "resend_receipt" &&
@@ -379,34 +377,45 @@ function receiptAuthorizationError(code: string, hint?: unknown) {
     hint: typeof hint === "string" ? hint : undefined,
   });
 
-  if (refusal) return refusal;
+  if (refusal) {
+    return refusal;
+  }
 
   switch (code) {
-    case "40001":
+    case "40001": {
       return new ApiHttpError(
         409,
         "The delivery changed. Reload the gift and review its current delivery.",
       );
-    case "42501":
+    }
+
+    case "42501": {
       return new ApiHttpError(
         403,
         "Your active assignment cannot authorize this receipt resend.",
       );
-    case "P0002":
+    }
+
+    case "P0002": {
       return new ApiHttpError(
         404,
         "No unknown receipt delivery matches this gift and provider identifier.",
       );
-    case "22023":
+    }
+
+    case "22023": {
       return new ApiHttpError(
         400,
         "The provider evidence does not establish non-delivery for this receipt.",
       );
-    default:
+    }
+
+    default: {
       return new ApiHttpError(
         503,
         "Receipt authorization could not be checked. Retry with the same request.",
       );
+    }
   }
 }
 
@@ -427,7 +436,9 @@ export const POST = withPlatformOperation(
       evidenceCommand = linkedEvidenceResend;
       const refusal = await requireRefundProof(body.actionType, request, auth);
 
-      if (refusal) return refusal;
+      if (refusal) {
+        return refusal;
+      }
 
       const callerSession = await resolveCallerSessionForAction({
         actionType: body.actionType,
@@ -461,11 +472,13 @@ export const POST = withPlatformOperation(
         if (
           !session ||
           !viewerCapabilities.includes("contributions.manage_receipts")
-        )
+        ) {
           throw new ApiHttpError(
             403,
             "An active receipt manager assignment is required.",
           );
+        }
+
         const requestKey = body.idempotencyKey!;
         const parentId = String(body.payload.resendOf).trim().toLowerCase();
 
@@ -480,8 +493,10 @@ export const POST = withPlatformOperation(
             parentId,
             requestKey,
           )
-        )
+        ) {
           expectedRevision = null;
+        }
+
         const appendAudit = dependencies.appendAuditEvent!;
         dependencies.appendAuditEvent = async (event) => {
           if (replayed) {
@@ -498,16 +513,19 @@ export const POST = withPlatformOperation(
               .limit(1)
               .maybeSingle();
 
-            if (previous.error)
+            if (previous.error) {
               throw new ApiHttpError(
                 503,
                 "Could not read the recorded resend. Retry the same request.",
               );
+            }
 
-            if (previous.data?.id) return previous.data.id;
+            if (previous.data?.id) {
+              return previous.data.id;
+            }
           }
 
-          return appendAudit({
+          return await appendAudit({
             ...event,
             downstreamEffects: {
               ...event.downstreamEffects,
@@ -534,13 +552,16 @@ export const POST = withPlatformOperation(
               },
             );
 
-            if (error) throw receiptAuthorizationError(error.code, error.hint);
+            if (error) {
+              throw receiptAuthorizationError(error.code, error.hint);
+            }
 
-            if (data !== true)
+            if (data !== true) {
               throw new ApiHttpError(
                 409,
                 "The resend was not authorized. Reload the gift.",
               );
+            }
           },
         };
 
@@ -566,7 +587,9 @@ export const POST = withPlatformOperation(
         dependencies,
       });
 
-      if (replayed) result.idempotentReplay = true;
+      if (replayed) {
+        result.idempotentReplay = true;
+      }
 
       if (result.approvalStatus === "applied" && !result.idempotentReplay) {
         revalidateAdminContributionsCache(auth.tenantId);
@@ -589,12 +612,13 @@ export const POST = withPlatformOperation(
         typeof error.code === "string" &&
         ["40001", "42501", "P0002", "22023"].includes(error.code) &&
         !(error instanceof ApiHttpError)
-      )
+      ) {
         return toErrorResponse(
           receiptAuthorizationError(error.code, error.hint),
           "Receipt resend refused.",
           requestId,
         );
+      }
 
       return toErrorResponse(
         error,
@@ -638,7 +662,10 @@ export const POST_CORRECTION_REQUEST_DECISION = withPlatformOperation(
           auth,
         );
 
-        if (refusal) return refusal;
+        if (refusal) {
+          return refusal;
+        }
+
         assertContributionRouteActionSupported(correctionRequest.actionType);
 
         if (correctionRequest.actionType === "donor_relink") {

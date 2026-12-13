@@ -24,7 +24,9 @@ function downOf(text: string) {
   const start = lines.indexOf("-- Down begins");
   const end = lines.indexOf("-- Down ends");
 
-  if (start < 0 || end < start) throw new Error("the header has no Down block");
+  if (start === -1 || end < start) {
+    throw new Error("the header has no Down block");
+  }
 
   return lines
     .slice(start + 1, end)
@@ -131,6 +133,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     const rows = async (sql: string) =>
@@ -239,8 +242,10 @@ describe.skipIf(!ADMIN_URL)(
         (await rows(POLICIES)).map((p) => [p.key as string, p]),
       );
 
-      for (const key of SUPERSEDED_BRANCH_KEYS)
+      for (const key of SUPERSEDED_BRANCH_KEYS) {
         expect(before.has(key), key).toBe(false);
+      }
+
       expect(
         before.has("public.pdf_templates pdf_templates tenant admin select"),
       ).toBe(true);
@@ -320,7 +325,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("the Down refuses without changing the helper or any policy when a newer migration is recorded, the ledger is empty, or the ledger is missing", async () => {
       const before = await rows(POLICIES);
-      const newer = String(BigInt(version()) + 10000n);
+      const newer = String(BigInt(version()) + 10_000n);
       await db.query("begin");
 
       try {
@@ -339,7 +344,7 @@ describe.skipIf(!ADMIN_URL)(
               await rows("select to_regprocedure('authz.is_super_admin()') r")
             )[0]!.r,
           ).toBeNull();
-          expect(await rows(POLICIES)).toEqual(before);
+          await expect(rows(POLICIES)).resolves.toEqual(before);
           await db.query("rollback to savepoint guard_case");
         };
 

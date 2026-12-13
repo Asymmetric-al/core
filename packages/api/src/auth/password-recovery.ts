@@ -42,7 +42,9 @@ export async function GET(request: Request) {
     // A refused exchange issues no session; the reset screen reports it.
     const { error } = await supabase.auth.exchangeCodeForSession(code);
 
-    if (!error) markSharedOriginSessionChange(response);
+    if (!error) {
+      markSharedOriginSessionChange(response);
+    }
   }
 
   return response;

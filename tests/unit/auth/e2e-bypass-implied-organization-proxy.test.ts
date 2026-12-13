@@ -41,11 +41,17 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  if (original.bypass === undefined) delete process.env.E2E_AUTH_BYPASS;
-  else process.env.E2E_AUTH_BYPASS = original.bypass;
+  if (original.bypass === undefined) {
+    delete process.env.E2E_AUTH_BYPASS;
+  } else {
+    process.env.E2E_AUTH_BYPASS = original.bypass;
+  }
 
-  if (original.secret === undefined) delete process.env.E2E_AUTH_SECRET;
-  else process.env.E2E_AUTH_SECRET = original.secret;
+  if (original.secret === undefined) {
+    delete process.env.E2E_AUTH_SECRET;
+  } else {
+    process.env.E2E_AUTH_SECRET = original.secret;
+  }
 });
 
 async function answer(cookieValue: string) {

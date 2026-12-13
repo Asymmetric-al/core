@@ -1,7 +1,5 @@
-import {
-  hasContextRoleClass,
-  type AuthenticatedContext,
-} from "@asym/auth/context";
+import { hasContextRoleClass } from "@asym/auth/context";
+import type { AuthenticatedContext } from "@asym/auth/context";
 import { custodyImagePath } from "@asym/database/media-address";
 import {
   fetchUserPostInteractions,
@@ -11,7 +9,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { createMissionaryPost } from "./create";
-import { FEED_POST_SELECT, forReader, type FeedPostRow } from "./select";
+import { FEED_POST_SELECT, forReader } from "./select";
+import type { FeedPostRow } from "./select";
 import { postsQuerySchema, postWriteSchema } from "../schemas/posts";
 import { logApiError, readJsonBodyOrNull } from "../shared/http-errors";
 import {
@@ -47,14 +46,20 @@ async function withPostAuthors<T extends FeedPostRow>(
   sessionClient: RequestSessionClient,
   posts: T[],
 ) {
-  if (posts.length === 0) return [];
+  if (posts.length === 0) {
+    return [];
+  }
+
   const rpcClient = sessionClient as unknown as PostAuthorRpcClient;
 
   const { data, error: readError } = await rpcClient.rpc("feed_post_authors", {
     p_post_ids: posts.map((post) => post.id),
   });
 
-  if (readError) throw readError;
+  if (readError) {
+    throw readError;
+  }
+
   const parsedRows = feedPostAuthorsSchema.parse(data ?? []);
   const authors = new Map(parsedRows.map((row) => [row.post_id, row]));
 
@@ -110,11 +115,15 @@ export const GET = withOperation(async ({ sessionClient, auth, request }) => {
       .eq("author_user_id", ctx.userId);
   }
 
-  if (id) query = query.eq("id", id);
+  if (id) {
+    query = query.eq("id", id);
+  }
 
   const { data, error } = await query;
 
-  if (error) throw error;
+  if (error) {
+    throw error;
+  }
 
   const posts = await withPostAuthors(
     sessionClient,

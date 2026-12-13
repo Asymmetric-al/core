@@ -29,8 +29,9 @@ describe("canned response shortcode saves", () => {
     await expect(
       saveSupportCannedResponse({ ...input, shortCode: "Follow_Up" }),
     ).rejects.toThrow("Use lowercase letters, numbers and hyphens.");
-    expect(fixtures.save).toHaveBeenCalledTimes(1);
+    expect(fixtures.save).toHaveBeenCalledOnce();
   });
+
   it("rejects a case-insensitive collision for the same owner", async () => {
     fixtures.list.mockResolvedValue([
       { id: "other", shortCode: "Receipt", ownerAgentId: null },
@@ -40,6 +41,7 @@ describe("canned response shortcode saves", () => {
     );
     expect(fixtures.save).not.toHaveBeenCalled();
   });
+
   it("keeps unchanged legacy codes and respects owner scope", async () => {
     fixtures.list.mockResolvedValue([
       { id: "legacy", shortCode: "Follow_Up", ownerAgentId: null },

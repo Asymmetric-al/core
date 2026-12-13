@@ -36,7 +36,7 @@ describe("support settings editors", () => {
     "%s remounts its editor when the edited record changes",
     (file, form) => {
       const tag = editorOpeningTag(
-        readFileSync(join(SETTINGS_DIR, file), "utf8"),
+        readFileSync(join(SETTINGS_DIR, file), "utf-8"),
         form,
       );
 

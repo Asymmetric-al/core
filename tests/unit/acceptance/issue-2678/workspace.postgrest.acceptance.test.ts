@@ -8,7 +8,8 @@ import {
   service,
   url,
 } from "./identity-keys.postgrest-fixture";
-import { workspaceFixture, type Person } from "./workspace.postgrest-fixture";
+import { workspaceFixture } from "./workspace.postgrest-fixture";
+import type { Person } from "./workspace.postgrest-fixture";
 import * as followers from "../../../../packages/api/src/follower-requests";
 import * as follower from "../../../../packages/api/src/follower-requests/request";
 import * as metrics from "../../../../packages/api/src/missionaries/metrics";
@@ -82,6 +83,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     const f = workspaceFixture();
     const { id } = f;
     beforeAll(() => f.provision(), 120_000);
+
     afterAll(() => f.cleanup(), 120_000);
 
     const as = (who: Person, tenant: "TA" | "TB" = "TA") => {
@@ -176,7 +178,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     it("Y, whose worker id is X's profile id, sees only Y's rows, and X's rows are none of Y's; in B, where Y has a worker of its own beside X's, each sees only its own book (never-1; fix round C8: B's second worker)", async () => {
-      expect(await workspace("Y", "TA")).toEqual({
+      await expect(workspace("Y", "TA")).resolves.toEqual({
         worker: f.wY(),
         partners: [id.dY],
         gifts: [id.gY],
@@ -187,7 +189,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         requests: [id.frY],
         own: [id.postY],
       });
-      expect(await workspace("Y", "TB")).toEqual({
+      await expect(workspace("Y", "TB")).resolves.toEqual({
         worker: id.wYB,
         partners: [id.dYB],
         gifts: [id.gYB],
@@ -216,10 +218,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           : answer.status;
       };
 
-      expect(await giftsFor(f.user.X)).toEqual([id.gY]);
-      expect(await giftsFor(id.wXA)).toEqual([id.gXA]);
-      expect(await giftsFor(f.user.Y)).toEqual([id.gY]);
-      expect(await giftsFor(id.wXB)).toBe(404);
+      await expect(giftsFor(f.user.X)).resolves.toEqual([id.gY]);
+      await expect(giftsFor(id.wXA)).resolves.toEqual([id.gXA]);
+      await expect(giftsFor(f.user.Y)).resolves.toEqual([id.gY]);
+      await expect(giftsFor(id.wXB)).resolves.toBe(404);
     });
 
     it("the gift history: X asked by X's own profile id gets X's gifts in A, never Y's, whose worker id it equals; Y asked by its worker id gets Y's; another worker's id is not found (ruling 2, never-1, never-2; red: X's analytics answers 500 here)", async () => {
@@ -238,11 +240,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           : answer.status;
       };
 
-      expect(await giftsOf("X", f.user.X)).toEqual([id.gXA]);
-      expect(await giftsOf("X", id.wXA)).toEqual([id.gXA]);
-      expect(await giftsOf("Y", f.wY())).toEqual([id.gY]);
-      expect(await giftsOf("Y", id.wXA)).toBe(404);
-      expect(await giftsOf("X", id.wXB)).toBe(404);
+      await expect(giftsOf("X", f.user.X)).resolves.toEqual([id.gXA]);
+      await expect(giftsOf("X", id.wXA)).resolves.toEqual([id.gXA]);
+      await expect(giftsOf("Y", f.wY())).resolves.toEqual([id.gY]);
+      await expect(giftsOf("Y", id.wXA)).resolves.toBe(404);
+      await expect(giftsOf("X", id.wXB)).resolves.toBe(404);
     });
 
     it("writes work in each organization and land on the caller's worker key: a task, an activity, a follower decision, a partner's tags, the own record (invariant 2, never-3)", async () => {
@@ -377,12 +379,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         (await post.DELETE(as("Y").send("DELETE", "/x"), route(id.postXA)))
           .status,
       ).toBe(404);
-      expect(
-        await rowCount(
+      await expect(
+        rowCount(
           "select count(*) from public.donor_activities where tenant_id = any($1::uuid[])",
           [[id.TA, id.TB]],
         ),
-      ).toBe(before);
+      ).resolves.toBe(before);
 
       const titles = await f.db.query(
         "select id, title from public.missionary_tasks where id = any($1::uuid[])",

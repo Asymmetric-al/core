@@ -28,7 +28,10 @@ function assignPopupTriggerRoles(root: ParentNode) {
  */
 export function usePopupTriggerRoles(root: HTMLElement | null) {
   useEffect(() => {
-    if (!root) return;
+    if (!root) {
+      return;
+    }
+
     assignPopupTriggerRoles(root);
     const observer = new MutationObserver(() => assignPopupTriggerRoles(root));
     observer.observe(root, { childList: true, subtree: true });

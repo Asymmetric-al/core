@@ -77,7 +77,7 @@ beforeEach(() => {
   ];
   // Phone width: the roster lists partner cards without a measured scroll box.
   vi.stubGlobal("matchMedia", (query: string) => ({
-    matches: /max-width/.test(query),
+    matches: query.includes("max-width"),
     media: query,
     onchange: null,
     addEventListener: () => {},
@@ -123,7 +123,7 @@ async function menuGroup(trigger: string, name: string) {
     fireEvent.click(screen.getByRole("button", { name: trigger }));
   }
 
-  return screen.findByRole("group", { name });
+  return await screen.findByRole("group", { name });
 }
 
 function choiceNames(group: HTMLElement) {

@@ -21,11 +21,15 @@ const url = process.env.FIELD_POLICY_IT_SUPABASE_URL;
 it.skipIf(!url && process.env.FIELD_POLICY_IT_REQUIRED !== "1")(
   "a signed-in caller gets only classified fields; the same token without scope gets none",
   async () => {
-    if (!url || !["localhost", "127.0.0.1"].includes(new URL(url).hostname))
+    if (!url || !["localhost", "127.0.0.1"].includes(new URL(url).hostname)) {
       throw new Error("Requires a disposable loopback Supabase stack");
+    }
+
     const key = process.env.FIELD_POLICY_IT_ANON_KEY;
 
-    if (!key) throw new Error("Missing local public API key");
+    if (!key) {
+      throw new Error("Missing local public API key");
+    }
 
     const session = createClient(url, key, {
       auth: { persistSession: false, autoRefreshToken: false },

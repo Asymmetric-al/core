@@ -9,11 +9,12 @@ import {
   useContext,
   useEffect,
   useState,
-  type ReactNode,
 } from "react";
+import type { ReactNode } from "react";
 
 import { FooterBrand, FooterCredit, siteInitials } from "./footer";
-import { NavbarClient, type NavLink } from "./navbar-client";
+import { NavbarClient } from "./navbar-client";
+import type { NavLink } from "./navbar-client";
 
 export interface ServedSiteChrome {
   name: string | null;
@@ -33,9 +34,13 @@ function sameSiteChrome(
   left: ServedSiteChrome | null | undefined,
   right: ServedSiteChrome | null,
 ): boolean {
-  if (left === undefined) return false;
+  if (left === undefined) {
+    return false;
+  }
 
-  if (left === null || right === null) return left === right;
+  if (left === null || right === null) {
+    return left === right;
+  }
 
   if (
     left.name !== right.name ||
@@ -113,9 +118,13 @@ export function SiteNavbar({ site }: { site: ServedSiteChrome | null }) {
   const override = useContext(SiteChromeValueContext);
   const resolved = override === undefined ? site : override;
 
-  if (resolved === null) return <NavbarClient />;
+  if (resolved === null) {
+    return <NavbarClient />;
+  }
 
-  if (resolved.name === null) return <NavbarClient navLinks={resolved.menu} />;
+  if (resolved.name === null) {
+    return <NavbarClient navLinks={resolved.menu} />;
+  }
 
   return (
     <NavbarClient

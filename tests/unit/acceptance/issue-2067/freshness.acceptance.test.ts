@@ -28,7 +28,7 @@ import {
 const COMPLETED_AT = new Date("2026-10-20T12:00:00.000Z");
 
 async function cleanAssessment() {
-  return assessDocumentCutoverEnvironment(
+  return await assessDocumentCutoverEnvironment(
     buildAssessmentInput(new DocumentEnvironmentFixture(), {
       now: () => COMPLETED_AT,
     }),
@@ -71,7 +71,10 @@ async function approveAt(ageMs: number): Promise<unknown> {
 }
 
 function isStaleRejection(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+
   const { code, message } = error as { code?: unknown; message?: unknown };
 
   return (

@@ -223,7 +223,10 @@ describe("AL-2680 R6: GET /api/media/[assetId] with real media-store on a contai
       );
 
       expect(response.status, suffix || "default").toBe(404);
-      expect(await response.arrayBuffer()).toHaveProperty("byteLength", 0);
+      await expect(response.arrayBuffer()).resolves.toHaveProperty(
+        "byteLength",
+        0,
+      );
       expect(response.headers.get("cache-control")).toBe("private, no-cache");
       expect(response.headers.get("x-content-type-options")).toBe("nosniff");
     }
@@ -269,7 +272,10 @@ describe("AL-2680 WP7 4f part 1: GET /api/media/[assetId] on an organization's n
     ]) {
       const response = await orgGet(suffix);
       expect(response.status, suffix || "default").toBe(404);
-      expect(await response.arrayBuffer()).toHaveProperty("byteLength", 0);
+      await expect(response.arrayBuffer()).resolves.toHaveProperty(
+        "byteLength",
+        0,
+      );
       expect(response.headers.get("cache-control")).toBe("no-store");
       expect(response.headers.get("x-content-type-options")).toBe("nosniff");
       expect(response.headers.get("vary")).toBe("Host");
@@ -372,13 +378,16 @@ describe("AL-2680 WP7 4f part 1: GET /api/media/[assetId] on an organization's n
     state.row = { ...(await narrowReadyRow()), status: "contained" };
     const contained = await orgGet("?variant=w1600");
     expect(contained.status).toBe(404);
-    expect(await contained.arrayBuffer()).toHaveProperty("byteLength", 0);
+    await expect(contained.arrayBuffer()).resolves.toHaveProperty(
+      "byteLength",
+      0,
+    );
     expect(contained.headers.get("cache-control")).toBe("no-store");
 
     state.row = await narrowReadyRow();
     const unknown = await orgGet("?variant=w2400");
     expect(unknown.status).toBe(404);
-    expect(state.anonymousRpc).toHaveBeenCalledTimes(1);
+    expect(state.anonymousRpc).toHaveBeenCalledOnce();
     expect(state.streamDownloads).toEqual([]);
   });
 
@@ -399,7 +408,10 @@ describe("AL-2680 WP7 4f part 1: GET /api/media/[assetId] on an organization's n
       expect(withdrawn.status).toBe(404);
       expect(withdrawn.headers.get("cache-control")).toBe("no-store");
       expect(withdrawn.headers.get("etag")).toBeNull();
-      expect(await withdrawn.arrayBuffer()).toHaveProperty("byteLength", 0);
+      await expect(withdrawn.arrayBuffer()).resolves.toHaveProperty(
+        "byteLength",
+        0,
+      );
     }
 
     state.anonymousRpc.mockReturnValue({

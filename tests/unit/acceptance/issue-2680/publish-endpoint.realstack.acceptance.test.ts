@@ -7,12 +7,10 @@ import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   bootCmsStack,
-  type CmsStack,
 } from "../issue-2679/cms-harness";
-import {
-  createRealPgSupabaseClient,
-  type RealPgSessionSpec,
-} from "./pg-supabase-adapter";
+import type { CmsStack } from "../issue-2679/cms-harness";
+import { createRealPgSupabaseClient } from "./pg-supabase-adapter";
+import type { RealPgSessionSpec } from "./pg-supabase-adapter";
 
 const SESSION_SPECS = vi.hoisted(() => new Map<string, RealPgSessionSpec>());
 
@@ -32,7 +30,7 @@ vi.mock("@supabase/ssr", () => ({
       _url: string,
       _key: string,
       options: {
-        cookies?: { getAll: () => Array<{ name: string; value: string }> };
+        cookies?: { getAll: () => { name: string; value: string }[] };
       },
     ) => {
       const token =
@@ -100,7 +98,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
             }
           }
 
-          return real.rpc(name, params);
+          return await real.rpc(name, params);
         },
       },
     };
@@ -245,7 +243,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
           },
         );
 
-        return webStudioPublishEndpoint.handler(req as never);
+        return await webStudioPublishEndpoint.handler(req as never);
       };
 
       SERVICE_CLIENT_STATE.failNextFulfil = true;
@@ -500,7 +498,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         ).rows[0].id as string;
 
       const deleteAsActor = async (pageId: string) =>
-        s.settle(
+        await s.settle(
           s.payload.delete({
             collection: "pages",
             id: pageId,
@@ -642,7 +640,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
               publishSettled = true;
             });
 
-          const deadline = Date.now() + 5_000;
+          const deadline = Date.now() + 5000;
           let sawPending = false;
 
           while (!publishSettled && Date.now() < deadline) {

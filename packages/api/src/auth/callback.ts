@@ -80,7 +80,10 @@ async function callbackLanding(
 ): Promise<(typeof CLASS_PRECEDENCE)[number] | "claim" | "refused" | null> {
   const name = readNameTenantState(request.headers);
 
-  if (isNameTenantRefused(name)) return null;
+  if (isNameTenantRefused(name)) {
+    return null;
+  }
+
   const nameTenantId = nameTenantIdOf(name);
 
   try {
@@ -102,8 +105,9 @@ async function callbackLanding(
       enteringPortal &&
       rows.length === 0 &&
       nameTenantId === null
-    )
+    ) {
       return (await canClaimWithoutAssignment(supabase)) ? "claim" : "refused";
+    }
 
     if (surface === "donor" && enteringPortal && held.has(surface)) {
       const donors = rows.filter(
@@ -119,8 +123,9 @@ async function callbackLanding(
         !donor ||
         donor.user_id !== userId ||
         !donor.id
-      )
+      ) {
         return "refused";
+      }
 
       const redirect = await donorPortalLinkRedirect({
         userId,
@@ -128,10 +133,14 @@ async function callbackLanding(
         assignmentId: donor.id,
       });
 
-      if (redirect) return redirect === "/auth/claim" ? "claim" : "refused";
+      if (redirect) {
+        return redirect === "/auth/claim" ? "claim" : "refused";
+      }
     }
 
-    if (surface && held.has(surface)) return surface;
+    if (surface && held.has(surface)) {
+      return surface;
+    }
 
     return CLASS_PRECEDENCE.find((roleClass) => held.has(roleClass)) ?? null;
   } catch {
@@ -186,10 +195,11 @@ export async function GET(request: Request) {
           next === "/" || /^\/donor-dashboard(?:[/?#]|$)/.test(next),
         );
 
-        if (role === "refused")
+        if (role === "refused") {
           return markSharedOriginSessionChange(
             callbackRedirect(NO_ACCESS_PATH),
           );
+        }
 
         if (role === "claim") {
           return markSharedOriginSessionChange(callbackRedirect("/auth/claim"));

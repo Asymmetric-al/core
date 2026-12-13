@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import {
   bumpGeneration,
@@ -63,20 +64,20 @@ async function enterWebStudio(page: Page) {
 async function createDraftPage(page: Page, title: string): Promise<string> {
   await documentFetchInPlace(page);
 
-  return page.evaluate(async (pageTitle) => {
+  return await page.evaluate(async (pageTitle) => {
     const sites = await fetch(
       "/admin/web-studio/api/site-presentations?limit=1&depth=0&sort=id",
     );
 
-    const site = ((await sites.json()) as { docs: Array<{ id: string }> })
-      .docs[0]?.id;
+    const site = ((await sites.json()) as { docs: { id: string }[] }).docs[0]
+      ?.id;
 
     const created = await fetch("/admin/web-studio/api/pages?draft=true", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         title: pageTitle,
-        slug: pageTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+        slug: pageTitle.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-"),
         site,
         family: "standard",
         _status: "draft",
@@ -116,7 +117,9 @@ async function deletePageAfter(
     failure ??= error;
   }
 
-  if (failure !== null) throw failure;
+  if (failure !== null) {
+    throw failure;
+  }
 }
 
 async function deletePage(page: Page, id: string) {
@@ -194,7 +197,7 @@ test("a choice in Web Studio's chooser enters by a document load; the API tab sh
 });
 
 async function createFromTemplate(page: Page, stamp: string) {
-  return page.evaluate(async (suffix) => {
+  return await page.evaluate(async (suffix) => {
     const response = await fetch(
       "/admin/web-studio/api/web-studio/create-from-template",
       {

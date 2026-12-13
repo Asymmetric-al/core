@@ -34,6 +34,7 @@ describe("#2260 static (17-20)", () => {
     expect(ver(H.MIGRATION_NAME) > H.DEVELOP_LATEST).toBe(true);
     expect(all.filter((f) => ver(f) === ver(H.MIGRATION_NAME))).toHaveLength(1);
   });
+
   it("17: -- Down: header, REVOKE ALL, #2251 precondition; no current_tenant_id, publication or DELETE grant", () => {
     sql();
     expect(H.read(H.MIGRATION)).toMatch(/^-- Down:/);
@@ -47,9 +48,11 @@ describe("#2260 static (17-20)", () => {
       /FUNCTION\s+authz\.current_tenant_id\s*\(|ALTER\s+PUBLICATION/i,
     );
 
-    for (const g of body.match(/\bGRANT\b[^;]*;/gi) ?? [])
+    for (const g of body.match(/\bGRANT\b[^;]*;/gi) ?? []) {
       expect(g).not.toMatch(/\b(DELETE|ALL|TRUNCATE)\b/i);
+    }
   });
+
   it("18: the exceptions list never names #2260's own table (D-18: AL-2671 ruling-pin-tax Q2)", () => {
     const raw = H.read(H.EXCEPTIONS);
 
@@ -61,6 +64,7 @@ describe("#2260 static (17-20)", () => {
     const tables = lines.map((l) => (JSON.parse(l) as { table: string }).table);
     expect(tables).not.toContain(H.TABLE);
   });
+
   // Rewritten by the WP2a sweep (AL-2675; plan 5.4 NX-03, WP2 exit "no route
   // reads the token claim"): the route took its tenant from the token's
   // app_metadata claim; it now takes the request's resolved donor
@@ -76,7 +80,9 @@ describe("#2260 static (17-20)", () => {
       [],
     );
 
-    if (!existsSync(H.ALLOWLIST)) return;
+    if (!existsSync(H.ALLOWLIST)) {
+      return;
+    }
 
     const a = (
       JSON.parse(H.read(H.ALLOWLIST)) as {
@@ -86,6 +92,7 @@ describe("#2260 static (17-20)", () => {
 
     expect(a.map((x) => x.file)).not.toContain(H.ROUTE);
   });
+
   it.each(DOC_RULES.split(" ~ "))(`20: ${H.DOC} matches /%s/i`, (re) =>
     expect(H.read(H.DOC)).toMatch(new RegExp(re, "i")),
   );

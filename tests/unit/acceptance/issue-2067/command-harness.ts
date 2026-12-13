@@ -80,10 +80,7 @@ import type {
   DocumentCutoverProofStore,
 } from "../../../../packages/api/src/document-cutover";
 
-export const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../../../..",
-);
+export const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 
 export const COMMAND_SCRIPT_PATH = path.join(
   REPO_ROOT,
@@ -254,7 +251,9 @@ function captureConsole() {
     stderr,
     consoleCalls,
     restore: () => {
-      for (const spy of spies) spy.mockRestore();
+      for (const spy of spies) {
+        spy.mockRestore();
+      }
     },
   };
 }
@@ -264,7 +263,9 @@ function captureConsole() {
  * (the expected red state before implementation) when no seam is exported.
  */
 export async function loadCommand(): Promise<LoadedCommand> {
-  if (cachedCommand) return cachedCommand;
+  if (cachedCommand) {
+    return cachedCommand;
+  }
 
   const savedExitCode = process.exitCode;
   const savedArgv = process.argv;
@@ -300,11 +301,12 @@ export async function loadCommand(): Promise<LoadedCommand> {
 
   if (!entry) {
     throw new Error(
-      "#2066 minimal test seam missing (dependency of #2067): scripts/document-cutover/assess-document-cutover.ts " +
-        "must export `runDocumentCutoverCommand(deps)` or `main(deps)` taking " +
-        "{ argv, env, detectors?, store? } and resolving to the exit code " +
-        "(spec #2066 rev 2 §2). Exports found: " +
-        (Object.keys(module).join(", ") || "(none)"),
+      `#2066 minimal test seam missing (dependency of #2067): scripts/document-cutover/assess-document-cutover.ts ` +
+        `must export \`runDocumentCutoverCommand(deps)\` or \`main(deps)\` taking ` +
+        `{ argv, env, detectors?, store? } and resolving to the exit code ` +
+        `(spec #2066 rev 2 §2). Exports found: ${
+          Object.keys(module).join(", ") || "(none)"
+        }`,
     );
   }
 
@@ -345,8 +347,11 @@ export async function runCommand(deps: CommandDeps): Promise<CommandResult> {
   }
 
   for (const [key, value] of Object.entries(deps.env)) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
   }
 
   process.argv = [process.execPath, COMMAND_SCRIPT_PATH, ...deps.argv];
@@ -363,7 +368,9 @@ export async function runCommand(deps: CommandDeps): Promise<CommandResult> {
     capture.restore();
 
     for (const key of Object.keys(process.env)) {
-      if (!(key in savedEnv)) delete process.env[key];
+      if (!(key in savedEnv)) {
+        delete process.env[key];
+      }
     }
 
     Object.assign(process.env, savedEnv);
@@ -415,8 +422,9 @@ function sortedKeys(value: Record<string, unknown>): string[] {
 function schemaError(detail: string): Error {
   return new Error(
     `#2067: ${ALLOWLIST_REL} does not match the addendum-2 schema ` +
-      '{ "owners": [{ "id", "role" }], "nonProductionProjects": [ ... ] }: ' +
-      detail,
+      `{ "owners": [{ "id", "role" }], "nonProductionProjects": [ ... ] }: ${
+        detail
+      }`,
   );
 }
 
@@ -438,21 +446,26 @@ export function readAllowlist(
     );
   }
 
-  return parseAllowlistText(readFileSync(filePath, "utf8"));
+  return parseAllowlistText(readFileSync(filePath, "utf-8"));
 }
 
 /** Strict parse of allowlist JSON text (see `readAllowlist()`). */
 export function parseAllowlistText(text: string): ParsedAllowlist {
   const json: unknown = JSON.parse(text);
 
-  if (!isPlainObject(json)) throw schemaError("top level is not an object");
+  if (!isPlainObject(json)) {
+    throw schemaError("top level is not an object");
+  }
+
   const topKeys = sortedKeys(json);
 
   if (topKeys.join(",") !== "nonProductionProjects,owners") {
     throw schemaError(`top-level keys are [${topKeys.join(", ")}]`);
   }
 
-  if (!Array.isArray(json.owners)) throw schemaError("owners is not an array");
+  if (!Array.isArray(json.owners)) {
+    throw schemaError("owners is not an array");
+  }
 
   if (!Array.isArray(json.nonProductionProjects)) {
     throw schemaError("nonProductionProjects is not an array");
@@ -561,7 +574,9 @@ export const PROOF_FILE_NAME =
 const createdProofFiles = new Set<string>();
 
 export function listProofFiles(): string[] {
-  if (!existsSync(PROOFS_DIR)) return [];
+  if (!existsSync(PROOFS_DIR)) {
+    return [];
+  }
 
   return readdirSync(PROOFS_DIR)
     .filter((name) => name.endsWith(".json"))
@@ -593,16 +608,22 @@ export function newProofFiles(before: string[], marker: string): string[] {
   const known = new Set(before);
 
   const created = listProofFiles().filter((name) => {
-    if (known.has(name)) return false;
+    if (known.has(name)) {
+      return false;
+    }
 
     try {
-      return readFileSync(path.join(PROOFS_DIR, name), "utf8").includes(marker);
+      return readFileSync(path.join(PROOFS_DIR, name), "utf-8").includes(
+        marker,
+      );
     } catch {
       return false;
     }
   });
 
-  for (const name of created) createdProofFiles.add(name);
+  for (const name of created) {
+    createdProofFiles.add(name);
+  }
 
   return created;
 }
@@ -616,7 +637,7 @@ export function cleanupProofFiles(): void {
 }
 
 export function readProofFile(name: string): Record<string, unknown> {
-  return JSON.parse(readFileSync(path.join(PROOFS_DIR, name), "utf8"));
+  return JSON.parse(readFileSync(path.join(PROOFS_DIR, name), "utf-8"));
 }
 
 export function collectKeys(
@@ -624,7 +645,9 @@ export function collectKeys(
   keys = new Set<string>(),
 ): Set<string> {
   if (Array.isArray(value)) {
-    for (const item of value) collectKeys(item, keys);
+    for (const item of value) {
+      collectKeys(item, keys);
+    }
   } else if (value && typeof value === "object") {
     for (const [key, child] of Object.entries(value)) {
       keys.add(key);
@@ -650,7 +673,7 @@ export async function expectedDigest(
   const body = { ...proof };
   delete body.digest;
 
-  return digestCanonicalValue(body);
+  return await digestCanonicalValue(body);
 }
 
 /** Re-seal a modified proof with the addendum rule so its digest is valid. */
@@ -669,7 +692,7 @@ export function proposedOutcome(stdout: string): string | undefined {
 }
 
 export function git(args: string[]): string {
-  return execFileSync("git", args, { cwd: REPO_ROOT, encoding: "utf8" });
+  return execFileSync("git", args, { cwd: REPO_ROOT, encoding: "utf-8" });
 }
 
 // ---------------------------------------------------------------------------
@@ -687,10 +710,15 @@ export function parseCodeowners(text: string): CodeownersRule[] {
   for (const raw of text.split("\n")) {
     const line = raw.replace(/(^|\s)#.*$/, "").trim();
 
-    if (!line) continue;
+    if (!line) {
+      continue;
+    }
+
     const [pattern, ...owners] = line.split(/\s+/);
 
-    if (pattern) rules.push({ pattern, owners });
+    if (pattern) {
+      rules.push({ pattern, owners });
+    }
   }
 
   return rules;
@@ -712,7 +740,7 @@ function globToRegExp(glob: string): string {
     } else if (char === "?") {
       out += "[^/]";
     } else {
-      out += char.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+      out += char.replaceAll(/[.+^${}()|[\]\\]/g, "\\$&");
     }
   }
 
@@ -726,10 +754,16 @@ export function codeownersPatternMatches(
   let p = pattern;
   const anchored = p.startsWith("/") || p.slice(0, -1).includes("/");
 
-  if (p.startsWith("/")) p = p.slice(1);
+  if (p.startsWith("/")) {
+    p = p.slice(1);
+  }
+
   const dirOnly = p.endsWith("/");
 
-  if (dirOnly) p = p.slice(0, -1);
+  if (dirOnly) {
+    p = p.slice(0, -1);
+  }
+
   const body = globToRegExp(p);
   const prefix = anchored ? "^" : "^(?:.*/)?";
   const suffix = "(?:/.*)?$";
@@ -744,7 +778,9 @@ export function effectiveOwners(
   let owners: string[] | undefined;
 
   for (const rule of rules) {
-    if (codeownersPatternMatches(rule.pattern, filePath)) owners = rule.owners;
+    if (codeownersPatternMatches(rule.pattern, filePath)) {
+      owners = rule.owners;
+    }
   }
 
   return owners;

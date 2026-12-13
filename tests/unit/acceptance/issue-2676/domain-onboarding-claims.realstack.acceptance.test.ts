@@ -22,10 +22,8 @@ import {
 } from "../../../../scripts/release/migration-heads.mjs";
 
 import { verifyDomainProbe } from "../../../../packages/auth/domain-probe";
-import {
-  lookUpVerifiedNameSurfaces,
-  type VerifiedNameClient,
-} from "../../../../packages/auth/verified-name";
+import { lookUpVerifiedNameSurfaces } from "../../../../packages/auth/verified-name";
+import type { VerifiedNameClient } from "../../../../packages/auth/verified-name";
 import { executeAdminActivateDomain } from "../../../../packages/api/src/domains/admin-routes";
 import {
   RESERVED_DOMAIN_SUFFIXES,
@@ -39,10 +37,10 @@ import { caller, resolveAsAnon, snapshot } from "./site-fixture";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
-  type Caller,
   fixtureIds,
   fixtureSql,
 } from "../issue-2675/harness";
+import type { Caller } from "../issue-2675/harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -51,7 +49,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 function makeChallenge() {
   const hex = randomBytes(32).toString("hex");
   const token = `asym-verify=${hex}`;
-  const digest = createHash("sha256").update(token, "utf8").digest("hex");
+  const digest = createHash("sha256").update(token, "utf-8").digest("hex");
 
   return { token, digestLiteral: `'\\x${digest}'::bytea` };
 }
@@ -61,11 +59,11 @@ const ROLLBACK_FILE_REL =
 
 function readRollbackBodySql(): string {
   const filePath = path.resolve(process.cwd(), ROLLBACK_FILE_REL);
-  const raw = readFileSync(filePath, "utf8");
+  const raw = readFileSync(filePath, "utf-8");
   const beginIdx = raw.indexOf("\nBEGIN;\n");
   const commitIdx = raw.lastIndexOf("\nCOMMIT;");
 
-  if (beginIdx < 0 || commitIdx < 0) {
+  if (beginIdx === -1 || commitIdx === -1) {
     throw new Error(`Missing BEGIN/COMMIT transaction in ${ROLLBACK_FILE_REL}`);
   }
 
@@ -101,8 +99,8 @@ async function runPsqlFileWithDeadline(options: {
     let stdout = "";
     let stderr = "";
     let settled = false;
-    child.stdout?.setEncoding("utf8");
-    child.stderr?.setEncoding("utf8");
+    child.stdout?.setEncoding("utf-8");
+    child.stderr?.setEncoding("utf-8");
     child.stdout?.on("data", (chunk: string) => {
       stdout += chunk;
     });
@@ -111,17 +109,20 @@ async function runPsqlFileWithDeadline(options: {
     });
 
     const timer = setTimeout(() => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
+
       settled = true;
 
-      if (child.pid !== undefined) {
+      if (child.pid === undefined) {
+        child.kill("SIGKILL");
+      } else {
         try {
           process.kill(child.pid, "SIGKILL");
         } catch {
           child.kill("SIGKILL");
         }
-      } else {
-        child.kill("SIGKILL");
       }
 
       reject(
@@ -132,7 +133,10 @@ async function runPsqlFileWithDeadline(options: {
     }, timeoutMs);
 
     child.on("error", (error) => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
+
       settled = true;
       clearTimeout(timer);
       reject(
@@ -142,7 +146,10 @@ async function runPsqlFileWithDeadline(options: {
       );
     });
     child.on("close", (code, signal) => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
+
       settled = true;
       clearTimeout(timer);
       resolve({
@@ -194,6 +201,7 @@ describe.skipIf(!ADMIN_URL)(
     const OP1: Caller = { sub: "UOP", aal: "aal1" };
 
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function runAs(role: string, who: Caller, sql: string, keep = false) {
@@ -228,8 +236,11 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("reset role");
         await db.query("select set_config('app.current_tenant_id', '', true)");
 
-        if (keep) await db.query("release savepoint n5_call");
-        else await db.query("rollback to savepoint n5_call");
+        if (keep) {
+          await db.query("release savepoint n5_call");
+        } else {
+          await db.query("rollback to savepoint n5_call");
+        }
 
         return {
           rows: result.rows as Record<string, unknown>[],
@@ -282,6 +293,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, id.TB],
         );
         await db.query("set constraints all immediate");
+
         await test();
       } finally {
         await db.query("rollback");
@@ -517,7 +529,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(op.code, `operator ${badHost}: ${op.message}`).toBe("22023");
         }
 
-        expect(await snapshot(db, [id.TA!])).toEqual(before);
+        await expect(snapshot(db, [id.TA!])).resolves.toEqual(before);
 
         const attempts = await db.query(
           "select count(*)::int as n from public.site_domain_verification_attempts where tenant_id = $1",
@@ -669,7 +681,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const primaryHost = `ministry-${id.TA!.slice(0, 8)}.hope-missions.org`;
         const secondaryHost = `www.ministry-${id.TA!.slice(0, 8)}.hope-missions.org`;
-        expect(await resolveAsAnon(db, primaryHost)).toEqual([]);
+        await expect(resolveAsAnon(db, primaryHost)).resolves.toEqual([]);
 
         const blankReason = await runAs(
           "authenticated",
@@ -851,7 +863,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0]!.primary_domain,
         ).toBeNull();
 
-        expect(await resolveAsAnon(db, primaryHost)).toMatchObject([
+        await expect(resolveAsAnon(db, primaryHost)).resolves.toMatchObject([
           {
             tenant_id: freshTenant,
             site_id: freshSite,
@@ -988,10 +1000,9 @@ describe.skipIf(!ADMIN_URL)(
                   ? "null"
                   : `'${String(args.p_observed_assignment_id)}'::uuid`;
 
-              const obsJson = JSON.stringify(args.p_observations ?? []).replace(
-                /'/g,
-                "''",
-              );
+              const obsJson = JSON.stringify(
+                args.p_observations ?? [],
+              ).replaceAll("'", "''");
 
               const res = await runAs(
                 "service_role",
@@ -1138,7 +1149,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(boundSite.rows[0]!.primary_domain).toBe(primaryHost);
 
-        expect(await resolveAsAnon(db, primaryHost)).toMatchObject([
+        await expect(resolveAsAnon(db, primaryHost)).resolves.toMatchObject([
           {
             tenant_id: freshTenant,
             site_id: freshSite,
@@ -1766,11 +1777,11 @@ describe.skipIf(!ADMIN_URL)(
 
         const opAttemptsLive = (
           opReadLive.rows[0]!.result as {
-            attempts: Array<{
+            attempts: {
               id: string;
               attempt_status: string;
               challenge_token: string | null;
-            }>;
+            }[];
           }
         ).attempts;
 
@@ -1797,11 +1808,11 @@ describe.skipIf(!ADMIN_URL)(
 
         const tenantExpired = (
           tenantReadExpired.rows[0]!.result as {
-            attempts: Array<{
+            attempts: {
               id: string;
               attempt_status: string;
               challenge_token: string | null;
-            }>;
+            }[];
           }
         ).attempts.find((a) => a.id === humanAttemptId);
 
@@ -1821,11 +1832,11 @@ describe.skipIf(!ADMIN_URL)(
 
         const opExpired = (
           opReadExpired.rows[0]!.result as {
-            attempts: Array<{
+            attempts: {
               id: string;
               attempt_status: string;
               challenge_token: string | null;
-            }>;
+            }[];
           }
         ).attempts.find((a) => a.id === opAttemptId);
 
@@ -1907,11 +1918,11 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const shaA = createHash("sha256")
-          .update(attemptA.challenge_token, "utf8")
+          .update(attemptA.challenge_token, "utf-8")
           .digest("hex");
 
         const shaB = createHash("sha256")
-          .update(attemptB.challenge_token, "utf8")
+          .update(attemptB.challenge_token, "utf-8")
           .digest("hex");
 
         expect(byId[attemptA.id]).toBe(shaA);
@@ -2670,8 +2681,8 @@ describe.skipIf(!ADMIN_URL)(
         const label60 = "a".repeat(60);
         const host240 = `${label60}.${label60}.${label60}.${"b".repeat(53)}.org`;
         const host241 = `${label60}.${label60}.${label60}.${"b".repeat(54)}.org`;
-        expect(host240.length).toBe(240);
-        expect(host241.length).toBe(241);
+        expect(host240).toHaveLength(240);
+        expect(host241).toHaveLength(241);
 
         const refused = await runAs(
           "authenticated",
@@ -2722,7 +2733,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(existsSync(rollbackFile), rollbackFile).toBe(true);
-      const rollbackSource = readFileSync(rollbackFile, "utf8");
+      const rollbackSource = readFileSync(rollbackFile, "utf-8");
       expect(rollbackSource).toMatch(/^\\set ON_ERROR_STOP on\b/m);
       expect(rollbackSource).toMatch(/no release.*preview rebuild/i);
       expect(rollbackSource).toMatch(/never pasted/i);
@@ -3072,7 +3083,7 @@ describe.skipIf(!ADMIN_URL)(
             "authenticated=X/tenant_guard",
             "tenant_guard=X/tenant_guard",
           ]);
-          expect(await readFieldPolicySet()).toEqual([]);
+          await expect(readFieldPolicySet()).resolves.toEqual([]);
 
           const survivingTenantOverrides = (
             await db.query<{ key: string }>(
@@ -3147,10 +3158,10 @@ describe.skipIf(!ADMIN_URL)(
           ]);
 
           expect(afterFns).toEqual(beforeFns);
-          expect(await readTableAclSet("public.site_domains")).toEqual(
+          await expect(readTableAclSet("public.site_domains")).resolves.toEqual(
             beforeSiteDomainsAcl,
           );
-          expect(await readFieldPolicySet()).toEqual(beforePolicies);
+          await expect(readFieldPolicySet()).resolves.toEqual(beforePolicies);
         } finally {
           const cleanupErrors: string[] = [];
 
@@ -3175,7 +3186,9 @@ describe.skipIf(!ADMIN_URL)(
                 true,
               );
 
-              if (r.status !== 0) throw new Error(r.stderr);
+              if (r.status !== 0) {
+                throw new Error(r.stderr);
+              }
             });
             await recordCleanup("reapply 20261201040100", async () => {
               const r = await runPsqlFile(
@@ -3184,7 +3197,9 @@ describe.skipIf(!ADMIN_URL)(
                 true,
               );
 
-              if (r.status !== 0) throw new Error(r.stderr);
+              if (r.status !== 0) {
+                throw new Error(r.stderr);
+              }
             });
           }
 
@@ -3297,7 +3312,7 @@ describe.skipIf(!ADMIN_URL)(
         }
       }
 
-      expect(await sharedDomainCommands()).toEqual(originalCommands);
+      await expect(sharedDomainCommands()).resolves.toEqual(originalCommands);
     }, 180_000);
   },
 );

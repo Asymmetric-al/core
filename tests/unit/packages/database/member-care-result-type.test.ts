@@ -142,7 +142,10 @@ function compile(sources: ReadonlyMap<string, string>): Diagnostics {
     },
   );
 
-  if (!parsed) throw new Error("The database tsconfig did not parse");
+  if (!parsed) {
+    throw new Error("The database tsconfig did not parse");
+  }
+
   const host = ts.createCompilerHost(parsed.options);
   const readSource = host.getSourceFile.bind(host);
   const exists = host.fileExists.bind(host);
@@ -163,7 +166,10 @@ function compile(sources: ReadonlyMap<string, string>): Diagnostics {
   for (const fileName of sources.keys()) {
     const file = program.getSourceFile(fileName);
 
-    if (!file) throw new Error(`The probe ${fileName} was not compiled`);
+    if (!file) {
+      throw new Error(`The probe ${fileName} was not compiled`);
+    }
+
     diagnostics.set(
       fileName,
       [

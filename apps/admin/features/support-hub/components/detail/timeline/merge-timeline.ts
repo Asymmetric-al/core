@@ -60,11 +60,17 @@ export function mergeTimeline(
 }
 
 export function classifyMessage(message: SupportMessage): TimelineEntryKind {
-  if (message.type === "system") return "activity";
+  if (message.type === "system") {
+    return "activity";
+  }
 
-  if (message.type === "note") return "note";
+  if (message.type === "note") {
+    return "note";
+  }
 
-  if (message.deliveryState === "draft") return "draft";
+  if (message.deliveryState === "draft") {
+    return "draft";
+  }
 
   return "email";
 }
@@ -78,7 +84,7 @@ function startOfDayKey(date: Date): string {
 }
 
 function addDays(date: Date, delta: number): Date {
-  const next = new Date(date.getTime());
+  const next = new Date(date);
   next.setDate(date.getDate() + delta);
 
   return next;
@@ -96,9 +102,13 @@ function labelForDay(
   yesterdayKey: string,
   rawDate: Date,
 ): string {
-  if (dayKey === todayKey) return "Today";
+  if (dayKey === todayKey) {
+    return "Today";
+  }
 
-  if (dayKey === yesterdayKey) return "Yesterday";
+  if (dayKey === yesterdayKey) {
+    return "Yesterday";
+  }
 
   return LONG_DATE_FORMAT.format(rawDate);
 }

@@ -14,7 +14,7 @@ import * as W from "../issue-2158/workflow-yaml";
 
 const CI = ".github/workflows/ci.yml";
 const ID = "acceptance-tests";
-const doc = () => W.parseWorkflowSource(readFileSync(CI, "utf8"));
+const doc = () => W.parseWorkflowSource(readFileSync(CI, "utf-8"));
 const jobs = () => W.workflowJobs(doc(), CI);
 const job = () => jobs()[ID]!;
 const gate = () => jobs()["ci-gate"]!;
@@ -62,6 +62,7 @@ describe("#2153 criterion 1: a check named exactly acceptance-tests runs the sui
     expect(Object.keys(jobs())).toContain(ID);
     expect(job().name).toBeUndefined();
   });
+
   it("one step runs exactly `bun run test:acceptance`, after bun ci, within 15 minutes", () => {
     const runs = W.allSteps(job()).map((s) => s.run?.trim());
     const install = runs.indexOf("bun ci --no-cache --backend=copyfile");
@@ -70,12 +71,13 @@ describe("#2153 criterion 1: a check named exactly acceptance-tests runs the sui
     expect(runs.filter((r) => r?.includes("test:acceptance"))).toHaveLength(1);
     expect(job()["timeout-minutes"]).toBe(15);
   });
+
   it("package.json test:acceptance is the fail-closed runner, never --passWithNoTests", () => {
-    const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+    const pkg = JSON.parse(readFileSync("package.json", "utf-8"));
     expect(pkg.scripts["test:acceptance"]).toBe(
       "node scripts/verify/acceptance-tests.mjs",
     );
-    const runner = readFileSync("scripts/verify/acceptance-tests.mjs", "utf8");
+    const runner = readFileSync("scripts/verify/acceptance-tests.mjs", "utf-8");
     expect(runner + JSON.stringify(job())).not.toMatch(/passWithNoTests/i);
   });
 });
@@ -86,6 +88,7 @@ describe("#2153 criterion 2: acceptance-tests never concludes skipped", () => {
       expect(job()[key], key).toBeUndefined();
     }
   });
+
   it.each(W.EVENT_SCENARIOS.map((s) => [s.label, s] as const))(
     "%s: the job and every step (incl. the test step) run; none may error out",
     (_label, s) => {
@@ -106,6 +109,7 @@ describe("#2153 criterion 4: hosted runner, no secrets/vars/permissions", () => 
   it("runs-on is exactly ubuntu-latest (no fork-aware or self-hosted labels)", () => {
     expect(job()["runs-on"]).toBe("ubuntu-latest");
   });
+
   it("references no secrets.*, github.token or vars.*; no permissions/environment/container", () => {
     expect(W.referencesSecrets(job())).toBe(false);
     const forbidden = /\bvars\s*[.[]|github\s*\.\s*token|TURBO_/i;
@@ -115,13 +119,16 @@ describe("#2153 criterion 4: hosted runner, no secrets/vars/permissions", () => 
       expect(job()[key], key).toBeUndefined();
     }
   });
+
   it("every checkout sets persist-credentials: false", () => {
     const checkouts = W.checkoutSteps(job());
     expect(checkouts.length).toBeGreaterThan(0);
 
-    for (const s of checkouts)
+    for (const s of checkouts) {
       expect(s.with?.["persist-credentials"]).toBe(false);
+    }
   });
+
   it("hosted-only amendment keeps build and test-unit present on full Ubuntu VMs", () => {
     const all = Object.entries(jobs());
     const self = all.filter(([, j]) => W.isSelfHostedJob(j)).map(([id]) => id);
@@ -144,12 +151,14 @@ describe("#2153 criterion 5: ci-gate fails closed unless acceptance-tests succee
     const want = { ...Object.fromEntries(base), acceptance: res(ID) };
     expect(parsed).toStrictEqual(want);
   });
+
   it("executed gate passes only on success, for every modelled event (incl. merge_group)", () => {
     const all = W.EVENT_SCENARIOS;
     expect(W.gateEnforcementProblems(gate(), [ID], all, outs("true"))).toEqual(
       [],
     );
   });
+
   it.each(OUTCOMES)(
     "build legitimately skipped + acceptance-tests %s: gate passes only on success",
     (outcome) => {
@@ -161,6 +170,7 @@ describe("#2153 criterion 5: ci-gate fails closed unless acceptance-tests succee
       }
     },
   );
+
   it.each([
     ["missing (old CI_RESULTS)", undefined],
     ["empty", ""],
@@ -176,6 +186,7 @@ describe("#2153 criterion 5: ci-gate fails closed unless acceptance-tests succee
       expect(policyGate({ ...results, build: "skipped" }, "false")).toBe(1);
     },
   );
+
   it("policy --gate control: all success (and legitimate build skip) passes", () => {
     expect(policyGate(allOk)).toBe(0);
     expect(policyGate({ ...allOk, build: "skipped" }, "false")).toBe(0);

@@ -17,7 +17,7 @@ import { expect, it } from "vitest";
  * (`webStudioServerFunctions`).
  */
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
+const ROOT = join(import.meta.dirname, "../../../..");
 const SOURCES = ["apps/admin/src", "apps/admin/app/(payload)"];
 const CALL = /\bserverFunction\(/g;
 const NAMED_CALL = /\bserverFunction\(\s*\{\s*name:\s*["']([^"']+)["']/g;
@@ -26,7 +26,9 @@ function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
     const path = join(dir, entry);
 
-    if (statSync(path).isDirectory()) return sourceFiles(path);
+    if (statSync(path).isDirectory()) {
+      return sourceFiles(path);
+    }
 
     return /\.(ts|tsx)$/.test(entry) ? [path] : [];
   });
@@ -38,12 +40,14 @@ function calledNames() {
   const unnamed: string[] = [];
 
   for (const file of SOURCES.flatMap((dir) => sourceFiles(join(ROOT, dir)))) {
-    const text = readFileSync(file, "utf8");
+    const text = readFileSync(file, "utf-8");
     const names = [...text.matchAll(NAMED_CALL)].map(([, name]) => name!);
     const where = relative(ROOT, file);
 
     // A call whose name is not written at the call cannot be checked here.
-    if ((text.match(CALL)?.length ?? 0) > names.length) unnamed.push(where);
+    if ((text.match(CALL)?.length ?? 0) > names.length) {
+      unnamed.push(where);
+    }
 
     for (const name of names) {
       called.set(name, [...(called.get(name) ?? []), where]);
@@ -63,7 +67,7 @@ function payloadServerFunctions(): Set<string> {
 
   const text = readFileSync(
     resolve("@payloadcms/ui/utilities/serverFunctionRegistry"),
-    "utf8",
+    "utf-8",
   );
 
   const start = text.indexOf("sharedServerFunctions = {");

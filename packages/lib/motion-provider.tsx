@@ -1,7 +1,7 @@
 "use client";
 
 import { LazyMotion, MotionConfig, domAnimation } from "motion/react";
-import { type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 interface MotionProviderProps {
   children: ReactNode;

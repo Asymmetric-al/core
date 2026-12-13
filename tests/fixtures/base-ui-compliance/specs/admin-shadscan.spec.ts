@@ -13,7 +13,10 @@ test("Eve operations navigation stays visible and named at every supported width
   const links = navigation.getByRole("link");
   expect(await links.count()).toBeGreaterThan(5);
 
-  for (const link of await links.all()) await expect(link).toBeVisible();
+  for (const link of await links.all()) {
+    await expect(link).toBeVisible();
+  }
+
   expect(
     (
       await new AxeBuilder({ page })

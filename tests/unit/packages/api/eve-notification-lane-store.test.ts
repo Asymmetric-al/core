@@ -69,12 +69,15 @@ function client(
   const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
     const answer = answers[name];
 
-    if (!answer)
+    if (!answer) {
       return { data: null, error: { message: `unexpected ${name}` } };
+    }
+
     const data = answer(args);
 
-    if (data instanceof RpcFault)
+    if (data instanceof RpcFault) {
       return { data: null, error: { message: data.message } };
+    }
 
     return { data, error: null };
   });
@@ -357,7 +360,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
 
   it("AL-2681 late finding 4: an expiry refused for the whole run ends the run with its cause and keeps what it did: the record expired before, the record that failed twice with its cause, and records remain", async () => {
     const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
-      if (name === "expired_eve_notification_records")
+      if (name === "expired_eve_notification_records") {
         return {
           data: [
             { id: R1, tenant_id: T1 },
@@ -367,15 +370,18 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
           ],
           error: null,
         };
+      }
 
-      if (args.p_notification_id === R1)
+      if (args.p_notification_id === R1) {
         return {
           data: { tenant_id: T1, notification_id: R1, expired: true },
           error: null,
         };
+      }
 
-      if (args.p_notification_id === R2)
+      if (args.p_notification_id === R2) {
         return { data: null, error: { message: "connection reset" } };
+      }
 
       return {
         data: null,
@@ -482,7 +488,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
   });
 
   it("AL-2681 late findings 3 and 20: on a controlled monotonic clock, a claim keeps the seconds the database answered as left, the time its ask was sent (the countdown's start) and the time its answer came (when the deadline has surely passed), for one claim and for the claims of a run", async () => {
-    let clock = 1_000;
+    let clock = 1000;
     const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
 
     const answer = {
@@ -494,9 +500,11 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
     };
 
     const rpc = vi.fn(async (name: string) => {
-      if (name === "due_eve_notification_records")
+      if (name === "due_eve_notification_records") {
         return { data: [{ id: R1, tenant_id: T1 }], error: null };
-      clock += 3_000;
+      }
+
+      clock += 3000;
 
       return { data: answer, error: null };
     });
@@ -516,13 +524,13 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
 
       expect(record?.deliveryWindow).toEqual({
         secondsLeft: 2,
-        measuredFromMs: 1_000,
-        answeredAtMs: 4_000,
+        measuredFromMs: 1000,
+        answeredAtMs: 4000,
       });
       expect(run.records[0]?.deliveryWindow).toEqual({
         secondsLeft: 2,
-        measuredFromMs: 4_000,
-        answeredAtMs: 7_000,
+        measuredFromMs: 4000,
+        answeredAtMs: 7000,
       });
     } finally {
       now.mockRestore();
@@ -761,14 +769,14 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
       }),
     });
 
-    const times = [0, 400, 1_000, 1_200];
+    const times = [0, 400, 1000, 1200];
 
     await expect(
       expireEveNotificationRecords({
         limit: 100,
         supabaseAdmin,
-        budgetMs: 1_000,
-        now: () => times.shift() ?? 9_999,
+        budgetMs: 1000,
+        now: () => times.shift() ?? 9999,
       }),
     ).resolves.toMatchObject({
       listed: 3,
@@ -853,6 +861,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
         .map(([, args]) => args.p_notification_id),
     ).toEqual([R1, R2]);
   });
+
   it("the enqueue goes through the guarded commands by its finding: the channel defaults by the finding alone, the record with the finding and its delivery seconds, and no organization; a deduplicated record answers created false", async () => {
     const envelope = row(R1, T1).safe_envelope;
 
@@ -977,11 +986,12 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
       }),
     ).rejects.toThrow("another organization");
   });
+
   it("late item 6: the expiry starts no call, first or repeat, once its time budget has passed: an item whose first call failed past the budget is not asked again, is counted failed, and records remain", async () => {
     let clock = 0;
 
     const rpc = vi.fn(async (name: string) => {
-      if (name === "expired_eve_notification_records")
+      if (name === "expired_eve_notification_records") {
         return {
           data: [
             { id: R1, tenant_id: T1 },
@@ -989,6 +999,8 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
           ],
           error: null,
         };
+      }
+
       clock += 25_000;
 
       return { data: null, error: { message: "connection reset" } };

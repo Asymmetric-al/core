@@ -37,14 +37,15 @@ const NOT_LIVE =
   "tenant_guard: the selected assignment is not a live assignment of the caller in this tenant";
 
 const REMOVED_SINCE_R1 = [
-  0x0001, 0x0004, 0x0008, 0x000e, 0x0016, 0x001f, 0x007f, 0x0081, 0x0084,
-  0x0086, 0x0092, 0x009f, 0x070f, 0x115f, 0x1160, 0x17b4, 0x17b5, 0x180b,
-  0x180c, 0x180d, 0x180f, 0x2065, 0x2800, 0x3164, 0xfe00, 0xfe07, 0xfe0f,
-  0xffa0, 0xfff0, 0xfff4, 0xfff8, 0xfff9, 0xfffa, 0xfffb, 0x13430, 0x13437,
-  0x1343f, 0x13441, 0x13442, 0x1bca0, 0x1bca1, 0x1bca3, 0x1d159, 0x1d173,
-  0x1d176, 0x1d17a, 0xe0000, 0xe0001, 0xe0002, 0xe0010, 0xe001f, 0xe0020,
-  0xe004f, 0xe007f, 0xe0080, 0xe00bf, 0xe00ff, 0xe0100, 0xe0177, 0xe01ef,
-  0xe01f0, 0xe08f7, 0xe0fff,
+  0x00_01, 0x00_04, 0x00_08, 0x00_0e, 0x00_16, 0x00_1f, 0x00_7f, 0x00_81,
+  0x00_84, 0x00_86, 0x00_92, 0x00_9f, 0x07_0f, 0x11_5f, 0x11_60, 0x17_b4,
+  0x17_b5, 0x18_0b, 0x18_0c, 0x18_0d, 0x18_0f, 0x20_65, 0x28_00, 0x31_64,
+  0xfe_00, 0xfe_07, 0xfe_0f, 0xff_a0, 0xff_f0, 0xff_f4, 0xff_f8, 0xff_f9,
+  0xff_fa, 0xff_fb, 0x1_34_30, 0x1_34_37, 0x1_34_3f, 0x1_34_41, 0x1_34_42,
+  0x1_bc_a0, 0x1_bc_a1, 0x1_bc_a3, 0x1_d1_59, 0x1_d1_73, 0x1_d1_76, 0x1_d1_7a,
+  0xe_00_00, 0xe_00_01, 0xe_00_02, 0xe_00_10, 0xe_00_1f, 0xe_00_20, 0xe_00_4f,
+  0xe_00_7f, 0xe_00_80, 0xe_00_bf, 0xe_00_ff, 0xe_01_00, 0xe_01_77, 0xe_01_ef,
+  0xe_01_f0, 0xe_08_f7, 0xe_0f_ff,
 ];
 
 describe.skipIf(!ADMIN_URL)(
@@ -109,6 +110,7 @@ describe.skipIf(!ADMIN_URL)(
         [id.UOP],
       );
     });
+
     afterAll(async () => {
       await db.query("rollback");
       await db.end();
@@ -152,7 +154,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows.map((r) => r.party_id);
 
-        expect(await signal()).toEqual(
+        await expect(signal()).resolves.toEqual(
           expect.arrayContaining([id.pM2, id.pMA]),
         );
 
@@ -165,8 +167,8 @@ describe.skipIf(!ADMIN_URL)(
           security_level: "standard",
           security_level_source: "manual",
         });
-        expect(await signal()).not.toContain(id.pM2);
-        expect(await signal()).toContain(id.pMA);
+        await expect(signal()).resolves.not.toContain(id.pM2);
+        await expect(signal()).resolves.toContain(id.pMA);
         expect(
           (
             await run(
@@ -300,7 +302,7 @@ describe.skipIf(!ADMIN_URL)(
           [donor, NO_CAPABILITY],
           [missionary, NO_CAPABILITY],
           [staffBforgedA, NOT_LIVE],
-        ] as const)
+        ] as const) {
           for (const sql of [
             `select public.restrict_worker_publication('${id.TA}', '${id.pMA}', 'restricted', 'A', null, 'r')`,
             `select public.lift_worker_restriction('${id.TA}', '${id.pMA}', 'standard', true, 'r')`,
@@ -310,6 +312,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(refused.code, sql).toBe("42501");
             expect(refused.message, sql).toBe(message);
           }
+        }
 
         const audit = await db.query(
           "select action from public.audit_logs where tenant_id = $1 and resource_id = $2 order by created_at, action",
@@ -346,7 +349,7 @@ describe.skipIf(!ADMIN_URL)(
             sub: "US",
             headers: { "x-asym-tenant": id.TB, "x-asym-assignment": id.mS },
           },
-        ])
+        ]) {
           for (const sql of [
             `select public.restrict_worker_publication('${id.TA}', '${id.pMA}', 'high_risk', 'Shepherd', true, 'r')`,
             `select public.lift_worker_restriction('${id.TA}', '${id.pMA}', 'standard', true, 'r')`,
@@ -358,6 +361,7 @@ describe.skipIf(!ADMIN_URL)(
               "request tenant scope is required and must match command tenant",
             );
           }
+        }
 
         const after = await db.query(
           "select id, security_level, public_alias, do_not_publish from public.parties where tenant_id = $1 order by id",
@@ -392,13 +396,15 @@ describe.skipIf(!ADMIN_URL)(
           try {
             await db.query(`set local role ${role}`);
 
-            if (role === "tenant_guard")
+            if (role === "tenant_guard") {
               await db.query(`select tenant_guard.enter('${id.TA}')`);
+            }
+
             await db.query(sql);
 
             return null;
-          } catch (e) {
-            const err = e as { code?: string; message?: string };
+          } catch (error) {
+            const err = error as { code?: string; message?: string };
 
             return `${err.code ?? "?"} ${err.message ?? ""}`;
           } finally {
@@ -414,23 +420,23 @@ describe.skipIf(!ADMIN_URL)(
               ["'  '", ALIAS_NEEDED],
               ["'legal name'", ALIAS_DIFFERS],
               ["' Legal Name '", ALIAS_DIFFERS],
-            ])
-              expect(
-                await attempt(
+            ]) {
+              await expect(
+                attempt(
                   role,
                   `update public.parties set security_level = '${level}', public_alias = ${alias} where id = '${id.pMA}'`,
                 ),
-                `${role} ${level} ${alias}`,
-              ).toBe(
+              ).resolves.toBe(
                 role === "service_role" ? SERVICE_DENIED : `23514 ${problem}`,
               );
-            expect(
-              await attempt(
+            }
+
+            await expect(
+              attempt(
                 role,
                 `update public.parties set security_level = '${level}', public_alias = 'Shepherd' where id = '${id.pMA}'`,
               ),
-              `${role} ${level} with a distinct alias`,
-            ).toBe(role === "service_role" ? SERVICE_DENIED : null);
+            ).resolves.toBe(role === "service_role" ? SERVICE_DENIED : null);
           }
 
           await db.query("savepoint level");
@@ -438,20 +444,21 @@ describe.skipIf(!ADMIN_URL)(
             `update public.parties set security_level = '${level}', public_alias = 'Shepherd' where id = '${id.pMA}'`,
           );
 
-          for (const role of ["postgres", "tenant_guard"])
-            expect(
-              await attempt(
+          for (const role of ["postgres", "tenant_guard"]) {
+            await expect(
+              attempt(
                 role,
                 `update private.party_restricted set legal_name = 'SHEPHERD' where party_id = '${id.pMA}'`,
               ),
-              `${role} renames the legal name to the alias`,
-            ).toBe(`23514 ${ALIAS_DIFFERS}`);
-          expect(
-            await attempt(
+            ).resolves.toBe(`23514 ${ALIAS_DIFFERS}`);
+          }
+
+          await expect(
+            attempt(
               "postgres",
               `insert into public.parties (tenant_id, display_name, security_level) values ('${id.TA}', 'New', '${level}')`,
             ),
-          ).toBe(`23514 ${ALIAS_NEEDED}`);
+          ).resolves.toBe(`23514 ${ALIAS_NEEDED}`);
           await db.query("rollback to savepoint level");
         }
 
@@ -473,8 +480,8 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(sql);
 
           return null;
-        } catch (e) {
-          const err = e as { code?: string; message?: string };
+        } catch (error) {
+          const err = error as { code?: string; message?: string };
 
           return `${err.code ?? "?"} ${err.message ?? ""}`;
         } finally {
@@ -515,12 +522,11 @@ describe.skipIf(!ADMIN_URL)(
             ? ALIAS_NEEDED
             : ALIAS_DIFFERS;
 
-          expect(
-            await refusal(
+          await expect(
+            refusal(
               `select public.set_worker_identity('${id.TA}', '${id.pMA}', ${legal}, null, null, null, 'restricted', ${alias}, 'r')`,
             ),
-            `set_worker_identity at creation: ${label}`,
-          ).toBe(`23514 ${problem}`);
+          ).resolves.toBe(`23514 ${problem}`);
         }
 
         const created = await act(
@@ -543,18 +549,16 @@ describe.skipIf(!ADMIN_URL)(
             ? ALIAS_NEEDED
             : ALIAS_DIFFERS;
 
-          expect(
-            await refusal(
+          await expect(
+            refusal(
               `select public.restrict_worker_publication('${id.TA}', '${id.pM2}', 'restricted', ${alias}, null, 'r')`,
             ),
-            `restrict_worker_publication: ${label}`,
-          ).toBe(`23514 ${problem}`);
-          expect(
-            await direct(
+          ).resolves.toBe(`23514 ${problem}`);
+          await expect(
+            direct(
               `update public.parties set security_level = 'restricted', security_level_source = 'manual', public_alias = ${alias} where id = '${id.pM2}'`,
             ),
-            `a direct write of parties: ${label}`,
-          ).toBe(`23514 ${problem}`);
+          ).resolves.toBe(`23514 ${problem}`);
         }
 
         const restricted = await act(
@@ -585,26 +589,23 @@ describe.skipIf(!ADMIN_URL)(
           ["a trailing no-break space", "'Cedar' || chr(160)"],
           ["a zero-width space inside", "'Ced' || chr(8203) || 'ar'"],
         ] as const) {
-          expect(
-            await direct(
+          await expect(
+            direct(
               `update private.party_restricted set legal_name = ${name} where party_id = '${id.pM2}'`,
             ),
-            `a direct write of the legal name: ${label}`,
-          ).toBe(`23514 ${ALIAS_DIFFERS}`);
-          expect(
-            await refusal(
+          ).resolves.toBe(`23514 ${ALIAS_DIFFERS}`);
+          await expect(
+            refusal(
               `select public.set_worker_identity('${id.TA}', '${id.pM2}', ${name}, null, null, null, null, null, 'r')`,
             ),
-            `set_worker_identity editing the legal name: ${label}`,
-          ).toBe(`23514 ${ALIAS_DIFFERS}`);
+          ).resolves.toBe(`23514 ${ALIAS_DIFFERS}`);
         }
 
-        expect(
-          await direct(
+        await expect(
+          direct(
             `insert into private.party_restricted (party_id, tenant_id, legal_name) values ('${id.pMA}', '${id.TA}', chr(9) || chr(160) || chr(8203))`,
           ),
-          "the CHECK refuses a legal name of whitespace and invisible characters",
-        ).toBe(
+        ).resolves.toBe(
           '23514 new row for relation "party_restricted" violates check constraint "party_restricted_legal_name_check"',
         );
 
@@ -612,16 +613,17 @@ describe.skipIf(!ADMIN_URL)(
           `select public.set_worker_identity('${id.TA}', '${id.pMA}', 'Legal', null, null, null, null, null, REASON)`,
           `select public.restrict_worker_publication('${id.TA}', '${id.pM2}', 'high_risk', null, null, REASON)`,
           `select public.lift_worker_restriction('${id.TA}', '${id.pM2}', 'standard', true, REASON)`,
-        ])
+        ]) {
           for (const reason of [
             "chr(9)",
             "chr(10)",
             "chr(9) || chr(10) || chr(160) || chr(8203)",
-          ])
-            expect(
-              await refusal(sql.replace("REASON", reason)),
-              `${sql.slice(14, 40)} with reason ${reason}`,
-            ).toBe("22023 A reason is required");
+          ]) {
+            await expect(refusal(sql.replace("REASON", reason))).resolves.toBe(
+              "22023 A reason is required",
+            );
+          }
+        }
 
         const samples = [
           ...sameName.map(([, s]) => s),
@@ -689,8 +691,8 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(sql);
 
           return null;
-        } catch (e) {
-          const err = e as { code?: string; message?: string };
+        } catch (error) {
+          const err = error as { code?: string; message?: string };
 
           return `${err.code ?? "?"} ${err.message ?? ""}`;
         } finally {
@@ -747,12 +749,11 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(made.code, `${label}: ${made.message}`).toBeNull();
-          expect(
-            await refusal(
+          await expect(
+            refusal(
               `select public.restrict_worker_publication('${id.TA}', '${id.pMA}', 'restricted', ${alias}, null, 'r')`,
             ),
-            label,
-          ).toBe(`23514 ${ALIAS_DIFFERS}`);
+          ).resolves.toBe(`23514 ${ALIAS_DIFFERS}`);
           await db.query("rollback to savepoint pair");
         }
 
@@ -778,24 +779,21 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
           "a decomposed alias is stored composed",
         ).toEqual([{ composed: true }]);
-        expect(
-          await direct(
+        await expect(
+          direct(
             `update private.party_restricted set legal_name = 'Rene' || chr(769) where party_id = '${id.pMA}'`,
           ),
-          "the reverse: a decomposed legal name against a stored composed alias",
-        ).toBe(`23514 ${ALIAS_DIFFERS}`);
-        expect(
-          await direct(
+        ).resolves.toBe(`23514 ${ALIAS_DIFFERS}`);
+        await expect(
+          direct(
             `update private.party_restricted set legal_name = 'Ren' || chr(233) where party_id = '${id.pMA}'`,
           ),
-          "the composed legal name, the same",
-        ).toBe(`23514 ${ALIAS_DIFFERS}`);
-        expect(
-          await direct(
+        ).resolves.toBe(`23514 ${ALIAS_DIFFERS}`);
+        await expect(
+          direct(
             `update private.party_restricted set legal_name = 'Joseph Cedar' where party_id = '${id.pMA}'`,
           ),
-          "the green case",
-        ).toBeNull();
+        ).resolves.toBeNull();
         expect(
           (
             await db.query(
@@ -922,17 +920,21 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0]!.n;
 
-      expect(await name("Shepherd", "Approved", "Party")).toBe("Shepherd");
-      expect(await name("  ", "Approved", "Party")).toBe("Approved");
-      expect(await name(null, null, "Party")).toBe("Party");
-      expect(await name(null, " ", "Party")).toBe("Party");
+      await expect(name("Shepherd", "Approved", "Party")).resolves.toBe(
+        "Shepherd",
+      );
+      await expect(name("  ", "Approved", "Party")).resolves.toBe("Approved");
+      await expect(name(null, null, "Party")).resolves.toBe("Party");
+      await expect(name(null, " ", "Party")).resolves.toBe("Party");
 
       const seeded = await db.query(
         `select public.worker_public_display_name(p.public_alias, null, p.display_name) n, r.legal_name
            from public.parties p join private.party_restricted r on r.party_id = p.id`,
       );
 
-      for (const row of seeded.rows) expect(row.n).not.toBe(row.legal_name);
+      for (const row of seeded.rows) {
+        expect(row.n).not.toBe(row.legal_name);
+      }
     });
 
     it("set_worker_identity on a worker restricted first keeps the level, its source, the alias and do-not-publish, still records the legal identity, and its audit row carries before and after (finding B1)", async () => {
@@ -1003,8 +1005,9 @@ describe.skipIf(!ADMIN_URL)(
           "Real Legal Name",
           "Closed Country",
           "Exact City",
-        ])
+        ]) {
           expect(row[0]!.text, text).not.toContain(text);
+        }
       } finally {
         await db.query("rollback to savepoint s");
       }
@@ -1050,17 +1053,20 @@ describe.skipIf(!ADMIN_URL)(
           "Real Country",
           "Precise Place",
           "Shown Name",
-        ])
+        ]) {
           expect(row[0]!.text, text).not.toContain(text);
+        }
 
         const others = await db.query(
           "select action, details::text as text from public.audit_logs where tenant_id = $1 and action like 'worker_%'",
           [id.TA],
         );
 
-        for (const other of others.rows)
-          for (const text of ["Legal Name", "Real Country", "Precise Place"])
+        for (const other of others.rows) {
+          for (const text of ["Legal Name", "Real Country", "Precise Place"]) {
             expect(other.text, `${other.action}: ${text}`).not.toContain(text);
+          }
+        }
       } finally {
         await db.query("rollback to savepoint s");
       }
@@ -1231,7 +1237,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(lock, name).toBeGreaterThan(-1);
         expect(lock, name).toBeLessThan(target);
 
-        if (!safety.includes(name)) continue;
+        if (!safety.includes(name)) {
+          continue;
+        }
 
         const scope = body.indexOf(
           "v_request_tenant_id := authz.request_tenant_id()",
@@ -1325,8 +1333,10 @@ describe.skipIf(!ADMIN_URL)(
           "delete from public.parties where tenant_id = $1",
           "delete from authz.memberships where tenant_id = $1",
           "delete from public.legal_entities where tenant_id = $1",
-        ])
+        ]) {
           await admin.query(sql, [f.tenant]);
+        }
+
         await admin.query("delete from auth.users where id = $1", [f.user]);
         await admin.query("delete from public.tenants where id = $1", [
           f.tenant,
@@ -1366,8 +1376,8 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             () => "done",
-            (e) => {
-              const err = e as { code?: string; message?: string };
+            (error) => {
+              const err = error as { code?: string; message?: string };
 
               return `${err.code ?? "?"} ${err.message ?? ""}`;
             },
@@ -1375,7 +1385,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await waitsOn(observer, commandPid, revokerPid);
         await revoker.query("commit");
-        expect(await outcome).toBe(
+        await expect(outcome).resolves.toBe(
           "42501 tenant_guard: the caller no longer holds the authority this command requires",
         );
         await command.query("rollback");
@@ -1412,8 +1422,8 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             () => "done",
-            (e) => {
-              const err = e as { code?: string; message?: string };
+            (error) => {
+              const err = error as { code?: string; message?: string };
 
               return `${err.code ?? "?"} ${err.message ?? ""}`;
             },
@@ -1421,7 +1431,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await waitsOn(observer, namePid, levelPid);
         await levelWriter.query("commit");
-        expect(await outcome).toBe(`23514 ${ALIAS_DIFFERS}`);
+        await expect(outcome).resolves.toBe(`23514 ${ALIAS_DIFFERS}`);
         await nameWriter.query("rollback");
 
         const state = await levelWriter.query(

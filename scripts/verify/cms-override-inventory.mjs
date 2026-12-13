@@ -5,11 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import ts from "typescript";
 
-const repoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-);
+const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
 export const SERVICE_PORT_FILE = "apps/admin/src/cms/ports/service-port.ts";
 
@@ -129,7 +125,9 @@ const RULE_MESSAGES = {
 };
 
 function propertyName(node) {
-  if (ts.isIdentifier(node) || ts.isPrivateIdentifier(node)) return node.text;
+  if (ts.isIdentifier(node) || ts.isPrivateIdentifier(node)) {
+    return node.text;
+  }
 
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
     return node.text;
@@ -177,7 +175,10 @@ function foldKey(expression) {
     for (const span of node.templateSpans) {
       const part = foldKey(span.expression);
 
-      if (part === null) return null;
+      if (part === null) {
+        return null;
+      }
+
       text += part + span.literal.text;
     }
 
@@ -194,7 +195,9 @@ function keyName(name) {
 }
 
 function accessedKey(node) {
-  if (ts.isPropertyAccessExpression(node)) return node.name.text;
+  if (ts.isPropertyAccessExpression(node)) {
+    return node.name.text;
+  }
 
   if (ts.isElementAccessExpression(node)) {
     return foldKey(node.argumentExpression);
@@ -206,9 +209,13 @@ function accessedKey(node) {
 function overrideValueRule(initializer) {
   const value = unwrap(initializer);
 
-  if (value.kind === ts.SyntaxKind.FalseKeyword) return null;
+  if (value.kind === ts.SyntaxKind.FalseKeyword) {
+    return null;
+  }
 
-  if (value.kind === ts.SyntaxKind.TrueKeyword) return "override-access-true";
+  if (value.kind === ts.SyntaxKind.TrueKeyword) {
+    return "override-access-true";
+  }
 
   return "override-access-value";
 }
@@ -238,7 +245,10 @@ function isLocalApiArgument(objectLiteral) {
 }
 
 function isAssignment(node) {
-  if (!ts.isBinaryExpression(node)) return false;
+  if (!ts.isBinaryExpression(node)) {
+    return false;
+  }
+
   const kind = node.operatorToken.kind;
 
   return (
@@ -250,7 +260,9 @@ function isAssignment(node) {
 }
 
 function resolvesToServicePort(specifier, importer) {
-  if (!specifier.startsWith(".")) return false;
+  if (!specifier.startsWith(".")) {
+    return false;
+  }
 
   const resolved = path.posix.normalize(
     path.posix.join(path.posix.dirname(importer), specifier),
@@ -263,7 +275,10 @@ function resolvesToServicePort(specifier, importer) {
 }
 
 function isServicePortSpecifier(node, importer) {
-  if (node === undefined) return false;
+  if (node === undefined) {
+    return false;
+  }
+
   const specifier = foldKey(node);
 
   return (
@@ -276,9 +291,14 @@ function isServicePortSpecifier(node, importer) {
 function isTypeOnlyImport(node) {
   const clause = node.importClause;
 
-  if (!clause) return false;
+  if (!clause) {
+    return false;
+  }
 
-  if (clause.isTypeOnly) return true;
+  if (clause.isTypeOnly) {
+    return true;
+  }
+
   const bindings = clause.namedBindings;
 
   return (
@@ -341,9 +361,13 @@ function endsWithPayload(expression) {
     ? expression.expression
     : expression;
 
-  if (ts.isIdentifier(node)) return node.text === "payload";
+  if (ts.isIdentifier(node)) {
+    return node.text === "payload";
+  }
 
-  if (ts.isPropertyAccessExpression(node)) return node.name.text === "payload";
+  if (ts.isPropertyAccessExpression(node)) {
+    return node.name.text === "payload";
+  }
 
   if (ts.isElementAccessExpression(node)) {
     return propertyName(node.argumentExpression) === "payload";
@@ -398,7 +422,9 @@ export function collectOverrideInventoryFindings(relativePath, source) {
       if (name === OVERRIDE_KEY) {
         const rule = overrideValueRule(node.initializer);
 
-        if (rule) add(rule, node);
+        if (rule) {
+          add(rule, node);
+        }
       } else if (
         name === null &&
         ts.isComputedPropertyName(node.name) &&
@@ -530,7 +556,9 @@ export function judgeOverrideInventory(
       (candidate) => candidate.file === file && candidate.rule === rule,
     );
 
-    if (entry && list.length === entry.count) continue;
+    if (entry && list.length === entry.count) {
+      continue;
+    }
 
     for (const finding of list) {
       failures.push({
@@ -595,7 +623,9 @@ function listSources(root) {
       const full = path.join(directory, entry.name);
 
       if (entry.isDirectory()) {
-        if (!SKIPPED_DIRS.has(entry.name)) walk(full);
+        if (!SKIPPED_DIRS.has(entry.name)) {
+          walk(full);
+        }
       } else if (
         entry.isFile() &&
         SOURCE_RE.test(entry.name) &&
@@ -617,14 +647,14 @@ export function runOverrideInventory({ roots = SCAN_ROOTS } = {}) {
     .flatMap((file) =>
       collectOverrideInventoryFindings(
         file,
-        readFileSync(path.join(repoRoot, file), "utf8"),
+        readFileSync(path.join(repoRoot, file), "utf-8"),
       ),
     );
 
   return { findings, failures: judgeOverrideInventory(findings) };
 }
 
-if (path.resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
+if (path.resolve(process.argv[1] ?? "") === import.meta.filename) {
   const { findings, failures } = runOverrideInventory();
 
   if (failures.length > 0) {

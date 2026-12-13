@@ -101,7 +101,7 @@ const prefs = (agentId: string) => ({
 
 const view = (name: string, scope: "personal" | "workspace") => ({
   name,
-  slug: name.toLowerCase().replace(/\s+/g, "-"),
+  slug: name.toLowerCase().replaceAll(/\s+/g, "-"),
   ownerAgentId: null,
   scope,
   filter: {
@@ -134,7 +134,7 @@ describe("notification preferences routes", () => {
     );
 
     const body = (await response.json()) as {
-      preferences: Array<{ agentId: string }>;
+      preferences: { agentId: string }[];
       access: unknown;
     };
 
@@ -146,7 +146,7 @@ describe("notification preferences routes", () => {
     signIn("care@givehope.org", "staff");
     const response = await patchPreferences(json("PATCH", prefs(EMILY)));
     expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       error: "You can only change your own notification preferences.",
     });
 
@@ -203,7 +203,7 @@ describe("saved view routes", () => {
           headers: { cookie: SESSION_COOKIE },
         }),
       )
-    ).json()) as { savedViews: Array<{ id: string }> };
+    ).json()) as { savedViews: { id: string }[] };
 
     expect(listed.savedViews.map((row) => row.id)).not.toContain(id);
 

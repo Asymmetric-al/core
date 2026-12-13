@@ -12,15 +12,16 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { act, useState } from "react";
-import { hydrateRoot, type Root } from "react-dom/client";
+import { hydrateRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   SortableList,
   SortableListHandle,
   SortableListItem,
-  type SortableListProps,
 } from "../../../../../../packages/ui/components/primitives/sortable-list";
+import type { SortableListProps } from "../../../../../../packages/ui/components/primitives/sortable-list";
 import {
   Dialog,
   DialogContent,
@@ -103,7 +104,9 @@ const order = () =>
     .map((item) => item.querySelector(":scope > span")?.textContent);
 
 const press = (fruit: string, ...keys: string[]) => {
-  for (const key of keys) fireEvent.keyDown(handle(fruit), { key });
+  for (const key of keys) {
+    fireEvent.keyDown(handle(fruit), { key });
+  }
 };
 
 const announced = () =>
@@ -172,7 +175,7 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
     expect(onValueChange).not.toHaveBeenCalled();
 
     press("Apple", " ");
-    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(onValueChange).toHaveBeenCalledOnce();
     expect(onValueChange).toHaveBeenLastCalledWith(
       ["pear", "apple", "plum"],
       expect.objectContaining({ reason: "move-key" }),
@@ -198,7 +201,7 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
     expect(order()).toEqual(["Pear", "Apple", "Plum"]);
     press("Pear", "ArrowDown", "ArrowUp", "Enter");
 
-    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(onValueChange).toHaveBeenCalledOnce();
     expect(onValueChange).toHaveBeenLastCalledWith(
       ["pear", "apple", "plum"],
       expect.objectContaining({ reason: "move-key" }),
@@ -300,7 +303,9 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
           onValueChange={(next, details) => {
             onValueChange(next, details);
 
-            if (accept) setValue(next);
+            if (accept) {
+              setValue(next);
+            }
           }}
         />
       );
@@ -453,7 +458,7 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
         console.log(renderToString(h(SortableList, { "aria-label": "Fruit", defaultValue: ["apple", "pear", "plum"] }, ({ order }) => order.map((id) => h(SortableListItem, { key: id, value: id, label: names[id] }, h(SortableListHandle, { "aria-label": "Reorder " + names[id] }), h("span", null, names[id]))))));
       `,
       ],
-      { cwd: process.cwd(), encoding: "utf8" },
+      { cwd: process.cwd(), encoding: "utf-8" },
     ).trim();
     document.body.append(container);
 

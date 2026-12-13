@@ -51,7 +51,7 @@ function contractProbe(allow: string[], source: string, fixture?: string) {
 
     const result = spawnSync(process.execPath, [scriptPath], {
       cwd: root,
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 20_000,
     });
 
@@ -223,7 +223,7 @@ describe("design-system icon and authored-content boundaries", () => {
         "--format",
         "json",
       ],
-      { cwd: root, encoding: "utf8", timeout: 20_000 },
+      { cwd: root, encoding: "utf-8", timeout: 20_000 },
     );
 
     expect(result.error).toBeUndefined();
@@ -343,10 +343,11 @@ describe("portaled content width delegation", () => {
         "h-32",
         "overflow-y-auto",
         "duration-500",
-      ])
+      ]) {
         expect(
           restyles.some((message) => message.message.includes(token)),
         ).toBe(true);
+      }
     },
   );
 
@@ -377,13 +378,13 @@ describe("shared dialog scrolling geometry", () => {
   const viewportCap = "max-h-[calc(100dvh-var(--spacing)*8)]";
 
   it("allows the spacing-derived viewport cap only in its owning dialog primitive", async () => {
-    expect(
-      await lint(
+    await expect(
+      lint(
         `export const Probe = () => <div className="${viewportCap} overflow-y-auto" />;`,
         "packages/ui",
         "components/shadcn/dialog.tsx",
       ),
-    ).toEqual([]);
+    ).resolves.toEqual([]);
   });
 
   it.each([

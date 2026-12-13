@@ -3,11 +3,8 @@ import { z } from "zod";
 import { expandStoredValueSpellings } from "./filter-variants";
 import { loadCrmMissionaryLabels } from "./member-labels";
 import { buildCrmGridRow } from "./model";
-import {
-  encodeCrmCursor,
-  type AdminCrmParams,
-  type CrmSortField,
-} from "./query";
+import { encodeCrmCursor } from "./query";
+import type { AdminCrmParams, CrmSortField } from "./query";
 import { ApiHttpError } from "../../shared/http-errors";
 import { linkedLoginsByParty } from "../../shared/queries";
 
@@ -34,7 +31,7 @@ const SORT_COLUMN_BY_FIELD = {
 } satisfies Record<CrmSortField, DonorColumn>;
 
 function escapeSearchValue(value: string) {
-  return value.replace(/[%(),]/g, " ").replaceAll("*", "%");
+  return value.replaceAll(/[%(),]/g, " ").replaceAll("*", "%");
 }
 
 function normalizeIds(ids: Iterable<string>) {
@@ -79,7 +76,9 @@ function applyBaseFilters<TQuery extends DonorQueryBuilder<TQuery>>(
 }
 
 function cursorLiteral(value: string | number) {
-  if (typeof value === "number") return String(value);
+  if (typeof value === "number") {
+    return String(value);
+  }
 
   return `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 }
@@ -96,7 +95,9 @@ function applyOrderAndCursor<TQuery extends DonorQueryBuilder<TQuery>>(
     .order(column, { ascending, nullsFirst })
     .order("id", { ascending });
 
-  if (!cursor) return query;
+  if (!cursor) {
+    return query;
+  }
 
   const after = ascending ? "gt" : "lt";
   const afterId = `id.${after}.${cursorLiteral(cursor.id)}`;
@@ -122,7 +123,9 @@ function getCursorValue(donor: DonorRow, field: CrmSortField) {
 }
 
 function toWholeCents(value: number | string | null | undefined): number {
-  if (typeof value === "number") return Number.isFinite(value) ? value : 0;
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : 0;
+  }
 
   if (typeof value === "string") {
     const parsed = Number(value);
@@ -137,15 +140,24 @@ function newerIsoTimestamp(
   first: string | null | undefined,
   second: string | null | undefined,
 ): string | null {
-  if (!first) return second ?? null;
+  if (!first) {
+    return second ?? null;
+  }
 
-  if (!second) return first;
+  if (!second) {
+    return first;
+  }
+
   const firstMs = Date.parse(first);
   const secondMs = Date.parse(second);
 
-  if (!Number.isFinite(firstMs)) return second;
+  if (!Number.isFinite(firstMs)) {
+    return second;
+  }
 
-  if (!Number.isFinite(secondMs)) return first;
+  if (!Number.isFinite(secondMs)) {
+    return first;
+  }
 
   return secondMs > firstMs ? second : first;
 }
@@ -208,7 +220,9 @@ async function loadDonorPostedSummaries(
     { postedCents: number; lastPostedAt: string | null }
   >();
 
-  if (donorIds.length === 0) return summaries;
+  if (donorIds.length === 0) {
+    return summaries;
+  }
 
   const { data, error } = await sessionClient.rpc(
     "crm_donor_posted_summaries",
@@ -364,7 +378,9 @@ export async function listAdminCrmRecords(
     ? pageRows.map((donor) => {
         const posted = postedSummaries.get(donor.id);
 
-        if (!posted) return donor;
+        if (!posted) {
+          return donor;
+        }
 
         return {
           ...donor,

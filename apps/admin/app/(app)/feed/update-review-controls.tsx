@@ -23,22 +23,15 @@ import {
 } from "@asym/ui/components/shadcn/radio-group";
 import { PostContent } from "@asym/ui/components/shadcn/rich-text-editor";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
-import {
-  useContext,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import {
   ModerationNotice,
   authorName,
   useModerationActions,
-  type ModerationPost,
-  type PublicationMode,
 } from "./use-moderation-feed";
+import type { ModerationPost, PublicationMode } from "./use-moderation-feed";
 
 const REASON_MAX = 500;
 
@@ -47,7 +40,10 @@ function useSubmit() {
   const [error, setError] = useState<string | null>(null);
 
   const run = async (action: () => Promise<string | null>) => {
-    if (pending) return false;
+    if (pending) {
+      return false;
+    }
+
     setPending(true);
     setError(null);
     const refusal = await action();
@@ -94,10 +90,14 @@ export function ReasonDialog({
     <Dialog
       open={open}
       onOpenChangeComplete={(open) => {
-        if (!open) dialogVisibility(id, false);
+        if (!open) {
+          dialogVisibility(id, false);
+        }
       }}
       onOpenChange={(next) => {
-        if (submit.pending) return;
+        if (submit.pending) {
+          return;
+        }
 
         if (next) {
           dialogVisibility(id, true);
@@ -129,7 +129,9 @@ export function ReasonDialog({
           onSubmit={(event) => {
             event.preventDefault();
 
-            if (submit.pending) return;
+            if (submit.pending) {
+              return;
+            }
 
             if (normalizesToNothing(reason)) {
               setBlank(true);
@@ -141,7 +143,9 @@ export function ReasonDialog({
             void submit
               .run(() => onSubmit(reason))
               .then((done) => {
-                if (done) setOpen(false);
+                if (done) {
+                  setOpen(false);
+                }
               });
           }}
         >
@@ -230,13 +234,14 @@ function RejectDialog({ post, name }: { post: ModerationPost; name: string }) {
           reason,
         );
 
-        if (changedTo)
+        if (changedTo) {
           setBound({
             version: changedTo.content_version,
             content: changedTo.content,
             name: changedTo.title || authorName(changedTo.author),
             changed: true,
           });
+        }
 
         return error;
       }}
@@ -267,9 +272,11 @@ export function UpdateReviewActions({
   const { review, held } = useModerationActions();
   const approve = useSubmit();
 
-  if (post.status !== "published") return null;
+  if (post.status !== "published") {
+    return null;
+  }
 
-  if (post.review_state === "submitted")
+  if (post.review_state === "submitted") {
     return (
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap gap-2">
@@ -292,8 +299,9 @@ export function UpdateReviewActions({
         ) : null}
       </div>
     );
+  }
 
-  if (post.review_state === "approved")
+  if (post.review_state === "approved") {
     return (
       <ReasonDialog
         trigger="Withdraw"
@@ -305,6 +313,7 @@ export function UpdateReviewActions({
         onSubmit={(reason) => review({ ...post, name }, "withdraw", reason)}
       />
     );
+  }
 
   return null;
 }

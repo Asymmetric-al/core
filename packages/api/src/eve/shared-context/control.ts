@@ -1,8 +1,5 @@
-import {
-  createSessionEveAuditIdentity,
-  traceEveAuditEvent,
-  type EveAuditStore,
-} from "../audit";
+import { createSessionEveAuditIdentity, traceEveAuditEvent } from "../audit";
+import type { EveAuditStore } from "../audit";
 import { eveSharedContextResolutionSchema } from "./schema";
 import {
   EveSharedContextValidationError,
@@ -128,7 +125,7 @@ export async function readEveSharedContext(input: {
   rootSessionId: string;
   store: EveSharedContextStore;
 }): Promise<EveSharedContextSnapshot> {
-  return input.store.loadSnapshot({
+  return await input.store.loadSnapshot({
     rootSessionId: input.rootSessionId,
     tenantId: input.identity.tenantId,
   });

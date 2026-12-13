@@ -15,11 +15,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   jar: new Map<string, string>(),
-  sets: [] as Array<{
+  sets: [] as {
     name: string;
     value: string;
     options?: Record<string, unknown>;
-  }>,
+  }[],
   host: "admin.ministry.org",
   proto: "https" as string | null,
 }));
@@ -30,8 +30,11 @@ vi.mock("next/headers", () => ({
     set: (name: string, value: string, options?: Record<string, unknown>) => {
       h.sets.push({ name, value, options });
 
-      if (value) h.jar.set(name, value);
-      else h.jar.delete(name);
+      if (value) {
+        h.jar.set(name, value);
+      } else {
+        h.jar.delete(name);
+      }
     },
   }),
   headers: async () =>
@@ -49,8 +52,8 @@ import {
   sessionCookieClient,
   sessionCookiePolicy,
   sessionCookiePolicyForRequest,
-  type SessionCookieWrite,
 } from "../../../../packages/database/session-cookie";
+import type { SessionCookieWrite } from "../../../../packages/database/session-cookie";
 import {
   createClient as createRequestClient,
   readSessionSignal,
@@ -106,10 +109,13 @@ function providerFetch(): typeof fetch {
   return vi.fn(async (input: RequestInfo | URL) => {
     const url = input instanceof Request ? input.url : String(input);
 
-    if (url.includes("/auth/v1/user")) return Response.json(USER);
+    if (url.includes("/auth/v1/user")) {
+      return Response.json(USER);
+    }
 
-    if (url.includes("/auth/v1/logout"))
+    if (url.includes("/auth/v1/logout")) {
       return new Response(null, { status: 204 });
+    }
 
     return new Response("{}", { status: 404 });
   }) as unknown as typeof fetch;
@@ -123,7 +129,9 @@ function policyFor(origin: string, env: Record<string, string> = {}) {
     { url: PROJECT, env },
   );
 
-  if (!policy) throw new Error("no policy");
+  if (!policy) {
+    throw new Error("no policy");
+  }
 
   return policy;
 }
@@ -131,7 +139,7 @@ function policyFor(origin: string, env: Record<string, string> = {}) {
 function serverClientAt(origin: string, jar = new Map<string, string>()) {
   const policy = policyFor(origin);
   const writes: SessionCookieWrite[][] = [];
-  const headers: Array<Record<string, string>> = [];
+  const headers: Record<string, string>[] = [];
 
   const session = sessionCookieClient(policy, {
     getAll: () => Array.from(jar, ([name, value]) => ({ name, value })),
@@ -140,9 +148,11 @@ function serverClientAt(origin: string, jar = new Map<string, string>()) {
       headers.push(cacheHeaders);
 
       for (const cookie of cookies) {
-        if (cookie.value && cookie.options.maxAge !== 0)
+        if (cookie.value && cookie.options.maxAge !== 0) {
           jar.set(cookie.name, cookie.value);
-        else jar.delete(cookie.name);
+        } else {
+          jar.delete(cookie.name);
+        }
       }
     },
   });
@@ -485,8 +495,9 @@ describe("AL-2671 N6 PR 1, invariant 5: the tab signal", () => {
         .slice(0, 22),
     );
 
-    for (const secret of [USER_ID, EMAIL, "refresh-1", ...access.split(".")])
+    for (const secret of [USER_ID, EMAIL, "refresh-1", ...access.split(".")]) {
       expect(value.includes(secret)).toBe(false);
+    }
 
     writes.length = 0;
     const again = serverClientAt("https://admin.ministry.org", jar);
@@ -572,11 +583,11 @@ describe("AL-2671 N6 PR 1 fix round 1, R3: the tab signal is tied to the session
     );
 
     expect(written?.value).toMatch(/^[A-Za-z0-9_-]{22}$/);
-    expect(await readSessionSignal()).toBe(written?.value);
+    await expect(readSessionSignal()).resolves.toBe(written?.value);
   });
 
   it("the server reads no signal for a request with no session", async () => {
-    expect(await readSessionSignal()).toBeNull();
+    await expect(readSessionSignal()).resolves.toBeNull();
   });
 });
 
@@ -593,13 +604,14 @@ describe("AL-2671 N6 PR 1, invariant 1: the request's own server client", () => 
     expect(names).toContain(`__Host-sb-${ENV_REF}-auth-token.0`);
     expect(names).toContain("__Host-asym-session");
 
-    for (const cookie of h.sets.filter((c) => c.name.includes("auth-token")))
+    for (const cookie of h.sets.filter((c) => c.name.includes("auth-token"))) {
       expect(cookie.options).toMatchObject({
         path: "/",
         sameSite: "lax",
         httpOnly: true,
         secure: true,
       });
+    }
 
     h.sets.length = 0;
     h.jar.clear();
@@ -620,7 +632,7 @@ describe("AL-2671 N6 PR 1, invariant 1: no Supabase client is made outside the m
   const sources = execFileSync(
     "git",
     ["ls-files", "--", "apps", "packages", ":!**/*.test.*", ":!**/tests/**"],
-    { cwd: ROOT, encoding: "utf8" },
+    { cwd: ROOT, encoding: "utf-8" },
   )
     .split("\n")
     .filter(
@@ -633,7 +645,7 @@ describe("AL-2671 N6 PR 1, invariant 1: no Supabase client is made outside the m
     let sites = 0;
 
     for (const file of sources) {
-      const text = readFileSync(path.join(ROOT, file), "utf8");
+      const text = readFileSync(path.join(ROOT, file), "utf-8");
 
       const uses = text
         .split("\n")
@@ -643,11 +655,16 @@ describe("AL-2671 N6 PR 1, invariant 1: no Supabase client is made outside the m
             !/^\s*import\b|typeof createServerClient|^\s*\*/.test(line),
         ).length;
 
-      if (uses === 0) continue;
+      if (uses === 0) {
+        continue;
+      }
+
       sites += uses;
       const wrapped = (text.match(/\bsessionCookieClient\(/g) ?? []).length;
 
-      if (wrapped < 1) missing.push(file);
+      if (wrapped < 1) {
+        missing.push(file);
+      }
     }
 
     expect(sites).toBeGreaterThanOrEqual(15);
@@ -671,7 +688,7 @@ function browserClientMakers(root: string): string[] {
       (file) =>
         collectBrowserClientViolationsFromSource(
           file,
-          readFileSync(path.join(root, file), "utf8"),
+          readFileSync(path.join(root, file), "utf-8"),
         ).length > 0,
     )
     .sort();

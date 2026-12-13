@@ -43,13 +43,14 @@ async function put(root: string, file: string, text: string) {
 function run(root: string, script: string, args: string[] = []) {
   return spawnSync(process.execPath, [`scripts/${script}`, ...args], {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf-8",
   });
 }
 
 afterEach(async () => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     await rm(root, { recursive: true, force: true });
+  }
 });
 
 describe("skill publication entry safety", () => {
@@ -68,7 +69,7 @@ describe("skill publication entry safety", () => {
       "complete original companion\n",
     );
     const script = path.join(root, "scripts/sync-agent-skills.mjs");
-    let source = await readFile(script, "utf8");
+    let source = await readFile(script, "utf-8");
     expect(source).toContain("  rename,\n");
     source = source.replace("  rename,\n", "  rename as realRename,\n");
     source += `
@@ -88,30 +89,27 @@ async function rename(from,to) {
     expect(result.stdout).not.toContain("agent skill sync complete");
     expect(result.stdout).not.toContain("mirrored ecosystem -> .claude");
     expect(result.stderr).not.toContain("source unreadable");
-    expect(
-      await readFile(
+    await expect(
+      readFile(
         path.join(root, ".cursor/skills/ecosystem/concurrent.txt"),
-        "utf8",
+        "utf-8",
       ),
-    ).toBe("competing entry");
+    ).resolves.toBe("competing entry");
 
     const backup = (await readdir(path.join(root, ".cursor/skills"))).find(
       (name) => name.startsWith(".ecosystem.backup-"),
     );
 
     expect(backup).toBeDefined();
-    expect(
-      await readFile(
-        path.join(root, ".cursor/skills", backup!, "SKILL.md"),
-        "utf8",
-      ),
-    ).toBe("# Original ecosystem\n");
-    expect(
-      await readFile(
+    await expect(
+      readFile(path.join(root, ".cursor/skills", backup!, "SKILL.md"), "utf-8"),
+    ).resolves.toBe("# Original ecosystem\n");
+    await expect(
+      readFile(
         path.join(root, ".cursor/skills", backup!, "recovery.txt"),
-        "utf8",
+        "utf-8",
       ),
-    ).toBe("complete original companion\n");
+    ).resolves.toBe("complete original companion\n");
   });
 
   it.each(["dangling", "live"])(
@@ -141,12 +139,14 @@ async function rename(from,to) {
 
       const linked = path.join(root, "unexpected-target");
 
-      if (kind === "live")
+      if (kind === "live") {
         await put(
           root,
           "unexpected-target/keep.txt",
           "do not follow or edit\n",
         );
+      }
+
       await symlink(linked, target, "dir");
 
       const result = run(root, "refresh-upstream-skills.mjs", [
@@ -155,24 +155,19 @@ async function rename(from,to) {
 
       expect(result.status).not.toBe(0);
       expect((await lstat(target)).isSymbolicLink()).toBe(true);
-      expect(await readlink(target)).toBe(linked);
-      expect(
-        await readFile(
-          path.join(root, "docs/ai/skills/supabase/SKILL.md"),
-          "utf8",
-        ),
-      ).toBe("# Original first skill\n");
-      expect(
-        await readFile(
-          path.join(root, "docs/ai/skills/supabase/keep.txt"),
-          "utf8",
-        ),
-      ).toBe("original companion\n");
+      await expect(readlink(target)).resolves.toBe(linked);
+      await expect(
+        readFile(path.join(root, "docs/ai/skills/supabase/SKILL.md"), "utf-8"),
+      ).resolves.toBe("# Original first skill\n");
+      await expect(
+        readFile(path.join(root, "docs/ai/skills/supabase/keep.txt"), "utf-8"),
+      ).resolves.toBe("original companion\n");
 
-      if (kind === "live")
-        expect(await readFile(path.join(linked, "keep.txt"), "utf8")).toBe(
-          "do not follow or edit\n",
-        );
+      if (kind === "live") {
+        await expect(
+          readFile(path.join(linked, "keep.txt"), "utf-8"),
+        ).resolves.toBe("do not follow or edit\n");
+      }
     },
   );
 
@@ -191,7 +186,7 @@ async function rename(from,to) {
       }
 
       const script = path.join(root, "scripts/refresh-upstream-skills.mjs");
-      let source = await readFile(script, "utf8");
+      let source = await readFile(script, "utf-8");
       expect(source).toContain("  rename,\n");
       source = source.replace(
         "  rename,\n",
@@ -219,19 +214,21 @@ async function rename(from,to) {
       expect(result.stderr).not.toContain("without changing canonical skills");
       const destination = path.join(root, "docs/ai/skills/supabase");
       expect((await lstat(destination)).isSymbolicLink()).toBe(true);
-      expect(await readlink(destination)).toBe("missing-competing-target");
+      await expect(readlink(destination)).resolves.toBe(
+        "missing-competing-target",
+      );
 
       const backup = (await readdir(path.dirname(destination))).find((name) =>
         name.startsWith(".supabase.refresh-backup-"),
       );
 
       expect(backup).toBeDefined();
-      expect(
-        await readFile(
+      await expect(
+        readFile(
           path.join(path.dirname(destination), backup!, "SKILL.md"),
-          "utf8",
+          "utf-8",
         ),
-      ).toBe("# Original supabase\n");
+      ).resolves.toBe("# Original supabase\n");
     },
   );
 });

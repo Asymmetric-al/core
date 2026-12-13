@@ -147,7 +147,10 @@ export function InvitationDoorway({
   );
 
   const handleAccept = React.useCallback(() => {
-    if (!verifier || submissionRef.current) return;
+    if (!verifier || submissionRef.current) {
+      return;
+    }
+
     submissionRef.current = true;
     setIsSubmitting(true);
     setErrorMessage(null);

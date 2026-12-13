@@ -22,7 +22,7 @@ describe("packages/ui internal @/ alias", () => {
   it("keeps the fixture importing through the @/ alias", () => {
     // Guard the regression test itself: if the fixture is rewritten to a
     // relative import, the first test would pass without exercising the alias.
-    const fixtureSource = fs.readFileSync(fixturePath, "utf8");
+    const fixtureSource = fs.readFileSync(fixturePath, "utf-8");
 
     expect(fixtureSource).toMatch(/from\s+["']@\/lib\/utils["']/);
   });

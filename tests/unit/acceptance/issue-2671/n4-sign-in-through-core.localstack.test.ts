@@ -29,8 +29,11 @@ vi.mock("next/headers", () => ({
   cookies: async () => ({
     getAll: () => Array.from(jar.current, ([name, value]) => ({ name, value })),
     set: (name: string, value: string, options?: { maxAge?: number }) => {
-      if (!value || options?.maxAge === 0) jar.current.delete(name);
-      else jar.current.set(name, value);
+      if (!value || options?.maxAge === 0) {
+        jar.current.delete(name);
+      } else {
+        jar.current.set(name, value);
+      }
     },
   }),
 }));
@@ -73,7 +76,10 @@ describe.skipIf(!READY)(
     });
 
     afterAll(async () => {
-      for (const id of created) await adminDelete(id);
+      for (const id of created) {
+        await adminDelete(id);
+      }
+
       await db?.end();
       vi.unstubAllEnvs();
     });
@@ -138,10 +144,11 @@ describe.skipIf(!READY)(
     }
 
     const tryPassword = (email: string, password: string, from = address()) =>
-      inFreshBrowser(async () =>
-        answer(
-          await post(signIn, "/api/auth/sign-in", { email, password }, from),
-        ),
+      inFreshBrowser(
+        async () =>
+          await answer(
+            await post(signIn, "/api/auth/sign-in", { email, password }, from),
+          ),
       );
 
     async function liveSessions(userId: string) {
@@ -201,9 +208,9 @@ describe.skipIf(!READY)(
         PASSWORD,
       );
 
-      expect(await tryPassword(accented.toUpperCase(), PASSWORD)).toEqual(
-        unknown,
-      );
+      await expect(
+        tryPassword(accented.toUpperCase(), PASSWORD),
+      ).resolves.toEqual(unknown);
       expect(signInAccountKey(accented.toUpperCase())).toBe(
         accented.toLowerCase(),
       );
@@ -243,7 +250,9 @@ describe.skipIf(!READY)(
       await adminCreate(unconfirmed, false);
       await adminCreate(limited);
 
-      for (let i = 0; i < 10; i += 1) await tryPassword(limited, WRONG);
+      for (let i = 0; i < 10; i += 1) {
+        await tryPassword(limited, WRONG);
+      }
 
       const unknown = await tryPassword(
         `n4-nobody-${nonce()}@example.test`,
@@ -251,9 +260,11 @@ describe.skipIf(!READY)(
       );
 
       expect(unknown.status).toBe(401);
-      expect(await tryPassword(known, WRONG)).toEqual(unknown);
-      expect(await tryPassword(unconfirmed, PASSWORD)).toEqual(unknown);
-      expect(await tryPassword(limited, PASSWORD)).toEqual(unknown);
+      await expect(tryPassword(known, WRONG)).resolves.toEqual(unknown);
+      await expect(tryPassword(unconfirmed, PASSWORD)).resolves.toEqual(
+        unknown,
+      );
+      await expect(tryPassword(limited, PASSWORD)).resolves.toEqual(unknown);
       expect(unknown.body).not.toMatch(
         /invalid login credentials|not confirmed/i,
       );
@@ -266,15 +277,17 @@ describe.skipIf(!READY)(
       await adminCreate(other);
       const addresses = [address(), address(), address()];
 
-      for (let i = 0; i < 10; i += 1)
+      for (let i = 0; i < 10; i += 1) {
         await tryPassword(target, WRONG, addresses[i % 3]);
+      }
 
       expect((await tryPassword(target, PASSWORD, address())).status).toBe(401);
 
-      for (const from of addresses)
+      for (const from of addresses) {
         expect((await tryPassword(other, PASSWORD, from)).status, from).toBe(
           200,
         );
+      }
     });
 
     it("limits one address after thirty refused passwords across accounts, while the same account signs in from another address", async () => {
@@ -282,8 +295,9 @@ describe.skipIf(!READY)(
       await adminCreate(person);
       const noisy = address();
 
-      for (let i = 0; i < 30; i += 1)
+      for (let i = 0; i < 30; i += 1) {
         await tryPassword(`n4-guess-${nonce()}@example.test`, WRONG, noisy);
+      }
 
       expect((await tryPassword(person, PASSWORD, noisy)).status).toBe(401);
       expect((await tryPassword(person, PASSWORD, address())).status).toBe(200);
@@ -300,8 +314,9 @@ describe.skipIf(!READY)(
         if (
           url.includes("/auth/v1/token") &&
           url.includes("grant_type=password")
-        )
+        ) {
           grants += 1;
+        }
 
         return realFetch(input, init);
       });
@@ -442,7 +457,7 @@ describe.skipIf(!READY)(
       for (const [caller, bearer, refused] of [
         ["signed out", ANON, 401],
         ["signed in", signedIn, 403],
-      ] as const)
+      ] as const) {
         for (const [name, body] of calls) {
           const response = await fetch(`${API}/rest/v1/rpc/${name}`, {
             method: "POST",
@@ -459,6 +474,7 @@ describe.skipIf(!READY)(
             [refused, "42501"],
           );
         }
+      }
     });
 
     it("changes a password only by the right current one, and the check leaves no extra live session", async () => {
@@ -486,7 +502,7 @@ describe.skipIf(!READY)(
       );
 
       expect(wrong.status).toBe(403);
-      expect(await liveSessions(userId)).toBe(before);
+      await expect(liveSessions(userId)).resolves.toBe(before);
       expect((await tryPassword(email, PASSWORD)).status).toBe(200);
       const withAnotherBrowser = await liveSessions(userId);
 
@@ -499,7 +515,7 @@ describe.skipIf(!READY)(
 
       expect(right.status).toBe(200);
       expect(withAnotherBrowser).toBe(before + 1);
-      expect(await liveSessions(userId)).toBe(1);
+      await expect(liveSessions(userId)).resolves.toBe(1);
       expect((await tryPassword(email, PASSWORD)).status).toBe(401);
       expect((await tryPassword(email, NEW_PASSWORD)).status).toBe(200);
     });
@@ -528,7 +544,7 @@ describe.skipIf(!READY)(
       );
 
       expect(refused.status).toBe(422);
-      expect(await liveSessions(userId)).toBe(before);
+      await expect(liveSessions(userId)).resolves.toBe(before);
       expect((await tryPassword(email, PASSWORD)).status).toBe(200);
     });
 
@@ -588,7 +604,7 @@ describe.skipIf(!READY)(
         );
 
         const { messages } = (await search.json()) as {
-          messages?: Array<{ ID: string }>;
+          messages?: { ID: string }[];
         };
 
         const id = messages?.[0]?.ID;
@@ -602,7 +618,9 @@ describe.skipIf(!READY)(
             /https?:\/\/[^\s"'<>]+\/auth\/v1\/verify\?[^\s"'<>]+/,
           )?.[0];
 
-          if (href) return href.replaceAll("&amp;", "&");
+          if (href) {
+            return href.replaceAll("&amp;", "&");
+          }
         }
 
         await new Promise((resolve) => setTimeout(resolve, 500));
@@ -617,7 +635,10 @@ describe.skipIf(!READY)(
       const email = `n4-recover-${nonce()}@example.test`;
       await adminCreate(email);
 
-      for (let i = 0; i < 10; i += 1) await tryPassword(email, WRONG);
+      for (let i = 0; i < 10; i += 1) {
+        await tryPassword(email, WRONG);
+      }
+
       expect((await tryPassword(email, PASSWORD)).status).toBe(401);
 
       jar.current = new Map();

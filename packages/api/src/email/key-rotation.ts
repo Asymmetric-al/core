@@ -75,11 +75,17 @@ export async function reencryptStoredTenantEmailKeys(
         encryptResendApiKey(plain),
       );
 
-      if (replaced) report.changed += 1;
-      else report.conflicted += 1;
+      if (replaced) {
+        report.changed += 1;
+      } else {
+        report.conflicted += 1;
+      }
     }
 
-    if (page.length < pageSize) return report;
+    if (page.length < pageSize) {
+      return report;
+    }
+
     after = page.at(-1)!.tenantId;
   }
 }

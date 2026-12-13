@@ -2,12 +2,8 @@ import { sendEmail } from "@asym/email";
 
 import { evaluateEmailConsentRecord } from "../../email/consent";
 import { decryptResendApiKey } from "../../email/crypto";
-import {
-  deliverMail,
-  mailClient,
-  type MailOutcome,
-  type MailSender,
-} from "../../email/gateway";
+import { deliverMail, mailClient } from "../../email/gateway";
+import type { MailOutcome, MailSender } from "../../email/gateway";
 import {
   createEveAuditStore,
   createServiceEveAuditIdentity,
@@ -69,14 +65,14 @@ function boundedDelaySeconds(seconds: number) {
 type DeliveryWindow = NonNullable<EveNotificationRecord["deliveryWindow"]>;
 
 function deliveryMsLeft(window: DeliveryWindow, nowMs = performance.now()) {
-  return window.secondsLeft * 1_000 - (nowMs - window.measuredFromMs);
+  return window.secondsLeft * 1000 - (nowMs - window.measuredFromMs);
 }
 
 function msUntilSurelyClosed(
   window: DeliveryWindow,
   nowMs = performance.now(),
 ) {
-  return window.secondsLeft * 1_000 - (nowMs - window.answeredAtMs);
+  return window.secondsLeft * 1000 - (nowMs - window.answeredAtMs);
 }
 
 export class EveNotificationDeliveredUnrecorded extends Error {
@@ -97,7 +93,10 @@ async function recordDeferred(defer: () => Promise<void>) {
   try {
     await defer();
   } catch (error) {
-    if (error instanceof EveNotificationReportRefusal) throw error;
+    if (error instanceof EveNotificationReportRefusal) {
+      throw error;
+    }
+
     throw new EveNotificationDeferralUnrecorded();
   }
 }
@@ -105,11 +104,14 @@ async function recordDeferred(defer: () => Promise<void>) {
 async function recordDelivered(complete: () => Promise<void>) {
   try {
     await complete();
-  } catch (first) {
-    if (first instanceof EveNotificationReportRefusal) throw first;
-    await complete().catch((second: unknown) => {
-      throw second instanceof EveNotificationReportRefusal
-        ? second
+  } catch (error) {
+    if (error instanceof EveNotificationReportRefusal) {
+      throw error;
+    }
+
+    await complete().catch((error: unknown) => {
+      throw error instanceof EveNotificationReportRefusal
+        ? error
         : new EveNotificationDeliveredUnrecorded();
     });
   }
@@ -136,7 +138,9 @@ export function resolveEveNotificationAttemptState(input: {
       ? "retryable_failed"
       : "terminal_failed";
 
-  if (!retryable) return { retryable, status };
+  if (!retryable) {
+    return { retryable, status };
+  }
 
   const waitSeconds = Math.max(
     input.retryBaseSeconds * 2 ** input.attemptCount,
@@ -230,7 +234,10 @@ export async function enqueueEveEngineeringFindingNotifications(input: {
     supabaseAdmin: input.supabaseAdmin,
   });
 
-  if (!governance) throw new Error("Eve governance state is unavailable.");
+  if (!governance) {
+    throw new Error("Eve governance state is unavailable.");
+  }
+
   await ensureEveNotificationChannelsForFinding({
     findingId: input.request.finding.id,
     supabaseAdmin: input.supabaseAdmin,
@@ -256,7 +263,7 @@ export async function enqueueEveEngineeringFindingNotifications(input: {
   });
 
   const deliverySeconds = Math.round(
-    (Date.parse(envelope.expiresAt) - Date.parse(preparedAt)) / 1_000,
+    (Date.parse(envelope.expiresAt) - Date.parse(preparedAt)) / 1000,
   );
 
   const identity = notificationIdentity({
@@ -328,8 +335,12 @@ export async function enqueueEveEngineeringFindingNotifications(input: {
         tenantId: input.request.finding.tenantId,
       });
 
-      if (saved.created) result.created += 1;
-      else result.deduplicated += 1;
+      if (saved.created) {
+        result.created += 1;
+      } else {
+        result.deduplicated += 1;
+      }
+
       await auditNotification({
         action: saved.created
           ? "notification.enqueued"
@@ -351,7 +362,10 @@ export async function enqueueEveEngineeringFindingNotifications(input: {
 }
 
 function validDiscordWebhook(value: string | undefined): string | undefined {
-  if (!value) return undefined;
+  if (!value) {
+    return undefined;
+  }
+
   let parsed: URL;
 
   try {
@@ -434,14 +448,16 @@ function providerOutcomeOf(outcome: MailOutcome): ProviderOutcome {
   switch (outcome.status) {
     case "sent":
     case "bounced":
-    case "complained":
+    case "complained": {
       return {
         success: true,
         retryable: false,
         responseClass: "accepted",
         messageId: outcome.messageId ?? undefined,
       };
-    case "suppressed":
+    }
+
+    case "suppressed": {
       return {
         success: false,
         retryable: false,
@@ -449,9 +465,11 @@ function providerOutcomeOf(outcome: MailOutcome): ProviderOutcome {
         responseClass: "consent_suppressed",
         errorCode: errorCode ?? "consent_refused",
       };
+    }
+
     case "pending":
-    case "submitting":
-      if (outcome.status === "submitting" && !outcome.called)
+    case "submitting": {
+      if (outcome.status === "submitting" && !outcome.called) {
         return {
           success: false,
           retryable: true,
@@ -460,6 +478,7 @@ function providerOutcomeOf(outcome: MailOutcome): ProviderOutcome {
           errorCode: "provider_call_in_window",
           waitSeconds: MAIL_TAKE_UP_WAIT_SECONDS,
         };
+      }
 
       return {
         success: false,
@@ -468,27 +487,34 @@ function providerOutcomeOf(outcome: MailOutcome): ProviderOutcome {
         errorCode: errorCode ?? "provider_unanswered",
         waitSeconds: MAIL_TAKE_UP_WAIT_SECONDS,
       };
-    case "failed":
+    }
+
+    case "failed": {
       return {
         success: false,
         retryable: false,
         responseClass: "provider_rejected",
         errorCode: errorCode ?? "resend_send_failed",
       };
-    case "unknown":
+    }
+
+    case "unknown": {
       return {
         success: false,
         retryable: false,
         responseClass: "outcome_unknown",
         errorCode: errorCode ?? "outcome_unknown",
       };
-    case "not_sent":
+    }
+
+    case "not_sent": {
       return {
         success: false,
         retryable: false,
         responseClass: "not_sent",
         errorCode: errorCode ?? "not_sent",
       };
+    }
   }
 }
 
@@ -550,7 +576,10 @@ export async function sendEveNotificationEmail(input: {
       now: input.now,
     },
   ).catch((error: unknown) => {
-    if (consentUnread) return null;
+    if (consentUnread) {
+      return null;
+    }
+
     throw error;
   });
 
@@ -581,7 +610,9 @@ async function sendEmailProvider(input: {
     .eq("tenant_id", input.record.tenantId)
     .maybeSingle();
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 
   if (
     !settings?.is_connected ||
@@ -596,7 +627,7 @@ async function sendEmailProvider(input: {
     };
   }
 
-  return sendEveNotificationEmail({
+  return await sendEveNotificationEmail({
     record: input.record,
     recipient: input.recipient,
     send: input.send,

@@ -14,7 +14,7 @@ import {
 } from "../../helpers/workflow-yaml";
 import { expectRealstackStep } from "../shared/realstack-step";
 
-const read = (f: string) => (existsSync(f) ? readFileSync(f, "utf8") : "");
+const read = (f: string) => (existsSync(f) ? readFileSync(f, "utf-8") : "");
 const MIG = "supabase/migrations";
 
 /**
@@ -70,6 +70,7 @@ describe("#2250 migration text (static)", () => {
       /ALTER\s+DEFAULT\s+PRIVILEGES\s+IN\s+SCHEMA\s+tenant_guard\s+REVOKE\s+EXECUTE\s+ON\s+FUNCTIONS\s+FROM\s+PUBLIC/i,
     );
   });
+
   it(`9: authz.current_tenant_id() is still defined only by ${AUTHZ_FOUNDATION}`, () => {
     const def = /FUNCTION\s+authz\.current_tenant_id\s*\(/i;
     migration(OWN_MIGRATION);
@@ -124,7 +125,7 @@ describe("#2250 CI step (criterion 11)", () => {
     const r = spawnSync(
       process.execPath,
       ["node_modules/vitest/vitest.mjs", "run", REALSTACK],
-      { env, encoding: "utf8" },
+      { env, encoding: "utf-8" },
     );
 
     expect(r.status).toBe(1);
@@ -161,7 +162,9 @@ describe("#2250 routed callers (criterion 10)", () => {
 
       expect(calls.length).toBeGreaterThan(0);
 
-      for (const c of calls) expect(c[1]).toMatch(/\btenantId\b/);
+      for (const c of calls) {
+        expect(c[1]).toMatch(/\btenantId\b/);
+      }
     },
   );
 });

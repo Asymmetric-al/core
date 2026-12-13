@@ -38,8 +38,9 @@ const donor = (
   partyKey: string,
   login: string | null,
 ) =>
-  `insert into public.donors (id, tenant_id, party_id, name, email) values (${q(v[key]!)}, ${q(v[tenant]!)}, ${q(v[partyKey]!)}, 'r2s ${key}', 'r2s-' || ${q(v[key]!)} || '@example.test');` +
-  (login ? link(v, tenant, login, partyKey) : "");
+  `insert into public.donors (id, tenant_id, party_id, name, email) values (${q(v[key]!)}, ${q(v[tenant]!)}, ${q(v[partyKey]!)}, 'r2s ${key}', 'r2s-' || ${q(v[key]!)} || '@example.test');${
+    login ? link(v, tenant, login, partyKey) : ""
+  }`;
 
 const worker = (
   v: Ids,
@@ -48,8 +49,12 @@ const worker = (
   partyKey: string,
   login: string,
 ) =>
-  `insert into public.missionaries (id, tenant_id, party_id, legal_entity_id) values (${q(v[key]!)}, ${q(v[tenant]!)}, ${q(v[partyKey]!)}, ${q(v[tenant]!)});` +
-  link(v, tenant, login, partyKey);
+  `insert into public.missionaries (id, tenant_id, party_id, legal_entity_id) values (${q(v[key]!)}, ${q(v[tenant]!)}, ${q(v[partyKey]!)}, ${q(v[tenant]!)});${link(
+    v,
+    tenant,
+    login,
+    partyKey,
+  )}`;
 
 type Step = { sql: string; expected: boolean };
 
@@ -176,15 +181,23 @@ const TRUTH: Case[] = [
     "T14 every linked Party standard or sensitive, in three organizations (D-18, AL-2678 WP5-Expand: a login holds one link per organization, so the sensitive worker Party sits in a third organization, as L already holds P in TA and PB in TB)",
     (v) => [
       {
-        sql:
-          `insert into public.tenants (id, name, slug) values (${q(v.TC!)}, 'r2s C', 'r2s-c-' || ${q(v.TC!)});
-           insert into public.legal_entities (id, tenant_id, name, country_code, currency, legal_name) values (${q(v.TC!)}, ${q(v.TC!)}, 'C', 'US', 'usd', 'C');` +
-          party(v, "P", "TA", "standard") +
-          party(v, "PB", "TB", "standard") +
-          party(v, "PS", "TC", "sensitive") +
-          donor(v, "D", "TA", "P", "L") +
-          link(v, "TB", "L", "PB") +
-          worker(v, "MS", "TC", "PS", "L"),
+        sql: `insert into public.tenants (id, name, slug) values (${q(v.TC!)}, 'r2s C', 'r2s-c-' || ${q(v.TC!)});
+           insert into public.legal_entities (id, tenant_id, name, country_code, currency, legal_name) values (${q(v.TC!)}, ${q(v.TC!)}, 'C', 'US', 'usd', 'C');${party(
+             v,
+             "P",
+             "TA",
+             "standard",
+           )}${party(v, "PB", "TB", "standard")}${party(
+             v,
+             "PS",
+             "TC",
+             "sensitive",
+           )}${donor(v, "D", "TA", "P", "L")}${link(
+             v,
+             "TB",
+             "L",
+             "PB",
+           )}${worker(v, "MS", "TC", "PS", "L")}`,
         expected: false,
       },
     ],
@@ -271,6 +284,7 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(async () => {
       await db.connect();
     });
+
     afterAll(async () => {
       await db.end();
     });

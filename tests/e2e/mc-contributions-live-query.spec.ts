@@ -1,9 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
-import {
-  getDemoRoleMap,
-  type DemoAvailabilityPayload,
-} from "./helpers/demo-auth";
+import { getDemoRoleMap } from "./helpers/demo-auth";
+import type { DemoAvailabilityPayload } from "./helpers/demo-auth";
 import { demoTenantPath } from "./helpers/tenant-address";
 import { DEMO_TENANT_ID } from "../../packages/auth/constants";
 import { buildTenantPrefix } from "../../packages/auth/tenant-address";
@@ -115,14 +114,14 @@ test("retains a refused retry and submits the reviewed generation on confirmatio
       if (route.request().method() === "POST") {
         decisions.push(route.request().postDataJSON());
 
-        return route.fulfill(
+        return await route.fulfill(
           decisions.length === 1
             ? { status: 409, json: { error: "Review the current evidence." } }
             : { json: { outcome: "retried" } },
         );
       }
 
-      return route.fulfill({
+      return await route.fulfill({
         json: {
           items:
             decisions.length === 2
@@ -172,9 +171,9 @@ test("retains a refused retry and submits the reviewed generation on confirmatio
 test("adopts only when staff allocations equal the verified partial capture", async ({
   page,
 }) => {
-  const id = "00000000-0000-4000-8000-000000000312",
-    eventId = "00000000-0000-4000-8000-000000000420",
-    fundId = "00000000-0000-4000-8000-000000000530";
+  const id = "00000000-0000-4000-8000-000000000312";
+  const eventId = "00000000-0000-4000-8000-000000000420";
+  const fundId = "00000000-0000-4000-8000-000000000530";
 
   const decisions: unknown[] = [];
   await page.route("**/api/admin/funds?*", (route) =>
@@ -211,7 +210,7 @@ test("adopts only when staff allocations equal the verified partial capture", as
                 generation: 1,
                 requestKind: "create_payment",
                 createdAt: "2027-01-01T01:00:00Z",
-                amount: 10300,
+                amount: 10_300,
                 currency: "usd",
                 collectedAmount: 7800,
                 collectedCurrency: "usd",
@@ -257,8 +256,8 @@ test("adopts only when staff allocations equal the verified partial capture", as
 test("retires a dead-lettered cancel when the signed payment succeeded", async ({
   page,
 }) => {
-  const id = "00000000-0000-4000-8000-000000000991",
-    eventId = "00000000-0000-4000-8000-000000000992";
+  const id = "00000000-0000-4000-8000-000000000991";
+  const eventId = "00000000-0000-4000-8000-000000000992";
 
   let sent: unknown;
   await page.route("**/api/admin/contribution-operations/parked*", (route) => {
@@ -292,7 +291,7 @@ test("retires a dead-lettered cancel when the signed payment succeeded", async (
   await page.getByRole("button", { name: "Review parked payments" }).click();
   await page
     .getByRole("button", { name: "Abandon operation" })
-    .click({ timeout: 10000 });
+    .click({ timeout: 10_000 });
   await page
     .getByLabel("Decision reason")
     .fill("Payment succeeded before cancellation");

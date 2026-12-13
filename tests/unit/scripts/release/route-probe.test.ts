@@ -8,7 +8,8 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { createServer } from "node:http";
+import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -98,7 +99,7 @@ describe("AL-2671 route probe: the route list comes from the commit being releas
   it("derives from release 9's route files exactly the 230 routes the sweep of production asked", () => {
     const files = readFileSync(
       path.join(FIXTURES, "release9-route-files.txt"),
-      "utf8",
+      "utf-8",
     )
       .split("\n")
       .filter(Boolean);
@@ -118,7 +119,7 @@ describe("AL-2671 route probe: the route list comes from the commit being releas
     const tracked = spawnSync(
       "git",
       ["ls-files", "--cached", "--others", "--exclude-standard", "--", "apps"],
-      { cwd: ROOT, encoding: "utf8" },
+      { cwd: ROOT, encoding: "utf-8" },
     )
       .stdout.split("\n")
       .filter(
@@ -141,11 +142,12 @@ describe("AL-2671 route probe: what counts as a failure", () => {
   it("takes every answer below 500 as an answer, a redirect included", () => {
     for (const status of [
       200, 204, 301, 307, 308, 400, 401, 403, 404, 405, 409, 429,
-    ])
+    ]) {
       expect(
         routeVerdict({ status, contentType: null, body: "" }),
         String(status),
       ).toBeNull();
+    }
   });
 
   it("fails no answer, every 500, 501, 502 and 504 whatever its body, and a 503 that is empty, not the route's own JSON, or Vercel's own", () => {
@@ -231,9 +233,10 @@ describe("AL-2671 route probe: it only asks", () => {
     expect(result).toEqual({ asked: 3, failures: [] });
     expect(request).toHaveBeenCalledTimes(3);
 
-    for (const [input, init] of request.mock.calls as unknown as Array<
-      [URL, RequestInit]
-    >) {
+    for (const [input, init] of request.mock.calls as unknown as [
+      URL,
+      RequestInit,
+    ][]) {
       expect(String(input)).toMatch(
         /^https:\/\/donor-1\.vercel\.app\/donor-prefix\/api\/[abc]$/,
       );
@@ -282,10 +285,13 @@ describe("AL-2671 route probe: it only asks", () => {
       const route = new URL(String(input)).pathname;
       seen[route] = (seen[route] ?? 0) + 1;
 
-      if (route === "/api/a" && seen[route] === 1)
+      if (route === "/api/a" && seen[route] === 1) {
         throw new TypeError("fetch failed");
+      }
 
-      if (route === "/api/b") throw new TypeError("fetch failed");
+      if (route === "/api/b") {
+        throw new TypeError("fetch failed");
+      }
 
       return new Response(null, { status: 500 });
     });
@@ -310,7 +316,7 @@ type SweepAnswer = { status: number; app: string; path: string };
 function sweepAnswers(): SweepAnswer[] {
   const text = readFileSync(
     path.join(FIXTURES, "route-sweep-release9.txt"),
-    "utf8",
+    "utf-8",
   );
 
   return text
@@ -334,7 +340,9 @@ describe("AL-2671 route probe: release 9 is stopped, develop passes (a server an
     for (const { status, app, path: route } of sweepAnswers()) {
       answers.set(`${app} ${route}`, status);
 
-      if (status === 500) posts.add(`${app} ${route}`);
+      if (status === 500) {
+        posts.add(`${app} ${route}`);
+      }
     }
 
     server = createServer((incoming, outgoing) => {
@@ -348,10 +356,14 @@ describe("AL-2671 route probe: release 9 is stopped, develop passes (a server an
             ? 401
             : answers.get(key)!;
 
-      if (status === 500) return outgoing.writeHead(500).end();
+      if (status === 500) {
+        return outgoing.writeHead(500).end();
+      }
 
-      if (status === 307)
+      if (status === 307) {
         return outgoing.writeHead(307, { location: "/login" }).end();
+      }
+
       outgoing
         .writeHead(status, { "content-type": "application/json" })
         .end(JSON.stringify({ error: "fixture" }));
@@ -361,12 +373,13 @@ describe("AL-2671 route probe: release 9 is stopped, develop passes (a server an
     );
     origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });
+
   afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
   const askAs = (
     release: "9" | "develop",
     app: string,
-    routes: Array<{ app: string; path: string; file: string }>,
+    routes: { app: string; path: string; file: string }[],
   ) =>
     probeRoutes({
       url: origin,
@@ -385,7 +398,7 @@ describe("AL-2671 route probe: release 9 is stopped, develop passes (a server an
   it("stops release 9's commit with exactly the thirteen routes that answered an empty 500 on production", async () => {
     const files = readFileSync(
       path.join(FIXTURES, "release9-route-files.txt"),
-      "utf8",
+      "utf-8",
     )
       .split("\n")
       .filter(Boolean);
@@ -455,8 +468,9 @@ describe("AL-2671 route probe fix round: the protection value, the budget and th
     });
     expect(request).toHaveBeenCalledTimes(2);
 
-    for (const [input] of request.mock.calls as unknown as Array<[URL]>)
+    for (const [input] of request.mock.calls as unknown as [URL][]) {
       expect(new URL(String(input)).origin).toBe("https://donor-1.vercel.app");
+    }
   });
 
   it("refuses to send the protection value over anything but https, and still asks a plain local server without one (R1)", async () => {
@@ -470,13 +484,13 @@ describe("AL-2671 route probe fix round: the protection value, the budget and th
       }),
     ).rejects.toThrow(/only over https/);
     expect(request).not.toHaveBeenCalled();
-    expect(
-      await probeRoutes({
+    await expect(
+      probeRoutes({
         url: "http://127.0.0.1:9",
         routes: [route("/api/health")],
         request: request as unknown as typeof fetch,
       }),
-    ).toEqual({ asked: 1, failures: [] });
+    ).resolves.toEqual({ asked: 1, failures: [] });
   });
 
   it("refuses two route files that would be asked on one path, naming both (R4)", () => {
@@ -516,8 +530,9 @@ describe("AL-2671 route probe fix round: the protection value, the budget and th
   });
 
   it("takes a status outside 100 to 599 as no answer (R7)", () => {
-    for (const status of [0, 99, 600, 999])
+    for (const status of [0, 99, 600, 999]) {
       expect(routeVerdict({ status }), String(status)).toBe("no answer");
+    }
   });
 
   it("judges a route's own 503 JSON whatever its length, and asks a 502, a 504 or a 503 that is not the route's own once more before it fails (R7)", async () => {
@@ -532,16 +547,20 @@ describe("AL-2671 route probe fix round: the protection value, the budget and th
       const name = new URL(String(input)).pathname;
       seen[name] = (seen[name] ?? 0) + 1;
 
-      if (name === "/api/long")
+      if (name === "/api/long") {
         return new Response(long, {
           status: 503,
           headers: { "content-type": "application/json" },
         });
+      }
 
-      if (name === "/api/cold" && seen[name] === 1)
+      if (name === "/api/cold" && seen[name] === 1) {
         return new Response(null, { status: 502 });
+      }
 
-      if (name === "/api/gateway") return new Response(null, { status: 504 });
+      if (name === "/api/gateway") {
+        return new Response(null, { status: 504 });
+      }
 
       return new Response(null, { status: 401 });
     });
@@ -574,7 +593,9 @@ describe("AL-2671 route probe bot fixes: a route tree it cannot read stops the p
   };
 
   afterAll(() => {
-    for (const root of roots) rmSync(root, { recursive: true, force: true });
+    for (const root of roots) {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("stops when the app's directory is missing", () => {

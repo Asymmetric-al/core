@@ -150,7 +150,7 @@ describe("legacy post formatting", () => {
 
   it("keeps legacy text that resembles a document in the HTML renderer on subsequent reads", () => {
     const original = '{"type":"doc","caption":"<p>Notice</p>"}';
-    const stored = normalizeStoredPostContent(original + "<img>");
+    const stored = normalizeStoredPostContent(`${original}<img>`);
     expect(() => JSON.parse(stored)).toThrow();
     expect(withholdPostImages(stored)).toBe(stored);
   });
@@ -174,8 +174,8 @@ describe("an image element cannot be put back together by removing one (issue 28
         expect(
           page.querySelectorAll(
             "img, picture, source, video, input, [style], [src], [srcset]",
-          ).length,
-        ).toBe(0);
+          ),
+        ).toHaveLength(0);
         expect(
           [...page.querySelectorAll("*")]
             .flatMap((element) => element.getAttributeNames())

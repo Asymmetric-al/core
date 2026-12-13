@@ -7,7 +7,7 @@ import { TermsOfServiceDocument } from "@/components/openpolicy/terms-of-service
 import openPolicyConfig from "@/openpolicy";
 
 export async function generateMetadata(): Promise<Metadata> {
-  return publicLeafMetadata("terms");
+  return await publicLeafMetadata("terms");
 }
 
 export default function TermsOfServicePage() {

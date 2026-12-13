@@ -27,7 +27,7 @@ export default async function MissionControlDashboard() {
         `/login?next=${encodeURIComponent("/")}`,
       );
 
-      return redirectInTenant(refused ?? "/no-access");
+      return await redirectInTenant(refused ?? "/no-access");
     }
 
     throw error;

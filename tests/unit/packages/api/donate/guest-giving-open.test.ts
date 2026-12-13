@@ -100,7 +100,10 @@ beforeEach(() => {
   made.anonymous = 0;
   made.admin = 0;
 
-  for (const [name, value] of Object.entries(OPEN)) vi.stubEnv(name, value);
+  for (const [name, value] of Object.entries(OPEN)) {
+    vi.stubEnv(name, value);
+  }
+
   vi.stubGlobal(
     "fetch",
     vi.fn(
@@ -128,8 +131,9 @@ describe("AL-2681 B fix round X9: giving is open is one question, asked the same
   ])(
     "without %s, the config read and the intake answer 503 giving_unavailable before any client is made",
     async (_control, missing) => {
-      for (const [name, value] of Object.entries(missing))
+      for (const [name, value] of Object.entries(missing)) {
         vi.stubEnv(name, value);
+      }
 
       const read = await configRead(
         post("/api/checkout/config", { targets: [{ fundId: FUND }] }),
@@ -183,8 +187,9 @@ describe("AL-2681 WP8c fix round R1: the published testing keys open giving only
       {},
       { CI: "true" },
       { VERCEL_ENV: "preview", VERCEL_TARGET_ENV: "preview" },
-    ])
+    ]) {
       expect(isGuestGivingOpen({ ...open, ...where })).toBe(true);
+    }
   });
 
   it("on production, the hosted development target or staging a testing secret or site key keeps it shut; real keys open it", async () => {

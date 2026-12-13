@@ -4,10 +4,10 @@ import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { EveAuditEventRecord } from "@asym/api/eve/audit/types";
-import {
-  createClearedEveKillSwitchState,
-  type EveGovernanceAdminView,
-  type EveKillSwitchKey,
+import { createClearedEveKillSwitchState } from "@asym/api/eve/governance/types";
+import type {
+  EveGovernanceAdminView,
+  EveKillSwitchKey,
 } from "@asym/api/eve/governance/types";
 import type { ComponentType } from "react";
 
@@ -99,7 +99,7 @@ describe("Eve governance confirmation stability", () => {
     expect(view.getByText("Engage All automation?")).toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: "Confirm engage" }));
 
-    expect(onSetKillSwitch).toHaveBeenCalledTimes(1);
+    expect(onSetKillSwitch).toHaveBeenCalledOnce();
     expect(onSetKillSwitch).toHaveBeenCalledWith("all_automation", true);
   });
 
@@ -140,7 +140,7 @@ describe("Eve governance confirmation stability", () => {
     expect(view.getByText("Engage All automation?")).toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: "Confirm engage" }));
 
-    expect(onConfirmKillSwitch).toHaveBeenCalledTimes(1);
+    expect(onConfirmKillSwitch).toHaveBeenCalledOnce();
     expect(onConfirmKillSwitch).toHaveBeenCalledWith({
       switchKey: "all_automation",
       enabled: true,
@@ -192,7 +192,7 @@ describe("Eve governance confirmation stability", () => {
     expect(view.getByText("Clear All automation?")).toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: "Confirm clear" }));
 
-    expect(onConfirmKillSwitch).toHaveBeenCalledTimes(1);
+    expect(onConfirmKillSwitch).toHaveBeenCalledOnce();
     expect(onConfirmKillSwitch).toHaveBeenCalledWith({
       switchKey: "all_automation",
       enabled: false,

@@ -37,7 +37,10 @@ function base32(secret: string): Buffer {
   for (const char of secret.replace(/=+$/, "").toUpperCase()) {
     const index = alphabet.indexOf(char);
 
-    if (index < 0) throw new Error("the TOTP secret is not base32");
+    if (index === -1) {
+      throw new Error("the TOTP secret is not base32");
+    }
+
     value = (value << 5) | index;
     bits += 5;
 
@@ -68,7 +71,7 @@ function totp(secret: string, at = Date.now()): string {
 
 function claims(token: string): Record<string, unknown> {
   return JSON.parse(
-    Buffer.from(token.split(".")[1]!, "base64url").toString("utf8"),
+    Buffer.from(token.split(".")[1]!, "base64url").toString("utf-8"),
   ) as Record<string, unknown>;
 }
 
@@ -263,7 +266,7 @@ describe.skipIf(!READY)(
           "Provisioning TOTP proof on local stack",
         ],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
           timeout: 60_000,
           env: { ...process.env, OPERATORS_DATABASE_URL: DB_URL },
         },
@@ -281,12 +284,12 @@ describe.skipIf(!READY)(
       async function attempt(fn: () => Promise<void>) {
         try {
           await fn();
-        } catch (err) {
-          errors.push(err);
+        } catch (error) {
+          errors.push(error);
         }
       }
 
-      if (connected)
+      if (connected) {
         await attempt(async () => {
           const { rows } = await db.query(
             "select tenant_id as id from platform.tenant_provisioning where provisioning_key = $1",
@@ -305,18 +308,21 @@ describe.skipIf(!READY)(
             "public.funds",
             "public.legal_entities",
             "public.audit_logs",
-          ])
+          ]) {
             await db.query(
               `delete from ${table} where tenant_id = any($1::uuid[])`,
               [tenants],
             );
+          }
+
           await db.query(
             "delete from public.tenants where id = any($1::uuid[])",
             [tenants],
           );
         });
+      }
 
-      if (connected)
+      if (connected) {
         await attempt(async () => {
           await db.query(
             "delete from public.audit_logs where resource_type = 'platform_operator' and resource_id = any($1::text[])",
@@ -334,6 +340,7 @@ describe.skipIf(!READY)(
             );
           }
         });
+      }
 
       for (const id of ids) {
         await attempt(async () => {
@@ -350,7 +357,9 @@ describe.skipIf(!READY)(
         });
       }
 
-      if (connected) await attempt(() => db.end());
+      if (connected) {
+        await attempt(() => db.end());
+      }
 
       if (errors.length > 0) {
         throw new AggregateError(errors, "provisioning proof cleanup failed");
@@ -425,7 +434,7 @@ describe.skipIf(!READY)(
       expect(again.status, JSON.stringify(again.json)).toBe(200);
       expect(again.json).toEqual({ tenant_id: tenant, created: false });
 
-      expect(await mailCountFor(request.p_admin_email)).toBe(0);
+      await expect(mailCountFor(request.p_admin_email)).resolves.toBe(0);
     });
   },
 );

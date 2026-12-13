@@ -131,7 +131,10 @@ const STATUS_CONFIG: Record<
 };
 
 function getDueDateStatus(dueDate: string | null | undefined) {
-  if (!dueDate) return null;
+  if (!dueDate) {
+    return null;
+  }
+
   const date = makeDisplayDate(dueDate);
   const now = makeDisplayDate();
   now.setHours(0, 0, 0, 0);

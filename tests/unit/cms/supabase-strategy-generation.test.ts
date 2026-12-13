@@ -57,7 +57,9 @@ function fakes(signedIn = true) {
       })),
     },
     rpc: vi.fn(async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
 
       return { data: [ROW], error: null };
     }),
@@ -129,9 +131,9 @@ afterEach(() => {
 });
 
 describe("on: every REST call carries the name's generation byte for byte", () => {
-  const CLAIMS: Array<[string, Record<string, string>]> = [
+  const CLAIMS: [string, Record<string, string>][] = [
     ["6", { [CLAIM]: "6" }],
-    ["7 and a no-break space", { [CLAIM]: "7\u00a0" }],
+    ["7 and a no-break space", { [CLAIM]: "7\u00A0" }],
     ["07", { [CLAIM]: "07" }],
     ["7.0", { [CLAIM]: "7.0" }],
     ["no generation", {}],
@@ -234,8 +236,11 @@ describe("on: every REST call carries the name's generation byte for byte", () =
       const request = req("GET");
       const headers = await headersWith({ ...DOCUMENT, [CLAIM]: "7" });
 
-      if (trusted === null) headers.delete(NAME_GEN);
-      else headers.set(NAME_GEN, trusted);
+      if (trusted === null) {
+        headers.delete(NAME_GEN);
+      } else {
+        headers.set(NAME_GEN, trusted);
+      }
 
       const outcome = await strategy.authenticate({
         headers,
@@ -281,7 +286,7 @@ describe("on: the E2E bypass compares the generation alike", () => {
   }
 
   it("refuses 6, and a read without a generation, with scope_mismatch (base: served)", async () => {
-    const claims: Array<Record<string, string>> = [{ [CLAIM]: "6" }, {}];
+    const claims: Record<string, string>[] = [{ [CLAIM]: "6" }, {}];
 
     for (const claim of claims) {
       const { strategy, payload } = fakes(false);

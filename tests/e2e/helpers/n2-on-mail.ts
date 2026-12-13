@@ -59,7 +59,7 @@ export async function mailStub(address: string) {
         return;
       }
 
-      const body = sentBody(Buffer.concat(chunks).toString("utf8"));
+      const body = sentBody(Buffer.concat(chunks).toString("utf-8"));
 
       if (!body) {
         refused.push(String(request.headers["content-type"] ?? ""));
@@ -116,18 +116,22 @@ export function sessionEmail(cookies: { name: string; value: string }[]) {
     .map((cookie) => cookie.value)
     .join("");
 
-  if (!value.startsWith("base64-")) return null;
+  if (!value.startsWith("base64-")) {
+    return null;
+  }
 
   const session = JSON.parse(
-    Buffer.from(value.slice(7), "base64url").toString("utf8"),
+    Buffer.from(value.slice(7), "base64url").toString("utf-8"),
   ) as { access_token?: string };
 
   const claims = session.access_token?.split(".")[1];
 
-  if (!claims) return null;
+  if (!claims) {
+    return null;
+  }
 
   return (
-    JSON.parse(Buffer.from(claims, "base64url").toString("utf8")) as {
+    JSON.parse(Buffer.from(claims, "base64url").toString("utf-8")) as {
       email?: string;
     }
   ).email;
@@ -137,7 +141,11 @@ export function sealSenderKey(plain: string, runKey: string): string {
   const key = createHash("sha256").update(runKey).digest();
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key, iv);
-  const payload = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
+
+  const payload = Buffer.concat([
+    cipher.update(plain, "utf-8"),
+    cipher.final(),
+  ]);
 
   return [
     "v1",
@@ -147,7 +155,7 @@ export function sealSenderKey(plain: string, runKey: string): string {
   ].join(":");
 }
 
-export const quote = (value: string) => `'${value.replace(/'/g, "''")}'`;
+export const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
 export const accountDigest = (email: string) =>
   `encode(sha256(convert_to(${quote(email)}, 'UTF8')), 'hex')`;
@@ -184,7 +192,10 @@ export function organizationSender() {
   test.afterAll(async () => {
     await handle.stub?.close();
 
-    if (savedSender === undefined) return;
+    if (savedSender === undefined) {
+      return;
+    }
+
     sql(
       savedSender
         ? `UPDATE public.tenant_email_settings AS s SET is_connected = saved.is_connected, domain_authenticated = saved.domain_authenticated, default_from_email = saved.default_from_email, default_from_name = saved.default_from_name, reply_to_email = saved.reply_to_email, resend_api_key_encrypted = saved.resend_api_key_encrypted FROM json_populate_record(NULL::public.tenant_email_settings, ${quote(savedSender)}::json) AS saved WHERE s.tenant_id = '${TA}'`

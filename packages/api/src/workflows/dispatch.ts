@@ -3,8 +3,8 @@ import {
   workflowEventEnvelopeSchema,
   memberInvitationEvent,
   MEMBER_INVITATION_EVENT,
-  type WorkflowEventEnvelope,
 } from "./events";
+import type { WorkflowEventEnvelope } from "./events";
 import { inngest } from "./inngest/client";
 
 interface WorkflowSendClient {

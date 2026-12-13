@@ -4,10 +4,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 
 const COMPONENTS_CONFIG_PATH = "packages/ui/components.json";
 const SHADCN_CWD = "packages/ui";
@@ -20,7 +17,7 @@ export const REGISTRY_CANARIES = Object.freeze({
 
 function readComponentsConfig() {
   return JSON.parse(
-    readFileSync(path.join(REPO_ROOT, COMPONENTS_CONFIG_PATH), "utf8"),
+    readFileSync(path.join(REPO_ROOT, COMPONENTS_CONFIG_PATH), "utf-8"),
   );
 }
 
@@ -143,7 +140,7 @@ function runView(item) {
 
   const result = spawnSync(spawnSpec.command, spawnSpec.args, {
     cwd: REPO_ROOT,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: process.env,
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -186,7 +183,9 @@ async function main() {
   attempted += 1;
   const baseResult = runView(BASE_VIEW_ITEM);
 
-  if (!baseResult.ok) {
+  if (baseResult.ok) {
+    console.log(`[shadcn-registry-smoke] PASS ${BASE_VIEW_ITEM}`);
+  } else {
     failures.push({
       label: BASE_VIEW_ITEM,
       detail: baseResult.detail,
@@ -194,8 +193,6 @@ async function main() {
     console.error(
       `[shadcn-registry-smoke] FAIL ${BASE_VIEW_ITEM}: ${baseResult.detail}`,
     );
-  } else {
-    console.log(`[shadcn-registry-smoke] PASS ${BASE_VIEW_ITEM}`);
   }
 
   for (const item of plan) {
@@ -241,6 +238,6 @@ async function main() {
 
 const executedPath = process.argv[1] ? path.resolve(process.argv[1]) : null;
 
-if (executedPath === fileURLToPath(import.meta.url)) {
+if (executedPath === import.meta.filename) {
   await main();
 }

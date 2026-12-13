@@ -106,7 +106,7 @@ it("preserves tenant-server recovery for failed inbound attachments", async () =
       }),
     ),
   );
-  expect(await screen.findByText("Attachments retrying")).toBeTruthy();
+  await expect(screen.findByText("Attachments retrying")).resolves.toBeTruthy();
 });
 
 it("announces the retry and moves focus to the message when Retry goes away", async () => {
@@ -158,9 +158,9 @@ it("keeps focus on Retry when the retry fails", async () => {
   const retry = screen.getByRole("button", { name: "Retry" });
   retry.focus();
   fireEvent.click(retry);
-  expect(
-    await screen.findByRole("button", { name: "Retry failed — try again" }),
-  ).toBe(retry);
+  await expect(
+    screen.findByRole("button", { name: "Retry failed — try again" }),
+  ).resolves.toBe(retry);
   expect(document.activeElement).toBe(retry);
 });
 

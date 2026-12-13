@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   view: {
     status: { isLoading: false, error: null as string | null },
     donors: {
-      all: [] as Array<{ id: string }>,
+      all: [] as { id: string }[],
       hasMore: false,
       isLoadingMore: false,
     },
@@ -65,10 +65,10 @@ describe("Partners page partner link", () => {
     mocks.view.donors.all = [{ id: "avery" }];
     mocks.view.donors.hasMore = true;
     const { rerender } = render(<OpenPartnerFromLink />);
-    await waitFor(() => expect(mocks.loadMore).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.loadMore).toHaveBeenCalledOnce());
     // A re-render before the page arrives must not ask for it twice.
     rerender(<OpenPartnerFromLink />);
-    expect(mocks.loadMore).toHaveBeenCalledTimes(1);
+    expect(mocks.loadMore).toHaveBeenCalledOnce();
     expect(mocks.selectById).not.toHaveBeenCalled();
     expect(mocks.replace).not.toHaveBeenCalled();
   });
@@ -90,11 +90,11 @@ describe("Partners page partner link", () => {
     mocks.search = "partner=gone";
     mocks.view.donors.all = [{ id: "avery" }];
     const { rerender } = render(<OpenPartnerFromLink />);
-    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledOnce());
     mocks.view.donors.all = [{ id: "avery" }];
     rerender(<OpenPartnerFromLink />);
-    expect(mocks.toastError).toHaveBeenCalledTimes(1);
-    expect(mocks.replace).toHaveBeenCalledTimes(1);
+    expect(mocks.toastError).toHaveBeenCalledOnce();
+    expect(mocks.replace).toHaveBeenCalledOnce();
   });
 
   it("does nothing while the list loads, or on a plain visit", () => {

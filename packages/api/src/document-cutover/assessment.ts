@@ -112,7 +112,9 @@ async function resolveWithTimeout(
 
     return await Promise.race([resolveEnvironment(), timeout]);
   } finally {
-    if (timer) clearTimeout(timer);
+    if (timer) {
+      clearTimeout(timer);
+    }
   }
 }
 
@@ -151,7 +153,9 @@ async function inspectWithTimeout(
       },
     };
   } finally {
-    if (timer) clearTimeout(timer);
+    if (timer) {
+      clearTimeout(timer);
+    }
   }
 }
 
@@ -376,8 +380,8 @@ export async function assessDocumentCutoverEnvironment(
 
   const blockingReasons: DocumentCutoverBlockingReason[] = [];
 
-  blockingReasons.push(...validateDestructiveCutoverPlan(input.plan));
   blockingReasons.push(
+    ...validateDestructiveCutoverPlan(input.plan),
     ...checkDetectorCompleteness(input.plan, input.detectors),
   );
 
@@ -422,7 +426,7 @@ export async function assessDocumentCutoverEnvironment(
             timeoutMs,
           );
 
-          return buildSurfaceEvidence(detector, surfaceId, inspection);
+          return await buildSurfaceEvidence(detector, surfaceId, inspection);
         }),
     ),
   );

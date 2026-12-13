@@ -54,7 +54,7 @@ const DROPPED_PROCEDURES = [
 ] as const;
 
 const readRepoFile = (rel: string) =>
-  readFileSync(path.join(ROOT, rel), "utf8");
+  readFileSync(path.join(ROOT, rel), "utf-8");
 
 describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route-helpers, WP5 unblockers, social_links manifest", () => {
   it("retires all 18 Wave 2A allowlist entries and deletes both route-helpers (D-18, ADR 0012: the whole-gate re-run moved to the per-file case and the lint job)", () => {
@@ -71,7 +71,7 @@ describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route
 
     const allowlist = JSON.parse(
       readRepoFile("docs/security/service-role-client-allowlist.json"),
-    ) as { entries: Array<{ file: string; kind: string; count: number }> };
+    ) as { entries: { file: string; kind: string; count: number }[] };
 
     const remainingFiles = new Set(
       allowlist.entries.map((entry) => entry.file),
@@ -94,7 +94,7 @@ describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route
       const full = path.join(ROOT, file);
 
       const sites = existsSync(full)
-        ? scanSource(file, readFileSync(full, "utf8")).sites
+        ? scanSource(file, readFileSync(full, "utf-8")).sites
         : [];
 
       expect(sites).toEqual([]);
@@ -157,7 +157,7 @@ describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route
 
   it("exposes portal projection helper stripping manifest-forbidden and unclassified fields including person_id while keeping anonymous donors redacted", async () => {
     const mod = await import("../../../../packages/api/src/projection/portal");
-    expect(typeof mod.projectPortalRow).toBe("function");
+    expect(mod.projectPortalRow).toBeTypeOf("function");
 
     const donorPolicies = {
       surface: "donor" as const,
@@ -329,7 +329,7 @@ describe.skipIf(!ADMIN_URL)(
     let s2Pid = 0;
 
     async function waitsOn(waiterPid: number, holderPid: number) {
-      const deadline = Date.now() + 5_000;
+      const deadline = Date.now() + 5000;
 
       while (Date.now() < deadline) {
         const res = await admin.query<{ blocked: boolean }>(
@@ -337,7 +337,10 @@ describe.skipIf(!ADMIN_URL)(
           [waiterPid, holderPid],
         );
 
-        if (res.rows[0]?.blocked) return;
+        if (res.rows[0]?.blocked) {
+          return;
+        }
+
         await new Promise((r) => setTimeout(r, 15));
       }
 
@@ -441,15 +444,15 @@ describe.skipIf(!ADMIN_URL)(
         await client.query("COMMIT");
 
         return { ok: true, rows: res.rows };
-      } catch (err) {
+      } catch (error) {
         await client.query("ROLLBACK");
-        const e = err as { code?: string; hint?: string; message?: string };
+        const e = error as { code?: string; hint?: string; message?: string };
 
         return {
           ok: false,
           code: e.code,
           hint: e.hint,
-          message: e.message ?? String(err),
+          message: e.message ?? String(error),
         };
       }
     }
@@ -686,9 +689,9 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
         await admin.query("COMMIT");
-      } catch (err) {
+      } catch (error) {
         await admin.query("ROLLBACK");
-        throw err;
+        throw error;
       }
     });
 
@@ -775,9 +778,9 @@ describe.skipIf(!ADMIN_URL)(
           allUsers,
         ]);
         await admin.query("COMMIT");
-      } catch (err) {
+      } catch (error) {
         await admin.query("ROLLBACK").catch(() => undefined);
-        throw err;
+        throw error;
       } finally {
         await Promise.all([admin.end(), s1.end(), s2.end()]);
       }
@@ -846,9 +849,9 @@ describe.skipIf(!ADMIN_URL)(
             walk(full);
           } else if (
             /\.(ts|tsx|mts|cts)$/.test(entry.name) &&
-            !/\.test\./.test(entry.name)
+            !entry.name.includes(".test.")
           ) {
-            if (retiredPattern.test(readFileSync(full, "utf8"))) {
+            if (retiredPattern.test(readFileSync(full, "utf-8"))) {
               callers.push(path.relative(ROOT, full));
             }
           }
@@ -2177,9 +2180,9 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
         await admin.query("COMMIT");
-      } catch (err) {
+      } catch (error) {
         await admin.query("ROLLBACK");
-        throw err;
+        throw error;
       }
 
       try {

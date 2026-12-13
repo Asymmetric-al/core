@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
-import { createServer, type AddressInfo } from "node:net";
+import { createServer } from "node:net";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
@@ -31,8 +32,10 @@ import {
   scratchRowsSql,
   serverEnvironment,
   stackValuesFromStatus,
-  type ProofDatabase,
-  type ProofSeed,
+} from "../../../scripts/e2e/run-n2-on-proof.mts";
+import type {
+  ProofDatabase,
+  ProofSeed,
 } from "../../../scripts/e2e/run-n2-on-proof.mts";
 import {
   ADMIN_SURFACE,
@@ -90,7 +93,7 @@ describe("the on-mode proof runs only through its own command and configuration"
   it("is started only by its package script", () => {
     const scripts = (
       JSON.parse(
-        readFileSync(path.join(process.cwd(), "package.json"), "utf8"),
+        readFileSync(path.join(process.cwd(), "package.json"), "utf-8"),
       ) as { scripts: Record<string, string> }
     ).scripts;
 
@@ -127,7 +130,7 @@ describe("the runner", () => {
     expect(ports.mail).toBe(ports.front + 3);
     expect(
       proofPorts({ N2_ON_FRONT_PORT: "26000", N2_ON_MAIL_PORT: "26100" }).mail,
-    ).toBe(26100);
+    ).toBe(26_100);
     const secrets = freshSecrets();
     expect(secrets.mailEncryptionKey).not.toBe(
       freshSecrets().mailEncryptionKey,
@@ -243,7 +246,7 @@ describe("the runner names the seed's organizations and people by their slugs an
   it("holds no organization or person ID of its own", () => {
     const source = readFileSync(
       path.join(process.cwd(), "scripts/e2e/run-n2-on-proof.mts"),
-      "utf8",
+      "utf-8",
     );
 
     expect(source).not.toMatch(
@@ -334,7 +337,7 @@ describe("the runner never runs against a server it did not start (#2858 items 4
 
   it("ends the wait for a quiet machine at once when the run is interrupted or a server fails", async () => {
     const busy = () => 99;
-    const late = new Promise((resolve) => setTimeout(resolve, 2_000, "late"));
+    const late = new Promise((resolve) => setTimeout(resolve, 2000, "late"));
     const write = vi.spyOn(process.stdout, "write").mockReturnValue(true);
 
     try {
@@ -389,7 +392,7 @@ describe("the runner never runs against a server it did not start (#2858 items 4
 
     try {
       const never = new Promise(() => {});
-      const late = new Promise((resolve) => setTimeout(resolve, 1_000, "late"));
+      const late = new Promise((resolve) => setTimeout(resolve, 1000, "late"));
 
       const elsewhere = waitForQuietMachine(
         10,
@@ -423,7 +426,7 @@ describe("the runner never runs against a server it did not start (#2858 items 4
     ]);
 
     const interrupted = { signal: () => "SIGINT" as NodeJS.Signals };
-    const late = new Promise((resolve) => setTimeout(resolve, 1_000, "late"));
+    const late = new Promise((resolve) => setTimeout(resolve, 1000, "late"));
     await expect(
       Promise.race([waitForServers([1], watch, interrupted), late]),
     ).resolves.toBe(130);

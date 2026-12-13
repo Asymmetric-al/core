@@ -55,22 +55,32 @@ export async function executeContributionAction<TContribution = unknown>(
   assertReasonAndConfirmation(input, policy);
 
   switch (input.command.type) {
-    case "resend_receipt":
-      return executeResendReceipt(input);
-    case "approve_staged_gift":
-      return executeApproveStagedGift(input);
-    case "donor_relink":
-      return executeDonorRelink(input);
-    case "refund":
-      return executeRefund(input);
+    case "resend_receipt": {
+      return await executeResendReceipt(input);
+    }
+
+    case "approve_staged_gift": {
+      return await executeApproveStagedGift(input);
+    }
+
+    case "donor_relink": {
+      return await executeDonorRelink(input);
+    }
+
+    case "refund": {
+      return await executeRefund(input);
+    }
+
     case "amount_correction":
     case "designation_correction":
     case "fund_correction":
     case "allocation_correction":
     case "receipt_correction":
     case "statement_correction":
-    case "payment_state_correction":
-      return executeCorrection(input);
+    case "payment_state_correction": {
+      return await executeCorrection(input);
+    }
+
     default: {
       const exhaustive: never = input.command;
       throw new ApiHttpError(

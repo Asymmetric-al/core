@@ -187,9 +187,7 @@ describe("handler database error sanitization regressions (AL-2671)", () => {
   ])(
     "POST /api/admin/members/role never leaks raw PostgreSQL message for code $code",
     async ({ code, expectedStatus, expectedCode, rawMessage }) => {
-      const consoleSpy = vi
-        .spyOn(console, "error")
-        .mockImplementation(() => undefined);
+      const consoleSpy = vi.spyOn(console, "error").mockReturnValue(undefined);
 
       try {
         state.sessionClient.mockResolvedValue({
@@ -285,9 +283,7 @@ describe("handler database error sanitization regressions (AL-2671)", () => {
   });
 
   it("GET /api/posts/[postId]/comments strips raw PostgreSQL details from logs and never returns raw database text", async () => {
-    const consoleSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const consoleSpy = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     try {
       const postError = {
@@ -320,7 +316,7 @@ describe("handler database error sanitization regressions (AL-2671)", () => {
       const rawBody = await response.text();
       expect(rawBody).not.toContain("permission denied");
       expect(rawBody).not.toContain("secret@example.test");
-      expect(consoleSpy).toHaveBeenCalledTimes(1);
+      expect(consoleSpy).toHaveBeenCalledOnce();
       const logged = JSON.stringify(consoleSpy.mock.calls);
       expect(logged).not.toContain("secret@example.test");
       expect(logged).not.toContain("permission denied");
@@ -367,9 +363,7 @@ describe("handler database error sanitization regressions (AL-2671)", () => {
   });
 
   it("POST /api/auth/cleanup-demo-users never leaks raw listUsers or deleteUser database error text or logs raw error details", async () => {
-    const consoleSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const consoleSpy = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     try {
       state.adminClient.mockReturnValue({

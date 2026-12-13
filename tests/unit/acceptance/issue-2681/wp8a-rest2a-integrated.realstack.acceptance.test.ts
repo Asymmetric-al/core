@@ -29,23 +29,21 @@ import {
   seedTwoTenants,
   storeEvent,
   work,
-  type Fixture,
-  type GiftRequest,
-  type Side,
 } from "./wp8a-rest2a-harness";
-import {
-  runProviderOperation,
-  type ProviderOperationRpc,
-  type ProviderOperationRpcArgs,
-  type ProviderOperationRpcName,
+import type { Fixture, GiftRequest, Side } from "./wp8a-rest2a-harness";
+import { runProviderOperation } from "../../../../packages/api/src/donate/provider-operations/run";
+import type {
+  ProviderOperationRpc,
+  ProviderOperationRpcArgs,
+  ProviderOperationRpcName,
 } from "../../../../packages/api/src/donate/provider-operations/run";
 import { createStripePaymentAdapter } from "../../../../packages/api/src/donate/provider-operations/stripe-adapter";
 import {
   createStripeProviderFake,
   hold,
   loseAfterActing,
-  type StripeProviderFake,
 } from "../../../fixtures/stripe-provider-fake";
+import type { StripeProviderFake } from "../../../fixtures/stripe-provider-fake";
 
 function autocommitWorker(
   client: pg.Client,
@@ -57,8 +55,8 @@ function autocommitWorker(
       const res = await client.query(sql, params);
 
       return { data: res.rows[0].r as unknown, error: null };
-    } catch (e) {
-      const err = e as { code?: string; message?: string };
+    } catch (error) {
+      const err = error as { code?: string; message?: string };
 
       return {
         data: null,
@@ -109,12 +107,13 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function legacyGift(client: pg.Client, side: Side) {
       await grant(client, HOSTED_SERVICE_GRANTS);
 
-      return legacySagaGift(client, side.tenant);
+      return await legacySagaGift(client, side.tenant);
     }
 
     async function legacyRows(client: pg.Client, tenant: string) {
@@ -222,7 +221,7 @@ describe.skipIf(!ADMIN_URL)(
         const sentCreates = fake
           .requests()
           .filter(
-            (q) => q.method === "POST" && /\/payment_intents$/.test(q.path),
+            (q) => q.method === "POST" && q.path.endsWith("/payment_intents"),
           );
 
         expect(sentCreates.length).toBeGreaterThan(0);
@@ -261,12 +260,12 @@ describe.skipIf(!ADMIN_URL)(
         };
 
         await db.query("SAVEPOINT gate_apply");
-        expect(
-          await apply(db, event.id, firstClaim.attempt as number),
-        ).toMatchObject({ outcome: "applied" });
-        expect(await stagedCount()).toBe(1);
+        await expect(
+          apply(db, event.id, firstClaim.attempt as number),
+        ).resolves.toMatchObject({ outcome: "applied" });
+        await expect(stagedCount()).resolves.toBe(1);
         await db.query("ROLLBACK TO SAVEPOINT gate_apply");
-        expect(await stagedCount()).toBe(0);
+        await expect(stagedCount()).resolves.toBe(0);
         await expireEventLease(event.id);
         expect((await work(db, event.id)).outcome).toBe("applied");
 
@@ -283,20 +282,20 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
         expect(second.code).toBe("23505");
-        expect(await claimEvent(db, event.id)).toMatchObject({
+        await expect(claimEvent(db, event.id)).resolves.toMatchObject({
           claimed: false,
           terminal: true,
         });
 
         await role(db, null);
-        expect(
-          await effects(
+        await expect(
+          effects(
             db,
             fx.A.tenant,
             first.donation_id,
             String(request.contact!.email),
           ),
-        ).toEqual({
+        ).resolves.toEqual({
           intakes: 1,
           creates: 1,
           gifts: 1,
@@ -338,10 +337,10 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("SAVEPOINT gate_rollback");
         begun(await begin(db, request));
         await db.query("ROLLBACK TO SAVEPOINT gate_rollback");
-        expect(await intakeCounts(db, fx.A.tenant)).toEqual(before);
+        await expect(intakeCounts(db, fx.A.tenant)).resolves.toEqual(before);
         expect(begun(await begin(db, request)).outcome).toBe("created");
         expect(begun(await begin(db, request)).outcome).toBe("replayed");
-        expect(await intakeCounts(db, fx.A.tenant)).toMatchObject({
+        await expect(intakeCounts(db, fx.A.tenant)).resolves.toMatchObject({
           intakes: before.intakes! + 1,
           requests: before.requests! + 1,
           keys: before.keys! + 1,
@@ -363,7 +362,10 @@ describe.skipIf(!ADMIN_URL)(
           await s2.connect();
           opened.push(s2);
 
-          for (const s of opened) await s.query("SET ROLE service_role");
+          for (const s of opened) {
+            await s.query("SET ROLE service_role");
+          }
+
           const world = await committedWorld(db);
           fx = world.fx;
           const hosts = world.hosts;
@@ -383,12 +385,12 @@ describe.skipIf(!ADMIN_URL)(
           fake.script(hold());
           const running = autocommitWorker(s1, r.operation_id, fake);
           firstWorker = running;
-          expect(
-            await Promise.race([
+          await expect(
+            Promise.race([
               fake.held(1).then(() => "held"),
               running.then(() => "returned before sending"),
             ]),
-          ).toBe("held");
+          ).resolves.toBe("held");
           const secondWorker = await autocommitWorker(s2, r.operation_id, fake);
           expect(secondWorker.sent).toBe(false);
           expect(secondWorker.claim.error).toBeNull();
@@ -452,10 +454,15 @@ describe.skipIf(!ADMIN_URL)(
           fake?.release();
           await firstWorker?.catch(() => undefined);
 
-          for (const s of opened) await s.end().catch(() => undefined);
+          for (const s of opened) {
+            await s.end().catch(() => undefined);
+          }
+
           await db.query("ROLLBACK").catch(() => undefined);
 
-          if (fx) await removeRest2aTenants(db, fx);
+          if (fx) {
+            await removeRest2aTenants(db, fx);
+          }
         }
       });
     });

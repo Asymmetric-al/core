@@ -3,10 +3,8 @@
 import * as React from "react";
 
 import { DataTableResponsiveInner } from "./data-table-responsive-inner";
-import {
-  EMPTY_RESPONSIVE_INITIAL_STATE,
-  type DataTableResponsiveProps,
-} from "./data-table-responsive-types";
+import { EMPTY_RESPONSIVE_INITIAL_STATE } from "./data-table-responsive-types";
+import type { DataTableResponsiveProps } from "./data-table-responsive-types";
 import {
   useDataTableStateCore,
   useDataTableStateWithUrl,

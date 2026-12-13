@@ -10,10 +10,8 @@ import {
 } from "@asym/missionary/components/paused-overlays";
 import { TaskDialog } from "@asym/missionary/components/task-dialog";
 import { TaskKanbanBoard } from "@asym/missionary/components/task-kanban-board";
-import {
-  TaskRow,
-  type TaskCompletionControl,
-} from "@asym/missionary/components/task-row";
+import { TaskRow } from "@asym/missionary/components/task-row";
+import type { TaskCompletionControl } from "@asym/missionary/components/task-row";
 import {
   WorkerRecordNotSetUp,
   WorkerRecordStatus,
@@ -82,7 +80,8 @@ import * as React from "react";
 
 import { MissionaryTasksListBoneyardFixture } from "./boneyard-fixture";
 import { taskMatchesClientSearch } from "./task-search-match";
-import { TasksStatsGrid, type TasksSummary } from "./tasks-stats";
+import { TasksStatsGrid } from "./tasks-stats";
+import type { TasksSummary } from "./tasks-stats";
 
 import type {
   Task,
@@ -274,7 +273,9 @@ function TasksPageActions({
           onValueChange={(next) => {
             const view = next[0];
 
-            if (view === "board" || view === "list") setViewMode(view);
+            if (view === "board" || view === "list") {
+              setViewMode(view);
+            }
           }}
         >
           <ToggleGroupItem value="board" aria-label="Board view">
@@ -476,7 +477,9 @@ function DeferredTasksNote({
   count: number;
   showDeferredInList: () => void;
 }) {
-  if (count === 0) return null;
+  if (count === 0) {
+    return null;
+  }
 
   return (
     <div className="mb-4 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
@@ -829,7 +832,10 @@ function useTasksPageController() {
   }, [setField]);
 
   React.useEffect(() => {
-    if (viewMode !== "list" || !focusListViewAfterSwitch.current) return;
+    if (viewMode !== "list" || !focusListViewAfterSwitch.current) {
+      return;
+    }
+
     focusListViewAfterSwitch.current = false;
     listViewRef.current?.focus();
   }, [viewMode]);
@@ -904,46 +910,65 @@ function useTasksPageController() {
 
     if (viewMode === "list") {
       switch (viewFilter) {
-        case "active":
+        case "active": {
           result = result.filter(
             (t) => t.status !== "completed" && t.status !== "deferred",
           );
           break;
-        case "completed":
+        }
+
+        case "completed": {
           result = result.filter((t) => t.status === "completed");
           break;
-        case "deferred":
+        }
+
+        case "deferred": {
           result = result.filter((t) => t.status === "deferred");
           break;
-        case "overdue":
-          result = result.filter((t) => {
-            if (t.status === "completed" || t.status === "deferred")
-              return false;
+        }
 
-            if (!t.due_date) return false;
+        case "overdue": {
+          result = result.filter((t) => {
+            if (t.status === "completed" || t.status === "deferred") {
+              return false;
+            }
+
+            if (!t.due_date) {
+              return false;
+            }
 
             return (
               isPast(new Date(t.due_date)) && !isToday(new Date(t.due_date))
             );
           });
           break;
-        case "today":
+        }
+
+        case "today": {
           // Matches the Due Today count, which leaves out deferred tasks.
           result = result.filter((t) => {
-            if (t.status === "completed" || t.status === "deferred")
+            if (t.status === "completed" || t.status === "deferred") {
               return false;
+            }
 
-            if (!t.due_date) return false;
+            if (!t.due_date) {
+              return false;
+            }
 
             return isToday(new Date(t.due_date));
           });
           break;
+        }
       }
 
       result.sort((a, b) => {
-        if (a.status === "completed" && b.status !== "completed") return 1;
+        if (a.status === "completed" && b.status !== "completed") {
+          return 1;
+        }
 
-        if (a.status !== "completed" && b.status === "completed") return -1;
+        if (a.status !== "completed" && b.status === "completed") {
+          return -1;
+        }
 
         return a.sort_key - b.sort_key;
       });
@@ -1009,7 +1034,9 @@ function useTasksPageController() {
   React.useLayoutEffect(() => {
     const pending = completionFocus.current;
 
-    if (!pending) return;
+    if (!pending) {
+      return;
+    }
 
     if (viewMode !== "list") {
       completionFocus.current = null;
@@ -1033,12 +1060,14 @@ function useTasksPageController() {
       // The exiting list stays mounted during its exit animation.
       (stayed === -1 && Boolean(pending.row?.contains(active)));
 
-    if (!focusLost) return;
+    if (!focusLost) {
+      return;
+    }
 
     const target =
-      stayed !== -1
-        ? stayed
-        : Math.min(pending.index, displayedTasks.length - 1);
+      stayed === -1
+        ? Math.min(pending.index, displayedTasks.length - 1)
+        : stayed;
 
     const control =
       target === -1
@@ -1062,7 +1091,10 @@ function useTasksPageController() {
   };
 
   const handleDeleteClick = (task: Task) => {
-    if (deletionInFlight.current) return;
+    if (deletionInFlight.current) {
+      return;
+    }
+
     deletionSucceeded.current = false;
     deleteReturnTaskId.current = task.id;
     setDeleteError(null);
@@ -1071,7 +1103,10 @@ function useTasksPageController() {
   };
 
   const rememberTaskAction = (event: React.SyntheticEvent<HTMLDivElement>) => {
-    if (deleteDialogOpen || !(event.target instanceof Element)) return;
+    if (deleteDialogOpen || !(event.target instanceof Element)) {
+      return;
+    }
+
     const button = event.target.closest<HTMLButtonElement>("button");
 
     if (button && event.currentTarget.contains(button)) {
@@ -1283,9 +1318,14 @@ function TasksPageView() {
   const [loaded, setLoaded] = useState(false);
   const [inUse, setInUse] = useState(false);
 
-  if (!rendered && !notSetUp) setRendered(true);
+  if (!rendered && !notSetUp) {
+    setRendered(true);
+  }
 
-  if (!loaded && !notSetUp && !loading) setLoaded(true);
+  if (!loaded && !notSetUp && !loading) {
+    setLoaded(true);
+  }
+
   const replacesPage = notSetUp && (loaded || inUse);
 
   return (
@@ -1304,7 +1344,9 @@ function TasksPageView() {
         <div
           hidden={notSetUp}
           onFocusCapture={() => {
-            if (!inUse) setInUse(true);
+            if (!inUse) {
+              setInUse(true);
+            }
           }}
         >
           <PausedOverlays value={notSetUp}>

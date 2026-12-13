@@ -33,13 +33,19 @@ const policyKeys = [
 ] as const;
 
 function policySnapshot(value: unknown): FieldPolicyRow | undefined {
-  if (!dataObject(value)) return undefined;
+  if (!dataObject(value)) {
+    return undefined;
+  }
+
   const copy: Record<string, unknown> = {};
 
   for (const key of policyKeys) {
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
 
-    if (!descriptor || !("value" in descriptor)) return undefined;
+    if (!descriptor || !("value" in descriptor)) {
+      return undefined;
+    }
+
     copy[key] = descriptor.value;
   }
 
@@ -48,8 +54,9 @@ function policySnapshot(value: unknown): FieldPolicyRow | undefined {
     [copy.visible, copy.editable, copy.exportable].some(
       (flag) => typeof flag !== "boolean",
     )
-  )
+  ) {
     return undefined;
+  }
 
   return copy as FieldPolicyRow;
 }
@@ -71,7 +78,10 @@ export function admits(
     ceiling: ProjectionCeiling;
   },
 ): boolean {
-  if (!fieldKey(key)) return false;
+  if (!fieldKey(key)) {
+    return false;
+  }
+
   const first = policySnapshot(policies.get(key));
   const second = policySnapshot(policies.get(key));
 
@@ -79,8 +89,10 @@ export function admits(
     !first ||
     !second ||
     policyKeys.some((part) => first[part] !== second[part])
-  )
+  ) {
     return false;
+  }
+
   const { binding, ceiling } = auth;
 
   if (
@@ -88,8 +100,9 @@ export function admits(
     first.surface !== binding.surface ||
     first.fieldKey !== key ||
     first.tenantId !== null
-  )
+  ) {
     return false;
+  }
 
   const exporting =
     binding.operation === "bulk_export" || binding.surface === "export";
@@ -97,8 +110,9 @@ export function admits(
   if (
     (exporting || binding.surface !== "mission_control") &&
     restricted.has(first.sensitivityCategory)
-  )
+  ) {
     return false;
+  }
 
   if (processors.has(key)) {
     const finance = ceiling.finance;
@@ -111,8 +125,9 @@ export function admits(
       finance.contextRef !== binding.contextRef ||
       finance.contextRevision !== binding.contextRevision ||
       finance.purpose !== binding.purpose
-    )
+    ) {
       return false;
+    }
   }
 
   return exporting

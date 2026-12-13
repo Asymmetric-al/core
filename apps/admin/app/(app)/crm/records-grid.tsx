@@ -157,7 +157,7 @@ function CrmRecordFilters({
   reserveTagFilterSpace = false,
 }: {
   table: CrmRecordsTable;
-  tagOptions: Array<{ label: string; value: string }>;
+  tagOptions: { label: string; value: string }[];
   reserveTagFilterSpace?: boolean;
 }) {
   const hasTags = tagOptions.length > 0;
@@ -253,7 +253,9 @@ export function CrmBoardFilters({
 export function crmRecordsCountLabel(count: number, hasMore: boolean) {
   const formatted = count.toLocaleString("en-US");
 
-  if (hasMore) return `${formatted} loaded`;
+  if (hasMore) {
+    return `${formatted} loaded`;
+  }
 
   return count === 1 ? "1 record" : `${formatted} records`;
 }
@@ -385,7 +387,9 @@ function getTagOptions(rows: CrmGridRow[], tenantTags: readonly string[] = []) {
   const tags = new Set<string>(tenantTags);
 
   for (const row of rows) {
-    for (const tag of row.tags ?? []) tags.add(tag);
+    for (const tag of row.tags ?? []) {
+      tags.add(tag);
+    }
   }
 
   return Array.from(tags)

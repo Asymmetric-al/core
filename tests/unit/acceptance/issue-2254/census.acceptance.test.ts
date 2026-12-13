@@ -76,7 +76,7 @@ afterAll(() =>
   temps.forEach((d) => rmSync(d, { recursive: true, force: true })),
 );
 
-const json = (file: string) => JSON.parse(readFileSync(file, "utf8"));
+const json = (file: string) => JSON.parse(readFileSync(file, "utf-8"));
 
 const isWorkerId = (r: Row) =>
   r.record_type === "missionaries" && r.field_key === "id";
@@ -199,10 +199,15 @@ function align(m: Manifest, db: Catalog) {
   );
 
   for (const [t, columns] of Object.entries(m.record_types)) {
-    for (const c of Object.keys(columns))
-      if (!inOracle.has(key(t, c))) delete columns[c];
+    for (const c of Object.keys(columns)) {
+      if (!inOracle.has(key(t, c))) {
+        delete columns[c];
+      }
+    }
 
-    if (!Object.keys(columns).length) delete m.record_types[t];
+    if (!Object.keys(columns).length) {
+      delete m.record_types[t];
+    }
   }
 
   const inManifest = new Set(
@@ -227,8 +232,10 @@ function runGate(mutate: Mutate = () => {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "acc-2254-gate-"));
   temps.push(dir);
 
-  for (const rel of [FP, MIGRATIONS])
+  for (const rel of [FP, MIGRATIONS]) {
     cpSync(path.join(ROOT, rel), path.join(dir, rel), { recursive: true });
+  }
+
   const manifest = structuredClone(gate.loadManifest(ROOT));
   const db = oracle();
   align(manifest, db);

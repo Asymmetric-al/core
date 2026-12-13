@@ -1,12 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
-import {
-  expect,
-  test,
-  type Dialog,
-  type Page,
-  type Request,
-  type Route,
-} from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Dialog, Page, Request, Route } from "@playwright/test";
 
 import {
   signInAs,
@@ -40,7 +34,9 @@ async function stub(route: "reset" | "clock", body: object = {}) {
     signal: AbortSignal.timeout(STUB_LIMIT_MS),
   });
 
-  if (!response.ok) throw new Error(`stub ${route}: ${response.status}`);
+  if (!response.ok) {
+    throw new Error(`stub ${route}: ${response.status}`);
+  }
 }
 
 function isActivitySignal(request: Request) {
@@ -111,7 +107,9 @@ test("an unattended tab with timers and prefetched links is signed out at 60 min
 }) => {
   const signals: string[] = [];
   page.on("request", (request) => {
-    if (isActivitySignal(request)) signals.push(request.url());
+    if (isActivitySignal(request)) {
+      signals.push(request.url());
+    }
   });
   await openHome(page);
   await expect(page.locator("main a[href]").first()).toBeVisible();
@@ -124,7 +122,7 @@ test("an unattended tab with timers and prefetched links is signed out at 60 min
   await passTime(page, 25 * MINUTE);
   await expect(warning(page)).toBeVisible();
 
-  await passTime(page, 5 * MINUTE + 5_000);
+  await passTime(page, 5 * MINUTE + 5000);
   await expect(page).toHaveURL(/\/login(?:\?|$)/);
   await expect(
     page.getByRole("heading", { level: 1, name: "Sign in" }),
@@ -162,8 +160,10 @@ async function workForTenMoreMinutes(page: Page, minute: number) {
 test("a person who keeps working is not signed out", async ({ page }) => {
   await openHome(page);
 
-  for (let minute = 10; minute <= 90; minute += 10)
+  for (let minute = 10; minute <= 90; minute += 10) {
     await workForTenMoreMinutes(page, minute);
+  }
+
   const home = page.url();
   await page.reload();
   await expect(page).toHaveURL(home);
@@ -242,7 +242,9 @@ test("protected content and an open draft disappear from screen and print until 
     await page.clock.runFor(FRAMES_FOR_FOCUS_MS);
     await expect(reload).toBeFocused();
 
-    if (state === "Checking your session") await check.fulfill({ status: 503 });
+    if (state === "Checking your session") {
+      await check.fulfill({ status: 503 });
+    }
   }
 
   const live = page.waitForResponse(
@@ -385,8 +387,10 @@ test("an ended session keeps the page and an open draft hidden on screen and in 
   await expect(signIn).toBeFocused();
 
   for (let press = 0; press < 3; press += 1) {
-    if (await show.evaluate((element) => element === document.activeElement))
+    if (await show.evaluate((element) => element === document.activeElement)) {
       break;
+    }
+
     await page.keyboard.press("Tab");
     await page.clock.runFor(FRAMES_FOR_FOCUS_MS);
   }
@@ -397,8 +401,9 @@ test("an ended session keeps the page and an open draft hidden on screen and in 
     if (
       request.isNavigationRequest() ||
       new URL(request.url()).pathname === ACTIVITY
-    )
+    ) {
       requests.push(request.url());
+    }
   });
   await page.keyboard.press("Enter");
   await expect(ended).toBeHidden();
@@ -451,8 +456,10 @@ test("no frame paints the page between the session's end and sign-in", async ({
       if (sample.afterEnd > postEndSamples) {
         postEndSamples = sample.afterEnd;
 
-        if (Number.isFinite(sample.frame) && sample.frame > postEndFrame)
+        if (Number.isFinite(sample.frame) && sample.frame > postEndFrame) {
           postEndFrame = sample.frame;
+        }
+
         notifyPostEndFrame?.();
       }
     },
@@ -468,9 +475,11 @@ test("no frame paints the page between the session's end and sign-in", async ({
     };
 
     new ResizeObserver((entries) => {
-      for (const entry of entries)
-        if (entry.contentRect.width > 0 || entry.contentRect.height > 0)
+      for (const entry of entries) {
+        if (entry.contentRect.width > 0 || entry.contentRect.height > 0) {
           note("staff-shell-laid-out");
+        }
+      }
     }).observe(shell);
 
     const frame = () => {
@@ -480,9 +489,11 @@ test("no frame paints the page between the session's end and sign-in", async ({
         ? note("staff-frames-after-end")
         : 0;
 
-      if (shell.checkVisibility()) note("staff-shell-painted");
+      if (shell.checkVisibility()) {
+        note("staff-shell-painted");
+      }
 
-      if (afterEnd > 0)
+      if (afterEnd > 0) {
         void (
           window as unknown as {
             recordStaffFrame?: (sample: {
@@ -496,6 +507,8 @@ test("no frame paints the page between the session's end and sign-in", async ({
             frame: Number(document.timeline.currentTime),
           })
           .catch(() => undefined);
+      }
+
       requestAnimationFrame(frame);
     };
 
@@ -532,7 +545,7 @@ test("no frame paints the page between the session's end and sign-in", async ({
     const heldFrame = Math.max(frameBeforeEnd, postEndFrame);
     const heldSamples = postEndSamples;
     const sampled = Promise.withResolvers<void>();
-    const limit = AbortSignal.timeout(3_000);
+    const limit = AbortSignal.timeout(3000);
 
     const onAbort = () =>
       sampled.reject(
@@ -541,8 +554,9 @@ test("no frame paints the page between the session's end and sign-in", async ({
 
     limit.addEventListener("abort", onAbort, { once: true });
     notifyPostEndFrame = () => {
-      if (postEndSamples > heldSamples && postEndFrame > heldFrame)
+      if (postEndSamples > heldSamples && postEndFrame > heldFrame) {
         sampled.resolve();
+      }
     };
 
     try {
@@ -595,8 +609,9 @@ for (const minutes of [61, 480]) {
           ).some((alert) =>
             alert.textContent?.includes("Your session has ended"),
           )
-        )
+        ) {
           sessionStorage.setItem("observed-session-end", "1");
+        }
       }).observe(document, { childList: true, subtree: true });
     }, minutes * MINUTE);
     let documents = 0;
@@ -607,8 +622,9 @@ for (const minutes of [61, 480]) {
         request.isNavigationRequest() &&
         request.frame() === page.mainFrame() &&
         response.ok()
-      )
+      ) {
         documents++;
+      }
     });
     await page.goto(tenantPath(TENANTS.demo, "/"));
     await new Promise((resolve) => setTimeout(resolve, 10_000));
@@ -676,13 +692,17 @@ test("the warning is answered from the keyboard, and focus returns where it was"
 
   const signals: string[] = [];
   page.on("request", (request) => {
-    if (isActivitySignal(request)) signals.push(request.url());
+    if (isActivitySignal(request)) {
+      signals.push(request.url());
+    }
   });
   const stay = dialog.getByRole("button", { name: "Stay signed in" });
 
   for (let press = 0; press < 3; press += 1) {
-    if (await stay.evaluate((element) => element === document.activeElement))
+    if (await stay.evaluate((element) => element === document.activeElement)) {
       break;
+    }
+
     await page.keyboard.press("Tab");
   }
 

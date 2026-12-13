@@ -15,7 +15,7 @@ export const APP = {
 export const API = {
   defaultPageSize: 20,
   maxPageSize: 100,
-  defaultTimeout: 30000,
+  defaultTimeout: 30_000,
   retryAttempts: 3,
 } as const;
 
@@ -27,7 +27,7 @@ export const AUTH = {
 
 export const DONATIONS = {
   minAmount: 1,
-  maxAmount: 1000000,
+  maxAmount: 1_000_000,
   defaultCurrency: "USD",
   supportedCurrencies: ["USD", "EUR", "GBP", "CAD"] as const,
   frequencies: [

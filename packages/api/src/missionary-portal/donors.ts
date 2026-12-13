@@ -1,14 +1,12 @@
-import { type AuthenticatedContext } from "@asym/auth/context";
+import type { AuthenticatedContext } from "@asym/auth/context";
 import { custodyImagePath } from "@asym/database/media-address";
 import { NextResponse } from "next/server";
 
 import { knownCurrency } from "./currency";
-import { isAnonymousToRecipient, type GivingPreferences } from "./redaction";
-import {
-  loadPortalFieldPolicy,
-  projectPortalRow,
-  type PortalAssignment,
-} from "../projection/portal";
+import { isAnonymousToRecipient } from "./redaction";
+import type { GivingPreferences } from "./redaction";
+import { loadPortalFieldPolicy, projectPortalRow } from "../projection/portal";
+import type { PortalAssignment } from "../projection/portal";
 import { toApiHttpError } from "../shared/http-errors";
 import { loadPostedEffectiveLinesForMissionary } from "../shared/line-based-gifts";
 import {
@@ -286,55 +284,84 @@ function normalizeActivityStatus(
   }
 
   switch (value.toLowerCase()) {
-    case "failed":
+    case "failed": {
       return "Failed";
+    }
+
     case "completed":
-    case "done":
+    case "done": {
       return "Completed";
-    case "pending":
+    }
+
+    case "pending": {
       return "Pending";
-    default:
+    }
+
+    default: {
       return value;
+    }
   }
 }
 
 function normalizeGiftType(value: string | null | undefined) {
   switch (value?.toLowerCase()) {
-    case "online":
+    case "online": {
       return "Online";
-    case "check":
+    }
+
+    case "check": {
       return "Check";
-    case "cash":
+    }
+
+    case "cash": {
       return "Cash";
+    }
+
     case "bank transfer":
-    case "bank_transfer":
+    case "bank_transfer": {
       return "Bank Transfer";
-    case "stock":
+    }
+
+    case "stock": {
       return "Stock";
+    }
+
     case "in-kind":
-    case "in_kind":
+    case "in_kind": {
       return "In-Kind";
-    default:
+    }
+
+    default: {
       return undefined;
+    }
   }
 }
 
 function normalizeFrequency(value: string | null | undefined): string {
   switch (value?.toLowerCase()) {
-    case "monthly":
+    case "monthly": {
       return "Monthly";
-    case "quarterly":
+    }
+
+    case "quarterly": {
       return "Quarterly";
+    }
+
     case "annually":
     case "annual":
-    case "yearly":
+    case "yearly": {
       return "Annually";
+    }
+
     case "one-time":
     case "one_time":
-    case "onetime":
+    case "onetime": {
       return "One-Time";
-    default:
+    }
+
+    default: {
       return value ?? "One-Time";
+    }
   }
 }
 
@@ -384,15 +411,21 @@ function mapPledge(pledge: DonorPledgeSourceRow): MissionaryRecurringDonation {
   };
 }
 
-function earliestDate(dates: Array<string | null | undefined>) {
+function earliestDate(dates: (string | null | undefined)[]) {
   let earliest = "";
   let earliestTime = Number.POSITIVE_INFINITY;
 
   for (const date of dates) {
-    if (!date) continue;
+    if (!date) {
+      continue;
+    }
+
     const time = Date.parse(date);
 
-    if (Number.isNaN(time) || time >= earliestTime) continue;
+    if (Number.isNaN(time) || time >= earliestTime) {
+      continue;
+    }
+
     earliest = date;
     earliestTime = time;
   }
@@ -410,7 +443,10 @@ export function buildMissionaryDonorRows(input: {
   const activitiesByDonor = new Map<string, MissionaryDonorActivity[]>();
 
   for (const activity of input.activities) {
-    if (!activity.donor_id) continue;
+    if (!activity.donor_id) {
+      continue;
+    }
+
     const list = activitiesByDonor.get(activity.donor_id) ?? [];
     list.push(mapActivity(activity));
     activitiesByDonor.set(activity.donor_id, list);
@@ -560,10 +596,12 @@ async function readRelatedRows<T>(
   }>,
   fallbackMessage: string,
 ): Promise<T[]> {
-  return readAllPages<T>(async (from, to) => {
+  return await readAllPages<T>(async (from, to) => {
     const { data, error } = await page(from, to);
 
-    if (error) throw toApiHttpError(error, fallbackMessage);
+    if (error) {
+      throw toApiHttpError(error, fallbackMessage);
+    }
 
     return { data: Array.isArray(data) ? (data as T[]) : [], error: null };
   });
@@ -707,7 +745,9 @@ export async function getMissionaryDonorRows(input: {
     if (existing) {
       existing.amountCents += Math.max(0, line.effective_amount_cents);
 
-      if (line.is_anonymous) existing.donorId = null;
+      if (line.is_anonymous) {
+        existing.donorId = null;
+      }
     } else {
       postedGifts.set(line.posted_gift_id, {
         donorId: lineDonorId,
@@ -721,7 +761,10 @@ export async function getMissionaryDonorRows(input: {
   const latestPostedDateByDonor = new Map<string, string>();
 
   for (const gift of postedGifts.values()) {
-    if (!gift.donorId || gift.amountCents <= 0 || !gift.giftDate) continue;
+    if (!gift.donorId || gift.amountCents <= 0 || !gift.giftDate) {
+      continue;
+    }
+
     const dates = postedGiftDatesByDonor.get(gift.donorId) ?? [];
     dates.push(gift.giftDate);
     postedGiftDatesByDonor.set(gift.donorId, dates);

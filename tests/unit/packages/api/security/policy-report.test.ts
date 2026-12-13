@@ -26,9 +26,9 @@ let log: ReturnType<typeof vi.spyOn>;
 let error: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
-  warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-  log = vi.spyOn(console, "log").mockImplementation(() => undefined);
-  error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
+  log = vi.spyOn(console, "log").mockReturnValue(undefined);
+  error = vi.spyOn(console, "error").mockReturnValue(undefined);
 });
 
 afterEach(() => {
@@ -86,7 +86,7 @@ function violation(effectiveDirective: string, blockedURL: string) {
 
 async function expectNoBody(response: Response, status: number) {
   expect(response.status).toBe(status);
-  expect(await response.text()).toBe("");
+  await expect(response.text()).resolves.toBe("");
   expect(response.headers.get("cache-control")).toBe("no-store");
 }
 
@@ -323,7 +323,7 @@ describe("the policy report route answers with no body and writes one bounded li
   it("stores nothing: the handler reads no database, no session and no other service", () => {
     const source = readFileSync(
       path.join(ROOT, "packages/api/src/security/policy-report.ts"),
-      "utf8",
+      "utf-8",
     );
 
     const imports = [...source.matchAll(/from\s+"([^"]+)"/g)].map(

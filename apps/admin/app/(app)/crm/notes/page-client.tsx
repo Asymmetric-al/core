@@ -168,7 +168,9 @@ function CrmNotesCount({
   count: number;
   searching: boolean;
 }) {
-  if (count === 0) return null;
+  if (count === 0) {
+    return null;
+  }
 
   return (
     <p className="text-xs text-muted-foreground tabular-nums">
@@ -339,10 +341,16 @@ function CrmNoteComposer({
       return;
     }
 
-    if (isCreatingNote || !parkedRef.current) return;
+    if (isCreatingNote || !parkedRef.current) {
+      return;
+    }
+
     parkedRef.current = false;
 
-    if (document.activeElement !== formRef.current) return;
+    if (document.activeElement !== formRef.current) {
+      return;
+    }
+
     (saveDisabled ? titleRef.current : save)?.focus();
   }, [isCreatingNote, saveDisabled, writeBlocker]);
 
@@ -489,7 +497,10 @@ export default function CrmNotesPageClient() {
   // A save toast lingers a few seconds; on phones it would sit over the
   // bottom of the note just opened, so opening a note clears it.
   const setOpenNote = useCallback((note: CrmNoteRow | null) => {
-    if (note) toast.dismiss();
+    if (note) {
+      toast.dismiss();
+    }
+
     setOpenNoteState(note);
   }, []);
 

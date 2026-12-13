@@ -1,6 +1,6 @@
 export interface BrowserStores {
-  local: Array<[string, string | null]>;
-  session: Array<[string, string | null]>;
+  local: [string, string | null][];
+  session: [string, string | null][];
   cookie: string;
   databases: unknown[];
   unreadable: string[];
@@ -8,12 +8,14 @@ export interface BrowserStores {
 
 export async function readBrowserStores(): Promise<BrowserStores> {
   const entries = (storage: Storage) => {
-    const out: Array<[string, string | null]> = [];
+    const out: [string, string | null][] = [];
 
     for (let i = 0; i < storage.length; i += 1) {
       const key = storage.key(i);
 
-      if (key !== null) out.push([key, storage.getItem(key)]);
+      if (key !== null) {
+        out.push([key, storage.getItem(key)]);
+      }
     }
 
     return out;
@@ -69,7 +71,10 @@ export async function readBrowserStores(): Promise<BrowserStores> {
         const done = () => {
           remaining -= 1;
 
-          if (remaining > 0) return;
+          if (remaining > 0) {
+            return;
+          }
+
           db.close();
           databases.push({ name, result });
           resolve();
@@ -100,11 +105,16 @@ export async function readBrowserStores(): Promise<BrowserStores> {
     listed = null;
   }
 
-  if (listed === null) unreadable.push("indexedDB");
+  if (listed === null) {
+    unreadable.push("indexedDB");
+  }
 
   for (const info of listed ?? []) {
-    if (info.name) await readDatabase(info.name);
-    else unreadable.push("indexedDB/(no name)");
+    if (info.name) {
+      await readDatabase(info.name);
+    } else {
+      unreadable.push("indexedDB/(no name)");
+    }
   }
 
   return {

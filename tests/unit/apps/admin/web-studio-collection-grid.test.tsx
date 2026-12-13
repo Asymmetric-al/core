@@ -175,12 +175,12 @@ function setup({
   bulk,
 }: {
   bulk?: Record<string, unknown>;
-  docs?: Array<Record<string, unknown>>;
+  docs?: Record<string, unknown>[];
   totalDocs?: number;
   query?: Record<string, unknown>;
-  fields?: Array<Record<string, unknown>>;
+  fields?: Record<string, unknown>[];
   groupedTable?: ReactNode;
-  groupedData?: Array<Record<string, unknown>>;
+  groupedData?: Record<string, unknown>[];
   trash?: boolean;
   trashEnabled?: boolean;
 } = {}) {
@@ -437,9 +437,9 @@ describe("NativeCollectionGrid", () => {
       within(panel).getByRole("button", { name: "Move Slug down" }),
     );
 
-    const saved = fixture.setColumns.mock.calls[0]?.[0] as Array<{
+    const saved = fixture.setColumns.mock.calls[0]?.[0] as {
       accessor: string;
-    }>;
+    }[];
 
     expect(saved.map((column) => column.accessor)).toEqual([
       "title",
@@ -464,11 +464,11 @@ describe("NativeCollectionGrid", () => {
     expect(fixture.setColumns).not.toHaveBeenCalled();
     fireEvent.keyDown(handle, { key: "Enter" });
 
-    expect(fixture.setColumns).toHaveBeenCalledTimes(1);
+    expect(fixture.setColumns).toHaveBeenCalledOnce();
 
-    const saved = fixture.setColumns.mock.calls[0]?.[0] as Array<{
+    const saved = fixture.setColumns.mock.calls[0]?.[0] as {
       accessor: string;
-    }>;
+    }[];
 
     expect(saved.map((column) => column.accessor)).toEqual([
       "title",
@@ -1361,7 +1361,7 @@ describe("NativeCollectionGrid", () => {
     expect(within(alert).getByText("Couldn't load pages")).toBeTruthy();
     expect(alert.textContent).toContain("Reset it to see every document");
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
-    expect(fixture.refresh).toHaveBeenCalledTimes(1);
+    expect(fixture.refresh).toHaveBeenCalledOnce();
     expect(fixture.refineListData).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Reset" })).toBeTruthy();
   });
@@ -1513,7 +1513,7 @@ describe("NativeCollectionGrid", () => {
     // by specificity instead.
     expect(actions.className).not.toMatch(/!/);
     expect(destructive.className).not.toMatch(/!/);
-    const css = readFileSync(BULK_ACTIONS_CSS, "utf8");
+    const css = readFileSync(BULK_ACTIONS_CSS, "utf-8");
     expect(css).not.toMatch(/!important/);
     const toggle = cssRule(css, ":global(.delete-documents__toggle) {");
     expect(toggle).toContain("background-color: var(--destructive);");
@@ -1536,7 +1536,7 @@ describe("NativeCollectionGrid", () => {
           process.cwd(),
           "apps/admin/node_modules/@payloadcms/ui/dist/elements/DeleteMany/index.js",
         ),
-        "utf8",
+        "utf-8",
       ),
     ).toContain('className: "delete-documents__toggle"');
   });
@@ -1695,7 +1695,7 @@ describe("NativeCollectionGrid", () => {
       );
       const region = screen.getByRole("region", { name: "Giving Pages" });
       await waitFor(() =>
-        expect(within(region).getAllByText("Grace Okafor").length).toBe(1),
+        expect(within(region).getAllByText("Grace Okafor")).toHaveLength(1),
       );
       // The names list holds at most 200 records, so filtering by name
       // would lose every missionary past it, and any applied ID it does not
@@ -1924,7 +1924,7 @@ describe("NativeCollectionGrid", () => {
       },
     ];
 
-    const tenants = (docs: Array<{ id: number; name: string }>) =>
+    const tenants = (docs: { id: number; name: string }[]) =>
       vi.fn(async () => ({ ok: true, json: async () => ({ docs }) }));
 
     async function renderPages(fetchMock: ReturnType<typeof tenants>) {

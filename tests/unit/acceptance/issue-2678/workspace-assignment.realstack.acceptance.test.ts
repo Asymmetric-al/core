@@ -86,7 +86,9 @@ describe.skipIf(!ADMIN_URL)(
           const result = await admin.query(sql, params);
           await admin.query("reset role");
 
-          if (then) await then(admin);
+          if (then) {
+            await then(admin);
+          }
 
           return { rows: result.rows as T[] };
         } catch (error) {
@@ -104,8 +106,9 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     const rowsOf = <T>(outcome: { rows: T[] } | Failure) => {
-      if (!("rows" in outcome))
+      if (!("rows" in outcome)) {
         throw new Error(`refused: ${outcome.code} ${outcome.message}`);
+      }
 
       return outcome.rows;
     };
@@ -249,11 +252,13 @@ describe.skipIf(!ADMIN_URL)(
           "missionaries",
           "parties",
           "legal_entities",
-        ])
+        ]) {
           await admin.query(
             `delete from public.${table} where tenant_id = any($1::uuid[])`,
             [[id.TA, id.TB]],
           );
+        }
+
         await admin.query(
           "delete from authz.memberships where tenant_id = any($1::uuid[]) or user_id = any($2::uuid[])",
           [[id.TA, id.TB], LOGINS.map((k) => id[k])],
@@ -490,8 +495,9 @@ describe.skipIf(!ADMIN_URL)(
           "select id from public.missionary_workspace_task_write($1, $2, 'update', $3, $4)",
           [id.TA, id.mXA, id.tXB, { title: "Taken" }],
         ],
-      ] as [string, unknown[]][])
+      ] as [string, unknown[]][]) {
         expect(rowsOf(await asService(sql, params)), sql).toEqual([]);
+      }
 
       const edited = rowsOf(
         await asService<{ title: string; ministry_assignment_id: string }>(
@@ -520,7 +526,7 @@ describe.skipIf(!ADMIN_URL)(
         { id: id.frXA, status: "approved", donor_name: "Partner of X in A" },
       ]);
 
-      for (const hidden of [id.dXA, id.dXAanon, id.dXArestr])
+      for (const hidden of [id.dXA, id.dXAanon, id.dXArestr]) {
         expect(
           rowsOf(
             await asService(
@@ -530,6 +536,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
           `D-18, fix round C2: an activity on a partner not shown (${hidden})`,
         ).toEqual([]);
+      }
 
       const logged = rowsOf(
         await asService<{ donor_id: string; tenant_id: string }>(
@@ -570,11 +577,12 @@ describe.skipIf(!ADMIN_URL)(
         ["mXA", "postXPred"],
         ["mXA", "postXOther"],
         ["mXA", "postY"],
-      ] as [Key, Key][])
+      ] as [Key, Key][]) {
         expect(
           rowsOf(await remove(membership, post)),
           `${membership} ${post}`,
         ).toEqual([{ id: null }]);
+      }
 
       const removed = await asService<{ id: string | null }>(
         "select public.missionary_workspace_post_delete($1, $2, $3, '203.0.113.9', 'vitest') as id",
@@ -621,11 +629,12 @@ describe.skipIf(!ADMIN_URL)(
         ["mXA", "dXArestr"],
         ["mXA", "dY"],
         ["mXA", "dXB"],
-      ] as [Key, Key][])
+      ] as [Key, Key][]) {
         expect(
           rowsOf(await write(membership, donor, { name: "Taken" })),
           `${membership} ${donor}`,
         ).toEqual([{ id: null }]);
+      }
 
       const edited = await asService<{ id: string | null }>(
         "select public.missionary_workspace_donor_write($1, $2, $3, $4) as id",
@@ -801,17 +810,19 @@ describe.skipIf(!ADMIN_URL)(
           await s2.query(UNLINK_XA, [id.TA, id.X]);
           outcome = s1.query(race.sql, race.params()).then(
             () => ({ code: "answered", hint: null }),
-            (e: { code?: string; hint?: string }) => ({
-              code: e.code ?? "?",
-              hint: e.hint ?? null,
+            (error: { code?: string; hint?: string }) => ({
+              code: error.code ?? "?",
+              hint: error.hint ?? null,
             }),
           );
           await waitsOrSettles(admin, outcome, pid1, pid2);
           await s2.query("commit");
           const got = await outcome;
 
-          if (got.code !== "answered")
+          if (got.code !== "answered") {
             await s1.query("rollback to savepoint raced");
+          }
+
           await s1.query("reset role");
           const left = await s1.query(race.seen, race.seenParams());
           expect({ outcome: got, left: left.rows }).toEqual({
@@ -821,7 +832,10 @@ describe.skipIf(!ADMIN_URL)(
         } finally {
           await s2.query("rollback").catch(() => undefined);
 
-          if (outcome) await outcome;
+          if (outcome) {
+            await outcome;
+          }
+
           await s1.query("rollback").catch(() => undefined);
           await admin.query(
             "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation') on conflict do nothing",

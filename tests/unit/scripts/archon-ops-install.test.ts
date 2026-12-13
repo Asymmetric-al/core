@@ -46,7 +46,7 @@ import { joinWrappedStatements } from "./support/source-statements";
 const INSTALLATION = path.resolve("scripts/archon-factory/installation");
 
 const installer = joinWrappedStatements(
-  readFileSync(path.join(INSTALLATION, "install.mjs"), "utf8"),
+  readFileSync(path.join(INSTALLATION, "install.mjs"), "utf-8"),
 );
 
 const ok = (value: unknown) => ({ status: 0, stdout: JSON.stringify(value) });
@@ -87,8 +87,9 @@ const paused = ok({
 const dirs: string[] = [];
 
 afterEach(() => {
-  for (const dir of dirs.splice(0))
+  for (const dir of dirs.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 const tempDir = () => {
@@ -316,7 +317,7 @@ describe("intake timer never starts a stopped engine", () => {
   const units = systemdUnits({
     archon: "/opt/archon/0.14.0/archon",
     node: "/opt/node/bin/node",
-    port: 39190,
+    port: 39_190,
     hostId: "core-dev",
     root: "/srv/core-factory",
     control: "/srv/core-factory/control",
@@ -344,7 +345,7 @@ describe("intake timer never starts a stopped engine", () => {
   it("orders the Console after the production engine, not the retired smoke unit", () => {
     const consoleUnit = readFileSync(
       path.join(INSTALLATION, "core-factory-console.service"),
-      "utf8",
+      "utf-8",
     );
 
     expect(consoleUnit).toMatch(/^After=.*\bcore-archon\.service\b/m);
@@ -391,7 +392,7 @@ describe("PreToolUse guard fails closed", () => {
   });
 
   const sh = spawnSync("sh", ["-c", "test -x /usr/bin/timeout"], {
-    encoding: "utf8",
+    encoding: "utf-8",
   });
 
   const shell = sh.error || sh.status !== 0 ? it.skip : it;
@@ -410,7 +411,7 @@ describe("PreToolUse guard fails closed", () => {
           seconds,
         }),
       ],
-      { encoding: "utf8", input: "{}" },
+      { encoding: "utf-8", input: "{}" },
     );
   };
 
@@ -422,7 +423,7 @@ describe("PreToolUse guard fails closed", () => {
         spawnSync(
           "sh",
           ["-c", guardHookCommand({ node: "/no/such/node", guard: "/x" })],
-          { encoding: "utf8" },
+          { encoding: "utf-8" },
         ).status,
       ).toBe(2);
       expect(hook("sleep 5\n", 1).status).toBe(2);
@@ -523,7 +524,9 @@ describe("installed pieces are hash-verified", () => {
     };
 
     const sha = (file: string) => {
-      if (!(file in hashes)) throw new Error(`ENOENT ${file}`);
+      if (!(file in hashes)) {
+        throw new Error(`ENOENT ${file}`);
+      }
 
       return hashes[file];
     };
@@ -552,8 +555,10 @@ describe("installed pieces are hash-verified", () => {
       "PIN.checkImage",
       "PIN.nodeVersion",
       "PIN.node",
-    ])
+    ]) {
       expect(installer).toContain(pin);
+    }
+
     expect(installer).toContain("PLUGINS");
     // pluginProblem checks the executable hash and then pluginReceiptProblem.
     expect(installer).toContain("pluginProblem(");
@@ -573,15 +578,15 @@ describe("the factory runs the repository's Node", () => {
   const version = PIN.nodeVersion.replace(/^v/, "");
 
   const read = (file: string) =>
-    readFileSync(path.resolve("scripts/archon-factory", file), "utf8");
+    readFileSync(path.resolve("scripts/archon-factory", file), "utf-8");
 
   const runbook = readFileSync(
     path.resolve("docs/ops/archon-vm100-factory-runbook.md"),
-    "utf8",
+    "utf-8",
   );
 
   it("pins a Node that passes the repository's own Node gate", () => {
-    const approved = readFileSync(".node-version", "utf8").trim();
+    const approved = readFileSync(".node-version", "utf-8").trim();
     expect(() => validateNodeVersion(PIN.nodeVersion, approved)).not.toThrow();
   });
 
@@ -847,8 +852,10 @@ describe("recorded identity of the installed release", () => {
   it("records the host OS and toolchain versions with the release", () => {
     expect(installer).toContain("hostVersions(");
 
-    for (const tool of ["uname", "os-release", "docker", "gh", "git", "bun"])
+    for (const tool of ["uname", "os-release", "docker", "gh", "git", "bun"]) {
       expect(installer).toContain(tool);
+    }
+
     expect(installer).toMatch(/host: hostVersions\(\)/);
   });
 
@@ -864,7 +871,7 @@ describe("installed factory configuration", () => {
     home: "/srv/core-factory/archon",
     archon: "/opt/archon/0.14.0/archon",
     hostId: "core-dev",
-    port: 39190,
+    port: 39_190,
     image: PIN.checkImage,
   };
 
@@ -872,7 +879,7 @@ describe("installed factory configuration", () => {
     const config = buildFactoryConfig({ ...where, existing: {} });
     expect(config).not.toHaveProperty("bindings");
     expect(config.reviewProviders).toEqual([]);
-    expect(config.limits.checkQueueMs).toBe(600000);
+    expect(config.limits.checkQueueMs).toBe(600_000);
     expect(config.limits.heavyCheckSlots).toBe(1);
     expect(config.executor.image).toBe(PIN.checkImage);
   });
@@ -895,7 +902,7 @@ describe("installed factory configuration", () => {
 
     const existing = {
       reviewProviders,
-      limits: { checkQueueMs: 120000, admittedIssues: 1 },
+      limits: { checkQueueMs: 120_000, admittedIssues: 1 },
       owners: {
         ada: { profile: "/home/admin/.claude-ada", githubLogin: "ada" },
       },
@@ -906,7 +913,7 @@ describe("installed factory configuration", () => {
     const config = buildFactoryConfig({ ...where, existing });
     expect(config.reviewProviders).toEqual(reviewProviders);
     expect(config.limits).toMatchObject({
-      checkQueueMs: 120000,
+      checkQueueMs: 120_000,
       admittedIssues: 1,
       heavyCheckSlots: 1,
     });
@@ -957,9 +964,9 @@ describe("legacy check slots", () => {
   it("is wired into install.mjs: refused while live, removed only after every check passed", () => {
     const [before, after] = installer.split("// --- Layout");
     expect(before).toContain("legacyCheckSlots(");
-    expect(before).toMatch(/legacySlots\.live\.length\)\s*fail\(/);
+    expect(before).toMatch(/legacySlots\.live\.length\)\s*\{?\s*fail\(/);
     expect(after).toMatch(
-      /for \(const dir of legacySlots\.remove\)\s*rmSync\(dir/,
+      /for \(const dir of legacySlots\.remove\)\s*\{?\s*rmSync\(dir/,
     );
   });
 });
@@ -1031,8 +1038,9 @@ describe("every piece is verified before anything changes", () => {
       "validateConfig(",
       "legacyCheckSlots(",
       "liveWorkRefusal(",
-    ])
+    ]) {
       expect(verification).toContain(check);
+    }
   });
 
   it("adds missing plugins with the verified launcher into the temporary home, never into ARCHON_HOME", () => {
@@ -1054,12 +1062,15 @@ describe("every piece is verified before anything changes", () => {
 
     expect(mutations.length).toBeGreaterThan(0);
 
-    for (const line of mutations) expect(line).toContain("verifyHome");
+    for (const line of mutations) {
+      expect(line).toContain("verifyHome");
+    }
 
-    for (const line of lines.filter((entry) => entry.includes("asAdmin([")))
+    for (const line of lines.filter((entry) => entry.includes("asAdmin(["))) {
       expect(line).toMatch(
         /verifyHome|"state", "(list|get)"|\[CLAUDE, "auth", "status", "--json"\]/,
       );
+    }
   });
 
   it("copies an added plugin in only after the layout and checks it again in place", () => {

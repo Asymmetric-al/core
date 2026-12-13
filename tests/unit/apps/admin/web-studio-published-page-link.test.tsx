@@ -320,7 +320,7 @@ describe("Web Studio published page address from Core heads", () => {
       .mockReturnValueOnce(oldReq.promise)
       .mockReturnValueOnce(newReq.promise);
     const view = render(editor());
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
     const oldSignal = fetchMock.mock.calls[0]?.[1]?.signal;
 
     fixture.info.id = DOC_B;

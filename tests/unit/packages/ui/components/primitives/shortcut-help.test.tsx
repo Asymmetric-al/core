@@ -12,7 +12,8 @@ import {
   within,
 } from "@testing-library/react";
 import { setPlatform } from "@ui-sdk/core/testing";
-import { useRef, type ReactNode } from "react";
+import { useRef } from "react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useShortcut } from "../../../../../../packages/ui/components/primitives/shortcut";
@@ -50,11 +51,13 @@ afterEach(() => {
 });
 
 const plain = (text: string | null | undefined) =>
-  (text ?? "").replace(/[⁦⁩]/g, "");
+  (text ?? "").replaceAll(/[⁦⁩]/g, "");
 
 /** A real key press goes to the focused element, so focus first. */
 function press(target: Element | null, init: KeyboardEventInit) {
-  if (target instanceof HTMLElement) target.focus();
+  if (target instanceof HTMLElement) {
+    target.focus();
+  }
 
   const event = new KeyboardEvent("keydown", {
     bubbles: true,

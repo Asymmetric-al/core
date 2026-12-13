@@ -124,7 +124,9 @@ export function allInputRequirements(options = {}) {
 }
 
 export function parseInputKeySelection(value) {
-  if (!isNonEmpty(value)) return null;
+  if (!isNonEmpty(value)) {
+    return null;
+  }
 
   return value
     .split(",")
@@ -133,7 +135,9 @@ export function parseInputKeySelection(value) {
 }
 
 function selectedInputRequirements(inputKeys) {
-  if (!inputKeys) return allInputRequirements();
+  if (!inputKeys) {
+    return allInputRequirements();
+  }
 
   const byInputKey = new Map(
     allInputRequirements({ includeTargetedOnly: true }).map((requirement) => [
@@ -156,7 +160,9 @@ function selectedInputRequirements(inputKeys) {
 }
 
 function requirementMatchesSelection(requirement, inputKeys) {
-  if (inputKeys) return inputKeys.includes(requirement.inputKey);
+  if (inputKeys) {
+    return inputKeys.includes(requirement.inputKey);
+  }
 
   return requirement.defaultSync !== false;
 }
@@ -203,7 +209,7 @@ export function envEntriesForProject(projectKey, env, options = {}) {
 
 export function runVercelCommand(args, options = {}, execute = spawnSync) {
   const result = execute("vercel", args, {
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: ["pipe", "pipe", "pipe"],
     shell: false,
     ...options,
@@ -229,7 +235,7 @@ export function withLinkedProject(
     path.join(os.tmpdir(), `asym-vercel-sync-${project.key}-`),
   );
 
-  writeFileSync(path.join(cwd, ".gitignore"), ".vercel\n", "utf8");
+  writeFileSync(path.join(cwd, ".gitignore"), ".vercel\n", "utf-8");
 
   try {
     runCommand(
@@ -406,8 +412,7 @@ async function main() {
 }
 
 const isDirectRun =
-  process.argv[1] &&
-  fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+  process.argv[1] && import.meta.filename === path.resolve(process.argv[1]);
 
 if (isDirectRun) {
   await main();

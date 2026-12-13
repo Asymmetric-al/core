@@ -30,7 +30,7 @@ class VercelCliError extends Error {
 
 function defaultRunVercel(command, args) {
   const result = spawnSync(command, args, {
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: ["ignore", "pipe", "pipe"],
     env: { ...process.env, MSYS_NO_PATHCONV: "1" },
     // The Vercel CLI is a .cmd shim on Windows; arguments here are fixed.
@@ -249,7 +249,7 @@ function readSharedRuntimeConnectionStrings({ scope, run }) {
       !pagination ||
       typeof pagination !== "object" ||
       Array.isArray(pagination) ||
-      !Object.prototype.hasOwnProperty.call(pagination, "next")
+      !Object.hasOwn(pagination, "next")
     ) {
       throw new Error(
         `Vercel returned no pagination for the shared variables of ${scope}.`,
@@ -344,10 +344,7 @@ export function readRuntimeConnectionStrings({
     }
 
     if (
-      Object.prototype.hasOwnProperty.call(
-        listing,
-        "hiddenProductionEnvCount",
-      ) &&
+      Object.hasOwn(listing, "hiddenProductionEnvCount") &&
       listing.hiddenProductionEnvCount !== undefined
     ) {
       if (
@@ -368,7 +365,7 @@ export function readRuntimeConnectionStrings({
     }
 
     if (
-      Object.prototype.hasOwnProperty.call(listing, "pagination") &&
+      Object.hasOwn(listing, "pagination") &&
       listing.pagination !== undefined
     ) {
       const pagination = listing.pagination;
@@ -377,9 +374,9 @@ export function readRuntimeConnectionStrings({
         Boolean(pagination) &&
         typeof pagination === "object" &&
         !Array.isArray(pagination) &&
-        Object.prototype.hasOwnProperty.call(pagination, "count") &&
-        Object.prototype.hasOwnProperty.call(pagination, "next") &&
-        Object.prototype.hasOwnProperty.call(pagination, "prev") &&
+        Object.hasOwn(pagination, "count") &&
+        Object.hasOwn(pagination, "next") &&
+        Object.hasOwn(pagination, "prev") &&
         typeof pagination.count === "number" &&
         Number.isInteger(pagination.count) &&
         pagination.count >= 0 &&
@@ -470,9 +467,6 @@ export function main({
   }
 }
 
-if (
-  process.argv[1] &&
-  fileURLToPath(import.meta.url) === path.resolve(process.argv[1])
-) {
+if (process.argv[1] && import.meta.filename === path.resolve(process.argv[1])) {
   process.exitCode = main();
 }

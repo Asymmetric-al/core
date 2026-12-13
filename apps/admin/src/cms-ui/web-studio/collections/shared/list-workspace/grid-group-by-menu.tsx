@@ -35,7 +35,10 @@ export function GridGroupByMenu({
   groupBy: string | undefined;
   onGroupByChange: (groupBy: string) => void;
 }) {
-  if (fields.length === 0) return null;
+  if (fields.length === 0) {
+    return null;
+  }
+
   const current = groupBy?.replace(/^-/, "") ?? "";
   const field = fields.find((option) => option.id === current);
   const order = groupBy?.startsWith("-") ? ORDER_DESCENDING : ORDER_ASCENDING;

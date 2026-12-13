@@ -42,8 +42,9 @@ const GIT_ENV = {
 const roots: string[] = [];
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 // backup.mjs joins POSIX paths. On Windows the root keeps its drive letter
@@ -57,7 +58,7 @@ function posixRoot() {
 }
 
 function git(cwd: string, ...args: string[]) {
-  return execFileSync("git", args, { cwd, encoding: "utf8", env: GIT_ENV });
+  return execFileSync("git", args, { cwd, encoding: "utf-8", env: GIT_ENV });
 }
 
 function factory() {
@@ -70,8 +71,10 @@ function factory() {
     "issues",
     "archon",
     "origin",
-  ])
+  ]) {
     mkdirSync(`${root}/${dir}`, { recursive: true });
+  }
+
   writeFileSync(`${root}/control/core-factory.json`, "{}\n");
   git(`${root}/origin`, "init", "-q", "-b", "develop");
   writeFileSync(`${root}/origin/readme.md`, "base\n");
@@ -89,7 +92,7 @@ function trust(root: string, issue: number) {
     `${root}/issues/${issue}/git-trust.json`,
     JSON.stringify({
       v: 1,
-      repoConfig: readFileSync(`${repo}/.git/config`, "utf8"),
+      repoConfig: readFileSync(`${repo}/.git/config`, "utf-8"),
       alternates: "",
       outboxConfig: ["[core]", "\tbare = true", ""].join("\n"),
     }),
@@ -104,7 +107,9 @@ function publishedClone(root: string, issue: number, { trusted = true } = {}) {
   git(root, "clone", "-q", `${root}/origin`, repo);
   git(repo, "checkout", "-q", "-B", `factory/${issue}-x`, "origin/develop");
 
-  if (trusted) trust(root, issue);
+  if (trusted) {
+    trust(root, issue);
+  }
 
   return repo;
 }
@@ -148,15 +153,16 @@ function runner(calls: Call[], { integrity = "ok" } = {}) {
       env: options.env,
     });
 
-    if (command === "/usr/bin/git")
+    if (command === "/usr/bin/git") {
       return execFileSync("git", args, {
-        encoding: "utf8",
+        encoding: "utf-8",
         maxBuffer: 64 * 1024 * 1024,
         ...options,
         // The backup's own Git environment wins; the platform basics come
         // from the test process.
-        env: { ...GIT_ENV, ...(options.env ?? {}) },
+        env: { ...GIT_ENV, ...options.env },
       });
+    }
 
     if (command === "/usr/bin/tar") {
       writeFileSync(args[args.indexOf("-czf") + 1], "archive");
@@ -180,7 +186,7 @@ function runner(calls: Call[], { integrity = "ok" } = {}) {
 }
 
 async function backup(root: string, calls: Call[] = [], options = {}) {
-  return runBackup({
+  return await runBackup({
     config: config(root),
     now: () => NOW,
     run: runner(calls, options),
@@ -188,7 +194,7 @@ async function backup(root: string, calls: Call[] = [], options = {}) {
 }
 
 function manifestOf(target: string) {
-  return JSON.parse(readFileSync(`${target}/manifest.json`, "utf8"));
+  return JSON.parse(readFileSync(`${target}/manifest.json`, "utf-8"));
 }
 
 describe("factory backup: issue clones", () => {
@@ -225,7 +231,7 @@ describe("factory backup: issue clones", () => {
 
     const { target } = await backup(root, calls);
 
-    const patch = readFileSync(`${target}/issue-13.worktree.patch`, "utf8");
+    const patch = readFileSync(`${target}/issue-13.worktree.patch`, "utf-8");
     expect(patch).toContain("diff --git a/readme.md b/readme.md");
     expect(patch).toContain("+changed");
 
@@ -289,8 +295,10 @@ describe("factory backup: host Git on candidate-writable clones", () => {
     const { target, manifest } = await backup(root, calls);
 
     expect(existsSync(marker)).toBe(false);
-    expect(readFileSync(`${repo}/.git/config`, "utf8")).not.toContain("filter");
-    const patch = readFileSync(`${target}/issue-13.worktree.patch`, "utf8");
+    expect(readFileSync(`${repo}/.git/config`, "utf-8")).not.toContain(
+      "filter",
+    );
+    const patch = readFileSync(`${target}/issue-13.worktree.patch`, "utf-8");
     expect(patch).toContain("+changed");
     expect(manifest.failures).toEqual([]);
   });
@@ -383,7 +391,7 @@ describe("factory backup: command-line entry", () => {
     const missing = `${root}/no-such-config.json`;
 
     const result = spawnSync(process.execPath, [`${link}/backup.mjs`], {
-      encoding: "utf8",
+      encoding: "utf-8",
       env: { ...process.env, CORE_FACTORY_CONFIG: missing },
     });
 
@@ -458,11 +466,12 @@ describe("factory backup: retention", () => {
     const name = `2026-10-${String(day).padStart(2, "0")}T03-30-00-000Z`;
     mkdirSync(`${root}/backups/${name}`, { recursive: true });
 
-    if (manifest)
+    if (manifest) {
       writeFileSync(
         `${root}/backups/${name}/manifest.json`,
         JSON.stringify(manifest),
       );
+    }
 
     return name;
   }
@@ -487,15 +496,18 @@ describe("factory backup: retention", () => {
 
     expect(kept).toEqual(expected);
 
-    for (const name of leftovers) expect(kept).not.toContain(name);
+    for (const name of leftovers) {
+      expect(kept).not.toContain(name);
+    }
   });
 
   it("never prunes the newest complete backup while recent ones are partial", async () => {
     const root = factory();
     const complete = previous(root, 1, { complete: true });
 
-    for (let day = 2; day <= 16; day += 1)
+    for (let day = 2; day <= 16; day += 1) {
       previous(root, day, { complete: false, failures: [{ part: "issue-9" }] });
+    }
 
     await backup(root);
 

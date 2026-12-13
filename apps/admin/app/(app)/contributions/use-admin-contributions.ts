@@ -1,9 +1,7 @@
 "use client";
 
-import {
-  adminContributionsListAnswerSchema,
-  type AdminContributionsListAnswer,
-} from "@asym/api/admin/contributions/answers";
+import { adminContributionsListAnswerSchema } from "@asym/api/admin/contributions/answers";
+import type { AdminContributionsListAnswer } from "@asym/api/admin/contributions/answers";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
@@ -56,7 +54,7 @@ async function readListPage(
     params.set("after", cursor);
   }
 
-  return readRoute(
+  return await readRoute(
     () =>
       ownApiFetch(`/api/admin/contributions?${params.toString()}`, {
         headers: { accept: "application/json" },

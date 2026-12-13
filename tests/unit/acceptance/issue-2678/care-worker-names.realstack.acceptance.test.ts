@@ -107,11 +107,13 @@ describe.skipIf(!ADMIN_URL)(
           "missionaries",
           "parties",
           "legal_entities",
-        ])
+        ]) {
           await admin.query(
             `delete from public.${table} where tenant_id = $1`,
             [tenant],
           );
+        }
+
         await admin.query(
           "delete from authz.memberships where tenant_id = $1 or user_id = any($2::uuid[])",
           [tenant, users],
@@ -152,7 +154,7 @@ describe.skipIf(!ADMIN_URL)(
     it("a caller without care.access gets no row and no count, the worker with no login included (guard)", async () => {
       const outsider = await staff("development");
       await worker("Party Wren", null);
-      expect(await directory(outsider)).toEqual([]);
+      await expect(directory(outsider)).resolves.toEqual([]);
     });
 
     it("the reader's columns are as before: no one gains a column (guard)", async () => {

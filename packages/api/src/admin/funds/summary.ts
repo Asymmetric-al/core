@@ -33,7 +33,9 @@ interface AwaitingTotals {
 }
 
 function assertRead(error: { message?: string } | null, message: string) {
-  if (error) throw new ApiHttpError(500, error.message || message);
+  if (error) {
+    throw new ApiHttpError(500, error.message || message);
+  }
 }
 
 async function readActiveOrganizationFunds(
@@ -73,13 +75,15 @@ async function readAwaitingReview(
       .range(from, from + PAGE_SIZE - 1);
 
     assertRead(error, "Failed to load gifts awaiting review.");
-    const page = (data ?? []) as Array<{ id: string; currency: string | null }>;
+    const page = (data ?? []) as { id: string; currency: string | null }[];
 
     for (const gift of page) {
       currencyByGift.set(gift.id, gift.currency?.toLowerCase() ?? null);
     }
 
-    if (page.length === 0) break;
+    if (page.length === 0) {
+      break;
+    }
   }
 
   const byFund = new Map<string, AwaitingTotals>();
@@ -99,18 +103,22 @@ async function readAwaitingReview(
 
       assertRead(error, "Failed to load allocations awaiting review.");
 
-      const page = (data ?? []) as Array<{
+      const page = (data ?? []) as {
         staged_gift_id: string;
         fund_id: string | null;
         amount: number | string | null;
-      }>;
+      }[];
 
       for (const allocation of page) {
         const cents = Number(allocation.amount ?? 0);
 
-        if (!allocation.fund_id || !fundIds.has(allocation.fund_id)) continue;
+        if (!allocation.fund_id || !fundIds.has(allocation.fund_id)) {
+          continue;
+        }
 
-        if (!(cents > 0)) continue;
+        if (!(cents > 0)) {
+          continue;
+        }
 
         const totals = byFund.get(allocation.fund_id) ?? {
           amountCents: 0,
@@ -122,11 +130,16 @@ async function readAwaitingReview(
         totals.giftIds.add(allocation.staged_gift_id);
         const currency = currencyByGift.get(allocation.staged_gift_id);
 
-        if (currency) totals.currencies.add(currency);
+        if (currency) {
+          totals.currencies.add(currency);
+        }
+
         byFund.set(allocation.fund_id, totals);
       }
 
-      if (page.length === 0) break;
+      if (page.length === 0) {
+        break;
+      }
     }
   }
 

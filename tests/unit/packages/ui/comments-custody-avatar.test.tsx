@@ -54,7 +54,7 @@ beforeEach(() => {
   class InstantImage {
     onload: (() => void) | null = null;
     onerror: (() => void) | null = null;
-    private listeners = new Map<string, Array<() => void>>();
+    private readonly listeners = new Map<string, (() => void)[]>();
     private _src = "";
     addEventListener(type: string, cb: () => void) {
       const list = this.listeners.get(type) ?? [];
@@ -75,7 +75,9 @@ beforeEach(() => {
       queueMicrotask(() => {
         this.onload?.();
 
-        for (const fn of this.listeners.get("load") ?? []) fn();
+        for (const fn of this.listeners.get("load") ?? []) {
+          fn();
+        }
       });
     }
   }

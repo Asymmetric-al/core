@@ -77,7 +77,10 @@ function guardedModule<T extends Record<string, unknown>>(
   for (const name of FS_WRITE_METHODS) {
     const original = actual[name];
 
-    if (typeof original !== "function") continue;
+    if (typeof original !== "function") {
+      continue;
+    }
+
     wrapped[name] = (...args: unknown[]) => {
       if (guard.armed) {
         guard.calls.push(`${label}.${name}`);

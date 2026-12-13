@@ -117,8 +117,8 @@ describe("Support Hub route-backed collections", () => {
   });
 
   it("keeps Give Hope seed out of the browser collection and schema", () => {
-    const collectionsSource = readFileSync(collectionsPath, "utf8");
-    const schemaSource = readFileSync(schemaPath, "utf8");
+    const collectionsSource = readFileSync(collectionsPath, "utf-8");
+    const schemaSource = readFileSync(schemaPath, "utf-8");
 
     expect(collectionsSource).not.toContain("tenant-give-hope");
     expect(schemaSource).not.toContain("tenant-give-hope");
@@ -127,13 +127,13 @@ describe("Support Hub route-backed collections", () => {
   });
 
   it("does not hardcode Give Hope on automation rule preview", () => {
-    const formSource = readFileSync(automationFormPath, "utf8");
+    const formSource = readFileSync(automationFormPath, "utf-8");
 
     expect(formSource).not.toContain("tenant-give-hope");
   });
 
   it("isolates collection query keys from live Support Hub hook keys", () => {
-    const collectionsSource = readFileSync(collectionsPath, "utf8");
+    const collectionsSource = readFileSync(collectionsPath, "utf-8");
 
     const collectionKey = supportHubCollectionQueryKey(
       supportHubQueryKeys.conversations,
@@ -154,7 +154,7 @@ describe("Support Hub route-backed collections", () => {
   });
 
   it("does not register a hollow support_messages collection or fetch helper", () => {
-    const collectionsSource = readFileSync(collectionsPath, "utf8");
+    const collectionsSource = readFileSync(collectionsPath, "utf-8");
 
     expect(collectionsSource).not.toContain(
       "export const supportMessagesCollection",
@@ -167,7 +167,7 @@ describe("Support Hub route-backed collections", () => {
   });
 
   it("keeps API Support Hub schemas off the client hooks barrel", () => {
-    const apiSchemas = readFileSync(apiSchemasPath, "utf8");
+    const apiSchemas = readFileSync(apiSchemasPath, "utf-8");
 
     expect(apiSchemas).not.toContain("@asym/database/hooks");
     expect(apiSchemas).toContain(
@@ -227,16 +227,23 @@ describe("Support Hub route-backed collections", () => {
         "fetch",
         vi.fn(async (input: RequestInfo | URL) => {
           switch (String(input)) {
-            case "/api/admin/support/agents":
+            case "/api/admin/support/agents": {
               return jsonResponse({ agents: [agent] });
-            case "/api/admin/support/conversations":
+            }
+
+            case "/api/admin/support/conversations": {
               return jsonResponse({ conversations: [conversation] });
-            case "/api/admin/support/inboxes":
+            }
+
+            case "/api/admin/support/inboxes": {
               return jsonResponse({ inboxes: [inbox] });
-            default:
+            }
+
+            default: {
               throw new Error(
                 `Unexpected collection request: ${String(input)}`,
               );
+            }
           }
         }),
       );
@@ -250,7 +257,7 @@ describe("Support Hub route-backed collections", () => {
   );
 
   it("times out Support Hub collection fetches after 15 seconds", () => {
-    const collectionsSource = readFileSync(collectionsPath, "utf8");
+    const collectionsSource = readFileSync(collectionsPath, "utf-8");
 
     expect(collectionsSource).toContain(
       "AbortSignal.timeout(SUPPORT_HUB_REQUEST_TIMEOUT_MS)",
@@ -422,7 +429,7 @@ describe("Support Hub route-backed collections", () => {
       ),
     );
     await expect(fetchSupportConversations()).resolves.toEqual([valid]);
-    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledOnce();
     expect(warn).toHaveBeenCalledWith(
       "Support Hub dropped invalid collection rows",
       expect.objectContaining({

@@ -50,7 +50,9 @@ vi.mock("@supabase/ssr", () => ({
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     rpc: (fn: string, args: { p_host: string }) => {
-      if (fn !== "resolve_verified_host") throw new Error(fn);
+      if (fn !== "resolve_verified_host") {
+        throw new Error(fn);
+      }
 
       const data =
         args.p_host === "one.asymmetric.al"
@@ -292,7 +294,7 @@ describe("other dashboard paths are routed as today", () => {
   });
 
   it("refuses an allowed route on an unlisted name or with the configuration incomplete", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockReturnValue(undefined);
     await expectRefused(
       await donorModule.proxy(
         frontRequest("POST", "/admin/eve/v1/session", {

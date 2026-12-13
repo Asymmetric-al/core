@@ -4,17 +4,17 @@ import {
   ACCOUNT_READ_DEADLINE_MS,
   runMoneySchedule,
   sendOneOperation,
-  type AccountReader,
-  type MoneyScheduleRpc,
-  type PaymentReader,
-  type ProviderPayment,
+} from "../../donate/money-schedule";
+import type {
+  AccountReader,
+  MoneyScheduleRpc,
+  PaymentReader,
+  ProviderPayment,
 } from "../../donate/money-schedule";
 import { createStripePaymentAdapter } from "../../donate/provider-operations/stripe-adapter";
 import { createStripeClient } from "../../stripe/client";
-import {
-  fetchConnectedAccountSnapshot,
-  type StripeConnectClient,
-} from "../../stripe/connect";
+import { fetchConnectedAccountSnapshot } from "../../stripe/connect";
+import type { StripeConnectClient } from "../../stripe/connect";
 import { assertStripeTestModeKey } from "../../stripe/test-mode-key";
 import { requireWorkflowAdminClient } from "../admin-client";
 import { inngest } from "../inngest/client";
@@ -41,12 +41,15 @@ type ConnectedPaymentIntents = {
     list(
       params: Record<string, unknown>,
       options: { stripeAccount: string },
-    ): Promise<{ data: Array<Record<string, unknown>>; has_more?: boolean }>;
+    ): Promise<{ data: Record<string, unknown>[]; has_more?: boolean }>;
   };
 };
 
 function chargeTime(charge: unknown): number | null {
-  if (typeof charge !== "object" || charge === null) return null;
+  if (typeof charge !== "object" || charge === null) {
+    return null;
+  }
+
   const created = (charge as { created?: unknown }).created;
 
   return typeof created === "number" ? created : null;
@@ -126,7 +129,9 @@ export function scheduleRpc(): MoneyScheduleRpc {
   return async (fn, args, options) => {
     const call = client.rpc(fn, args);
 
-    return options?.signal ? call.abortSignal(options.signal) : call;
+    return options?.signal
+      ? await call.abortSignal(options.signal)
+      : await call;
   };
 }
 
@@ -138,7 +143,7 @@ function scheduleRuntime() {
 }
 
 async function runWithAdminClient() {
-  return runMoneySchedule({
+  return await runMoneySchedule({
     ...scheduleRuntime(),
     accountReader: () => accountReaderFor(testKey()),
     paymentReader: () => paymentReaderFor(testKey()),
@@ -146,14 +151,14 @@ async function runWithAdminClient() {
 }
 
 export async function sendFirstPayment(operationId: string) {
-  return sendOneOperation(scheduleRuntime(), operationId);
+  return await sendOneOperation(scheduleRuntime(), operationId);
 }
 
 export async function sendCancelPayment(operationId: string) {
   await sendOneOperation(scheduleRuntime(), operationId);
 }
 
-export const REPEAT_READ_DEADLINE_MS = 5_000;
+export const REPEAT_READ_DEADLINE_MS = 5000;
 
 export async function paymentStateFor(
   input: { account: string; paymentIntentId: string },
@@ -205,14 +210,16 @@ export async function moneyScheduleHandler(
 
   const parts =
     typeof result === "object" && result !== null && "parts" in result
-      ? (result as { parts: Array<{ error?: string }> }).parts
+      ? (result as { parts: { error?: string }[] }).parts
       : [];
 
   const refused = parts.find((p) =>
     /^comparison_(refused|unrecorded)/.test(p.error ?? ""),
   );
 
-  if (refused?.error) throw new Error(refused.error);
+  if (refused?.error) {
+    throw new Error(refused.error);
+  }
 
   return result;
 }
@@ -224,5 +231,5 @@ export const moneySchedule = inngest.createFunction(
     retries: 0,
     concurrency: [{ limit: 1 }],
   },
-  async ({ step }) => moneyScheduleHandler({ step }),
+  async ({ step }) => await moneyScheduleHandler({ step }),
 );

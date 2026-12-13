@@ -132,12 +132,12 @@ function invoke(handler: MutationHandler) {
   });
 }
 
-const mutationCases: Array<{
+const mutationCases: {
   label: string;
   handler: MutationHandler;
   kind: "like" | "unlike" | "pray" | "unpray" | "fire" | "unfire";
   notFoundMessage: string;
-}> = [
+}[] = [
   {
     label: "like",
     handler: likePost,
@@ -176,12 +176,12 @@ const mutationCases: Array<{
   },
 ];
 
-const deniedCases: Array<{
+const deniedCases: {
   label: string;
   options: RequestClientOptions;
   status: number;
   error: string;
-}> = [
+}[] = [
   {
     label: "unauthenticated",
     options: { session: "signed-out" },

@@ -46,7 +46,9 @@ function remoteFixture({
     requests.push({ url, headers: new Headers(options.headers), body });
     const replacement = override?.(body, url);
 
-    if (replacement) return replacement;
+    if (replacement) {
+      return replacement;
+    }
 
     if (url === "https://reui.io/r/base-maia/solution-crm-1.json") {
       return Response.json({
@@ -84,14 +86,16 @@ function remoteFixture({
             {
               jsonrpc: "2.0",
               id: body.id,
-              error: { code: -32601, message: "Method not found" },
+              error: { code: -32_601, message: "Method not found" },
             },
             { status: 400 },
           );
     }
 
-    if (body?.method === "notifications/initialized")
+    if (body?.method === "notifications/initialized") {
       return new Response(null, { status: 202 });
+    }
+
     let result: unknown;
 
     if (body?.method === "initialize") {
@@ -148,14 +152,18 @@ function remoteFixture({
       };
     }
 
-    if (modern && typeof result === "object" && result !== null)
+    if (modern && typeof result === "object" && result !== null) {
       result = { ...result, resultType: "complete" };
+    }
+
     const message = JSON.stringify({ jsonrpc: "2.0", id: body?.id, result });
 
-    if (json)
+    if (json) {
       return new Response(message, {
         headers: { "content-type": "application/json" },
       });
+    }
+
     const events = `: heartbeat\r\nevent: message\r\ndata: {"jsonrpc":"2.0","method":"notifications/progress"}\r\n\r\nevent: message\r\ndata: ${message}\r\n\r\n`;
 
     const stream = new ReadableStream({
@@ -294,8 +302,11 @@ describe("ReUI readiness verification", () => {
       ]) {
         const relative = `${directory}/reui/references/upstream-manifest.json`;
 
-        if (manifest) write(relative, manifest);
-        else rmSync(path.join(root, relative));
+        if (manifest) {
+          write(relative, manifest);
+        } else {
+          rmSync(path.join(root, relative));
+        }
       }
 
       const { fetchImpl } = remoteFixture();
@@ -476,8 +487,10 @@ describe("ReUI readiness verification", () => {
       expect(request.headers.get("Mcp-Method")).toBe(request.body?.method);
       expect(request.headers.get("Mcp-Session-Id")).toBeNull();
 
-      if (request.body?.method === "tools/call")
+      if (request.body?.method === "tools/call") {
         expect(request.headers.get("Mcp-Name")).toBe(request.body.params?.name);
+      }
+
       expect(
         request.body?.params?._meta?.[
           "io.modelcontextprotocol/protocolVersion"
@@ -554,7 +567,7 @@ describe("ReUI readiness verification", () => {
                 jsonrpc: "2.0",
                 id: body.id,
                 error: {
-                  code: -32022,
+                  code: -32_022,
                   message: "Unsupported protocol version",
                   data: { supported: ["2099-01-01"], requested: "2026-07-28" },
                 },
@@ -577,7 +590,7 @@ describe("ReUI readiness verification", () => {
     ]);
   });
 
-  it.each([-32000, -32601, -32602])(
+  it.each([-32_000, -32_601, -32_602])(
     "supports legacy HTTP discovery rejection%s and the current legacy protocol",
     async (code) => {
       const { root } = fixture();
@@ -632,7 +645,7 @@ describe("ReUI readiness verification", () => {
     },
   );
 
-  it.each([-32020, -32021])(
+  it.each([-32_020, -32_021])(
     "does not downgrade a recognized modern header or capability error%s",
     async (code) => {
       const { root } = fixture();
@@ -893,7 +906,7 @@ describe("ReUI readiness verification", () => {
         Response.json({
           jsonrpc: "2.0",
           id: body.id,
-          error: { code: -32000, message: testLicense },
+          error: { code: -32_000, message: testLicense },
         }),
       "JSON-RPC error (-32000)",
     ],
@@ -1027,7 +1040,7 @@ describe("ReUI readiness verification", () => {
           fetchImpl,
         }),
       ).rejects.toMatchObject({ message: expectedMessage });
-      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      expect(fetchImpl).toHaveBeenCalledOnce();
     },
   );
 

@@ -268,8 +268,10 @@ function store(seed: Record<string, Doc>) {
             lease: null,
           };
 
-          if (doc.revision !== options.ifRevision)
+          if (doc.revision !== options.ifRevision) {
             throw new StateConflict("conflict", null);
+          }
+
           docs.set(name, {
             revision: doc.revision + 1,
             value: structuredClone(value),
@@ -568,7 +570,9 @@ describe("observeMerges", () => {
 
     const github = {
       pull: vi.fn(async (number: number) => {
-        if (!(number in pulls)) throw new Error("github");
+        if (!(number in pulls)) {
+          throw new Error("github");
+        }
 
         return pulls[number];
       }),
@@ -738,7 +742,7 @@ describe("recoverNativeFaults", () => {
   };
 
   it("recovers a round the engine classified as recoverable, with the command an operator would use", async () => {
-    expect(await pass([[12, held(12)]])).toEqual({
+    await expect(pass([[12, held(12)]])).resolves.toEqual({
       results: [{ issue: 12, action: "recover-native", ok: true }],
       asked: [[12, "run-12"]],
     });
@@ -837,7 +841,9 @@ describe("recoverNativeFaults", () => {
       recover,
       nowMs: NOW_MS,
       engineWait: async (runId: string) => {
-        if (runId === "run-16") throw new Error("engine offline");
+        if (runId === "run-16") {
+          throw new Error("engine offline");
+        }
 
         return waits[runId];
       },
@@ -911,8 +917,9 @@ describe("recoverNativeFaults", () => {
       null,
       { error: "not found" },
       { run: { status: "paused" } },
-    ])
+    ]) {
       expect(() => pendingEngineWait(answer)).toThrow(/does not describe/);
+    }
   });
 
   // An error from the engine must not read as "nothing pending": the pass
@@ -987,9 +994,13 @@ describe("recoverNativeFaults", () => {
         [15, held(15)],
       ],
       (issue) => {
-        if (issue === 12) return { ok: false, code: "run-not-ended" };
+        if (issue === 12) {
+          return { ok: false, code: "run-not-ended" };
+        }
 
-        if (issue === 14) throw new Error("engine offline");
+        if (issue === 14) {
+          throw new Error("engine offline");
+        }
 
         return { ok: true };
       },
@@ -1066,7 +1077,9 @@ describe("pruneFinished", () => {
       exists: () => true,
       removeFile: () => {},
       removeTrees: (repo: string) => {
-        if (repo.includes("/12/")) throw new Error("EBUSY");
+        if (repo.includes("/12/")) {
+          throw new Error("EBUSY");
+        }
 
         return ["node_modules"];
       },
@@ -1220,12 +1233,12 @@ describe("announceBlocked", () => {
       comment: vi.fn(),
     };
 
-    expect(
-      await announceBlocked({
+    await expect(
+      announceBlocked({
         github,
         items: new Map([[12, blocked()]]),
         nowMs: NOW,
       }),
-    ).toEqual([{ issue: 12, announced: false, reason: "github" }]);
+    ).resolves.toEqual([{ issue: 12, announced: false, reason: "github" }]);
   });
 });

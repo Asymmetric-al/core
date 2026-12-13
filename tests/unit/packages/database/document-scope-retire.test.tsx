@@ -56,7 +56,10 @@ const SIGNAL = "asym-session";
 function signInBrowserAs(userId: string | null) {
   document.cookie = `${SIGNAL}=; max-age=0; path=/`;
 
-  if (userId === null) return;
+  if (userId === null) {
+    return;
+  }
+
   document.cookie = `${SIGNAL}=${signalOf(userId)}; path=/`;
 }
 
@@ -113,9 +116,10 @@ type ListenerCall = [
   boolean | AddEventListenerOptions | undefined,
 ];
 
-let listenerSpies: Array<
-  [EventTarget, { mock: { calls: unknown[][] }; mockRestore(): void }]
-> = [];
+let listenerSpies: [
+  EventTarget,
+  { mock: { calls: unknown[][] }; mockRestore(): void },
+][] = [];
 
 beforeEach(() => {
   listenerSpies = [
@@ -147,8 +151,9 @@ afterEach(() => {
   for (const pair of document.cookie.split(";")) {
     const name = pair.trim().split("=")[0];
 
-    if (name?.startsWith("sb-"))
+    if (name?.startsWith("sb-")) {
       document.cookie = `${name}=; max-age=0; path=/`;
+    }
   }
 
   window.history.replaceState(null, "", "/");
@@ -188,7 +193,7 @@ describe("a change of signed-in person", () => {
         window.dispatchEvent(new Event("focus"));
       });
 
-      expect(reloadDocument).toHaveBeenCalledTimes(1);
+      expect(reloadDocument).toHaveBeenCalledOnce();
     },
   );
 
@@ -209,7 +214,7 @@ describe("a change of signed-in person", () => {
 
     expect(fetchMock).not.toHaveBeenCalled();
     await expectRefusedInBrowser(response!);
-    expect(await response!.json()).toEqual({ error: "Unauthorized" });
+    await expect(response!.json()).resolves.toEqual({ error: "Unauthorized" });
     expect(mod.getDocumentScope()).toBeNull();
     expect(
       screen.queryByText("care rows of the first organization"),
@@ -217,7 +222,7 @@ describe("a change of signed-in person", () => {
     expect(screen.getByRole("status").textContent).toBe(
       "Loading this page again…",
     );
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("retires the scope when the person signed out in another tab, on returning to the tab, with no request made", async () => {
@@ -233,7 +238,7 @@ describe("a change of signed-in person", () => {
     expect(
       screen.queryByText("care rows of the first organization"),
     ).toBeNull();
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -264,7 +269,7 @@ describe("a change of signed-in person", () => {
     window.history.replaceState(null, "", "/login");
     await mod.ownApiFetch("/api/auth/session");
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
     expect(sent(0).has("x-asym-tenant")).toBe(false);
     expect(sent(0).has("x-asym-assignment")).toBe(false);
   });
@@ -323,7 +328,7 @@ describe("a refused assignment", () => {
     expect(
       screen.queryByText("care rows of the first organization"),
     ).toBeNull();
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
     // Retired: the next request is answered in the browser, never sent.
     await expectRefusedInBrowser(
       await mod.ownApiFetch("/api/admin/member-care/dashboard"),
@@ -381,7 +386,7 @@ describe("the bounded reload", () => {
     await act(async () => {
       await first.ownApiFetch("/api/admin/member-care/dashboard");
     });
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
 
     // The reload: a new document at the same address renders in its scope,
     // and its first scoped call is refused again.
@@ -393,7 +398,7 @@ describe("the bounded reload", () => {
       await second.ownApiFetch("/api/admin/member-care/dashboard");
     });
 
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
     expect(screen.getByRole("status").textContent).toBe(
       "This page could not load again.",
     );
@@ -411,11 +416,11 @@ describe("the bounded reload", () => {
       act(() => {
         window.dispatchEvent(new Event("focus"));
       });
-      expect(reloadDocument).toHaveBeenCalledTimes(1);
+      expect(reloadDocument).toHaveBeenCalledOnce();
       expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
 
       act(() => {
-        vi.advanceTimersByTime(6_000);
+        vi.advanceTimersByTime(6000);
       });
       expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
     } finally {
@@ -582,9 +587,7 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
 
     const onRecoverableError = vi.fn();
 
-    const errorSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const errorSpy = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     let root: ReturnType<typeof hydrateRoot> | null = null;
 
@@ -609,7 +612,7 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
 
       expect(container.querySelector("main")).toBeNull();
       expect(container.querySelector('[role="status"]')).not.toBeNull();
-      expect(reloadDocument).toHaveBeenCalledTimes(1);
+      expect(reloadDocument).toHaveBeenCalledOnce();
       expect(
         window.localStorage.getItem("saved-filters-donors::user-a::tenant-a"),
       ).toBeNull();
@@ -664,7 +667,7 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
     signInBrowserAs(PERSON_A);
     const mod = await load();
     const here = mod.opaqueReloadAddressKey(window.location.href);
-    const reloadedAt = Date.now() - 1_000;
+    const reloadedAt = Date.now() - 1000;
     window.sessionStorage.setItem(
       "asym:document-reload-refused",
       JSON.stringify({

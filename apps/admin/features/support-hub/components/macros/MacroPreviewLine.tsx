@@ -35,10 +35,10 @@ interface MacroPreviewLineProps {
  * quick read of what a macro will do before running it.
  */
 export function MacroPreviewLine({ actions }: MacroPreviewLineProps) {
-  const agents = useSupportAgents(),
-    teams = useSupportTeams(),
-    labels = useSupportLabels(),
-    responses = useSupportCannedResponses();
+  const agents = useSupportAgents();
+  const teams = useSupportTeams();
+  const labels = useSupportLabels();
+  const responses = useSupportCannedResponses();
 
   const targetNames = {
     agents: agents.data,
@@ -49,21 +49,32 @@ export function MacroPreviewLine({ actions }: MacroPreviewLineProps) {
 
   const isTargetLoading = (action: SupportMacroAction) => {
     switch (action.kind) {
-      case "assign_agent":
+      case "assign_agent": {
         return agents.isLoading;
-      case "assign_team":
+      }
+
+      case "assign_team": {
         return teams.isLoading;
+      }
+
       case "add_label":
-      case "remove_label":
+      case "remove_label": {
         return labels.isLoading;
-      case "send_canned_response":
+      }
+
+      case "send_canned_response": {
         return responses.isLoading;
-      default:
+      }
+
+      default: {
         return false;
+      }
     }
   };
 
-  if (actions.length === 0) return null;
+  if (actions.length === 0) {
+    return null;
+  }
 
   return (
     <ul className="flex flex-wrap items-center gap-1">
@@ -86,17 +97,27 @@ export function MacroPreviewLine({ actions }: MacroPreviewLineProps) {
 
 function iconFor(action: SupportMacroAction) {
   switch (action.kind) {
-    case "set_status":
+    case "set_status": {
       return <Flag className="size-3 text-muted-foreground" />;
-    case "set_priority":
+    }
+
+    case "set_priority": {
       return <Flag className="size-3 text-warning" />;
-    case "assign_agent":
+    }
+
+    case "assign_agent": {
       return <UserCheck className="size-3 text-muted-foreground" />;
-    case "assign_team":
+    }
+
+    case "assign_team": {
       return <Users className="size-3 text-muted-foreground" />;
-    case "add_label":
+    }
+
+    case "add_label": {
       return <Tag className="size-3 text-muted-foreground" />;
-    case "remove_label":
+    }
+
+    case "remove_label": {
       return (
         <span className="relative inline-flex">
           <Tag className="size-3 text-muted-foreground" />
@@ -106,12 +127,20 @@ function iconFor(action: SupportMacroAction) {
           />
         </span>
       );
-    case "send_canned_response":
+    }
+
+    case "send_canned_response": {
       return <Wand2 className="size-3 text-muted-foreground" />;
-    case "snooze":
+    }
+
+    case "snooze": {
       return <Clock className="size-3 text-muted-foreground" />;
-    case "add_private_note":
+    }
+
+    case "add_private_note": {
       return <StickyNote className="size-3 text-warning" />;
+    }
+
     default: {
       const _exhaustive: never = action;
 
@@ -130,44 +159,57 @@ function labelFor(
   },
 ): string {
   switch (action.kind) {
-    case "set_status":
-      return "Set status: " + CONVERSATION_STATUS_LABELS[action.status];
-    case "set_priority":
-      return "Set priority: " + CONVERSATION_PRIORITY_LABELS[action.priority];
-    case "assign_agent":
-      return (
-        "Assign agent: " +
-        (targets.agents.find((row) => row.id === action.agentId)?.name ??
-          "Agent unavailable")
-      );
-    case "assign_team":
-      return (
-        "Assign team: " +
-        (targets.teams.find((row) => row.id === action.teamId)?.name ??
-          "Team unavailable")
-      );
-    case "add_label":
-      return (
-        "Add label: " +
-        (targets.labels.find((row) => row.id === action.labelId)?.name ??
-          "Label unavailable")
-      );
-    case "remove_label":
-      return (
-        "Remove label: " +
-        (targets.labels.find((row) => row.id === action.labelId)?.name ??
-          "Label unavailable")
-      );
-    case "send_canned_response":
-      return (
-        "Insert canned response: " +
-        (targets.responses.find((row) => row.id === action.cannedResponseId)
-          ?.name ?? "Response unavailable")
-      );
-    case "snooze":
+    case "set_status": {
+      return `Set status: ${CONVERSATION_STATUS_LABELS[action.status]}`;
+    }
+
+    case "set_priority": {
+      return `Set priority: ${CONVERSATION_PRIORITY_LABELS[action.priority]}`;
+    }
+
+    case "assign_agent": {
+      return `Assign agent: ${
+        targets.agents.find((row) => row.id === action.agentId)?.name ??
+        "Agent unavailable"
+      }`;
+    }
+
+    case "assign_team": {
+      return `Assign team: ${
+        targets.teams.find((row) => row.id === action.teamId)?.name ??
+        "Team unavailable"
+      }`;
+    }
+
+    case "add_label": {
+      return `Add label: ${
+        targets.labels.find((row) => row.id === action.labelId)?.name ??
+        "Label unavailable"
+      }`;
+    }
+
+    case "remove_label": {
+      return `Remove label: ${
+        targets.labels.find((row) => row.id === action.labelId)?.name ??
+        "Label unavailable"
+      }`;
+    }
+
+    case "send_canned_response": {
+      return `Insert canned response: ${
+        targets.responses.find((row) => row.id === action.cannedResponseId)
+          ?.name ?? "Response unavailable"
+      }`;
+    }
+
+    case "snooze": {
       return `Snooze ${action.hours} ${action.hours === 1 ? "hour" : "hours"}`;
-    case "add_private_note":
+    }
+
+    case "add_private_note": {
       return "Add private note";
+    }
+
     default: {
       const _exhaustive: never = action;
 

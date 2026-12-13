@@ -79,8 +79,10 @@ const {
   const read = (result: () => unknown) => {
     const query: Record<string, unknown> = {};
 
-    for (const step of ["select", "eq", "is", "order"])
+    for (const step of ["select", "eq", "is", "order"]) {
       query[step] = vi.fn(() => query);
+    }
+
     query.maybeSingle = vi.fn(async () => result());
     query.then = (
       resolve: (value: unknown) => unknown,
@@ -298,7 +300,7 @@ describe("api/email/webhooks/resend", () => {
   it("returns 503 when webhook persistence is unavailable", async () => {
     const consoleErrorSpy = vi
       .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+      .mockReturnValue(undefined);
 
     try {
       getAdminClientMock.mockReturnValueOnce({
@@ -371,7 +373,7 @@ describe("api/email/webhooks/resend", () => {
   const tableCalls = () => fromMock.mock.calls.map(([table]) => table);
 
   it("AL-2681 P3b-2b: an outbound event naming an organization in its payload, metadata and tags, whose message no record carries, is held by the record function and never written under that organization", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
 
     try {
       applyEventMock.mockResolvedValueOnce(held("no_record"));
@@ -403,7 +405,7 @@ describe("api/email/webhooks/resend", () => {
         eventType: "email.bounced",
         messageId: "msg_123",
       });
-      expect(applyEventMock).toHaveBeenCalledTimes(1);
+      expect(applyEventMock).toHaveBeenCalledOnce();
       expect(applyEventMock).toHaveBeenCalledWith("mail_delivery_apply_event", {
         p_event: expect.objectContaining({
           message_id: "msg_123",
@@ -413,7 +415,7 @@ describe("api/email/webhooks/resend", () => {
         }),
       });
       expect(tableCalls()).toEqual([]);
-      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledOnce();
       expect(warn).toHaveBeenCalledWith(
         expect.stringMatching(/held/i),
         expect.objectContaining({
@@ -432,7 +434,7 @@ describe("api/email/webhooks/resend", () => {
   });
 
   it("AL-2681 P3b-2b: a held event delivered again answers duplicate and writes no second warning", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
 
     try {
       applyEventMock.mockResolvedValueOnce(held("no_record", true));
@@ -448,7 +450,7 @@ describe("api/email/webhooks/resend", () => {
       const response = await POST(createWebhookRequest({ hello: "world" }));
 
       expect(response.status).toBe(200);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         accepted: true,
         held: true,
         duplicate: true,
@@ -461,7 +463,7 @@ describe("api/email/webhooks/resend", () => {
   });
 
   it("AL-2681 P3b-2b: an outbound event with no message id goes to the record function and is held there", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
 
     try {
       applyEventMock.mockResolvedValueOnce(held("no_message"));
@@ -481,7 +483,7 @@ describe("api/email/webhooks/resend", () => {
       const response = await POST(createWebhookRequest({ hello: "world" }));
 
       expect(response.status).toBe(200);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         accepted: true,
         held: true,
         messageId: null,
@@ -501,9 +503,7 @@ describe("api/email/webhooks/resend", () => {
   });
 
   it("AL-2681 P3b-2b: an answer that neither attaches nor holds the event makes the provider retry, and nothing is written", async () => {
-    const error = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const error = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     try {
       applyEventMock.mockResolvedValueOnce({
@@ -535,7 +535,7 @@ describe("api/email/webhooks/resend", () => {
   });
 
   it("AL-2681 P3b-2b: a marked event the record function holds answers 503 so the provider retries until the record carries its message", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
 
     try {
       applyEventMock.mockResolvedValueOnce(held("no_record"));
@@ -555,7 +555,7 @@ describe("api/email/webhooks/resend", () => {
       const response = await POST(createWebhookRequest({ hello: "world" }));
 
       expect(response.status).toBe(503);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         accepted: false,
         code: "mail_record_not_found",
         messageId: "msg_early",
@@ -567,7 +567,7 @@ describe("api/email/webhooks/resend", () => {
   });
 
   it("AL-2681 P3b-2b fix 7: the verified svix-id goes to the record function as the event's id, with the id the older build used as the older id", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
 
     try {
       applyEventMock.mockResolvedValueOnce(held("no_record"));
@@ -596,9 +596,7 @@ describe("api/email/webhooks/resend", () => {
   });
 
   it("AL-2681 P3b-2b fix 9: a failure is logged by its operation and SQLSTATE, and a message only without an address", async () => {
-    const error = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const error = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     try {
       const marked = {
@@ -649,7 +647,7 @@ describe("api/email/webhooks/resend", () => {
   });
 
   it("AL-2681 P3b-2b fix 11: a marked event that is already held answers 503 again without a second warning", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
 
     try {
       applyEventMock.mockResolvedValueOnce(held("no_record", true));
@@ -665,7 +663,7 @@ describe("api/email/webhooks/resend", () => {
       const response = await POST(createWebhookRequest({ hello: "world" }));
 
       expect(response.status).toBe(503);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         code: "mail_record_not_found",
       });
       expect(warn).not.toHaveBeenCalled();
@@ -677,13 +675,9 @@ describe("api/email/webhooks/resend", () => {
   it.each(["domain.updated", "contact.created"])(
     "AL-2681 P3b-2b fix 12: a %s notification is not mail: it is answered 200 as ignored, with one log line, no hold and no write",
     async (type) => {
-      const info = vi
-        .spyOn(console, "info")
-        .mockImplementation(() => undefined);
+      const info = vi.spyOn(console, "info").mockReturnValue(undefined);
 
-      const warn = vi
-        .spyOn(console, "warn")
-        .mockImplementation(() => undefined);
+      const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
 
       try {
         verifyResendWebhookSignatureMock.mockReturnValueOnce({
@@ -698,14 +692,14 @@ describe("api/email/webhooks/resend", () => {
         const response = await POST(createWebhookRequest({ hello: "world" }));
 
         expect(response.status).toBe(200);
-        expect(await response.json()).toEqual({
+        await expect(response.json()).resolves.toEqual({
           accepted: true,
           ignored: true,
           eventType: type,
         });
         expect(applyEventMock).not.toHaveBeenCalled();
         expect(tableCalls()).toEqual([]);
-        expect(info).toHaveBeenCalledTimes(1);
+        expect(info).toHaveBeenCalledOnce();
         expect(JSON.stringify(info.mock.calls)).not.toContain("@");
         expect(warn).not.toHaveBeenCalled();
       } finally {
@@ -716,7 +710,7 @@ describe("api/email/webhooks/resend", () => {
   );
 
   it("uses deterministic synthetic event ids when resend_event_id is missing", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
 
     try {
       applyEventMock
@@ -791,7 +785,7 @@ describe("api/email/webhooks/resend", () => {
       "email_inbound_messages",
       "workflow_dispatch_requests",
     ]);
-    expect(storeInboundMock).toHaveBeenCalledTimes(1);
+    expect(storeInboundMock).toHaveBeenCalledOnce();
     const firstUpsertCall = storeInboundMock.mock.calls[0];
     expect(firstUpsertCall?.[0]).not.toHaveProperty("tenant_id");
     expect(firstUpsertCall?.[0]).toMatchObject({
@@ -808,7 +802,7 @@ describe("api/email/webhooks/resend", () => {
   });
 
   it("AL-2681 P3b-2b: an inbound email whose recipient domain maps to two organizations is held, answered 200, stored nowhere and dispatched nowhere", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
 
     try {
       storeInboundMock.mockResolvedValueOnce(
@@ -841,7 +835,7 @@ describe("api/email/webhooks/resend", () => {
         eventType: "email.received",
         emailId: "inbound_ambiguous_1",
       });
-      expect(storeInboundMock).toHaveBeenCalledTimes(1);
+      expect(storeInboundMock).toHaveBeenCalledOnce();
       expect(applyEventMock).not.toHaveBeenCalled();
       expect(tableCalls()).toEqual([]);
       expect(requestWorkflowDispatchMock).not.toHaveBeenCalled();
@@ -858,7 +852,7 @@ describe("api/email/webhooks/resend", () => {
   });
 
   it("AL-2681 P3b-2b: an inbound email whose recipient domain maps to no organization is held, answered 200, stored nowhere and dispatched nowhere", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
 
     try {
       storeInboundMock.mockResolvedValueOnce(held("inbound_no_organization"));
@@ -886,7 +880,7 @@ describe("api/email/webhooks/resend", () => {
         held: true,
         emailId: "inbound_invalid_1",
       });
-      expect(storeInboundMock).toHaveBeenCalledTimes(1);
+      expect(storeInboundMock).toHaveBeenCalledOnce();
       expect(applyEventMock).not.toHaveBeenCalled();
       expect(tableCalls()).toEqual([]);
       expect(requestWorkflowDispatchMock).not.toHaveBeenCalled();
@@ -923,7 +917,7 @@ describe("api/email/webhooks/resend", () => {
     expect(body.code).toBe("tenant_resolution_dependency_unavailable");
     expect(getReceivedEmailMock).not.toHaveBeenCalled();
     expect(listReceivedEmailAttachmentsMock).not.toHaveBeenCalled();
-    expect(storeInboundMock).toHaveBeenCalledTimes(1);
+    expect(storeInboundMock).toHaveBeenCalledOnce();
   });
 
   it("AL-2681 P3: an outbound event goes to its delivery record first; the record's answer is the response and today's writes are skipped", async () => {
@@ -1005,7 +999,7 @@ describe("api/email/webhooks/resend", () => {
   it("AL-2681 P3: when the delivery record cannot be read the provider is told to retry and nothing else is written", async () => {
     const consoleErrorSpy = vi
       .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+      .mockReturnValue(undefined);
 
     try {
       applyEventMock.mockResolvedValueOnce({
@@ -1071,7 +1065,7 @@ describe("api/email/webhooks/resend", () => {
     expect(listReceivedEmailAttachmentsMock).not.toHaveBeenCalled();
     expect(routeInboundToSupportHubMock).not.toHaveBeenCalled();
 
-    expect(storeInboundMock).toHaveBeenCalledTimes(1);
+    expect(storeInboundMock).toHaveBeenCalledOnce();
 
     const placeholder = storeInboundMock.mock.calls[0]?.[0] as Record<
       string,
@@ -1154,7 +1148,7 @@ describe("api/email/webhooks/resend", () => {
     expect(response.status).toBe(200);
     expect(body.accepted).toBe(true);
     expect(body.dispatch).toBe("pending");
-    expect(storeInboundMock).toHaveBeenCalledTimes(1);
+    expect(storeInboundMock).toHaveBeenCalledOnce();
     expect(requestWorkflowDispatchMock).not.toHaveBeenCalled();
     expect(JSON.stringify(body)).not.toMatch(/suspend|held/i);
   });

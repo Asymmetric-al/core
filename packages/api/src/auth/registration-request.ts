@@ -1,5 +1,6 @@
 import { registrationMail } from "./auth-mail";
-import { mailedLinkRoute, type MailedLink } from "./link-request";
+import { mailedLinkRoute } from "./link-request";
+import type { MailedLink } from "./link-request";
 import { admitLinkRecipient } from "../identity/protected-links";
 
 export const REGISTRATION_LINK_SECONDS = 30 * 60;

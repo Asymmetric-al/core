@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-const read = (path: string) => readFileSync(path, "utf8");
+const read = (path: string) => readFileSync(path, "utf-8");
 
 describe("commit metadata is not a development gate", () => {
   it("keeps formatting and substantive CI while accepting mixed unsigned history", () => {
@@ -16,7 +16,7 @@ describe("commit metadata is not a development gate", () => {
     }
 
     expect(ci).toContain("bun run format:check");
-    expect(ci.replace(/\s+/g, " ")).toContain(
+    expect(ci.replaceAll(/\s+/g, " ")).toContain(
       "needs: [ compilation-plan, format, integrity, lint, typecheck, build, test-unit, acceptance-tests, ]",
     );
 

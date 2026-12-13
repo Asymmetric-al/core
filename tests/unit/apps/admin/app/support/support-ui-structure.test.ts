@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const root = new URL("../../../../../../", import.meta.url);
 
 function readRepoFile(path: string) {
-  return readFileSync(new URL(path, root), "utf8");
+  return readFileSync(new URL(path, root), "utf-8");
 }
 
 describe("support hub UI structure", () => {
@@ -19,6 +19,7 @@ describe("support hub UI structure", () => {
       readRepoFile("apps/admin/app/(app)/support/settings/inbox/page.tsx"),
     ).not.toThrow();
   });
+
   it("renders the phone conversation sheet only below lg, never over the desktop pane", () => {
     const inbox = readRepoFile(
       "apps/admin/features/support-hub/components/SupportInbox.tsx",

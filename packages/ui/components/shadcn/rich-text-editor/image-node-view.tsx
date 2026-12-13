@@ -1,7 +1,8 @@
 "use client";
 
 import { custodyImageSource } from "@asym/database/media-address";
-import { type NodeViewProps, NodeViewWrapper } from "@tiptap/react";
+import { NodeViewWrapper } from "@tiptap/react";
+import type { NodeViewProps } from "@tiptap/react";
 import { Trash } from "lucide-react";
 import {
   useEffect,
@@ -9,10 +10,8 @@ import {
   useReducer,
   useRef,
   useState,
-  type KeyboardEvent,
-  type MouseEvent,
-  type TouchEvent,
 } from "react";
+import type { KeyboardEvent, MouseEvent, TouchEvent } from "react";
 
 import { cn } from "@asym/ui/lib/utils";
 
@@ -142,7 +141,9 @@ export function ResizableImageView({
       (side === "right" && event.key === "ArrowLeft") ||
       (side === "left" && event.key === "ArrowRight");
 
-    if (!grows && !shrinks) return;
+    if (!grows && !shrinks) {
+      return;
+    }
 
     event.preventDefault();
     const step = (event.shiftKey ? 50 : 10) * (grows ? 1 : -1);
@@ -161,7 +162,9 @@ export function ResizableImageView({
   }
 
   useEffect(() => {
-    if (!resizing) return;
+    if (!resizing) {
+      return;
+    }
 
     const parentWidth =
       containerRef.current?.parentElement?.offsetWidth ?? Infinity;
@@ -183,7 +186,9 @@ export function ResizableImageView({
     }
 
     function handleTouchMove(e: globalThis.TouchEvent) {
-      if (e.touches[0]) onMove(e.touches[0].clientX);
+      if (e.touches[0]) {
+        onMove(e.touches[0].clientX);
+      }
     }
 
     function handleEnd() {
@@ -262,7 +267,9 @@ export function ResizableImageView({
               onTouchStart={(e) => {
                 e.preventDefault();
 
-                if (e.touches[0]) startResize(e.touches[0].clientX, "left");
+                if (e.touches[0]) {
+                  startResize(e.touches[0].clientX, "left");
+                }
               }}
             />
 
@@ -277,7 +284,9 @@ export function ResizableImageView({
               onTouchStart={(e) => {
                 e.preventDefault();
 
-                if (e.touches[0]) startResize(e.touches[0].clientX, "right");
+                if (e.touches[0]) {
+                  startResize(e.touches[0].clientX, "right");
+                }
               }}
             />
 

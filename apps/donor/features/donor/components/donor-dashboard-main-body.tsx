@@ -6,8 +6,8 @@ import {
   useDonorFeedPosts,
   useDonorPortalSnapshot,
   useDonorWallet,
-  type DonorPortalSnapshot,
 } from "@asym/database/hooks";
+import type { DonorPortalSnapshot } from "@asym/database/hooks";
 import { calendarStart, useCalendarNow } from "@asym/lib/hooks";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { PageHeader } from "@asym/ui/components/page-header";
@@ -70,8 +70,9 @@ function organizationGivingHref(
     !normalized ||
     normalized.length > 253 ||
     !CANONICAL_HOST.test(normalized)
-  )
+  ) {
     return null;
+  }
 
   return `https://${normalized}/#support-our-ministry`;
 }
@@ -87,15 +88,21 @@ function whenFrom(date: string, today: Date) {
   const day = dateOnly(date);
   const diff = Math.round((day.getTime() - today.getTime()) / 86_400_000);
 
-  if (diff === 0) return "today";
+  if (diff === 0) {
+    return "today";
+  }
 
-  if (diff === 1) return "tomorrow";
+  if (diff === 1) {
+    return "tomorrow";
+  }
 
   return `on ${LONG_DAY.format(day)}`;
 }
 
 function givenTotals(year: ReturnType<typeof givenThisYear>) {
-  if (year.totals.length === 0) return formatGiftMoney(0);
+  if (year.totals.length === 0) {
+    return formatGiftMoney(0);
+  }
 
   return year.totals.map(({ currency, paidUnits }) => (
     <span key={currency} className="block">
@@ -289,10 +296,10 @@ function RecentUpdatesCard({
     <Card role="region" aria-labelledby={titleId}>
       <CardHeader>
         <CardTitle>
-          <h2 id={titleId} className={!showAllLink ? "sr-only" : undefined}>
+          <h2 id={titleId} className={showAllLink ? undefined : "sr-only"}>
             More updates
           </h2>
-          {!showAllLink ? <Skeleton className="h-5 w-24" /> : null}
+          {showAllLink ? null : <Skeleton className="h-5 w-24" />}
         </CardTitle>
         <CardAction className="-mt-1.5">
           {showAllLink ? (
@@ -374,7 +381,9 @@ function RecentUpdatesCard({
 function NeedsAttention({ alerts }: { alerts: OverviewAlert[] }) {
   const titleId = React.useId();
 
-  if (alerts.length === 0) return null;
+  if (alerts.length === 0) {
+    return null;
+  }
 
   return (
     <section aria-labelledby={titleId} className="flex flex-col gap-3">
@@ -530,7 +539,7 @@ export function DonorDashboardMainBody() {
         </div>
       </PageHeader>
 
-      {!attentionPending ? <NeedsAttention alerts={alerts} /> : null}
+      {attentionPending ? null : <NeedsAttention alerts={alerts} />}
 
       {/* With nothing cached, a retry loads afresh; the error view stays so
           Try again keeps focus. */}

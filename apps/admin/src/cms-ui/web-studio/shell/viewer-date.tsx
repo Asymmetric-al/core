@@ -27,7 +27,10 @@ function format(
   options: Intl.DateTimeFormatOptions,
   utc: boolean,
 ): string {
-  if (!utc) return new Intl.DateTimeFormat("en-US", options).format(date);
+  if (!utc) {
+    return new Intl.DateTimeFormat("en-US", options).format(date);
+  }
+
   const withTime = "hour" in options || "timeStyle" in options;
 
   return new Intl.DateTimeFormat("en-US", {
@@ -56,7 +59,9 @@ export function ViewerDate({
   const hydrated = useIsHydrated();
   const date = new Date(value);
 
-  if (Number.isNaN(date.getTime())) return null;
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
 
   return (
     <time

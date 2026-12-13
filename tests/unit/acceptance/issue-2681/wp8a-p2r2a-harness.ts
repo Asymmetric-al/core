@@ -3,16 +3,8 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import {
-  attempt,
-  enterAs,
-  paymentIntent,
-  role,
-  type Attempt,
-  type Outcome,
-  type Row,
-  type Side,
-} from "./wp8a-p2r1a-harness";
+import { attempt, enterAs, paymentIntent, role } from "./wp8a-p2r1a-harness";
+import type { Attempt, Outcome, Row, Side } from "./wp8a-p2r1a-harness";
 
 import type pg from "pg";
 
@@ -33,12 +25,13 @@ export function r2aMigration(name: (typeof R2A_FILES)[number]) {
   const pattern = new RegExp(`^\\d{14}_wp8a2_r2a_${name}\\.sql$`);
   const names = readdirSync(MIGRATIONS).filter((n) => pattern.test(n));
 
-  if (names.length !== 1)
+  if (names.length !== 1) {
     throw new Error(`expected one migration matching ${pattern}`);
+  }
 
   return {
     name: names[0]!,
-    text: readFileSync(join(MIGRATIONS, names[0]!), "utf8"),
+    text: readFileSync(join(MIGRATIONS, names[0]!), "utf-8"),
   };
 }
 
@@ -66,7 +59,9 @@ export async function feeFund(db: pg.Client, side: Side) {
     )
   ).rows[0] as { id: string } | undefined;
 
-  if (existing) return existing.id;
+  if (existing) {
+    return existing.id;
+  }
 
   return (
     await db.query(
@@ -101,7 +96,7 @@ export async function insertLines(
   lines: Line[],
   first = 1,
 ) {
-  for (const [i, line] of lines.entries())
+  for (const [i, line] of lines.entries()) {
     await db.query(
       `INSERT INTO public.donation_intake_lines
          (tenant_id, donation_id, legal_entity_id, line_number, fund_id, missionary_id, is_fee_cover, amount)
@@ -117,6 +112,7 @@ export async function insertLines(
         line.amount,
       ],
     );
+  }
 }
 
 export async function lineIntake(
@@ -124,7 +120,7 @@ export async function lineIntake(
   side: Side,
   options: LineIntakeOptions = {},
 ) {
-  const lines = options.lines ?? [{ amount: 10300 }];
+  const lines = options.lines ?? [{ amount: 10_300 }];
   const amount = lines.reduce((sum, l) => sum + l.amount, 0);
   const donationId = randomUUID();
   await enterAs(db, "tenant_guard", side.tenant);
@@ -152,11 +148,12 @@ export async function lineIntake(
   );
   await role(db, null);
 
-  if (options.status && options.status !== "pending")
+  if (options.status && options.status !== "pending") {
     await db.query(
       "UPDATE public.donations SET status = $3 WHERE tenant_id = $1 AND id = $2",
       [side.tenant, donationId, options.status],
     );
+  }
 
   return { side, donationId, amount, lines };
 }
@@ -196,7 +193,7 @@ let clock = 1_790_000_000;
 
 export function eventPayload(side: Side, e: PaymentEvent, id: string) {
   const type = e.type ?? "payment_intent.succeeded";
-  const amount = e.amount ?? 10300;
+  const amount = e.amount ?? 10_300;
 
   const payload: Record<string, unknown> = {
     id,
@@ -283,7 +280,9 @@ async function asService(db: pg.Client, sql: string, params: unknown[]) {
 }
 
 function answered(operation: string, r: Attempt) {
-  if (!r.ok) throw new Error(`${operation} refused: ${r.code} ${r.message}`);
+  if (!r.ok) {
+    throw new Error(`${operation} refused: ${r.code} ${r.message}`);
+  }
 
   return r.rows[0]!.r as Outcome;
 }
@@ -307,7 +306,9 @@ export const tryApply = (db: pg.Client, eventId: string, attemptNo: number) =>
 export async function apply(db: pg.Client, eventId: string, attemptNo = 1) {
   const r = await tryApply(db, eventId, attemptNo);
 
-  if (!r.ok) throw new Error(`apply refused: ${r.code} ${r.message}`);
+  if (!r.ok) {
+    throw new Error(`apply refused: ${r.code} ${r.message}`);
+  }
 
   return r.rows[0]!.r as Outcome;
 }
@@ -330,10 +331,11 @@ export const failEvent = async (
 export async function work(db: pg.Client, eventId: string) {
   const claimed = await claimEvent(db, eventId);
 
-  if (claimed.outcome !== "claimed")
+  if (claimed.outcome !== "claimed") {
     throw new Error(`claim answered ${JSON.stringify(claimed)}`);
+  }
 
-  return apply(db, eventId, claimed.attempt as number);
+  return await apply(db, eventId, claimed.attempt as number);
 }
 
 export async function core(db: pg.Client, tenant: string, eventId: string) {
@@ -351,7 +353,9 @@ export async function core(db: pg.Client, tenant: string, eventId: string) {
 }
 
 export const coreOutcome = (a: Attempt) => {
-  if (!a.ok) throw new Error(`core refused: ${a.code} ${a.message}`);
+  if (!a.ok) {
+    throw new Error(`core refused: ${a.code} ${a.message}`);
+  }
 
   return a.rows[0]!.r as Outcome;
 };
@@ -434,7 +438,7 @@ export async function syncLease(db: pg.Client, side: Side) {
   ).rows[0]?.sync_lease_event_id as string | null;
 }
 
-export const succeeded = (pi: string, amount = 10300, metadata = {}) => ({
+export const succeeded = (pi: string, amount = 10_300, metadata = {}) => ({
   type: "payment_intent.succeeded",
   pi,
   amount,

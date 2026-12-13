@@ -41,13 +41,18 @@ function mapSortField(sorting: SortingState): {
   }
 
   switch (primary.id) {
-    case "title":
+    case "title": {
       return { dir: primary.desc ? "desc" : "asc", sort: "title" };
-    case "createdAt":
+    }
+
+    case "createdAt": {
       return { dir: primary.desc ? "desc" : "asc", sort: "createdAt" };
+    }
+
     case "updatedAt":
-    default:
+    default: {
       return { dir: primary.desc ? "desc" : "asc", sort: "updatedAt" };
+    }
   }
 }
 

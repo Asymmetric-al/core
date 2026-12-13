@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 
 type Collected = {
-  references: Array<{ path: string; relationTo: string; id: string }>;
-  refusals: Array<{ path: string; message: string }>;
+  references: { path: string; relationTo: string; id: string }[];
+  refusals: { path: string; message: string }[];
 };
 
 type Collect = (
@@ -13,9 +13,9 @@ type Collect = (
 
 type Check = (
   req: unknown,
-  references: Array<{ path: string; relationTo: string; id: string }>,
+  references: { path: string; relationTo: string; id: string }[],
   scope: { tenant: string; site: string | null; asActor: boolean },
-) => Promise<Array<{ path: string; message: string }>>;
+) => Promise<{ path: string; message: string }[]>;
 
 let collectReferences: Collect;
 let checkReferences: Check;
@@ -306,7 +306,7 @@ describe("F2: the guard reads as the actor with overrideAccess false, and as the
   const tenant = "00000000-0000-4000-8000-0000000000a1";
 
   it("reads as the actor with overrideAccess: false and the actor as user", async () => {
-    const calls: Array<Record<string, unknown>> = [];
+    const calls: Record<string, unknown>[] = [];
     const user = { id: "u", collection: "principal-links" };
 
     const req = {

@@ -14,12 +14,12 @@ import { MIGRATION, V3, code } from "../issue-2256/harness";
 export { MIGRATION, ROLLBACK, DOC, FP, V3 } from "../issue-2256/harness";
 
 export const read = (p: string) =>
-  existsSync(p) ? readFileSync(p, "utf8") : "";
+  existsSync(p) ? readFileSync(p, "utf-8") : "";
 
 export const sha = (b: string | Buffer) =>
   createHash("sha256").update(b).digest("hex");
 
-const flat = (s: string) => s.replace(/\s+/g, " ").trim();
+const flat = (s: string) => s.replaceAll(/\s+/g, " ").trim();
 
 /** Criterion 3: SHA-256 of `code()` (comments stripped) whitespace-collapsed, at a8fbab2f. */
 export const FORWARD_CODE_SHA =
@@ -67,7 +67,7 @@ export const stmts = (sql: string) =>
 
 /** The leading comment block before the `BEGIN;` line, `--` markers removed. */
 export const header = (sql: string) =>
-  flat((sql.split(/^BEGIN;\s*$/m)[0] ?? "").replace(/^\s*--/gm, " "));
+  flat((sql.split(/^BEGIN;\s*$/m)[0] ?? "").replaceAll(/^\s*--/gm, " "));
 
 /** True when `a` occurs with every one of `all` within `w` chars around it. */
 const near = (t: string, a: RegExp, all: RegExp[], w = 200) =>
@@ -117,7 +117,7 @@ export function rollbackProblems(sql: string, bodyText: string): string[] {
     [LOCK.test(s[1] ?? ""), "statement 2 is SET LOCAL lock_timeout = '5s'"],
     [JSON.stringify(rest) === JSON.stringify(ROLLBACK_REST), "rest equals a8fbab2f"],
     [LOCK.test(stmts(bodyText)[0] ?? ""), "body(): SET LOCAL runs first"],
-    [/55P03/.test(header(sql)), "header mentions 55P03"],
+    [header(sql).includes('55P03'), "header mentions 55P03"],
   ]);
 }
 
@@ -146,7 +146,7 @@ export function docProblems(md: string): string[] {
     ...DEPLOY_TERMS.map((t): [boolean, string] => [t.test(deploy), `deploy: ${t}`]),
     [!/no lock is held for a full scan/i.test(deploy), "deploy keeps 'no lock is held for a full scan'"],
     [/\b23\b/.test(rollback) && /\b15\b/.test(rollback), "rollback: ordinals 23 and 15"],
-    [/local_catalog/.test(rollback), "rollback: local_catalog"],
+    [rollback.includes('local_catalog'), "rollback: local_catalog"],
   ]);
 }
 
@@ -227,31 +227,45 @@ export function guard(run: string, text: (file: string) => string) {
   const replaying: string[] = [];
   const problems: string[] = [];
 
-  if (files.length < 2) return { replaying, problems };
+  if (files.length < 2) {
+    return { replaying, problems };
+  }
 
   for (const file of files) {
     const t = text(file);
 
-    if (!t) problems.push(`${file}: missing`);
+    if (!t) {
+      problems.push(`${file}: missing`);
+    }
 
-    if (!REPLAY.test(t)) continue;
+    if (!REPLAY.test(t)) {
+      continue;
+    }
+
     replaying.push(file);
     const bad = (m: string) => problems.push(`${file}: ${m}`);
 
-    if (!/TEMPLATE\s+template0/i.test(t))
+    if (!/TEMPLATE\s+template0/i.test(t)) {
       bad("no CREATE DATABASE … TEMPLATE template0");
+    }
 
-    if (!/DROP DATABASE[^;`]*WITH\s*\(\s*FORCE\s*\)/i.test(t))
+    if (!/DROP DATABASE[^;`]*WITH\s*\(\s*FORCE\s*\)/i.test(t)) {
       bad("no DROP DATABASE … WITH (FORCE)");
+    }
+
     const admin = groups(t, ADMIN_VAR);
     const clients = [...new Set(groups(t, CLIENT_CALL))];
 
-    if (!clients.length) bad("replay not run through a traceable client");
+    if (!clients.length) {
+      bad("replay not run through a traceable client");
+    }
 
     for (const c of clients) {
       const urls = groups(t, new RegExp(`\\b${c}${CTOR}`, "g"));
 
-      if (!urls.length) bad(`client ${c}: no pg.Client construction`);
+      if (!urls.length) {
+        bad(`client ${c}: no pg.Client construction`);
+      }
 
       for (const u of urls) {
         const base = u.replace(/^this\./, "").replace(/\.toString\(\)$/, "");
@@ -260,8 +274,13 @@ export function guard(run: string, text: (file: string) => string) {
           `\\b${base}\\.pathname\\s*=|\\b${base}\\s*=\\s*Object\\.assign\\(\\s*new URL\\([^)]*\\)\\s*,\\s*\\{\\s*pathname`,
         );
 
-        if (admin.includes(base) || /process\.env/.test(u) || !pathname.test(t))
+        if (
+          admin.includes(base) ||
+          u.includes("process.env") ||
+          !pathname.test(t)
+        ) {
           bad(`client ${c} connects to ${u}, not a private database`);
+        }
       }
     }
   }

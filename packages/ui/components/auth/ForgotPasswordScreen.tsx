@@ -61,7 +61,10 @@ export function ForgotPasswordScreen({
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (submissionInFlight.current) return;
+    if (submissionInFlight.current) {
+      return;
+    }
+
     submissionInFlight.current = true;
 
     if (document.activeElement === submitRef.current) {

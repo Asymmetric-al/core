@@ -24,7 +24,7 @@ export interface WorkspacePackage {
 }
 
 function readJson(filePath: string): Record<string, unknown> {
-  return JSON.parse(fs.readFileSync(filePath, "utf8")) as Record<
+  return JSON.parse(fs.readFileSync(filePath, "utf-8")) as Record<
     string,
     unknown
   >;
@@ -36,14 +36,21 @@ export function discoverWorkspacePackages(rootDir: string): WorkspacePackage[] {
   for (const group of WORKSPACE_GROUPS) {
     const groupDir = path.join(rootDir, group);
 
-    if (!fs.existsSync(groupDir)) continue;
+    if (!fs.existsSync(groupDir)) {
+      continue;
+    }
 
     for (const entry of fs.readdirSync(groupDir, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
+      if (!entry.isDirectory()) {
+        continue;
+      }
+
       const dir = path.join(groupDir, entry.name);
       const pkgPath = path.join(dir, "package.json");
 
-      if (!fs.existsSync(pkgPath)) continue;
+      if (!fs.existsSync(pkgPath)) {
+        continue;
+      }
 
       const pkg = readJson(pkgPath);
 
@@ -68,13 +75,17 @@ export function resolveExistingModule(base: string): string | null {
   if (fs.existsSync(base)) {
     const stat = fs.statSync(base);
 
-    if (stat.isFile()) return base;
+    if (stat.isFile()) {
+      return base;
+    }
 
     if (stat.isDirectory()) {
       for (const indexFile of INDEX_FILES) {
         const candidate = path.join(base, indexFile);
 
-        if (fs.existsSync(candidate)) return candidate;
+        if (fs.existsSync(candidate)) {
+          return candidate;
+        }
       }
     }
   }
@@ -82,7 +93,9 @@ export function resolveExistingModule(base: string): string | null {
   for (const ext of FILE_EXTENSIONS) {
     const candidate = `${base}${ext}`;
 
-    if (fs.existsSync(candidate)) return candidate;
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
   }
 
   return null;
@@ -97,7 +110,10 @@ export function findWorkspacePackage(
       source === candidate.name || source.startsWith(`${candidate.name}/`),
   );
 
-  if (!pkg) return undefined;
+  if (!pkg) {
+    return undefined;
+  }
+
   const subpath = source === pkg.name ? "" : source.slice(pkg.name.length + 1);
 
   return { pkg, subpath };
@@ -110,10 +126,15 @@ export function pinWorkspacePackages(rootDir: string): Plugin {
     name: "core:pin-workspace-packages-to-checkout",
     enforce: "pre",
     async resolveId(source, _importer, options) {
-      if (!source.startsWith("@asym/")) return null;
+      if (!source.startsWith("@asym/")) {
+        return null;
+      }
+
       const match = findWorkspacePackage(packages, source);
 
-      if (!match) return null;
+      if (!match) {
+        return null;
+      }
 
       if (match.pkg.hasExports) {
         // Package self-reference anchors Vite's export/condition resolution to

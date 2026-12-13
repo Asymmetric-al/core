@@ -5,7 +5,10 @@ import { fileURLToPath } from "node:url";
 
 /** Absent or "" → 3; otherwise digits only, ≥ 1 and exact; else null. */
 export const parseAttemptCount = (raw) => {
-  if (raw === undefined || raw === "") return 3;
+  if (raw === undefined || raw === "") {
+    return 3;
+  }
+
   const count = /^[0-9]+$/.test(raw) ? Number(raw) : Number.NaN;
 
   return count >= 1 && Number.isSafeInteger(count) ? count : null;
@@ -35,9 +38,13 @@ const runOnce = () =>
 const formatFailure = (failure) => {
   const parts = [`${failure.test}: ${failure.message}`];
 
-  if (failure.tracePath) parts.push(`trace: ${failure.tracePath}`);
+  if (failure.tracePath) {
+    parts.push(`trace: ${failure.tracePath}`);
+  }
 
-  if (failure.videoPath) parts.push(`video: ${failure.videoPath}`);
+  if (failure.videoPath) {
+    parts.push(`video: ${failure.videoPath}`);
+  }
 
   return parts.join(" | ");
 };
@@ -65,7 +72,7 @@ const main = async () => {
 
     try {
       summary = JSON.parse(result.raw.trim());
-    } catch (error) {
+    } catch {
       process.stderr.write("Failed to parse verify:e2e JSON output.\n");
       process.stderr.write(`${result.raw}\n`);
       process.exit(1);
@@ -119,11 +126,13 @@ const isEntrypoint = () => {
   try {
     return (
       fs.realpathSync(path.resolve(process.argv[1])) ===
-      fs.realpathSync(fileURLToPath(import.meta.url))
+      fs.realpathSync(import.meta.filename)
     );
   } catch {
     return false;
   }
 };
 
-if (process.argv[1] && isEntrypoint()) main();
+if (process.argv[1] && isEntrypoint()) {
+  main();
+}

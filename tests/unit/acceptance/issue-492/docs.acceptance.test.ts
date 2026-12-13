@@ -20,16 +20,21 @@ describe("#492 criterion 16: registry.md", () => {
   it("criterion 16: atom table lists every registry key (28 since AL-2675)", () => {
     const text = doc();
 
-    for (const key of ALL)
+    for (const key of ALL) {
       expect(rows(text, key).length, key).toBeGreaterThan(0);
+    }
   });
 
   it("criterion 16: bundles and default subjects (with their bundles) are documented", () => {
     const text = doc();
 
-    for (const b of Object.keys(BUNDLES)) expect(text, b).toContain(`\`${b}\``);
+    for (const b of Object.keys(BUNDLES)) {
+      expect(text, b).toContain(`\`${b}\``);
+    }
 
-    for (const s of SUBROLES) expect(text, s).toContain(s);
+    for (const s of SUBROLES) {
+      expect(text, s).toContain(s);
+    }
 
     for (const subject of [
       "staff:finance",
@@ -45,8 +50,9 @@ describe("#492 criterion 16: registry.md", () => {
       expect(row, `${subject} row with ${want.join(", ")}`).toBeDefined();
     }
 
-    for (const m of ["member:donor", "member:missionary"])
+    for (const m of ["member:donor", "member:missionary"]) {
       expect(text).toContain(`\`${m}\``);
+    }
   });
 
   it("criterion 16: resolver contract and every error code", () => {
@@ -54,7 +60,9 @@ describe("#492 criterion 16: registry.md", () => {
     expect(text).toContain("resolveEffectiveCapabilities");
     expect(text).toContain("CapabilityResolutionError");
 
-    for (const code of CODES) expect(text, code).toContain(`\`${code}\``);
+    for (const code of CODES) {
+      expect(text, code).toContain(`\`${code}\``);
+    }
   });
 
   it("criterion 16: dormant overrides, distinguished from #1954's field-policy tenantOverrides", () => {
@@ -71,13 +79,16 @@ describe("#492 criterion 16: registry.md", () => {
     const strings =
       "ai.settings.manage automation:manage finance:manage_contributions";
 
-    for (const s of strings.split(" ")) expect(text, s).toContain(`\`${s}\``);
+    for (const s of strings.split(" ")) {
+      expect(text, s).toContain(`\`${s}\``);
+    }
   });
 
   it("criterion 16: hand-offs to #2282 (#667(a)), #671, #497, #498 and #2281", () => {
     const text = doc();
 
-    for (const n of ["#2282", "#667", "#671", "#497", "#498", "#2281"])
+    for (const n of ["#2282", "#667", "#671", "#497", "#498", "#2281"]) {
       expect(text, n).toMatch(new RegExp(`${n}(?!\\d)`));
+    }
   });
 });

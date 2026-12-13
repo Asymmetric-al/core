@@ -96,6 +96,7 @@ describe("sendContributionCorrectionNotification", () => {
     vi.stubEnv("NEXT_PUBLIC_DONOR_URL", "https://donor.asymmetric.al"),
   );
   afterEach(() => vi.unstubAllEnvs());
+
   it.each(["donor_portal_link", "receipt_link", "statement_link"])(
     "blocks a forged %s before delivery",
     async (key) => {
@@ -571,7 +572,7 @@ describe("sendContributionCorrectionNotification", () => {
       purpose: "correction_notice",
       recipient_id: "donor_1",
     });
-    expect(suppressionAuditMock).toHaveBeenCalledTimes(1);
+    expect(suppressionAuditMock).toHaveBeenCalledOnce();
     expect(suppressionAuditMock).toHaveBeenCalledWith(
       expect.objectContaining({
         p_email_send_log_id: "mail-1",

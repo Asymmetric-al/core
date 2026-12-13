@@ -10,7 +10,7 @@ import type * as AuthModule from "../../../../../packages/auth/context";
 const s = vi.hoisted(() => ({
   auth: null as unknown,
   rpc: vi.fn(),
-  reads: [] as Array<[string, ...unknown[]]>,
+  reads: [] as [string, ...unknown[]][],
   row: null as Record<string, unknown> | null,
   serviceKeyUsed: vi.fn(),
 }));
@@ -163,9 +163,7 @@ describe("PATCH /api/posts/[postId]: an edit goes through the own-ministry lane 
     ] as const) {
       s.row = row as Record<string, unknown> | null;
 
-      const log = vi
-        .spyOn(console, "error")
-        .mockImplementation(() => undefined);
+      const log = vi.spyOn(console, "error").mockReturnValue(undefined);
 
       const response = await PATCH(
         request({ ...body, expected_updated_at: version }),
@@ -186,7 +184,7 @@ describe("PATCH /api/posts/[postId]: an edit goes through the own-ministry lane 
   });
 
   it("WP7 1e: a command that committed but named no revision is still a save that went through: 200 with no revision, never a read-back's updated_at in its place", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const log = vi.spyOn(console, "error").mockReturnValue(undefined);
     s.rpc.mockResolvedValue({ data: postId, error: null });
 
     const response = await PATCH(
@@ -251,7 +249,7 @@ describe("PATCH /api/posts/[postId]: an edit goes through the own-ministry lane 
     });
     const unlinked = await PATCH(request(body), params);
     expect(unlinked.status).toBe(409);
-    expect(await unlinked.json()).toMatchObject({
+    await expect(unlinked.json()).resolves.toMatchObject({
       error:
         "Your sign-in isn’t connected to a worker record in this organization yet. An administrator here can connect it by inviting you to your record.",
       code: "WORKER_RECORD_NOT_SET_UP",
@@ -259,7 +257,7 @@ describe("PATCH /api/posts/[postId]: an edit goes through the own-ministry lane 
   });
 
   it("answers a fixed sentence, never the database's words, when the command fails otherwise", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const log = vi.spyOn(console, "error").mockReturnValue(undefined);
     s.rpc.mockResolvedValue({
       data: null,
       error: { code: "XX000", message: "relation detail from the database" },

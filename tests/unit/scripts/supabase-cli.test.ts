@@ -23,7 +23,10 @@ const roots = new Set<string>();
 const wrapper = path.resolve("scripts/supabase-cli.mjs");
 
 afterEach(() => {
-  for (const root of roots) rmSync(root, { recursive: true, force: true });
+  for (const root of roots) {
+    rmSync(root, { recursive: true, force: true });
+  }
+
   roots.clear();
 });
 
@@ -52,10 +55,10 @@ process.exit(Number(process.env.TEST_DISPATCH_STATUS || 0));
   const result = spawnSync(process.execPath, [wrapper, ...args], {
     cwd: root,
     env: { PATH: root, TEST_COMMAND_LOG: log, ...env },
-    encoding: "utf8",
+    encoding: "utf-8",
   });
 
-  const commands = (existsSync(log) ? readFileSync(log, "utf8") : "")
+  const commands = (existsSync(log) ? readFileSync(log, "utf-8") : "")
     .trim()
     .split("\n")
     .filter(Boolean)
@@ -270,7 +273,9 @@ describe("guardReset", () => {
         requireUrl: ({ databaseUrl }: { databaseUrl: string }) => {
           seen.push(`url ${databaseUrl}`);
 
-          if (kind !== "disposable") throw new Error(`refusing: ${kind}`);
+          if (kind !== "disposable") {
+            throw new Error(`refusing: ${kind}`);
+          }
         },
         localUrl: (target: { workdir: string | null }) => {
           seen.push(`local ${target.workdir}`);
@@ -280,7 +285,9 @@ describe("guardReset", () => {
         readLinked: (target: { projectRef: string | null }) => {
           seen.push(`linked ${target.projectRef}`);
 
-          if (kind instanceof Error) throw kind;
+          if (kind instanceof Error) {
+            throw kind;
+          }
 
           return kind;
         },
@@ -327,13 +334,16 @@ describe("guardReset", () => {
       const run = () =>
         guardReset(["db", "reset", "--linked", "--project-ref", "abc"], d);
 
-      if (refusal)
+      if (refusal) {
         expect(run).toThrow(
           new RegExp(
             `^refusing to reset the linked project abc: .*${refusal.source}`,
           ),
         );
-      else expect(run()).toMatchObject({ kind: "linked" });
+      } else {
+        expect(run()).toMatchObject({ kind: "linked" });
+      }
+
       expect(seen).toEqual(["linked abc"]);
     },
   );
@@ -443,10 +453,10 @@ console.log(process.env.TEST_DB_KIND || "");`,
           PSQL_BIN: path.join(root, "psql"),
           ...env,
         },
-        encoding: "utf8",
+        encoding: "utf-8",
       });
 
-      const commands = readFileSync(log, "utf8")
+      const commands = readFileSync(log, "utf-8")
         .trim()
         .split("\n")
         .filter(Boolean)
@@ -506,8 +516,9 @@ console.log(process.env.TEST_DB_KIND || "");`,
       expect(resets).toEqual([]);
       expect(`${result.stdout}${result.stderr}`).not.toContain("s3cret");
 
-      for (const c of commands.filter((x) => x.command === "psql"))
+      for (const c of commands.filter((x) => x.command === "psql")) {
         expect(JSON.stringify(c.args)).not.toContain("s3cret");
+      }
     });
 
     it("runs the reset once the target is marked disposable, reading a linked marker through db query --linked", () => {

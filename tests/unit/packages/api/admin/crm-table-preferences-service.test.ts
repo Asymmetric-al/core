@@ -15,7 +15,7 @@ interface StubState {
   dropActiveViewBeforeUserPreferenceRpc?: boolean;
   /** Who the session client is signed in as; the RPCs derive the actor from it (#2402). */
   session?: { profileId: string; isSuperAdmin?: boolean };
-  namedViews?: Array<Record<string, unknown>>;
+  namedViews?: Record<string, unknown>[];
   rowsByTable?: Record<string, Record<string, unknown> | null>;
 }
 
@@ -41,20 +41,18 @@ const uuidPattern =
 
 function createSupabaseStub(state: StubState = {}) {
   const namedViews = [...(state.namedViews ?? [])];
-  const rowsByTable = { ...(state.rowsByTable ?? {}) };
+  const rowsByTable = { ...state.rowsByTable };
 
-  const upserts: Array<{ table: string; payload: Record<string, unknown> }> =
-    [];
+  const upserts: { table: string; payload: Record<string, unknown> }[] = [];
 
-  const inserts: Array<{ table: string; payload: Record<string, unknown> }> =
-    [];
+  const inserts: { table: string; payload: Record<string, unknown> }[] = [];
 
-  const rpcCalls: Array<{
+  const rpcCalls: {
     name: string;
     params: Record<string, unknown>;
-  }> = [];
+  }[] = [];
 
-  const auditEvents: Array<Record<string, unknown>> = [];
+  const auditEvents: Record<string, unknown>[] = [];
 
   const session = {
     profileId: "profile-1",
@@ -138,12 +136,7 @@ function createSupabaseStub(state: StubState = {}) {
         const actorProfileId = session.profileId;
 
         if (!actorCanManageDefaults) {
-          if (
-            Object.prototype.hasOwnProperty.call(
-              settingsPatch,
-              "delegatedManagerProfileIds",
-            )
-          ) {
+          if (Object.hasOwn(settingsPatch, "delegatedManagerProfileIds")) {
             return {
               data: null,
               error: {
@@ -282,6 +275,7 @@ describe("admin/crm/table-preferences/service", () => {
 
     expect(result).toMatchObject({ user: null, tenantDefault: null });
   });
+
   it("loads user and tenant preference records as the server source of truth", async () => {
     const { sessionClient } = createSupabaseStub({
       rowsByTable: {

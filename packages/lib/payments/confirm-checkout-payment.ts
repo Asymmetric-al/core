@@ -10,10 +10,10 @@
  * server-confirmed `succeeded` status. A transport error is surfaced honestly
  * as a non-success outcome — never a fabricated success.
  */
-import {
-  decideCheckoutOutcome,
-  type CheckoutOutcome,
-  type StripePaymentIntentStatus,
+import { decideCheckoutOutcome } from "./checkout-confirmation";
+import type {
+  CheckoutOutcome,
+  StripePaymentIntentStatus,
 } from "./checkout-confirmation";
 
 import type { PaymentRail } from "./payment-status-language";
@@ -95,13 +95,13 @@ export async function confirmCheckoutPayment(
 
   try {
     result = await transport(request);
-  } catch (cause) {
+  } catch (error) {
     return {
       ok: false,
       outcome: indeterminateOutcome(),
       error:
-        cause instanceof Error
-          ? cause.message
+        error instanceof Error
+          ? error.message
           : "Payment could not be completed.",
     };
   }

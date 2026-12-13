@@ -11,10 +11,8 @@ import {
   relationshipNode,
   textNode,
   uploadNode,
-  type CmsStack,
-  type Doc,
-  type Person,
 } from "./cms-harness";
+import type { CmsStack, Doc, Person } from "./cms-harness";
 
 vi.mock(
   "@payload-config",
@@ -145,9 +143,9 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(deleted.ok, collection).toBe(false);
-          expect(await row(collection.replace("-", "_"), doc.id)).toEqual(
-            before,
-          );
+          await expect(
+            row(collection.replace("-", "_"), doc.id),
+          ).resolves.toEqual(before);
         }
       });
 
@@ -265,8 +263,10 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).ok,
         ).toBe(false);
-        expect(await row("site_presentations", siteA.id)).toBeDefined();
-        expect(await row("media", mediaA.id)).toBeDefined();
+        await expect(
+          row("site_presentations", siteA.id),
+        ).resolves.toBeDefined();
+        await expect(row("media", mediaA.id)).resolves.toBeDefined();
       });
 
       it("staff of A update A's media alt, credit and folder", async () => {
@@ -424,7 +424,9 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(outcome.ok, collection).toBe(false);
 
-          if (!outcome.ok) expect(outcome.paths).toContain("tenant");
+          if (!outcome.ok) {
+            expect(outcome.paths).toContain("tenant");
+          }
         }
       });
 
@@ -437,9 +439,7 @@ describe.skipIf(!ADMIN_URL)(
         async (_label, value) => {
           const tenantValue = value === "BOTHER" ? B : value;
 
-          const targets: Array<
-            [string, Doc, Record<string, unknown>, boolean]
-          > = [
+          const targets: [string, Doc, Record<string, unknown>, boolean][] = [
             ["pages", pageA, { title: "Kept" }, true],
             ["navigation", navA, { label: "Kept" }, true],
             ["media", mediaA, { alt: "Kept" }, true],
@@ -468,8 +468,10 @@ describe.skipIf(!ADMIN_URL)(
 
             expect(refused.ok, collection).toBe(false);
 
-            if (!refused.ok)
+            if (!refused.ok) {
               expect(refused.paths, collection).toContain("tenant");
+            }
+
             expect(
               (await row(collection.replace("-", "_"), doc.id))?.tenant,
             ).toBe(A);
@@ -532,14 +534,16 @@ describe.skipIf(!ADMIN_URL)(
 
         s.created.push(["navigation", viaPort.id]);
         expect(viaPort.id).not.toBe(supplied);
-        expect(await row("pages", supplied)).toBeUndefined();
+        await expect(row("pages", supplied)).resolves.toBeUndefined();
       });
 
       it("the service port keeps a supplied id for presentations, media and principal-links, never for pages or navigation", async () => {
         const presentation = await s.site(A);
         const record = await s.media(A);
-        expect(await row("site_presentations", presentation.id)).toBeDefined();
-        expect(await row("media", record.id)).toBeDefined();
+        await expect(
+          row("site_presentations", presentation.id),
+        ).resolves.toBeDefined();
+        await expect(row("media", record.id)).resolves.toBeDefined();
         const login = randomUUID();
 
         const link = await s.service.ensurePrincipalLink(s.payload as never, {
@@ -591,8 +595,8 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(updated.status).toBe(200);
-        expect(await row("navigation", navA.id)).toBeDefined();
-        expect(await row("navigation", other)).toBeUndefined();
+        await expect(row("navigation", navA.id)).resolves.toBeDefined();
+        await expect(row("navigation", other)).resolves.toBeUndefined();
       });
     });
 
@@ -605,13 +609,13 @@ describe.skipIf(!ADMIN_URL)(
           await s.admin.query(
             "select c.relname as table, con.conname as name, pg_get_constraintdef(con.oid) as definition from pg_constraint con join pg_class c on c.oid = con.conrelid join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'cms'",
           )
-        ).rows as Array<{ table: string; name: string; definition: string }>;
+        ).rows as { table: string; name: string; definition: string }[];
 
         const indexes = (
           await s.admin.query(
             "select tablename as table, indexname as name, indexdef as definition from pg_indexes where schemaname = 'cms'",
           )
-        ).rows as Array<{ table: string; name: string; definition: string }>;
+        ).rows as { table: string; name: string; definition: string }[];
 
         for (const expected of TENANT_CONSTRAINTS) {
           const source =
@@ -716,8 +720,11 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(drafted.ok).toBe(false);
 
-        if (!drafted.ok) expect(drafted.paths).toContain("site");
-        expect(await versionsOf(pageA.id)).toBe(before);
+        if (!drafted.ok) {
+          expect(drafted.paths).toContain("site");
+        }
+
+        await expect(versionsOf(pageA.id)).resolves.toBe(before);
       });
     });
 
@@ -823,10 +830,15 @@ describe.skipIf(!ADMIN_URL)(
 
               expect(outcome.ok).toBe(allowed);
 
-              if (allowed) return;
+              if (allowed) {
+                return;
+              }
 
-              if (!outcome.ok) expect(outcome.status).toBe(400);
-              expect(await versionsOf(pageA.id)).toBe(before);
+              if (!outcome.ok) {
+                expect(outcome.status).toBe(400);
+              }
+
+              await expect(versionsOf(pageA.id)).resolves.toBe(before);
             },
           );
         }
@@ -844,7 +856,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const node = (
           saved.content as {
-            root: { children: Array<{ children: unknown[] }> };
+            root: { children: { children: unknown[] }[] };
           }
         ).root.children[0]!.children[0] as {
           relationTo?: string;
@@ -890,7 +902,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(response.status).toBe(400);
-          expect(await versionsOf(pageA.id)).toBe(before);
+          await expect(versionsOf(pageA.id)).resolves.toBe(before);
         },
       );
 
@@ -910,7 +922,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(outcome.ok).toBe(false);
 
-        if (!outcome.ok) expect(outcome.status).toBe(400);
+        if (!outcome.ok) {
+          expect(outcome.status).toBe(400);
+        }
       });
     });
 
@@ -975,7 +989,7 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("test 7: navigation items", () => {
       const save = async (item: Record<string, unknown>) =>
-        s.settle(
+        await s.settle(
           s.actor.actorCreate(await s.reqFor(editorA), {
             collection: "navigation",
             data: {
@@ -992,8 +1006,9 @@ describe.skipIf(!ADMIN_URL)(
           const outcome = await save({ href });
           expect(outcome.ok).toBe(true);
 
-          if (outcome.ok)
+          if (outcome.ok) {
             s.created.push(["navigation", (outcome.value as Doc).id]);
+          }
         },
       );
 
@@ -1019,7 +1034,9 @@ describe.skipIf(!ADMIN_URL)(
         const kept = await save({ page: pageA.id });
         expect(kept.ok).toBe(true);
 
-        if (kept.ok) s.created.push(["navigation", (kept.value as Doc).id]);
+        if (kept.ok) {
+          s.created.push(["navigation", (kept.value as Doc).id]);
+        }
       });
     });
 
@@ -1155,12 +1172,17 @@ describe.skipIf(!ADMIN_URL)(
                   ),
                 );
 
-                if (outcome.ok)
+                if (outcome.ok) {
                   s.created.push(["pages", (outcome.value as Doc).id]);
+                }
+
                 expect(outcome.ok).toBe(false);
 
-                if (!outcome.ok) expect(outcome.status).toBe(400);
-                expect(await slugCount(slug)).toBe(0);
+                if (!outcome.ok) {
+                  expect(outcome.status).toBe(400);
+                }
+
+                await expect(slugCount(slug)).resolves.toBe(0);
 
                 return;
               }
@@ -1182,9 +1204,12 @@ describe.skipIf(!ADMIN_URL)(
 
               expect(outcome.ok).toBe(false);
 
-              if (!outcome.ok) expect(outcome.status).toBe(400);
-              expect(await versionsOf(target.id)).toBe(before);
-              expect(await stored(target.id)).toEqual(rowBefore);
+              if (!outcome.ok) {
+                expect(outcome.status).toBe(400);
+              }
+
+              await expect(versionsOf(target.id)).resolves.toBe(before);
+              await expect(stored(target.id)).resolves.toEqual(rowBefore);
             },
           );
         }
@@ -1206,10 +1231,12 @@ describe.skipIf(!ADMIN_URL)(
           },
         );
 
-        if (response.status === 201)
+        if (response.status === 201) {
           s.created.push(["pages", (response.json?.doc as Doc).id]);
+        }
+
         expect(response.status).toBe(400);
-        expect(await slugCount(slug)).toBe(0);
+        await expect(slugCount(slug)).resolves.toBe(0);
       });
 
       it.each([
@@ -1285,8 +1312,11 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(outcome.ok).toBe(false);
 
-          if (!outcome.ok) expect(outcome.paths).toContain("site");
-          expect(await versionsOf(target.id)).toBe(before);
+          if (!outcome.ok) {
+            expect(outcome.paths).toContain("site");
+          }
+
+          await expect(versionsOf(target.id)).resolves.toBe(before);
           expect((await row("pages", target.id))?.site_id).toBe(siteA.id);
         },
       );
@@ -1303,7 +1333,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(response.status).toBe(400);
-        expect(await versionsOf(target.id)).toBe(before);
+        await expect(versionsOf(target.id)).resolves.toBe(before);
 
         const latest = await s.admin.query(
           "select version_site_id from cms._pages_v where parent_id = $1 order by created_at desc limit 1",
@@ -1345,7 +1375,10 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(outcome.ok).toBe(false);
 
-        if (!outcome.ok) expect(outcome.paths).toEqual(["site"]);
+        if (!outcome.ok) {
+          expect(outcome.paths).toEqual(["site"]);
+        }
+
         expect((await row("pages", target.id))?.site_id).toBe(siteA.id);
       });
 
@@ -1409,8 +1442,8 @@ describe.skipIf(!ADMIN_URL)(
               ),
             )
             .toMatchObject(refused);
-          expect(
-            await s.settle(
+          await expect(
+            s.settle(
               s.payload.restoreVersion(
                 asA({
                   collection: "pages",
@@ -1419,7 +1452,7 @@ describe.skipIf(!ADMIN_URL)(
                 }),
               ),
             ),
-          ).toMatchObject(refused);
+          ).resolves.toMatchObject(refused);
         },
       );
 
@@ -1479,7 +1512,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(response.status).toBe(400);
-        expect(await row("pages", live.id)).toMatchObject({
+        await expect(row("pages", live.id)).resolves.toMatchObject({
           _status: "published",
           title: "Live title",
         });
@@ -1495,7 +1528,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(response.status).toBeGreaterThanOrEqual(400);
-        expect(await row("pages", live.id)).toMatchObject({
+        await expect(row("pages", live.id)).resolves.toMatchObject({
           _status: "published",
           title: "Live title",
         });
@@ -1521,8 +1554,8 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(restored.status).toBe(200);
-        expect(await versionsOf(live.id)).toBeGreaterThan(before);
-        expect(await row("pages", live.id)).toMatchObject({
+        await expect(versionsOf(live.id)).resolves.toBeGreaterThan(before);
+        await expect(row("pages", live.id)).resolves.toMatchObject({
           _status: "published",
           title: "Live title",
         });
@@ -1535,7 +1568,7 @@ describe.skipIf(!ADMIN_URL)(
               "select id, version__status, version_title, updated_at, latest from cms._pages_v where parent_id = $1 order by updated_at desc, created_at desc",
               [id],
             )
-          ).rows as Array<Record<string, unknown>>;
+          ).rows as Record<string, unknown>[];
 
         const publishedWithSnapshot = async () => {
           const { live } = await published();
@@ -1557,8 +1590,12 @@ describe.skipIf(!ADMIN_URL)(
         const expectUnchanged = async (
           state: Awaited<ReturnType<typeof publishedWithSnapshot>>,
         ) => {
-          expect(await versionRows(state.live.id)).toEqual(state.versions);
-          expect(await row("pages", state.live.id)).toEqual(state.page);
+          await expect(versionRows(state.live.id)).resolves.toEqual(
+            state.versions,
+          );
+          await expect(row("pages", state.live.id)).resolves.toEqual(
+            state.page,
+          );
         };
 
         it("by id: PATCH ?draft=true&unpublishAllLocales=true is refused, and the published snapshot and the page are unchanged", async () => {
@@ -1610,7 +1647,9 @@ describe.skipIf(!ADMIN_URL)(
           await expectUnchanged(state);
           expect(outcome.ok).toBe(false);
 
-          if (!outcome.ok) expect(outcome.paths).toContain("_status");
+          if (!outcome.ok) {
+            expect(outcome.paths).toContain("_status");
+          }
         });
 
         it("guard: a plain ?draft=true save succeeds and adds a draft version beside the published snapshot", async () => {
@@ -1635,7 +1674,9 @@ describe.skipIf(!ADMIN_URL)(
             version_title: "Plain draft",
             latest: true,
           });
-          expect(await row("pages", state.live.id)).toEqual(state.page);
+          await expect(row("pages", state.live.id)).resolves.toEqual(
+            state.page,
+          );
         });
       });
     });
@@ -1666,7 +1707,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(outcome.ok).toBe(false);
-        expect(await row("media", mediaA.id)).toEqual(before);
+        await expect(row("media", mediaA.id)).resolves.toEqual(before);
       });
 
       it("two concurrent first creations of one presentation return the one row", async () => {
@@ -1689,9 +1730,12 @@ describe.skipIf(!ADMIN_URL)(
           "fulfilled",
         ]);
 
-        for (const result of results)
-          if (result.status === "fulfilled")
+        for (const result of results) {
+          if (result.status === "fulfilled") {
             expect((result.value as Doc).id).toBe(siteId);
+          }
+        }
+
         expect(
           (
             await s.admin.query(
@@ -1795,7 +1839,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(outcome.ok).toBe(false);
-        expect(await row("media", mediaB.id)).toEqual(before);
+        await expect(row("media", mediaB.id)).resolves.toEqual(before);
       });
 
       it("deleteMediaRecord deletes the organization's own row by a non-RFC id in upper case, and a second call does nothing", async () => {
@@ -1806,7 +1850,7 @@ describe.skipIf(!ADMIN_URL)(
           id.toUpperCase(),
           A,
         );
-        expect(await row("media", id)).toBeUndefined();
+        await expect(row("media", id)).resolves.toBeUndefined();
         await expect(
           s.service.deleteMediaRecord(s.payload as never, id, A),
         ).resolves.toBeUndefined();
@@ -1845,7 +1889,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect([ended.status, ended.refusal]).toEqual([401, "no_session"]);
-          expect(await row("media", assetId)).toBeUndefined();
+          await expect(row("media", assetId)).resolves.toBeUndefined();
         },
       );
     });
@@ -1911,7 +1955,7 @@ describe.skipIf(!ADMIN_URL)(
         const before = await row("pages", page.id);
         const outcome = await restoreAs(editorA);
         expect(outcome.ok).toBe(false);
-        expect(await row("pages", page.id)).toEqual(before);
+        await expect(row("pages", page.id)).resolves.toEqual(before);
         await unlock();
       });
 
@@ -1947,19 +1991,20 @@ describe.skipIf(!ADMIN_URL)(
 
         const find = db.find.bind(db);
 
-        const lockReads: Array<{
+        const lockReads: {
           inTheTransaction: boolean;
           aTransactionIsOpen: boolean;
-        }> = [];
+        }[] = [];
 
         const spy = vi.spyOn(db, "find").mockImplementation(async (args) => {
-          if (args.collection === "payload-locked-documents")
+          if (args.collection === "payload-locked-documents") {
             lockReads.push({
               inTheTransaction: Boolean(args.req?.transactionID),
               aTransactionIsOpen: Object.keys(db.sessions).length > 0,
             });
+          }
 
-          return find(args);
+          return await find(args);
         });
 
         try {

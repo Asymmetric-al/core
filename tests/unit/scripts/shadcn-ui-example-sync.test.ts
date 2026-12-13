@@ -46,7 +46,9 @@ function menuShape(source: string) {
       if (name === "DropdownMenuLabel") {
         labels++;
 
-        if (!insideGroup) problems.push("label outside Group");
+        if (!insideGroup) {
+          problems.push("label outside Group");
+        }
       }
 
       insideGroup ||=
@@ -61,10 +63,13 @@ function menuShape(source: string) {
           .filter(ts.isJsxAttribute)
           .map((attribute) => attribute.name.getText(file));
 
-        if (attributes.includes("asChild")) problems.push("obsolete asChild");
+        if (attributes.includes("asChild")) {
+          problems.push("obsolete asChild");
+        }
 
-        if (!attributes.includes("render"))
+        if (!attributes.includes("render")) {
           problems.push("missing render composition");
+        }
       }
     }
 
@@ -79,15 +84,17 @@ function menuShape(source: string) {
 async function originalExample() {
   let source = await readFile(
     path.join(root, ".agents/skills", example),
-    "utf8",
+    "utf-8",
   );
 
   const replacements = JSON.parse(
-    await readFile(path.join(root, overlay), "utf8"),
+    await readFile(path.join(root, overlay), "utf-8"),
   ) as { upstream: string; core: string }[];
 
-  for (const { upstream, core } of replacements)
+  for (const { upstream, core } of replacements) {
     source = source.replace(core, upstream);
+  }
+
   expect(hash(source)).toBe(originalHash);
 
   return source;
@@ -136,7 +143,7 @@ async function fixture(source: string) {
 function sync(directory: string) {
   return spawnSync(process.execPath, ["scripts/sync-agent-skills.mjs"], {
     cwd: directory,
-    encoding: "utf8",
+    encoding: "utf-8",
   });
 }
 
@@ -145,7 +152,7 @@ describe("shadcn-ui ecosystem example preservation", () => {
     for (const runtime of [".agents", ".cursor", ".claude"]) {
       const source = await readFile(
         path.join(root, runtime, "skills", example),
-        "utf8",
+        "utf-8",
       );
 
       expect(menuShape(source)).toEqual({
@@ -168,7 +175,7 @@ describe("shadcn-ui ecosystem example preservation", () => {
       for (const runtime of [".agents", ".cursor", ".claude"]) {
         const source = await readFile(
           path.join(directory, runtime, "skills", example),
-          "utf8",
+          "utf-8",
         );
 
         expect(source.endsWith(unrelated)).toBe(true);
@@ -192,15 +199,15 @@ describe("shadcn-ui ecosystem example preservation", () => {
     const result = sync(directory);
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain("review upstream drift");
-    expect(
-      await readFile(path.join(directory, ".agents/skills", example), "utf8"),
-    ).toBe(source);
+    await expect(
+      readFile(path.join(directory, ".agents/skills", example), "utf-8"),
+    ).resolves.toBe(source);
   });
 
   it("detects removed Groups and reintroduced asChild in the copied example", async () => {
     const source = await readFile(
       path.join(root, ".agents/skills", example),
-      "utf8",
+      "utf-8",
     );
 
     const bare = source

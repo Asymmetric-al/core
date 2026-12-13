@@ -19,6 +19,7 @@ describe("metrics money qualification", () => {
       projectMetricsMoney([gift("ZZZ")]).donations[0]?.currency,
     ).toBeNull();
   });
+
   it("does not qualify mixed currencies, unsafe sums or an empty history", () => {
     expect(projectMetricsMoney([gift("JPY"), gift("USD")]).currency).toBeNull();
     expect(
@@ -29,11 +30,13 @@ describe("metrics money qualification", () => {
     ).toBeNull();
     expect(projectMetricsMoney([]).currency).toBeNull();
   });
+
   it("does not let failed gifts invalidate completed gift totals", () => {
     expect(
       projectMetricsMoney([gift("JPY"), gift("USD", 1000, "failed")]).currency,
     ).toBe("JPY");
   });
+
   it("reports every settled status spelling as completed, so charts count those gifts", () => {
     const projected = projectMetricsMoney([
       gift("USD", 1000, "succeeded"),
@@ -53,6 +56,7 @@ describe("metrics money qualification", () => {
       "JPY",
     );
   });
+
   it("counts settled gifts net of refunds, and a fully refunded gift not at all", () => {
     const refunded = (
       amount: number,
@@ -64,7 +68,7 @@ describe("metrics money qualification", () => {
     });
 
     const projected = projectMetricsMoney([
-      refunded(10000, 2500),
+      refunded(10_000, 2500),
       refunded(5000, 5000, "succeeded"),
       refunded(4000, 9000),
       refunded(3000, null),

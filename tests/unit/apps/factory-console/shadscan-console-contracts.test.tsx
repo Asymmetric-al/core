@@ -74,10 +74,13 @@ function serve(
 
       calls.push(call);
 
-      if (down?.(call)) throw new TypeError("fetch failed");
+      if (down?.(call)) {
+        throw new TypeError("fetch failed");
+      }
+
       await hold?.(call);
 
-      return dispatch(new Request(url, init), fixture.factory);
+      return await dispatch(new Request(url, init), fixture.factory);
     },
   );
 
@@ -118,7 +121,9 @@ function activePanel() {
       .find((tab) => tab.getAttribute("aria-selected") === "true"),
   );
 
-  if (!panel) throw new Error("No section panel is active");
+  if (!panel) {
+    throw new Error("No section panel is active");
+  }
 
   return panel;
 }
@@ -130,7 +135,7 @@ async function openTab(name: string) {
     fireEvent.click(tab);
   });
 
-  return waitFor(() => {
+  return await waitFor(() => {
     const panel = panelOf(tab);
 
     if (
@@ -138,8 +143,9 @@ async function openTab(name: string) {
       !panel ||
       panel.hidden ||
       panel.hasAttribute("inert")
-    )
+    ) {
       throw new Error(`The ${name} section is not active yet`);
+    }
 
     return panel;
   }, READ_TIMEOUT);
@@ -269,26 +275,24 @@ describe("Console custom controls are named (custom-controls-have-labels)", () =
     expect(within(runs).getByRole("combobox", { name: "Status" })).toBeTruthy();
 
     const checks = await openTab("Checks & reviews");
-    expect(
-      await within(checks).findByRole(
-        "combobox",
-        { name: "Evidence" },
-        READ_TIMEOUT,
-      ),
-    ).toBeTruthy();
+    await expect(
+      within(checks).findByRole("combobox", { name: "Evidence" }, READ_TIMEOUT),
+    ).resolves.toBeTruthy();
     expect(
       within(checks).getByRole("combobox", { name: "Currency" }),
     ).toBeTruthy();
 
     // No Select trigger anywhere in the mounted Console is left unnamed.
-    for (const panel of document.querySelectorAll('[role="tabpanel"]'))
+    for (const panel of document.querySelectorAll('[role="tabpanel"]')) {
       for (const trigger of panel.querySelectorAll(
         '[data-slot="select-trigger"]',
-      ))
+      )) {
         expect(
           trigger.getAttribute("aria-labelledby") ??
             trigger.getAttribute("aria-label"),
         ).toBeTruthy();
+      }
+    }
   });
 });
 
@@ -328,7 +332,10 @@ describe("Console dialogs are named (dialogs-have-accessible-names)", () => {
       .getAllByRole("button", { name: /^Open run/ })
       .find((button) => button.textContent?.includes(RUN.repair));
 
-    if (!openRun) throw new Error("The fixture run is not listed");
+    if (!openRun) {
+      throw new Error("The fixture run is not listed");
+    }
+
     fireEvent.click(openRun);
 
     const run = await screen.findByRole(
@@ -344,13 +351,9 @@ describe("Console dialogs are named (dialogs-have-accessible-names)", () => {
     fireEvent.click(
       within(health).getAllByRole("button", { name: "Open report" })[0],
     );
-    expect(
-      await screen.findByRole(
-        "dialog",
-        { name: "Analysis report" },
-        READ_TIMEOUT,
-      ),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("dialog", { name: "Analysis report" }, READ_TIMEOUT),
+    ).resolves.toBeTruthy();
   });
 });
 
@@ -371,8 +374,10 @@ describe("Console status messages are announced (status-messages-announced)", ()
       "Loading the conversation…",
     ]);
 
-    for (const region of regions)
+    for (const region of regions) {
       expect(region.getAttribute("aria-live")).toBe("polite");
+    }
+
     // The flagged text is the visible reason beside the disabled Send button.
     expect(
       within(chat).getByText("Reading Samson's conversations…"),
@@ -444,8 +449,10 @@ describe("Console status messages are announced (status-messages-announced)", ()
       "Loading issue #103…",
     ]);
 
-    for (const region of regions)
+    for (const region of regions) {
       expect(region.getAttribute("aria-live")).toBe("polite");
+    }
+
     await act(async () => {
       issueRead.release();
     });
@@ -541,7 +548,10 @@ describe("Console status messages are announced (status-messages-announced)", ()
       .getAllByRole("button", { name: /^Open run/ })
       .find((button) => button.textContent?.includes(RUN.repair));
 
-    if (!openRun) throw new Error("The fixture run is not listed");
+    if (!openRun) {
+      throw new Error("The fixture run is not listed");
+    }
+
     fireEvent.click(openRun);
 
     const dialog = await screen.findByRole(
@@ -628,7 +638,10 @@ describe("Console async actions show pending state (async-action-pending-state)"
     // A second submit while pending is dropped before it reaches the server.
     const form = message.closest("form");
 
-    if (!form) throw new Error("The composer form is missing");
+    if (!form) {
+      throw new Error("The composer form is missing");
+    }
+
     fireEvent.submit(form);
     fireEvent.click(send);
     await act(async () => {
@@ -719,16 +732,20 @@ describe("Console says when there is nothing to show (empty-state-present)", () 
   it("gives an emptied collection its own message in the owning view", async () => {
     const fixture = harness();
 
-    for (const name of [...fixture.state.docs.keys()])
-      if (name.startsWith("core/chat/")) fixture.state.docs.delete(name);
+    for (const name of [...fixture.state.docs.keys()]) {
+      if (name.startsWith("core/chat/")) {
+        fixture.state.docs.delete(name);
+      }
+    }
+
     serve(fixture);
     mount(fixture);
     await live();
     const chat = await openTab("Samson");
 
-    expect(
-      await within(chat).findByText("No conversations yet.", {}, READ_TIMEOUT),
-    ).toBeTruthy();
+    await expect(
+      within(chat).findByText("No conversations yet.", {}, READ_TIMEOUT),
+    ).resolves.toBeTruthy();
     expect(
       within(chat).getByText("Send Samson a message to start one."),
     ).toBeTruthy();
@@ -754,8 +771,10 @@ describe("Console navigation needs no mobile panel (mobile-nav-present)", () => 
       sections,
       ...within(sections).getAllByRole("tab"),
       ...(sections.parentElement ? [sections.parentElement] : []),
-    ])
+    ]) {
       expect(hidingClasses(element)).toEqual([]);
+    }
+
     // There is no menu trigger, sheet or drawer that navigation hides behind.
     expect(
       screen.queryByRole("button", { name: /menu|navigation/i }),
@@ -792,8 +811,9 @@ describe("Console navigation needs no mobile panel (mobile-nav-present)", () => 
         let element: Element | null = pager;
         element && element !== panel;
         element = element.parentElement
-      )
+      ) {
         expect(hidingClasses(element)).toEqual([]);
+      }
     }
   });
 });

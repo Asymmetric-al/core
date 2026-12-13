@@ -28,7 +28,7 @@ import { expectSecondDonorRefused } from "../shared/donor-party";
 
 const CONTRACT_VERSION = "20261201030000";
 const FILE = "supabase/migrations/20261201030000_wp8b_contract.sql";
-const source = () => readFileSync(FILE, "utf8");
+const source = () => readFileSync(FILE, "utf-8");
 
 const body = () => {
   const s = source();
@@ -61,7 +61,7 @@ const DOWN_FILE =
   "supabase/migrations/rollback_20261201030000_wp8b_contract.sql";
 
 const downBody = () => {
-  const s = readFileSync(DOWN_FILE, "utf8");
+  const s = readFileSync(DOWN_FILE, "utf-8");
 
   return s.slice(
     s.indexOf("\nBEGIN;\n") + "\nBEGIN;\n".length,
@@ -70,7 +70,7 @@ const downBody = () => {
 };
 
 const MANIFEST = JSON.parse(
-  readFileSync("docs/security/field-policies/manifest.json", "utf8"),
+  readFileSync("docs/security/field-policies/manifest.json", "utf-8"),
 ) as { record_types: { donations: Record<string, unknown> } };
 
 const DROPPED = [
@@ -105,6 +105,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     type World = Awaited<ReturnType<typeof rest2aWorld>>;
@@ -120,14 +121,17 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("SAVEPOINT wp8b_as");
 
       try {
-        if (name) await db.query(`SET LOCAL ROLE ${name}`);
+        if (name) {
+          await db.query(`SET LOCAL ROLE ${name}`);
+        }
+
         await db.query(sql, params);
         await db.query("RELEASE SAVEPOINT wp8b_as");
 
         return "ok";
-      } catch (e) {
+      } catch (error) {
         await db.query("ROLLBACK TO SAVEPOINT wp8b_as");
-        const err = e as { code?: string; message?: string };
+        const err = error as { code?: string; message?: string };
 
         return `${err.code} ${err.message}`;
       } finally {
@@ -144,9 +148,14 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("ROLLBACK TO SAVEPOINT wp8b_body");
 
         return { code: "applied", detail: "" };
-      } catch (e) {
+      } catch (error) {
         await db.query("ROLLBACK TO SAVEPOINT wp8b_body");
-        const err = e as { code?: string; message?: string; detail?: string };
+
+        const err = error as {
+          code?: string;
+          message?: string;
+          detail?: string;
+        };
 
         return { code: `${err.code} ${err.message}`, detail: err.detail ?? "" };
       }
@@ -170,7 +179,7 @@ describe.skipIf(!ADMIN_URL)(
       donor: string | null = null,
       updatedDays: number = ageDays,
     ) {
-      return replica(
+      return await replica(
         async () =>
           (
             await db.query(
@@ -190,7 +199,7 @@ describe.skipIf(!ADMIN_URL)(
            VALUES ($1, $2, 'payment_intent.succeeded', false, $3, $4)`,
           [
             side.tenant,
-            `evt_${randomUUID().replace(/-/g, "")}`,
+            `evt_${randomUUID().replaceAll("-", "")}`,
             createHash("sha256").update(randomUUID()).digest("hex"),
             status,
           ],
@@ -237,7 +246,10 @@ describe.skipIf(!ADMIN_URL)(
           | { wait_event: string | null; blockers: number }
           | undefined;
 
-        if (r && (r.wait_event === "PgSleep" || r.blockers > 0)) return true;
+        if (r && (r.wait_event === "PgSleep" || r.blockers > 0)) {
+          return true;
+        }
+
         await new Promise((resolve) => setTimeout(resolve, 25));
       }
 
@@ -327,12 +339,12 @@ describe.skipIf(!ADMIN_URL)(
         const LEGACY =
           /legacy intakes pending or processing within 30 days: 1;/;
 
-        const kinds: Array<[string, RegExp, () => Promise<unknown>]> = [
+        const kinds: [string, RegExp, () => Promise<unknown>][] = [
           [
             "a legacy saga outbox row not completed",
             /legacy saga outbox rows not completed: 1;/,
             async () =>
-              legacyOutbox(
+              await legacyOutbox(
                 w.A,
                 await legacyGift(w.A, "completed", 90),
                 await donorOf(w.A),
@@ -386,7 +398,7 @@ describe.skipIf(!ADMIN_URL)(
             "an outbox row with another organization's donor",
             /outbox rows with another or no organization's donor: 1;/,
             async () =>
-              legacyOutbox(
+              await legacyOutbox(
                 w.A,
                 await legacyGift(w.A, "completed", 90),
                 await donorOf(w.B),
@@ -397,7 +409,7 @@ describe.skipIf(!ADMIN_URL)(
             "an outbox row whose donor is in no organization (its donor id names no donor; a donor row without one cannot exist, donors_party_requires_tenant)",
             /outbox rows with another or no organization's donor: 1;/,
             async () =>
-              legacyOutbox(
+              await legacyOutbox(
                 w.A,
                 await legacyGift(w.A, "completed", 90),
                 randomUUID(),
@@ -408,7 +420,7 @@ describe.skipIf(!ADMIN_URL)(
             "an outbox row of one organization naming another organization's gift",
             /outbox rows naming another organization's gift: 1\./,
             async () =>
-              legacyOutbox(
+              await legacyOutbox(
                 w.B,
                 await legacyGift(w.A, "completed", 90),
                 await donorOf(w.B),
@@ -422,7 +434,7 @@ describe.skipIf(!ADMIN_URL)(
             await plant();
             const before = await unchangedState();
             const result = await runBody();
-            expect(await unchangedState(), name).toEqual(before);
+            await expect(unchangedState()).resolves.toEqual(before);
 
             return result;
           });
@@ -438,7 +450,7 @@ describe.skipIf(!ADMIN_URL)(
           await legacyGift(w.A, "pending", 31);
           await legacyGift(w.A, "processing", 300);
 
-          return runBody();
+          return await runBody();
         });
 
         expect(passed.code).toMatch(
@@ -450,7 +462,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         await role(db, null);
 
-        for (const signature of DROPPED)
+        for (const signature of DROPPED) {
           expect(
             (
               await db.query("SELECT to_regprocedure($1) IS NULL AS gone", [
@@ -459,8 +471,9 @@ describe.skipIf(!ADMIN_URL)(
             ).rows[0].gone,
             signature,
           ).toBe(true);
+        }
 
-        for (const signature of KEPT)
+        for (const signature of KEPT) {
           expect(
             (
               await db.query("SELECT to_regprocedure($1) IS NOT NULL AS kept", [
@@ -469,12 +482,14 @@ describe.skipIf(!ADMIN_URL)(
             ).rows[0].kept,
             signature,
           ).toBe(true);
-        expect(
-          await as(
+        }
+
+        await expect(
+          as(
             "service_role",
             "SELECT public.claim_stripe_raw_event(gen_random_uuid(), gen_random_uuid())",
           ),
-        ).toMatch(/^42883 /);
+        ).resolves.toMatch(/^42883 /);
       }));
 
     it("never 2 (refusals): no runtime role writes, stages or re-points a staged gift at a legacy-format row, named or by default, even holding the table grants; postgres still may (fix round R1 and R7 b)", () =>
@@ -492,32 +507,35 @@ describe.skipIf(!ADMIN_URL)(
             ? `INSERT INTO public.donations (tenant_id, amount, currency, intake_format) VALUES ('${w.A.tenant}', 1000, 'usd', '${format}')`
             : `INSERT INTO public.donations (tenant_id, amount, currency) VALUES ('${w.A.tenant}', 1000, 'usd')`;
 
-        expect(await as("service_role", insertGift(null))).toMatch(service);
-        expect(await as("service_role", insertGift("legacy_header"))).toMatch(
+        await expect(as("service_role", insertGift(null))).resolves.toMatch(
           service,
         );
+        await expect(
+          as("service_role", insertGift("legacy_header")),
+        ).resolves.toMatch(service);
 
-        for (const runtime of ["anon", "authenticated"])
-          expect(await as(runtime, insertGift(null)), runtime).toMatch(
+        for (const runtime of ["anon", "authenticated"]) {
+          await expect(as(runtime, insertGift(null))).resolves.toMatch(
             /^42501 /,
           );
+        }
 
         const gift = await legacyGift(w.A, "completed", 90);
-        expect(
-          await as(
+        await expect(
+          as(
             "service_role",
             "INSERT INTO public.staged_gifts (tenant_id, donation_id, amount, currency) VALUES ($1, $2, 1000, 'usd')",
             [w.A.tenant, gift],
           ),
-        ).toMatch(/^23514 staged_gift_legacy_retired/);
-        expect(
-          await as(
+        ).resolves.toMatch(/^23514 staged_gift_legacy_retired/);
+        await expect(
+          as(
             "service_role",
             `INSERT INTO public.donation_saga_outbox (tenant_id, donation_id, amount, currency, idempotency_key, status)
              VALUES ($1, $2, 1000, 'usd', $3, 'pending')`,
             [w.A.tenant, gift, randomUUID()],
           ),
-        ).toMatch(/^23514 donation_saga_outbox_legacy_retired/);
+        ).resolves.toMatch(/^23514 donation_saga_outbox_legacy_retired/);
 
         const second = await legacyGift(w.A, "completed", 90);
         await role(db, null);
@@ -532,9 +550,9 @@ describe.skipIf(!ADMIN_URL)(
         const repoint =
           "UPDATE public.staged_gifts SET donation_id = $2 WHERE id = $1";
 
-        expect(await as("service_role", repoint, [stagedId, second])).toMatch(
-          /^23514 staged_gift_legacy_retired/,
-        );
+        await expect(
+          as("service_role", repoint, [stagedId, second]),
+        ).resolves.toMatch(/^23514 staged_gift_legacy_retired/);
         expect(
           (
             await db.query(
@@ -543,7 +561,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].donation_id,
         ).toBe(gift);
-        expect(await as(null, repoint, [stagedId, second])).toBe("ok");
+        await expect(as(null, repoint, [stagedId, second])).resolves.toBe("ok");
 
         await role(db, null);
         await db.query("SAVEPOINT wp8b_guard");
@@ -553,8 +571,8 @@ describe.skipIf(!ADMIN_URL)(
 
         try {
           await db.query(insertGift("legacy_header"));
-        } catch (e) {
-          const err = e as { code?: string; message?: string };
+        } catch (error) {
+          const err = error as { code?: string; message?: string };
           named = `${err.code} ${err.message}`;
         }
 
@@ -562,7 +580,7 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
         expect(named).toMatch(/^42501 /);
 
-        expect(await as(null, insertGift(null))).toBe("ok");
+        await expect(as(null, insertGift(null))).resolves.toBe("ok");
       }));
 
     it("never 3: a staged gift or outbox row cannot name another organization's donor (23503), an outbox row cannot name another organization's gift (23503, fix round R2), and deleting a donor clears a staged gift's reference without 23502 and is refused (23503) while an outbox row names it", () =>
@@ -570,30 +588,32 @@ describe.skipIf(!ADMIN_URL)(
         const w = await rest2aWorld(db);
         const gift = await legacyGift(w.A, "completed", 90);
         const foreign = await donorOf(w.B);
-        expect(
-          await as(
+        await expect(
+          as(
             null,
             "INSERT INTO public.staged_gifts (tenant_id, donation_id, donor_id, amount, currency) VALUES ($1, $2, $3, 1000, 'usd')",
             [w.A.tenant, gift, foreign],
           ),
-        ).toMatch(/^23503 /);
-        expect(
-          await as(
+        ).resolves.toMatch(/^23503 /);
+        await expect(
+          as(
             null,
             `INSERT INTO public.donation_saga_outbox (tenant_id, donation_id, donor_id, amount, currency, idempotency_key, status)
              VALUES ($1, $2, $3, 1000, 'usd', $4, 'completed')`,
             [w.A.tenant, gift, foreign, randomUUID()],
           ),
-        ).toMatch(/^23503 /);
+        ).resolves.toMatch(/^23503 /);
         const theirs = await legacyGift(w.B, "completed", 90);
-        expect(
-          await as(
+        await expect(
+          as(
             null,
             `INSERT INTO public.donation_saga_outbox (tenant_id, donation_id, donor_id, amount, currency, idempotency_key, status)
              VALUES ($1, $2, $3, 1000, 'usd', $4, 'completed')`,
             [w.A.tenant, theirs, await donorOf(w.A), randomUUID()],
           ),
-        ).toMatch(/^23503 .*donation_saga_outbox_donation_same_tenant_fk/);
+        ).resolves.toMatch(
+          /^23503 .*donation_saga_outbox_donation_same_tenant_fk/,
+        );
 
         const own = await donorOf(w.A);
         await role(db, null);
@@ -613,9 +633,9 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0].id as string;
 
-        expect(
-          await as(null, "DELETE FROM public.donors WHERE id = $1", [own]),
-        ).toMatch(/^23503 .*donation_saga_outbox_donor_id_fkey/);
+        await expect(
+          as(null, "DELETE FROM public.donors WHERE id = $1", [own]),
+        ).resolves.toMatch(/^23503 .*donation_saga_outbox_donor_id_fkey/);
         expect(
           (
             await db.query(
@@ -629,9 +649,9 @@ describe.skipIf(!ADMIN_URL)(
             outbox,
           ]),
         );
-        expect(
-          await as(null, "DELETE FROM public.donors WHERE id = $1", [own]),
-        ).toBe("ok");
+        await expect(
+          as(null, "DELETE FROM public.donors WHERE id = $1", [own]),
+        ).resolves.toBe("ok");
         expect(
           (
             await db.query(
@@ -658,7 +678,7 @@ describe.skipIf(!ADMIN_URL)(
         expect([...readable].sort()).toEqual([...columns].sort());
         expect(columns).toHaveLength(40);
 
-        for (const column of columns)
+        for (const column of columns) {
           expect(
             (
               await db.query(
@@ -668,6 +688,8 @@ describe.skipIf(!ADMIN_URL)(
             ).rows[0].may,
             column,
           ).toBe(true);
+        }
+
         expect(
           (
             await db.query(
@@ -738,10 +760,12 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0].n as number;
 
-        if (!hasDeletedAt)
+        if (!hasDeletedAt) {
           await db.query(
             "ALTER TABLE auth.users ADD COLUMN deleted_at TIMESTAMPTZ",
           );
+        }
+
         await db.query(
           "UPDATE auth.users SET deleted_at = now() WHERE id = $1",
           [deleted.user],
@@ -765,13 +789,13 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows;
 
-        expect(await links(unlinked.user)).toEqual([
+        await expect(links(unlinked.user)).resolves.toEqual([
           { party_id: unlinked.party, linked_via: "profile_backfill" },
         ]);
-        expect(await links(linked.user)).toEqual([
+        await expect(links(linked.user)).resolves.toEqual([
           { party_id: linked.party, linked_via: "account_claim" },
         ]);
-        expect(await links(claimer.user)).toEqual([
+        await expect(links(claimer.user)).resolves.toEqual([
           { party_id: claimer.party, linked_via: "account_claim" },
         ]);
 
@@ -782,9 +806,11 @@ describe.skipIf(!ADMIN_URL)(
           beside,
           sharedWorker,
           sharedDonor,
-        ])
-          expect(await links(skipped.user)).toEqual([]);
-        expect(await audits()).toEqual([
+        ]) {
+          await expect(links(skipped.user)).resolves.toEqual([]);
+        }
+
+        await expect(audits()).resolves.toEqual([
           {
             user_id: unlinked.user,
             resource_id: unlinked.party,
@@ -819,7 +845,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].n,
         ).toBe(linksBefore);
-        expect(await audits()).toHaveLength(1);
+        await expect(audits()).resolves.toHaveLength(1);
       }));
 
     it("never 6: no runtime role holds or uses a write privilege on stripe_raw_events (fix round R9 T7), an owner write is refused in origin mode (23514), and its readers still select", () =>
@@ -827,10 +853,12 @@ describe.skipIf(!ADMIN_URL)(
         const w = await rest2aWorld(db);
 
         const insert = `INSERT INTO public.stripe_raw_events (tenant_id, stripe_event_id, event_type, livemode, payload_sha256)
-                        VALUES ('${w.A.tenant}', 'evt_${randomUUID().replace(/-/g, "")}', 'payment_intent.succeeded', false, repeat('a', 64))`;
+                        VALUES ('${w.A.tenant}', 'evt_${randomUUID().replaceAll("-", "")}', 'payment_intent.succeeded', false, repeat('a', 64))`;
 
-        for (const runtime of ["service_role", "authenticated", "anon"])
-          expect(await as(runtime, insert), runtime).toMatch(/^42501 /);
+        for (const runtime of ["service_role", "authenticated", "anon"]) {
+          await expect(as(runtime, insert)).resolves.toMatch(/^42501 /);
+        }
+
         await role(db, null);
 
         const held = (
@@ -843,7 +871,7 @@ describe.skipIf(!ADMIN_URL)(
         ).rows.map((r) => r.grant as string);
 
         expect(held).toEqual([]);
-        expect(await as(null, insert)).toMatch(
+        await expect(as(null, insert)).resolves.toMatch(
           /^23514 stripe_raw_events_sealed/,
         );
 
@@ -852,27 +880,27 @@ describe.skipIf(!ADMIN_URL)(
             (await db.query(`${insert} RETURNING id`)).rows[0].id as string,
         );
 
-        expect(
-          await as(
+        await expect(
+          as(
             null,
             "UPDATE public.stripe_raw_events SET processing_status = 'processed' WHERE id = $1",
             [planted],
           ),
-        ).toMatch(/^23514 stripe_raw_events_sealed/);
-        expect(
-          await as(null, "DELETE FROM public.stripe_raw_events WHERE id = $1", [
+        ).resolves.toMatch(/^23514 stripe_raw_events_sealed/);
+        await expect(
+          as(null, "DELETE FROM public.stripe_raw_events WHERE id = $1", [
             planted,
           ]),
-        ).toMatch(/^23514 stripe_raw_events_sealed/);
-        expect(
-          await as(null, "TRUNCATE public.stripe_raw_events CASCADE"),
-        ).toMatch(/^23514 stripe_raw_events_sealed/);
-        expect(
-          await as(
+        ).resolves.toMatch(/^23514 stripe_raw_events_sealed/);
+        await expect(
+          as(null, "TRUNCATE public.stripe_raw_events CASCADE"),
+        ).resolves.toMatch(/^23514 stripe_raw_events_sealed/);
+        await expect(
+          as(
             "service_role",
             "SELECT id, processing_status FROM public.stripe_raw_events LIMIT 1",
           ),
-        ).toBe("ok");
+        ).resolves.toBe("ok");
         await role(db, null);
         expect(
           (
@@ -1014,8 +1042,9 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(
             "SELECT DISTINCT conrelid::regclass::text AS t FROM pg_catalog.pg_constraint WHERE contype = 'f' AND confrelid = 'public.donation_saga_outbox'::regclass",
           )
-        ).rows as Array<{ t: string }>)
+        ).rows as { t: string }[]) {
           await db.query(`GRANT TRUNCATE ON ${r.t} TO service_role`);
+        }
 
         for (const [sql, params] of [
           [
@@ -1036,24 +1065,24 @@ describe.skipIf(!ADMIN_URL)(
           ],
           ["DELETE FROM public.donation_saga_outbox WHERE id = $1", [row]],
           ["TRUNCATE public.donation_saga_outbox CASCADE", []],
-        ] as Array<[string, unknown[]]>)
-          expect(await as("service_role", sql, params), sql).toMatch(
+        ] as [string, unknown[]][]) {
+          await expect(as("service_role", sql, params)).resolves.toMatch(
             /^23514 donation_saga_outbox_legacy_frozen/,
           );
-        expect(
-          await as(
+        }
+
+        await expect(
+          as(
             null,
             "UPDATE public.donation_saga_outbox SET last_error_message = 'owner note' WHERE id = $1",
             [row],
           ),
-        ).toBe("ok");
-        expect(
-          await as(
-            "service_role",
-            "DELETE FROM public.donations WHERE id = $1",
-            [gift],
-          ),
-        ).toBe("ok");
+        ).resolves.toBe("ok");
+        await expect(
+          as("service_role", "DELETE FROM public.donations WHERE id = $1", [
+            gift,
+          ]),
+        ).resolves.toBe("ok");
         await role(db, null);
         expect(
           (
@@ -1079,7 +1108,7 @@ describe.skipIf(!ADMIN_URL)(
         const run = spawnSync(
           process.env.PSQL_BIN?.trim() || "psql",
           [connection, "-X", "-f", DOWN_FILE],
-          { encoding: "utf8", env, timeout: 120_000 },
+          { encoding: "utf-8", env, timeout: 120_000 },
         );
 
         expect(run.error).toBeUndefined();
@@ -1211,13 +1240,13 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(
             "SELECT kind, name, definition, owner, acl FROM private.wp8b_contract_down ORDER BY kind, name",
           )
-        ).rows as Array<{
+        ).rows as {
           kind: string;
           name: string;
           definition: string | null;
           owner: string | null;
           acl: string | null;
-        }>;
+        }[];
 
         const of = (kind: string) => saved.filter((r) => r.kind === kind);
         expect(
@@ -1227,13 +1256,14 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([...DROPPED].sort());
         expect(of("replaced")).toHaveLength(3);
 
-        for (const row of of("function"))
+        for (const row of of("function")) {
           expect(
             (await savedAcl(row.acl, row.owner!, "f")).filter((g) =>
               /^(PUBLIC|anon|authenticated):/.test(g),
             ),
             row.name,
           ).toEqual([]);
+        }
 
         if (schema === "live") {
           await db.query("CREATE SCHEMA IF NOT EXISTS supabase_migrations");
@@ -1273,25 +1303,29 @@ describe.skipIf(!ADMIN_URL)(
           );
         }
 
-        for (const row of of("table_acl"))
-          expect(await tableAcl(row.name), row.name).toEqual(
-            await savedAcl(row.acl, row.owner!, "r"),
-          );
-        expect(await columnAcls()).toEqual(
-          await Promise.all(
-            of("column_acl").map(async (r) => ({
-              name: r.name,
-              acl: await columnSet(r.acl),
-            })),
-          ),
+        for (const row of of("table_acl")) {
+          const actualTableAcl = await tableAcl(row.name);
+          const expectedTableAcl = await savedAcl(row.acl, row.owner!, "r");
+          expect(actualTableAcl).toEqual(expectedTableAcl);
+        }
+
+        const actualColumnAcls = await columnAcls();
+
+        const expectedColumnAcls = await Promise.all(
+          of("column_acl").map(async (r) => ({
+            name: r.name,
+            acl: await columnSet(r.acl),
+          })),
         );
+
+        expect(actualColumnAcls).toEqual(expectedColumnAcls);
 
         for (const row of of("constraint")) {
           const [table, name] = row.name.split(" ");
-          expect(await keyDef(table!, name!), row.name).toBe(row.definition);
+          await expect(keyDef(table!, name!)).resolves.toBe(row.definition);
         }
 
-        expect(await added()).toEqual({
+        await expect(added()).resolves.toEqual({
           raw_triggers: 0,
           seal: false,
           record: false,
@@ -1319,7 +1353,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(order.pending).toEqual([CONTRACT_VERSION]);
 
         await db.query(body());
-        expect(await postState()).toEqual(before);
+        await expect(postState()).resolves.toEqual(before);
       });
 
     it("refuses the Down on the live schema when a later migration is recorded", () =>

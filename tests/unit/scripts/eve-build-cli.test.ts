@@ -23,8 +23,9 @@ const require = createRequire(import.meta.url);
 const fixtures: string[] = [];
 
 afterEach(() => {
-  for (const directory of fixtures.splice(0))
+  for (const directory of fixtures.splice(0)) {
     rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 function runScript(
@@ -50,7 +51,7 @@ function runScript(
   }
 
   const pkg = JSON.parse(
-    readFileSync("packages/eve-runtime/package.json", "utf8"),
+    readFileSync("packages/eve-runtime/package.json", "utf-8"),
   );
 
   writeFileSync(
@@ -89,17 +90,19 @@ function runScript(
       EVE_BUILD_TEST_OUTPUT: output,
       ...signals,
     },
-    encoding: "utf8",
+    encoding: "utf-8",
     timeout: 15_000,
   });
 
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw result.error;
+  }
 
   return {
     status: result.status,
     stderr: result.stderr,
     sdkArgs: existsSync(output)
-      ? JSON.parse(readFileSync(output, "utf8"))
+      ? JSON.parse(readFileSync(output, "utf-8"))
       : null,
   };
 }
@@ -211,7 +214,7 @@ describe("named Eve build commands", () => {
       {
         cwd: path.resolve("packages/eve-runtime"),
         env: { PATH: process.env.PATH },
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 15_000,
       },
     );
@@ -317,7 +320,9 @@ describe("named Eve build commands", () => {
           .split(/\r?\n/u)
           .findLast((entry) => entry.startsWith("CAPTURED:"));
 
-        if (!line) throw new Error(`Missing CAPTURED output: ${stdout}`);
+        if (!line) {
+          throw new Error(`Missing CAPTURED output: ${stdout}`);
+        }
 
         return JSON.parse(line.slice("CAPTURED:".length)) as {
           status: number;

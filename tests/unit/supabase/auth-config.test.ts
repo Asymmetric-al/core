@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 function readConfigSections(): Map<string, Map<string, string>> {
   const source = readFileSync(
     resolve(process.cwd(), "supabase/config.toml"),
-    "utf8",
+    "utf-8",
   );
 
   const sections = new Map<string, Map<string, string>>([["", new Map()]]);
@@ -29,7 +29,9 @@ function readConfigSections(): Map<string, Map<string, string>> {
 
     const entry = line.match(/^([a-z_]+)\s*=\s*(.+)$/);
 
-    if (entry) current.set(entry[1]!, entry[2]!.trim());
+    if (entry) {
+      current.set(entry[1]!, entry[2]!.trim());
+    }
   }
 
   return sections;

@@ -81,7 +81,7 @@ describe("operator script target (the release job's one address check)", () => {
   const local = "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
 
   const ca = fileURLToPath(
-    new URL("./release/fixtures/ca/ca.crt", import.meta.url),
+    new URL("release/fixtures/ca/ca.crt", import.meta.url),
   );
 
   const pooled = `postgresql://postgres.${REF}:secret-value@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=verify-full&sslrootcert=${encodeURIComponent(ca)}`;
@@ -168,7 +168,7 @@ describe("operator script target (the release job's one address check)", () => {
       process.execPath,
       ["scripts/platform/operators.mjs", "list"],
       {
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 30_000,
         env: {
           ...process.env,
@@ -185,12 +185,13 @@ describe("operator script target (the release job's one address check)", () => {
       /secret-value|pooler\.supabase\.com|\n\s+at /,
     );
   });
+
   it("refuses a hosted address with no project ref before it starts psql", () => {
     const r = spawnSync(
       process.execPath,
       ["scripts/platform/operators.mjs", "list"],
       {
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 30_000,
         env: {
           ...process.env,
@@ -243,8 +244,10 @@ describe("operator script statements", () => {
 
     const sql = operatorScript(parsed.action);
 
-    for (const value of ["o'brien", "DROP TABLE x", "break out"])
+    for (const value of ["o'brien", "DROP TABLE x", "break out"]) {
       expect(sql).not.toContain(value);
+    }
+
     expect(psqlInputs(parsed)).toEqual({
       [PSQL_INPUTS.userId]: "",
       [PSQL_INPUTS.email]: "o'brien@example.org",
@@ -252,7 +255,8 @@ describe("operator script statements", () => {
       [PSQL_INPUTS.reason]: "$add$ break out",
     });
 
-    for (const name of Object.values(PSQL_INPUTS))
+    for (const name of Object.values(PSQL_INPUTS)) {
       expect(sql).toMatch(new RegExp(`^\\\\getenv op_\\w+ ${name}$`, "m"));
+    }
   });
 });

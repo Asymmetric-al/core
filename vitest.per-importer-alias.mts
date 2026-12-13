@@ -28,7 +28,7 @@ function diagnosticText(diagnostic: ts.Diagnostic): string {
 }
 
 function readAtAliasTarget(tsconfigPath: string): string | undefined {
-  const tsconfigText = fs.readFileSync(tsconfigPath, "utf8");
+  const tsconfigText = fs.readFileSync(tsconfigPath, "utf-8");
 
   // Fast path only: workspaces without the alias never need parsing, which also
   // keeps parse failures scoped to configs that actually declare `@/*`.

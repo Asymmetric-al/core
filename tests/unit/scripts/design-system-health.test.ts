@@ -241,6 +241,7 @@ describe("design-system health", () => {
       }),
     ).rejects.toThrow(/Button|definition/i);
   }, 120_000);
+
   it("rejects a missing theme import instead of accepting fallback analysis", async () => {
     const fixtureRoot = await createFixture({ brokenTheme: true });
     await expect(

@@ -197,8 +197,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ![url, database].every((value) =>
           ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
         )
-      )
-        throw Error("A disposable local Supabase stack is required");
+      ) {
+        throw new Error("A disposable local Supabase stack is required");
+      }
+
       process.env.NEXT_PUBLIC_SUPABASE_URL = url;
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = anon;
 
@@ -283,11 +285,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           [k.dT2!, TA, k.pT2!, null],
         ];
 
-        for (const [id, tenant, party, profile] of donors)
+        for (const [id, tenant, party, profile] of donors) {
           await db.query(
             "insert into public.donors (id, tenant_id, party_id, profile_id, name, email) values ($1, $2, $3, $4, 'Own read', $5)",
             [id, tenant, party, profile, `wp5rest-${id}@example.test`],
           );
+        }
 
         for (const [who, tenant, party, via] of [
           ["linked", TA, k.pLA, "profile_backfill"],
@@ -296,11 +299,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ["staffOwn", TA, k.pS, "account_claim"],
           ["relinked", TA, k.pR2, "account_claim"],
           ["twin", TA, k.pT, "account_claim"],
-        ] as const)
+        ] as const) {
           await db.query(
             "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, $4)",
             [tenant, user[who], party, via],
           );
+        }
+
         const year = new Date().getUTCFullYear();
 
         for (const [gift, donor, tenant] of [
@@ -312,11 +317,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           [k.gR, k.dR, TA],
           [k.gT1, k.dT1, TA],
           [k.gT2, k.dT2, TA],
-        ])
+        ]) {
           await db.query(
             "insert into public.donations (id, tenant_id, donor_id, amount, status, gift_date) values ($1, $2, $3, 1000, 'completed', $4::date)",
             [gift, tenant, donor, `${year}-02-01`],
           );
+        }
+
         await db.query(
           "insert into public.donor_pledges (id, tenant_id, donor_id, amount, status) values ($1, $2, $3, 2500, 'active')",
           [k.plC, TA, k.dC],
@@ -350,8 +357,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           "delete from public.legal_entities where tenant_id = any($1::uuid[])",
           "delete from authz.memberships where tenant_id = any($1::uuid[])",
           "delete from public.tenants where id = any($1::uuid[])",
-        ])
+        ]) {
           await db.query(sql, [[TA, TB]]);
+        }
+
         await db.query("commit");
       } catch (error) {
         await db.query("rollback");
@@ -360,15 +369,18 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         await db.end();
         const failures: string[] = [];
 
-        for (const who of PEOPLE)
+        for (const who of PEOPLE) {
           if (user[who]) {
             const deleted = await api(`auth/v1/admin/users/${user[who]}`, {
               key: service!,
               method: "DELETE",
             });
 
-            if (!deleted.ok) failures.push(`${who}: ${deleted.status}`);
+            if (!deleted.ok) {
+              failures.push(`${who}: ${deleted.status}`);
+            }
           }
+        }
 
         expect(failures, "auth users the fixture could not delete").toEqual([]);
       }
@@ -442,7 +454,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     }
 
     it("a donor whose only tie is a claim (profile_id NULL) sees their gifts, pledges and statements through every reader (red: none found by profile)", async () => {
-      expect(await readAll("claimed")).toEqual({
+      await expect(readAll("claimed")).resolves.toEqual({
         resolver: { status: "found", donor: { id: k.dC } },
         snapshot: { gifts: [k.gC], pledges: [k.plC] },
         statements: [k.gC],
@@ -454,14 +466,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     it("a donor linked before the change still does, and a donor of A and B sees only A's in A and only B's in B (guard)", async () => {
-      expect(await readAll("linked", TA)).toMatchObject({
+      await expect(readAll("linked", TA)).resolves.toMatchObject({
         resolver: { status: "found", donor: { id: k.dLA } },
         snapshot: { gifts: [k.gLA], pledges: [] },
         portal: 200,
         portalGifts: [k.gLA],
         donations: [k.gLA],
       });
-      expect(await readAll("linked", TB)).toMatchObject({
+      await expect(readAll("linked", TB)).resolves.toMatchObject({
         resolver: { status: "found", donor: { id: k.dLB } },
         snapshot: { gifts: [k.gLB], pledges: [] },
         portal: 200,
@@ -471,17 +483,17 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     it("staff of A get no donor but their own, although row security lets them read every donor of A (D-18: WP4b Wave 2A enforces an active donor assignment on /api/donor/feed-preferences, refusing staff with 403)", async () => {
-      expect(await readAll("staff")).toMatchObject({
+      await expect(readAll("staff")).resolves.toMatchObject({
         resolver: { status: "none" },
         feed: 403,
       });
-      expect(await readAll("staffOwn")).toMatchObject({
+      await expect(readAll("staffOwn")).resolves.toMatchObject({
         resolver: { status: "found", donor: { id: k.dS } },
       });
     });
 
     it("a profile_id left on a donor after an unlink or a relink names nothing (red: the old readers return that donor's gifts)", async () => {
-      for (const who of ["stale", "relinked"] as const)
+      for (const who of ["stale", "relinked"] as const) {
         expect([who, await readAll(who)]).toEqual([
           who,
           {
@@ -492,6 +504,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             feed: "default",
           },
         ]);
+      }
     });
 
     it("after the owner is refused a second donor on the linked Party, every reader still sees only that Party's donor and gifts", async () => {
@@ -503,7 +516,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         await db.query("rollback");
       }
 
-      expect(await readAll("twin")).toEqual({
+      await expect(readAll("twin")).resolves.toEqual({
         resolver: { status: "found", donor: { id: k.dT1 } },
         snapshot: { gifts: [k.gT1], pledges: [] },
         statements: [k.gT1],
@@ -513,6 +526,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         feed: "stored",
       });
     });
+
     it("a settlement and two refunds committed after the first financial read cannot change the rest of the annual download", async () => {
       const year = 2007;
       const who = "linked";
@@ -524,8 +538,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       const sorted = ids.rows.map((row) => row.id as string).sort();
 
-      const first = sorted[0]!,
-        last = sorted.at(-1)!;
+      const first = sorted[0]!;
+      const last = sorted.at(-1)!;
 
       const late = (
         await db.query(
@@ -599,7 +613,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(body).toContain("USD\t$1,001.00\t$0.00");
         expect(body).not.toContain(late);
 
-        for (const id of [first, last]) expect(body).toContain(id);
+        for (const id of [first, last]) {
+          expect(body).toContain(id);
+        }
       } finally {
         watch.mockRestore();
         await db.query(
@@ -692,8 +708,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ["delete from public.parties where id = $1", party],
           ["delete from public.profiles where id = $1 or user_id = $1", worker],
           ["delete from auth.users where id = $1", worker],
-        ] as const)
+        ] as const) {
           await db.query(sql, [value]);
+        }
       }
     });
   },

@@ -11,8 +11,8 @@ import { createWebStudioCallerResolver } from "../../../../apps/admin/src/cms/au
 import {
   WEB_STUDIO_REFUSAL_HEADER,
   WEB_STUDIO_REFUSAL_MESSAGES,
-  type WebStudioRefusal,
 } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
+import type { WebStudioRefusal } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
 import { claimedCallsOnly } from "../../../../apps/admin/src/cms/web-studio-api-route";
 
 const routeHandlers = vi.hoisted(() => {
@@ -120,7 +120,7 @@ const payloadRoot = realpathSync(
 );
 
 function payloadEndpoints(file: string): string[] {
-  const text = readFileSync(path.join(payloadRoot, "dist", file), "utf8");
+  const text = readFileSync(path.join(payloadRoot, "dist", file), "utf-8");
 
   return [...text.matchAll(/method: '([a-z]+)',\s+path: '([^']+)'/g)].map(
     ([, method, pathname]) => `${method!.toUpperCase()} ${pathname}`,
@@ -133,7 +133,7 @@ const named = (endpoints: readonly Endpoint[]) =>
 describe("the endpoints under Web Studio's REST route, derived from the pinned Payload and Core's config", () => {
   it("are the pinned Payload's own lists", () => {
     const pinned = JSON.parse(
-      readFileSync(path.join(payloadRoot, "package.json"), "utf8"),
+      readFileSync(path.join(payloadRoot, "package.json"), "utf-8"),
     ) as { version: string };
 
     expect(pinned.version).toBe("4.0.0-beta.9");
@@ -151,7 +151,7 @@ describe("the endpoints under Web Studio's REST route, derived from the pinned P
   it("include Core's six custom endpoints (create from template, media register/remove, publish/withdraw/heads), and no upload, orderable or global endpoint", () => {
     const config = readFileSync(
       path.join(process.cwd(), "apps/admin/payload.config.ts"),
-      "utf8",
+      "utf-8",
     );
 
     expect(config).toMatch(
@@ -160,7 +160,7 @@ describe("the endpoints under Web Studio's REST route, derived from the pinned P
 
     const media = readFileSync(
       path.join(process.cwd(), "apps/admin/src/cms/media-endpoints.ts"),
-      "utf8",
+      "utf-8",
     );
 
     expect(media).toContain('path: "/web-studio/media/register"');
@@ -168,7 +168,7 @@ describe("the endpoints under Web Studio's REST route, derived from the pinned P
 
     const publish = readFileSync(
       path.join(process.cwd(), "apps/admin/src/cms/publish-endpoints.ts"),
-      "utf8",
+      "utf-8",
     );
 
     expect(publish).toContain('path: "/web-studio/publish"');
@@ -178,7 +178,7 @@ describe("the endpoints under Web Studio's REST route, derived from the pinned P
 
     const collections = readFileSync(
       path.join(process.cwd(), "apps/admin/src/cms/collections/media.ts"),
-      "utf8",
+      "utf-8",
     );
 
     expect(collections).not.toMatch(/\bupload:/);
@@ -188,7 +188,7 @@ describe("the endpoints under Web Studio's REST route, derived from the pinned P
         process.cwd(),
         "apps/admin/src/cms/create-from-template-endpoint.ts",
       ),
-      "utf8",
+      "utf-8",
     );
 
     expect(template).toContain('path: "/web-studio/create-from-template"');
@@ -202,9 +202,11 @@ function concrete(pathname: string): string {
     .replace(":key", "nav");
 }
 
-const REQUESTS: ReadonlyArray<
-  readonly [label: string, method: Method, url: string]
-> = [
+const REQUESTS: readonly (readonly [
+  label: string,
+  method: Method,
+  url: string,
+])[] = [
   ...ROOT.map(
     ({ method, path: pathname }) =>
       [`root ${method} ${pathname}`, method, pathname] as const,
@@ -252,7 +254,10 @@ beforeEach(async () => {
   signedIn = true;
   readFails = false;
 
-  for (const handler of Object.values(routeHandlers)) handler.mockClear();
+  for (const handler of Object.values(routeHandlers)) {
+    handler.mockClear();
+  }
+
   cookie = `${WEB_STUDIO_TENANT_COOKIE}=${await signWebStudioSelection({ tenantId: TA, assignmentId: ROW.id }, SECRET)}`;
 });
 
@@ -269,7 +274,9 @@ const supabaseClient = {
     }),
   },
   rpc: async (fn: string) => {
-    if (fn !== "current_user_assignments") throw new Error(fn);
+    if (fn !== "current_user_assignments") {
+      throw new Error(fn);
+    }
 
     return readFails
       ? { data: null, error: { code: "57014", message: "statement timeout" } }
@@ -327,7 +334,7 @@ async function expectRefusal(
   expect(response.headers.get("cache-control"), label).toBe("no-store");
 
   const body = (await response.json()) as {
-    errors: Array<{ message: string }>;
+    errors: { message: string }[];
   };
 
   expect(body.errors[0]!.message, label).toBe(
@@ -428,7 +435,7 @@ describe("on: no Web Studio REST handler runs for a call the claim check refuses
     async (label, method, url) => {
       const { handler, gate } = gated();
       const response = await gate(requestFor(method, url, RIGHT), {});
-      expect(await response.text(), label).toBe("served");
+      await expect(response.text()).resolves.toBe("served");
       expect(handler, label).toHaveBeenCalledOnce();
     },
   );
@@ -444,7 +451,7 @@ describe("on: no Web Studio REST handler runs for a call the claim check refuses
         {},
       );
 
-      expect(await response.text(), label).toBe("served");
+      await expect(response.text()).resolves.toBe("served");
       expect(handler, label).toHaveBeenCalledOnce();
     }
   });
@@ -499,7 +506,7 @@ describe("Web Studio's REST route gates all six of its exports", () => {
         { params: Promise.resolve({ slug: ["access"] }) },
       );
 
-      expect(await response.text()).toBe("served");
+      await expect(response.text()).resolves.toBe("served");
       expect(routeHandlers[method]).toHaveBeenCalledOnce();
     },
   );

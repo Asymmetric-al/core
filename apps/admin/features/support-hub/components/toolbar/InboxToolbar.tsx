@@ -51,7 +51,9 @@ export function InboxToolbar({
   }
 
   React.useEffect(() => {
-    if (searchDraft === state.q) return;
+    if (searchDraft === state.q) {
+      return;
+    }
 
     const handle = window.setTimeout(() => {
       setSentQueries((sent) => [...sent, searchDraft]);

@@ -22,7 +22,10 @@ vi.mock("node:fs", async () => {
     /^(?:appendFile|writeFile|write|writev|mkdir|mkdtemp|rename|rm|rmdir|unlink|copyFile|cp|link|symlink|chmod|chown|lchmod|lchown|fchmod|fchown|truncate|ftruncate|utimes|lutimes|futimes)(?:Sync)?$/;
 
   for (const [name, value] of Object.entries(actual)) {
-    if (typeof value !== "function") continue;
+    if (typeof value !== "function") {
+      continue;
+    }
+
     wrapped[name] = (...args: unknown[]) => {
       if (audit.active) {
         const flags = args[1];
@@ -50,8 +53,9 @@ vi.mock("node:fs", async () => {
           throw new Error(`Unexpected filesystem mutation: ${name}`);
         }
 
-        if (String(args[0]).startsWith(audit.activeHome))
+        if (String(args[0]).startsWith(audit.activeHome)) {
           audit.activeHomeReads.push(`${name}: ${String(args[0])}`);
+        }
       }
 
       return Reflect.apply(value, actual, args);
@@ -116,8 +120,9 @@ vi.mock("node:fs/promises", async () => {
       throw new Error("Unexpected write-capable open");
     }
 
-    if (audit.active && String(args[0]).startsWith(audit.activeHome))
+    if (audit.active && String(args[0]).startsWith(audit.activeHome)) {
       audit.activeHomeReads.push(`promises.open: ${String(args[0])}`);
+    }
 
     return Reflect.apply(actual.open, actual, args);
   };
@@ -132,8 +137,9 @@ vi.mock("node:fs/promises", async () => {
     "readlink",
   ] as const) {
     wrapped[name] = (...args: unknown[]) => {
-      if (audit.active && String(args[0]).startsWith(audit.activeHome))
+      if (audit.active && String(args[0]).startsWith(audit.activeHome)) {
         audit.activeHomeReads.push(`promises.${name}: ${String(args[0])}`);
+      }
 
       return Reflect.apply(actual[name], actual, args);
     };
@@ -299,13 +305,14 @@ async function invoke(
   ) => {
     audit.processes.push([command, ...args].join(" "));
 
-    if (command === unavailable)
+    if (command === unavailable) {
       return {
         status: null,
         stdout: "",
         stderr: "",
         error: new Error("ENOENT"),
       };
+    }
 
     if (
       (command === "python3" &&
@@ -317,8 +324,9 @@ async function invoke(
         args[0] === "-e" &&
         args[1].includes("Bun.YAML.parse"))
     ) {
-      if (parserFailure?.command === command)
+      if (parserFailure?.command === command) {
         return { status: 1, stdout: "", stderr: parserFailure.stderr };
+      }
 
       return actualProcess.spawnSync(command, args, {
         ...options,
@@ -335,8 +343,13 @@ async function invoke(
       python3: "Python 3.11.0\n",
     };
 
-    if (args.length !== 1 || args[0] !== "--version" || !(command in versions))
+    if (
+      args.length !== 1 ||
+      args[0] !== "--version" ||
+      !(command in versions)
+    ) {
       throw new Error(`Uninspected process invocation: ${command}`);
+    }
 
     return { status: 0, stdout: versions[command], stderr: "" };
   };
@@ -346,7 +359,7 @@ async function invoke(
   audit.active = true;
 
   try {
-    return await validateHostedStartup({
+    return validateHostedStartup({
       ...f,
       nativeTools,
       expectedNodeVersion: "24.15.0",
@@ -382,7 +395,10 @@ afterEach(() => {
     for (const root of roots.splice(0)) {
       const runtime = path.join(root, "runtime");
 
-      if (fs.existsSync(runtime)) fs.chmodSync(runtime, 0o755);
+      if (fs.existsSync(runtime)) {
+        fs.chmodSync(runtime, 0o755);
+      }
+
       fs.rmSync(root, { recursive: true, force: true });
     }
   }
@@ -472,34 +488,39 @@ it("returns the exact parsed handoff instructions and hash of the consumed bytes
 it("ignores stale personal roles that explicit handoffs do not consume", async () => {
   const f = fixture("mirror");
 
-  for (const role of roles)
+  for (const role of roles) {
     f.put(
       path.join(f.home, ".codex/agents", `${role}.toml`),
       "stale malformed TOML",
     );
+  }
+
   const result = await invoke(f);
   expect(result.roleInstructions.ezra).toBe(
     "You are Ezra. Your only role is the assigned task.",
   );
 
-  for (const role of roles)
+  for (const role of roles) {
     expect(
       fs.readFileSync(
         path.join(f.home, ".codex/agents", `${role}.toml`),
-        "utf8",
+        "utf-8",
       ),
     ).toBe("stale malformed TOML");
+  }
 });
 
 it("compares personal roles when the supported loader actually consumes that directory", async () => {
   const f = fixture("mirror");
   const personalRoleRoot = path.join(f.home, ".codex/agents");
 
-  for (const role of roles)
+  for (const role of roles) {
     f.put(
       path.join(personalRoleRoot, `${role}.toml`),
       fs.readFileSync(path.join(f.consumedRoleRoot, `${role}.toml`)),
     );
+  }
+
   const result = await invoke(f, { consumedRoleRoot: personalRoleRoot });
   expect(result.assets).toContainEqual({
     path: path.join(f.sourceRoot, ".codex/agents/ezra.toml"),
@@ -532,11 +553,16 @@ it.each([skillRelative, protocolRelative])(
         relative.replace("docs/ai/skills/", ".agents/skills/"),
       );
 
-      if (invalid === "missing-source")
+      if (invalid === "missing-source") {
         fs.rmSync(path.join(f.sourceRoot, relative));
-      else if (invalid === "missing-personal") fs.rmSync(installed);
-      else if (invalid === "empty") f.pair(relative, "");
-      else f.put(installed, "Unreviewed coordinator guidance\n");
+      } else if (invalid === "missing-personal") {
+        fs.rmSync(installed);
+      } else if (invalid === "empty") {
+        f.pair(relative, "");
+      } else {
+        f.put(installed, "Unreviewed coordinator guidance\n");
+      }
+
       await expect(invoke(f)).rejects.toThrow(
         /BLOCKED.*(?:skill|protocol|coordinator|SKILL)/i,
       );
@@ -612,7 +638,7 @@ it.each([
 it.each(roles)(
   "blocks missing or drifted source/consumed %s role",
   async (role) => {
-    for (const target of ["source", "consumed"])
+    for (const target of ["source", "consumed"]) {
       for (const defect of ["missing", "drift", "empty", "invalid-utf8"]) {
         const f = fixture("mirror");
 
@@ -623,16 +649,23 @@ it.each(roles)(
           `${role}.toml`,
         );
 
-        if (defect === "missing") fs.rmSync(file);
-        else if (defect === "empty") f.put(file, " \n");
-        else if (defect === "invalid-utf8") f.put(file, Uint8Array.of(0xff));
-        else
-          // Still valid TOML with the same identity/settings: content drift blocks.
-          f.put(file, fs.readFileSync(file, "utf8") + "# unreviewed drift\n");
+        if (defect === "missing") {
+          fs.rmSync(file);
+        } else if (defect === "empty") {
+          f.put(file, " \n");
+        } else if (defect === "invalid-utf8") {
+          f.put(file, Uint8Array.of(0xff));
+        } else
+        // Still valid TOML with the same identity/settings: content drift blocks.
+        {
+          f.put(file, `${fs.readFileSync(file, "utf-8")}# unreviewed drift\n`);
+        }
+
         await expect(invoke(f)).rejects.toThrow(
           new RegExp(`BLOCKED.*${role}`, "i"),
         );
       }
+    }
   },
 );
 
@@ -661,10 +694,10 @@ it.each(roles)(
         };
 
         invalid.push(
-          Object.entries(fields)
+          `${Object.entries(fields)
             .filter(([, entry]) => entry !== undefined)
             .map(([name, entry]) => `${name} = ${entry}`)
-            .join("\n") + "\n",
+            .join("\n")}\n`,
         );
       }
     }
@@ -769,16 +802,17 @@ it.each(["python3", "bun"] as const)(
     const f = fixture();
     const marker = "PRIVATE_RETAINED_INPUT_FIXTURE_1955";
 
-    if (command === "bun")
+    if (command === "bun") {
       f.pair(
         skillRelative,
         `---\nname: samson-factory\ndescription: ${marker}\n---\n# Samson\nValidate retained assets read-only.\n`,
       );
-    else
+    } else {
       f.pair(
         ".codex/agents/samson.toml",
         `model = "gpt-6.1-sol"\nmodel_reasoning_effort = "high"\ndeveloper_instructions = "You are Samson. ${marker}"\n`,
       );
+    }
 
     async function message(stderr: string) {
       try {
@@ -830,14 +864,17 @@ it.each(["missing", "malformed", "mismatch"])(
     const f = fixture();
     const file = path.join(f.workspaceRoot, "AGENTS.md");
 
-    if (invalid === "missing") fs.rmSync(file);
-    else
+    if (invalid === "missing") {
+      fs.rmSync(file);
+    } else {
       f.put(
         file,
         invalid === "malformed"
           ? "<!-- BEGIN Samson coordination policy -->\n"
           : policy.replace("Samson alone", "Anyone"),
       );
+    }
+
     await expect(invoke(f)).rejects.toThrow(
       /BLOCKED.*(?:policy|AGENTS|coordination)/i,
     );

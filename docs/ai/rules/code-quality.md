@@ -65,6 +65,25 @@ so `turbo run lint --filter=<pkg>` runs typed Oxlint for that workspace
 uncached (`cache: false`). Workspace `lint` scripts do not run `lint:residual`,
 `lint:query`, or `lint:ui`; run root `bun run lint` for the complete gate.
 
+## Autofix Caveats (`bun run fix`)
+
+M2 qualified Oxlint safe autofixes across the full repository (`E118`). Always run
+`bun run typecheck` and affected tests after `bun run fix`, and repair findings
+from the rules below by hand rather than relying on autofix:
+
+- **Excluded from M2 (autofix broke compilation or runtime behavior):**
+  - `vitest/consistent-test-it` — rewrites top-level `it(...)` to `test(...)` without adding `test` to `import { ... } from "vitest"`, breaking `tsc` and throwing `ReferenceError: test is not defined` in files that import only `it`.
+  - `typescript/no-unnecessary-boolean-literal-compare` — rewrites `=== false` / `!== false` to `!x` / `x` on optional or untyped database booleans, turning fail-closed checks (`undefined === false`) into fail-open truthy/falsy branches.
+  - `eslint/prefer-arrow-callback` — converts `vi.fn(function () { ... })` constructor mocks into arrow functions, throwing `TypeError: ... is not a constructor` when called with `new`.
+  - `unicorn/prefer-dom-node-append` — rewrites `const el = parent.appendChild(child)` to `parent.append(child)`, which returns `undefined` instead of the appended node.
+  - `vitest/prefer-comparison-matcher` — rewrites string comparisons (`expect(a > b).toBe(true)`) to `toBeGreaterThan`, which throws `TypeError` for non-numeric values.
+- **Reverted specific files during M2 (check `tsc` and tests after autofix):**
+  - `unicorn/prefer-import-meta-properties` — replacing `dirname(fileURLToPath(import.meta.url))` with `import.meta.dirname` can leave `fileURLToPath` unused under `noUnusedLocals` (`TS6133`).
+  - `unicorn/no-useless-fallback-in-spread` — removing `?? {}` in object spreads can trigger `TS2698` when the value is typed as `unknown | undefined`.
+  - `vitest/prefer-expect-resolves` — rewriting `expect(await expr)` to `await expect(expr).resolves` throws `TypeError` when `expr` resolves synchronously to a non-Promise union value, and interleaves evaluation when the matcher argument contains a second `await` (racing concurrent queries on shared PostgreSQL clients).
+  - `unicorn/text-encoding-identifier-case` — rewrites standalone `"UTF8"` string literals to `"utf-8"` even outside Node.js APIs (such as PostgreSQL `pg_encoding_to_char` assertions).
+  - `vitest/prefer-expect-type-of` — rewriting `expect(typeof undeclaredGlobal).toBe("undefined")` to `expect(undeclaredGlobal).toBeTypeOf("undefined")` throws `ReferenceError` when the global is absent.
+
 ## Directives, Comments, and Repair Discipline
 
 - **Oxlint directives:** `oxlint.config.mts` sets

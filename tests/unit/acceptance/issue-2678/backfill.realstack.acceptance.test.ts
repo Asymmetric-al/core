@@ -18,12 +18,13 @@ const SPINE = migration("_parties_account_links_and_own_rows");
 const SET_ASIDE = "no single organization by membership or missionary evidence";
 
 function body(file: string) {
-  const text = readFileSync(file, "utf8");
+  const text = readFileSync(file, "utf-8");
   const start = text.search(/^BEGIN;$/m);
   const end = text.lastIndexOf("\nCOMMIT;");
 
-  if (start < 0 || end < start)
+  if (start < 0 || end < start) {
     throw new Error(`${file} has no BEGIN; ... COMMIT; block`);
+  }
 
   return text.slice(start + "BEGIN;".length, end);
 }
@@ -34,7 +35,7 @@ function psql(url: string, file: string) {
   return spawnSync(
     "psql",
     ["-X", "-q", "-v", "ON_ERROR_STOP=1", "-d", connection, "-f", file],
-    { encoding: "utf8", env },
+    { encoding: "utf-8", env },
   );
 }
 
@@ -108,10 +109,10 @@ describe.skipIf(!ADMIN_URL)(
         await q("release savepoint attempt");
 
         return null;
-      } catch (e) {
+      } catch (error) {
         await q("rollback to savepoint attempt");
 
-        return e as { code?: string; message?: string };
+        return error as { code?: string; message?: string };
       }
     }
 
@@ -126,11 +127,12 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function member(user: string, ...tenants: string[]) {
-      for (const tenant of tenants)
+      for (const tenant of tenants) {
         await q(
           "insert into authz.memberships (user_id, tenant_id, role, is_active) values ($1, $2, 'missionary', true)",
           [user, tenant],
         );
+      }
     }
 
     async function missionaryRow(user: string, tenant: string) {
@@ -184,7 +186,7 @@ describe.skipIf(!ADMIN_URL)(
         await missionaryRow(u, TA);
         const task = await donorlessTask(u);
         await q(body(KEYS));
-        expect(await placement(task)).toEqual({
+        await expect(placement(task)).resolves.toEqual({
           placed: [],
           aside: [SET_ASIDE],
         });
@@ -197,7 +199,10 @@ describe.skipIf(!ADMIN_URL)(
         await member(u, TA);
         const task = await donorlessTask(u);
         await q(body(KEYS));
-        expect(await placement(task)).toEqual({ placed: [TA], aside: [] });
+        await expect(placement(task)).resolves.toEqual({
+          placed: [TA],
+          aside: [],
+        });
       }));
 
     it("F-A1: a profile whose user_id names another login is refused by 050000's preflight, with a count only, before anything is written", () =>
@@ -217,7 +222,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(error?.message).toBe(
           "preflight failed: 1 profiles name another login in user_id than their id; nothing was changed",
         );
-        expect(await nothingWrittenBy050000()).toEqual({
+        await expect(nothingWrittenBy050000()).resolves.toEqual({
           no_table: true,
           no_column: true,
         });
@@ -247,7 +252,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(error?.message).toBe(
           "preflight failed: 0 donor activities, 3 follower requests and 1 tasks name no tenant by evidence; nothing was changed",
         );
-        expect(await nothingWrittenBy050000()).toEqual({
+        await expect(nothingWrittenBy050000()).resolves.toEqual({
           no_table: true,
           no_column: true,
         });
@@ -273,9 +278,15 @@ describe.skipIf(!ADMIN_URL)(
         const single = await donorlessTask(one);
         const ambiguous = await donorlessTask(both);
         await q(body(KEYS));
-        expect(await placement(withDonor)).toEqual({ placed: [TB], aside: [] });
-        expect(await placement(single)).toEqual({ placed: [TA], aside: [] });
-        expect(await placement(ambiguous)).toEqual({
+        await expect(placement(withDonor)).resolves.toEqual({
+          placed: [TB],
+          aside: [],
+        });
+        await expect(placement(single)).resolves.toEqual({
+          placed: [TA],
+          aside: [],
+        });
+        await expect(placement(ambiguous)).resolves.toEqual({
           placed: [],
           aside: [SET_ASIDE],
         });
@@ -339,8 +350,8 @@ describe.skipIf(!ADMIN_URL)(
           donors.rows.map((r) => [r.id, r.party_id]),
         );
 
-        expect(typeof party[dup1]).toBe("string");
-        expect(typeof party[dup2]).toBe("string");
+        expect(party[dup1]).toBeTypeOf("string");
+        expect(party[dup2]).toBeTypeOf("string");
         expect(party[dup1]).not.toBe(party[dup2]);
         expect(party[orphan]).toBeNull();
 

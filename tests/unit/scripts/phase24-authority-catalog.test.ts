@@ -18,8 +18,9 @@ const cli = path.join(repository, "scripts/verify/phase24-authority.mjs");
 const catalog = "docs/prds/sitestacker-parity/phase-24-authority-contract.json";
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 it("rejects duplicate JSON keys even when JSON.parse would preserve the approved value", () => {
@@ -38,7 +39,7 @@ it("rejects duplicate JSON keys even when JSON.parse would preserve the approved
     });
   }
 
-  const source = readFileSync(path.join(root, catalog), "utf8");
+  const source = readFileSync(path.join(root, catalog), "utf-8");
 
   const duplicated = source.replace(
     '"schemaVersion": 1,',
@@ -51,7 +52,7 @@ it("rejects duplicate JSON keys even when JSON.parse would preserve the approved
 
   const result = spawnSync(process.execPath, [cli, "--root", root, "--json"], {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf-8",
     timeout: 20_000,
     shell: false,
   });

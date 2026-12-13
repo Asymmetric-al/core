@@ -170,11 +170,11 @@ describe("Settings record editor sheet", () => {
 
     // Escape asks the same question instead of closing.
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-    expect(
-      await screen.findByRole("alertdialog", {
+    await expect(
+      screen.findByRole("alertdialog", {
         name: "Discard unsaved changes?",
       }),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     // The sheet stays open (hidden from the accessibility tree behind the
     // question) with the draft intact.
     expect(

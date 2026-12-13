@@ -31,7 +31,7 @@ const RUNTIME = { current_user: "cms_runtime", session_user: "cms_runtime" };
 const OWNER = { current_user: "cms_owner", session_user: "cms_owner" };
 
 async function messageOf(run: Promise<unknown>) {
-  return run.then(
+  return await run.then(
     () => "",
     (error: unknown) => (error as Error).message,
   );
@@ -40,9 +40,9 @@ async function messageOf(run: Promise<unknown>) {
 describe("the verdict on Payload's database pool, from a live connection (832)", () => {
   it("answers runtime once a checked-out connection ran the role check as cms_runtime, and returns it to the pool", async () => {
     const live = session(answering(RUNTIME));
-    expect(await readPayloadPoolVerdict({ connect: async () => live })).toBe(
-      "runtime",
-    );
+    await expect(
+      readPayloadPoolVerdict({ connect: async () => live }),
+    ).resolves.toBe("runtime");
     expect(live.query).toHaveBeenCalledWith(
       "select current_user, session_user",
     );
@@ -51,17 +51,17 @@ describe("the verdict on Payload's database pool, from a live connection (832)",
 
   it("answers refused for a connection that runs as another role, and destroys it", async () => {
     const live = session(answering(OWNER));
-    expect(await readPayloadPoolVerdict({ connect: async () => live })).toBe(
-      "refused",
-    );
+    await expect(
+      readPayloadPoolVerdict({ connect: async () => live }),
+    ).resolves.toBe("refused");
     expect(live.release).toHaveBeenCalledWith(true);
   });
 
   it("answers unchecked when the role query fails, and destroys the connection", async () => {
     const live = session(() => Promise.reject(new Error("reset")));
-    expect(await readPayloadPoolVerdict({ connect: async () => live })).toBe(
-      "unchecked",
-    );
+    await expect(
+      readPayloadPoolVerdict({ connect: async () => live }),
+    ).resolves.toBe("unchecked");
     expect(live.release).toHaveBeenCalledWith(true);
   });
 
@@ -71,19 +71,19 @@ describe("the verdict on Payload's database pool, from a live connection (832)",
     ).catch((error: unknown) => error);
 
     expect(refusal).toBeInstanceOf(PayloadDatabaseConfigurationError);
-    expect(
-      await readPayloadPoolVerdict({
+    await expect(
+      readPayloadPoolVerdict({
         connect: () => Promise.reject(refusal),
       }),
-    ).toBe("refused");
+    ).resolves.toBe("refused");
   });
 
   it("answers unavailable when the pool cannot check out a connection", async () => {
-    expect(
-      await readPayloadPoolVerdict({
+    await expect(
+      readPayloadPoolVerdict({
         connect: () => Promise.reject(new Error("connect ECONNREFUSED")),
       }),
-    ).toBe("unavailable");
+    ).resolves.toBe("unavailable");
   });
 });
 
@@ -97,7 +97,7 @@ describe("the admin's verdict on Payload's own pool (832)", () => {
     getPayloadClient.mockResolvedValue({
       db: { pool: { connect: async () => live } },
     });
-    expect(await readAdminPayloadPoolVerdict()).toBe("runtime");
+    await expect(readAdminPayloadPoolVerdict()).resolves.toBe("runtime");
     expect(live.release).toHaveBeenCalledWith();
   });
 
@@ -127,7 +127,7 @@ describe("the admin's verdict on Payload's own pool (832)", () => {
           cause: adapterError,
         }),
       );
-      expect(await readAdminPayloadPoolVerdict()).toBe(verdict);
+      await expect(readAdminPayloadPoolVerdict()).resolves.toBe(verdict);
     },
   );
 
@@ -143,18 +143,19 @@ describe("the admin's verdict on Payload's own pool (832)", () => {
     ],
   ])("answers unavailable when %s", async (_case, arrange) => {
     arrange();
-    expect(await readAdminPayloadPoolVerdict()).toBe("unavailable");
+    await expect(readAdminPayloadPoolVerdict()).resolves.toBe("unavailable");
   });
 
   it("is the admin health route's pool check, and only the admin's", () => {
     const route = (app: string) =>
-      readFileSync(`apps/${app}/app/api/health/migrations/route.ts`, "utf8");
+      readFileSync(`apps/${app}/app/api/health/migrations/route.ts`, "utf-8");
 
     expect(route("admin")).toContain(
       'createMigrationHealthRoute("admin", {\n  readCmsPool: readAdminPayloadPoolVerdict,\n})',
     );
 
-    for (const app of ["donor", "missionary"])
+    for (const app of ["donor", "missionary"]) {
       expect(route(app)).not.toContain("readCmsPool");
+    }
   });
 });

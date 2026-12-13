@@ -16,12 +16,12 @@ const params: AdminCrmReportParams = {
 // "Zo\u00eb M\u00fcller\u2014B\u00e4ckerei" \u2014 a non-ASCII donor/org
 // name (umlauts + em dash), written with escapes so the source stays ASCII
 // while the runtime value exercises encoding.
-const nonAsciiName = "Zo\u00eb M\u00fcller\u2014B\u00e4ckerei";
-const nbspHyperlinkPayload = '\u00a0=HYPERLINK("http://evil.example","x")';
+const nonAsciiName = "Zo\u00EB M\u00FCller\u2014B\u00E4ckerei";
+const nbspHyperlinkPayload = '\u00A0=HYPERLINK("http://evil.example","x")';
 
 const rows: CrmReportRow[] = [
   {
-    amountCents: 12500,
+    amountCents: 12_500,
     donorCount: 1,
     giftCount: 1,
     id: "donor-1",
@@ -101,7 +101,7 @@ describe("serializeAdminCrmReportCsv — export hardening", () => {
   const csv = serializeAdminCrmReportCsv(buildReportResponse(params, rows));
 
   it("prepends a UTF-8 BOM so Excel renders non-ASCII names", () => {
-    expect(csv.charCodeAt(0)).toBe(0xfeff);
+    expect(csv.charCodeAt(0)).toBe(0xfe_ff);
   });
 
   it("emits CRLF record separators (one header + one row per data row)", () => {
@@ -118,7 +118,7 @@ describe("serializeAdminCrmReportCsv — export hardening", () => {
   });
 
   it("neutralizes spreadsheet formula injection after a leading no-break space in the label column", () => {
-    expect(csv).toContain(`"'\u00a0=HYPERLINK(""http://evil.example"",""x"")"`);
+    expect(csv).toContain(`"'\u00A0=HYPERLINK(""http://evil.example"",""x"")"`);
   });
 
   it("preserves non-ASCII donor/org names verbatim", () => {
@@ -133,8 +133,10 @@ describe("serializeAdminCrmReportCsv — export hardening", () => {
       "source",
       "gift_count",
       "status",
-    ])
+    ]) {
       expect(csv).not.toContain(hidden);
+    }
+
     const report = buildReportResponse(params, rows);
     // Fix check G3: a group of another tenant fails the export, not the row.
     expect(() => serializeAdminCrmReportCsv(report, "tenant-b")).toThrow(
@@ -159,8 +161,8 @@ describe("serializeAdminCrmReportCsv — coverage", () => {
     const capped = buildReportResponse(params, rows, {
       completeness: {
         complete: false,
-        donationLimit: 50000,
-        includedGiftCount: 50000,
+        donationLimit: 50_000,
+        includedGiftCount: 50_000,
       },
       distinctDonorCount: 2,
       distinctGiftCount: 3,

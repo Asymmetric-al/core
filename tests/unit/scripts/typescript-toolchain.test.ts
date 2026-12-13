@@ -60,29 +60,38 @@ describe("type-aware lint backend ownership", () => {
             : {},
       });
 
-      if (variant !== "missing")
+      if (variant !== "missing") {
         write("node_modules/tsrs/package.json", {
           version: variant === "mismatch" ? "7.0.0" : version,
         });
+      }
 
-      if (variant === "root install")
+      if (variant === "root install") {
         write("node_modules/oxlint-tsgolint/package.json", {});
+      }
 
-      if (variant === "scoped install")
+      if (variant === "scoped install") {
         write("apps/app/node_modules/@oxlint-tsgolint/native/package.json", {});
+      }
 
-      if (variant === "isolated install")
+      if (variant === "isolated install") {
         write(
           "node_modules/.bun/oxlint-tsgolint@1/node_modules/oxlint-tsgolint/package.json",
           {},
         );
+      }
+
       const verify = () => verifyLintBackends(root, ["apps/app/package.json"]);
 
-      if (variant === "valid") expect(verify()).toBe(version);
-      else expect(verify).toThrow(/tsrs|oxlint-tsgolint/i);
+      if (variant === "valid") {
+        expect(verify()).toBe(version);
+      } else {
+        expect(verify).toThrow(/tsrs|oxlint-tsgolint/i);
+      }
     } finally {
-      if (path.dirname(root) === parent)
+      if (path.dirname(root) === parent) {
         rmSync(root, { recursive: true, force: true });
+      }
     }
   });
 });
@@ -92,13 +101,14 @@ describe("product compiler and JavaScript API boundary", () => {
     const snapshot = verifyCompilerToolchain();
     expect(snapshot.workspaces).toHaveLength(14);
 
-    for (const app of ["admin", "factory-console"])
+    for (const app of ["admin", "factory-console"]) {
       expect(
         snapshot.workspaces.some(
           (workspace: { path: string }) =>
             workspace.path === `apps/${app}/package.json`,
         ),
       ).toBe(true);
+    }
   });
 
   it("types Admin image imports before Next generates its declarations", () => {
@@ -161,14 +171,17 @@ describe("product compiler and JavaScript API boundary", () => {
   ])("rejects %s instead of accepting installation drift", (failure) => {
     const snapshot = structuredClone(verifyCompilerToolchain());
 
-    if (failure === "old product compiler")
+    if (failure === "old product compiler") {
       snapshot.workspaces[0].installed = "6.0.3";
+    }
 
-    if (failure === "stale workspace pin")
+    if (failure === "stale workspace pin") {
       snapshot.workspaces[0].declared = "7.0.1";
+    }
 
-    if (failure === "missing workspace pin")
+    if (failure === "missing workspace pin") {
       delete snapshot.workspaces[0].declared;
+    }
 
     if (failure === "nightly" || failure === "range") {
       const version =
@@ -183,8 +196,9 @@ describe("product compiler and JavaScript API boundary", () => {
       }
     }
 
-    if (failure === "wrong alias")
+    if (failure === "wrong alias") {
       snapshot.native.alias = snapshot.native.installed;
+    }
 
     if (failure === "replaced classic root") {
       snapshot.api.declared =
@@ -193,13 +207,18 @@ describe("product compiler and JavaScript API boundary", () => {
           "6.0.2";
     }
 
-    if (failure === "parser on native compiler")
+    if (failure === "parser on native compiler") {
       snapshot.parser.version = snapshot.native.installed;
+    }
 
-    if (failure === "missing editor SDK") snapshot.api.hasEditorSdk = false;
+    if (failure === "missing editor SDK") {
+      snapshot.api.hasEditorSdk = false;
+    }
 
-    if (failure === "root binary shadowed")
+    if (failure === "root binary shadowed") {
       snapshot.native.rootCommandMatches = false;
+    }
+
     expect(() => validateCompilerToolchain(snapshot)).toThrow();
   });
 
@@ -229,7 +248,7 @@ describe("product compiler and JavaScript API boundary", () => {
         const result = spawnSync(
           process.execPath,
           [compiler, "--noEmit", "-p", config],
-          { encoding: "utf8" },
+          { encoding: "utf-8" },
         );
 
         expect(result.status, `${result.stdout}${result.stderr}`).toBe(0);
@@ -306,7 +325,7 @@ describe("product compiler and JavaScript API boundary", () => {
 
       const run = () =>
         spawnSync(process.execPath, [compiler, "--project", config], {
-          encoding: "utf8",
+          encoding: "utf-8",
           timeout: 30_000,
         });
 
@@ -345,7 +364,7 @@ describe("Bun Windows compiler shim ownership", () => {
         mkdirSync(path.dirname(bin), { recursive: true });
         mkdirSync(path.dirname(owned), { recursive: true });
         writeFileSync(owned, "owned compiler");
-        writeFileSync(bin + ".exe", "wrapper");
+        writeFileSync(`${bin}.exe`, "wrapper");
 
         const target = Buffer.from(
           variant === "shadowed" ? "other\\tsc" : "native\\tsc",
@@ -362,7 +381,9 @@ describe("Bun Windows compiler shim ownership", () => {
         trailer.writeUInt32LE(launcher.length, 4);
         trailer.writeUInt16LE((2739 << 4) | 7, 8);
 
-        if (variant === "wrong version") trailer.writeUInt16LE(7, 8);
+        if (variant === "wrong version") {
+          trailer.writeUInt16LE(7, 8);
+        }
 
         let shim = Buffer.concat([
           target,
@@ -371,18 +392,26 @@ describe("Bun Windows compiler shim ownership", () => {
           trailer,
         ]);
 
-        if (variant === "truncated") shim = shim.subarray(0, 8);
+        if (variant === "truncated") {
+          shim = shim.subarray(0, 8);
+        }
 
         if (variant === "shadowed") {
           mkdirSync(path.join(modules, "other"));
           writeFileSync(path.join(modules, "other", "tsc"), "other compiler");
         }
 
-        if (variant !== "missing metadata") writeFileSync(bin + ".bunx", shim);
+        if (variant !== "missing metadata") {
+          writeFileSync(`${bin}.bunx`, shim);
+        }
+
         const resolved = resolveRootCompilerCommand(temporary, "win32");
 
-        if (variant === "valid") expect(resolved).toBe(realpathSync(owned));
-        else expect(resolved).not.toBe(realpathSync(owned));
+        if (variant === "valid") {
+          expect(resolved).toBe(realpathSync(owned));
+        } else {
+          expect(resolved).not.toBe(realpathSync(owned));
+        }
       } finally {
         rmSync(temporary, { recursive: true, force: true });
       }

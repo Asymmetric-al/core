@@ -4,8 +4,8 @@ import {
   getPDFStudioSetupStatus,
   getUnlayerAccountConfig,
   PDF_STUDIO_SETUP_INSTRUCTIONS,
-  type UnlayerAccountConfig,
 } from "@asym/config/pdf-studio";
+import type { UnlayerAccountConfig } from "@asym/config/pdf-studio";
 import {
   AlertCircle,
   CheckCircle2,
@@ -188,15 +188,22 @@ function PDFStudioSetupPanel({ config, status }: PDFStudioSetupPanelProps) {
 
   useEffect(
     () => () => {
-      if (copiedTimeout.current) clearTimeout(copiedTimeout.current);
+      if (copiedTimeout.current) {
+        clearTimeout(copiedTimeout.current);
+      }
     },
     [],
   );
 
   const handleCopy = async (text: string, step: number) => {
-    if (copyingStep !== null) return;
+    if (copyingStep !== null) {
+      return;
+    }
 
-    if (copiedTimeout.current) clearTimeout(copiedTimeout.current);
+    if (copiedTimeout.current) {
+      clearTimeout(copiedTimeout.current);
+    }
+
     setCopyingStep(step);
     setCopiedStep(null);
     setCopyError(null);
@@ -222,7 +229,7 @@ function PDFStudioSetupPanel({ config, status }: PDFStudioSetupPanelProps) {
         </p>
       )}
       <p role="status" className="sr-only">
-        {copiedStep !== null ? "Setting copied to clipboard." : ""}
+        {copiedStep === null ? "" : "Setting copied to clipboard."}
       </p>
       <div className="grid grid-cols-2 gap-3">
         <div className="p-3 rounded-lg bg-muted/50 border border-border">

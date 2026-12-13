@@ -90,17 +90,17 @@ const REAL_GIF = new Uint8Array(await sharp(pixelInput).gif().toBuffer());
 const REAL_WEBP = new Uint8Array(await sharp(pixelInput).webp().toBuffer());
 
 function crc32(bytes: Uint8Array): number {
-  let crc = 0xffffffff;
+  let crc = 0xff_ff_ff_ff;
 
   for (const byte of bytes) {
     crc ^= byte;
 
     for (let bit = 0; bit < 8; bit += 1) {
-      crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+      crc = (crc >>> 1) ^ (crc & 1 ? 0xed_b8_83_20 : 0);
     }
   }
 
-  return (crc ^ 0xffffffff) >>> 0;
+  return (crc ^ 0xff_ff_ff_ff) >>> 0;
 }
 
 function pngBytesOfLength(size: number): Uint8Array {
@@ -206,11 +206,12 @@ describe("api/email/assets/upload", () => {
       const response = await POST(req);
       expect(response.status).toBe(status);
 
-      if (status === 413)
-        expect(await response.json()).toEqual({
+      if (status === 413) {
+        await expect(response.json()).resolves.toEqual({
           error: "Image file must be 4 MB or smaller.",
           requestId: "uuid-1234",
         });
+      }
     },
   );
 
@@ -222,12 +223,15 @@ describe("api/email/assets/upload", () => {
         "x".repeat(4_500_000),
       );
 
-      if (kind === "declared") req.headers.set("content-length", "4500000");
+      if (kind === "declared") {
+        req.headers.set("content-length", "4500000");
+      }
+
       const parse = vi.spyOn(Response.prototype, "formData");
       const originalParse = vi.spyOn(req, "formData");
       const response = await POST(req);
       expect(response.status).toBe(413);
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         error: "Image file must be 4 MB or smaller.",
         requestId: "uuid-1234",
       });
@@ -236,6 +240,7 @@ describe("api/email/assets/upload", () => {
       expect(uploadMock).not.toHaveBeenCalled();
     },
   );
+
   it("rejects unsupported image MIME types", async () => {
     const response = await POST(
       createUploadRequest(
@@ -303,7 +308,7 @@ describe("api/email/assets/upload", () => {
     envState.CLOUDINARY_API_SECRET = "abcd";
 
     vi.useFakeTimers();
-    vi.setSystemTime(new Date(1315060510 * 1000));
+    vi.setSystemTime(new Date(1_315_060_510 * 1000));
 
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(
@@ -345,7 +350,7 @@ describe("api/email/assets/upload", () => {
       "https://res.cloudinary.com/demo/image/upload/v1/email-assets/tenant_1/template_1/uuid-1234.png",
     );
     expect(body.asset.provider).toBe("cloudinary");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
 
     const [url, init] = fetchMock.mock.calls[0] ?? [];
     expect(url).toBe("https://api.cloudinary.com/v1_1/demo/image/upload");

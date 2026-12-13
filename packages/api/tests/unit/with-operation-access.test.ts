@@ -95,33 +95,42 @@ beforeEach(() => vi.clearAllMocks());
 
 describe("withOperation access options (AL-2675)", () => {
   it("does not run the caller handler without a resolved assignment", async () => {
-    expect(await status({}, context(null))).toBe(403);
+    await expect(status({}, context(null))).resolves.toBe(403);
     expect(ok).not.toHaveBeenCalled();
   });
+
   it("capability: admits a holder and refuses a row whose bundle lacks it", async () => {
     const gate = { capability: "contributions.apply_corrections" } as const;
-    expect(await status(gate, context({ staffRole: "finance" }))).toBe(200);
-    expect(await status(gate, context({ staffRole: "mobilizer" }))).toBe(403);
-    expect(
-      await status(gate, context({ role: "donor", staffRole: null })),
-    ).toBe(403);
+    await expect(status(gate, context({ staffRole: "finance" }))).resolves.toBe(
+      200,
+    );
+    await expect(
+      status(gate, context({ staffRole: "mobilizer" })),
+    ).resolves.toBe(403);
+    await expect(
+      status(gate, context({ role: "donor", staffRole: null })),
+    ).resolves.toBe(403);
   });
 
   it("tenantAdministrator: admits only the flagged staff row", async () => {
     const gate = { tenantAdministrator: true } as const;
-    expect(await status(gate, context({ isTenantAdmin: true }))).toBe(200);
-    expect(await status(gate, context({ isTenantAdmin: false }))).toBe(403);
+    await expect(status(gate, context({ isTenantAdmin: true }))).resolves.toBe(
+      200,
+    );
+    await expect(status(gate, context({ isTenantAdmin: false }))).resolves.toBe(
+      403,
+    );
   });
 
   it("roleClasses: admits a live membership of a listed class", async () => {
     const gate = { roleClasses: ["donor", "staff"] } as const;
-    expect(
-      await status(gate, context({ role: "donor", staffRole: null })),
-    ).toBe(200);
-    expect(await status(gate, context({}))).toBe(200);
-    expect(
-      await status(gate, context({ role: "missionary", staffRole: null })),
-    ).toBe(403);
+    await expect(
+      status(gate, context({ role: "donor", staffRole: null })),
+    ).resolves.toBe(200);
+    await expect(status(gate, context({}))).resolves.toBe(200);
+    await expect(
+      status(gate, context({ role: "missionary", staffRole: null })),
+    ).resolves.toBe(403);
   });
 
   it("an unauthenticated caller gets 401 under every option", async () => {
@@ -137,7 +146,7 @@ describe("withOperation access options (AL-2675)", () => {
       { tenantAdministrator: true as const },
       { roleClasses: ["staff" as const] },
     ]) {
-      expect(await status(gate, anonymous)).toBe(401);
+      await expect(status(gate, anonymous)).resolves.toBe(401);
     }
 
     expect(ok).not.toHaveBeenCalled();
@@ -153,7 +162,7 @@ describe("authenticated mutation admission", () => {
 
       const submit = (headers: Record<string, string>, body?: string) =>
         withOperation(ok)(
-          new NextRequest(origin + "/api/example", {
+          new NextRequest(`${origin}/api/example`, {
             method: "PATCH",
             headers: { authorization: "Bearer example", ...headers },
             body,
@@ -189,14 +198,16 @@ describe("authenticated mutation admission", () => {
       const wrongType = await submit({ "content-type": "text/plain" }, "{}");
       expect(wrongType.status).toBe(415);
       expect(wrongType.headers.get("cache-control")).toBe("no-store");
-      expect(await wrongType.json()).toEqual({
+      await expect(wrongType.json()).resolves.toEqual({
         error: "Check the form and try again.",
         code: "INVALID_INPUT",
         requestId: expect.any(String),
       });
       const untyped = await submit({}, "{}");
       expect(untyped.status).toBe(415);
-      expect(await untyped.json()).toMatchObject({ code: "INVALID_INPUT" });
+      await expect(untyped.json()).resolves.toMatchObject({
+        code: "INVALID_INPUT",
+      });
       expect((await submit({})).status).toBe(200);
     },
   );

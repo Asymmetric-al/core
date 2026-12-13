@@ -26,7 +26,10 @@ async function guardedClaimRpc(
       client,
     );
   } catch (error) {
-    if (error instanceof TenantGuardError) throw error;
+    if (error instanceof TenantGuardError) {
+      throw error;
+    }
+
     throw new Error(
       `${failure}: ${error instanceof Error ? error.message : String(error)}`,
     );

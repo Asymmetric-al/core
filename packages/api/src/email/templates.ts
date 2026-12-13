@@ -7,9 +7,9 @@ import {
   isContributionCorrectionTemplateFamily,
   validateContributionCorrectionTemplate,
 } from "./contribution-correction-template-validation";
-import {
-  type EmailTemplateSavedAnswer,
-  type EmailTemplatesAnswer,
+import type {
+  EmailTemplateSavedAnswer,
+  EmailTemplatesAnswer,
 } from "./template-answers";
 import {
   createEmailTemplate,
@@ -21,8 +21,8 @@ import {
   requireEmailTemplate,
   restoreEmailTemplateVersion,
   updateEmailTemplate,
-  type EmailTemplateRow,
 } from "./template-store";
+import type { EmailTemplateRow } from "./template-store";
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 
@@ -92,26 +92,26 @@ function buildEffectiveTemplateValidationInput(
 ) {
   return {
     htmlContent:
-      patch.htmlContent !== undefined
-        ? patch.htmlContent
-        : current.html_content,
+      patch.htmlContent === undefined
+        ? current.html_content
+        : patch.htmlContent,
     textContent:
-      patch.textContent !== undefined
-        ? patch.textContent
-        : current.text_content,
+      patch.textContent === undefined
+        ? current.text_content
+        : patch.textContent,
     defaultSubject:
-      patch.defaultSubject !== undefined
-        ? patch.defaultSubject
-        : current.default_subject,
+      patch.defaultSubject === undefined
+        ? current.default_subject
+        : patch.defaultSubject,
     defaultPreheader:
-      patch.defaultPreheader !== undefined
-        ? patch.defaultPreheader
-        : current.default_preheader,
+      patch.defaultPreheader === undefined
+        ? current.default_preheader
+        : patch.defaultPreheader,
     editorMetadata:
-      patch.editorMetadata !== undefined
-        ? patch.editorMetadata
-        : current.editor_metadata,
-    isActive: patch.isActive !== undefined ? patch.isActive : current.is_active,
+      patch.editorMetadata === undefined
+        ? current.editor_metadata
+        : patch.editorMetadata,
+    isActive: patch.isActive === undefined ? current.is_active : patch.isActive,
   };
 }
 

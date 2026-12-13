@@ -6,7 +6,7 @@ export const CONCEPTS = "packages/api/src/crm/identity/concepts.ts";
 export const PARITY = "tests/unit/packages/api/crm-identity-parity.test.ts";
 
 export const read = (f: string) =>
-  existsSync(f) ? readFileSync(f, "utf8") : "";
+  existsSync(f) ? readFileSync(f, "utf-8") : "";
 
 export const EXPECTED = (
   "supabase_auth_user asym_profile tenant_membership crm_person donor_profile " +
@@ -37,7 +37,9 @@ export function enumFromChain() {
     const create =
       /CREATE TYPE public\.crm_link_entity_type AS ENUM \(([^)]*)\)/.exec(sql);
 
-    if (create) labels.push(...quoted(create[1]!));
+    if (create) {
+      labels.push(...quoted(create[1]!));
+    }
 
     for (const m of sql.matchAll(
       /ALTER TYPE (?:public\.)?crm_link_entity_type\s+([^;]*);/gi,
@@ -46,8 +48,11 @@ export function enumFromChain() {
         m[1]!.trim(),
       );
 
-      if (add) labels.push(...quoted(add[1]!));
-      else other.push(`${f}: ${m[0]}`);
+      if (add) {
+        labels.push(...quoted(add[1]!));
+      } else {
+        other.push(`${f}: ${m[0]}`);
+      }
     }
   }
 

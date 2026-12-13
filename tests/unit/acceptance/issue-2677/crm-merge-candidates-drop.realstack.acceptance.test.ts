@@ -38,7 +38,7 @@ it("names the build that must be live before it applies, and the one it breaks",
     .filter((line) => line.startsWith("--"))
     .map((line) => line.replace(/^--\s?/, ""))
     .join(" ")
-    .replace(/\s+/g, " ");
+    .replaceAll(/\s+/g, " ");
 
   expect(header).toContain(
     "Precondition: the application build live when this migration applies must contain part 2a's read move, commit e4b7f1765 or later",
@@ -126,7 +126,7 @@ describe.skipIf(!ADMIN_URL)("crm_merge_candidates is retired", () => {
       await db.query(drop);
     }
 
-    expect(await attempt()).toEqual({ code: null, message: "" });
+    await expect(attempt()).resolves.toEqual({ code: null, message: "" });
     expect(notices).toContain("crm_merge_candidates: dropping 3 row(s)");
 
     const { rows } = await db.query(
@@ -183,6 +183,6 @@ describe.skipIf(!ADMIN_URL)("crm_merge_candidates is retired", () => {
          return (select count(*)::integer from public.crm_merge_candidates_archive);
        end $f$`,
     );
-    expect(await attempt()).toEqual({ code: null, message: "" });
+    await expect(attempt()).resolves.toEqual({ code: null, message: "" });
   });
 });

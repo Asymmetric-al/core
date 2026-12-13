@@ -22,7 +22,7 @@ const DEFAULT_ENV = {
 function getCommandParts(args = process.argv.slice(2)) {
   const separatorIndex = args.indexOf("--");
 
-  if (separatorIndex >= 0) {
+  if (separatorIndex !== -1) {
     return args.slice(separatorIndex + 1);
   }
 
@@ -35,7 +35,7 @@ export function getWrapperOptions(args = process.argv.slice(2)) {
   const separatorIndex = args.indexOf("--");
   const options = { stopApps: [], memoryReport: false };
 
-  if (separatorIndex < 0) {
+  if (separatorIndex === -1) {
     return options;
   }
 
@@ -157,7 +157,7 @@ export function parseEnvFile(content) {
 
 function applyEnvValues(env, values) {
   for (const [key, value] of Object.entries(values)) {
-    if (!Object.prototype.hasOwnProperty.call(env, key)) {
+    if (!Object.hasOwn(env, key)) {
       env[key] = value;
     }
   }
@@ -173,7 +173,7 @@ export function loadEnvFileWithFallback(
     return;
   }
 
-  applyEnvValues(env, parseEnvFile(readFileSync(absolutePath, "utf8")));
+  applyEnvValues(env, parseEnvFile(readFileSync(absolutePath, "utf-8")));
 }
 
 export function loadLocalEnvFiles({
@@ -183,7 +183,10 @@ export function loadLocalEnvFiles({
 } = {}) {
   // Explicit fixture mode must never import a developer's privileged inputs.
   // Normal local runs retain the existing opaque credential-loading behavior.
-  if (env.ASYM_USE_CI_ENV_DEFAULTS === "1") return;
+  if (env.ASYM_USE_CI_ENV_DEFAULTS === "1") {
+    return;
+  }
+
   const envCandidates = [".env.local", ".env"];
 
   for (const relativePath of envCandidates) {
@@ -259,7 +262,7 @@ function getEnv(commandParts = []) {
 }
 
 const commandParts = getCommandParts();
-const scriptPath = fileURLToPath(import.meta.url);
+const scriptPath = import.meta.filename;
 
 const isDirectExecution =
   process.argv[1] && path.resolve(process.argv[1]) === scriptPath;

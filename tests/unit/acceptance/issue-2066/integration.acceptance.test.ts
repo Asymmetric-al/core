@@ -51,27 +51,36 @@ function seedOnly(
   surface: DestructiveCutoverPlanSurface,
 ): void {
   switch (surface.surfaceKind) {
-    case "database_table":
+    case "database_table": {
       fixture.seedRow(surface.surfaceId, {
         id: "acceptance-row-1",
         tenant_id: "acceptance-tenant-1",
       });
 
       return;
-    case "storage_location":
+    }
+
+    case "storage_location": {
       fixture.seedStorageObject("acceptance-bucket/acceptance-object.bin");
 
       return;
-    case "external_reference":
+    }
+
+    case "external_reference": {
       fixture.seedExternalUrl("https://files.example.test/acceptance/object");
 
       return;
-    case "background_job":
+    }
+
+    case "background_job": {
       fixture.activeJobs = 1;
 
       return;
-    default:
+    }
+
+    default: {
       throw new Error(`No seeding rule for ${surface.surfaceKind}`);
+    }
   }
 }
 

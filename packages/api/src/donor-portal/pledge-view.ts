@@ -48,7 +48,9 @@ export interface PledgeView {
 }
 
 function titleCase(value: string): string {
-  if (!value) return value;
+  if (!value) {
+    return value;
+  }
 
   return value.charAt(0).toUpperCase() + value.slice(1).toLowerCase();
 }
@@ -68,7 +70,9 @@ export function formatPledgeDate(
   value: string | null,
   locale?: Intl.LocalesArgument,
 ): string {
-  if (!value) return "—";
+  if (!value) {
+    return "—";
+  }
 
   const dateOnlyMatch = DATE_ONLY_PATTERN.exec(value);
 
@@ -82,7 +86,9 @@ export function formatPledgeDate(
       )
     : new Date(value);
 
-  if (Number.isNaN(date.getTime())) return "—";
+  if (Number.isNaN(date.getTime())) {
+    return "—";
+  }
 
   return date.toLocaleDateString(locale, {
     year: "numeric",

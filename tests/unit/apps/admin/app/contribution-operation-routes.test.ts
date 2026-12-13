@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 function routeSource(...segments: string[]): string {
-  return readFileSync(path.resolve(__dirname, ...segments), "utf8").trim();
+  return readFileSync(path.resolve(__dirname, ...segments), "utf-8").trim();
 }
 
 describe("admin app contribution operation route exports", () => {

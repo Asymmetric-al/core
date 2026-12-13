@@ -26,9 +26,8 @@ import {
   rowOf,
   seedTwoTenants,
   windowEndsIn,
-  type Fixture,
-  type Intake,
 } from "./wp8a-p2r1a-harness";
+import type { Fixture, Intake } from "./wp8a-p2r1a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -40,6 +39,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     const unknown = { result: "unknown", retry_delay_seconds: 30 };
@@ -47,11 +47,13 @@ describe.skipIf(!ADMIN_URL)(
 
     async function retryWaitRow(fx: Fixture, outcome = notPerformed) {
       const intake = await guardIntake(db, fx.A);
-      expect(await claim(db, intake.operationId)).toMatchObject({
+      await expect(claim(db, intake.operationId)).resolves.toMatchObject({
         outcome: "claimed",
         attempt: 1,
       });
-      expect(await report(db, intake.operationId, 1, outcome)).toMatchObject({
+      await expect(
+        report(db, intake.operationId, 1, outcome),
+      ).resolves.toMatchObject({
         outcome: "retry_scheduled",
       });
 
@@ -60,10 +62,12 @@ describe.skipIf(!ADMIN_URL)(
 
     async function parkedRow(fx: Fixture) {
       const intake = await guardIntake(db, fx.A, { maxAttempts: 1 });
-      expect(await claim(db, intake.operationId)).toMatchObject({
+      await expect(claim(db, intake.operationId)).resolves.toMatchObject({
         outcome: "claimed",
       });
-      expect(await report(db, intake.operationId, 1, unknown)).toMatchObject({
+      await expect(
+        report(db, intake.operationId, 1, unknown),
+      ).resolves.toMatchObject({
         outcome: "parked",
       });
 
@@ -73,7 +77,7 @@ describe.skipIf(!ADMIN_URL)(
     async function legacyRow(fx: Fixture) {
       await grant(db, HOSTED_SERVICE_GRANTS);
 
-      return legacySagaGift(db, fx.A.tenant);
+      return await legacySagaGift(db, fx.A.tenant);
     }
 
     async function guardInsertOutbox(
@@ -192,7 +196,13 @@ describe.skipIf(!ADMIN_URL)(
             [open.operationId],
           ),
         );
-        const changed = requestParams(open.operationId, open.donationId, 10400);
+
+        const changed = requestParams(
+          open.operationId,
+          open.donationId,
+          10_400,
+        );
+
         got["4 amount changed with a matching digest"] = refusal(
           await guardUpdate(
             db,
@@ -337,16 +347,19 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.donation_saga_outbox SET attempt_count = 3 WHERE id = $1",
           "UPDATE public.donation_saga_outbox SET attempt_count = 0 WHERE id = $1",
           "UPDATE public.donation_saga_outbox SET status = 'completed' WHERE id = $1",
-        ])
+        ]) {
           results.push(refusal(await attempt(db, sql, [legacy.outbox_id])));
+        }
 
         for (const dropped of [
           "SELECT public.claim_donation_saga_event($1, gen_random_uuid())",
           "SELECT public.complete_donation_saga_event($1, gen_random_uuid(), 'pi_legacy', NULL, '{}'::jsonb)",
-        ])
+        ]) {
           expect((await attempt(db, dropped, [legacy.outbox_id])).code).toBe(
             "42883",
           );
+        }
+
         results.push(
           refusal(
             await attempt(
@@ -389,15 +402,15 @@ describe.skipIf(!ADMIN_URL)(
         const legacy = await legacyRow(fx);
         const parked = await parkedRow(fx);
         const linked = await guardIntake(db, fx.A);
-        expect(await claim(db, linked.operationId)).toMatchObject({
+        await expect(claim(db, linked.operationId)).resolves.toMatchObject({
           outcome: "claimed",
         });
-        expect(
-          await report(db, linked.operationId, 1, {
+        await expect(
+          report(db, linked.operationId, 1, {
             result: "succeeded",
             provider_object_id: paymentIntent(),
           }),
-        ).toMatchObject({ outcome: "linked" });
+        ).resolves.toMatchObject({ outcome: "linked" });
 
         const set = (id: string, assignments: string) =>
           replicaAttempt(
@@ -415,10 +428,12 @@ describe.skipIf(!ADMIN_URL)(
           await role(db, null);
           await db.query("SAVEPOINT r1a_without");
 
-          for (const name of drop)
+          for (const name of drop) {
             await db.query(
               `ALTER TABLE public.donation_saga_outbox DROP CONSTRAINT ${name}`,
             );
+          }
+
           const r = await fn();
           await db.query("ROLLBACK TO SAVEPOINT r1a_without");
 
@@ -548,10 +563,12 @@ describe.skipIf(!ADMIN_URL)(
           await role(db, null);
           await db.query("SAVEPOINT r1a_without_all");
 
-          for (const statement of statements)
+          for (const statement of statements) {
             await db.query(
               `ALTER TABLE public.donation_saga_outbox ${statement}`,
             );
+          }
+
           const r = await fn();
           await db.query("ROLLBACK TO SAVEPOINT r1a_without_all");
 
@@ -746,10 +763,11 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(sampled).toHaveLength(12);
 
-      for (const { conname, def } of sampled)
+      for (const { conname, def } of sampled) {
         expect(def, conname).toMatch(
           /^CHECK \(\(\(kind <> '(?:provider_request|legacy_saga)'::text\) OR \([\s\S]* IS TRUE\)\)\)$/,
         );
+      }
     });
   },
 );

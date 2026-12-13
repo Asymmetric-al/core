@@ -1,8 +1,8 @@
 import {
   deriveEffectiveContribution,
   mapContributionAdjustmentRow,
-  type ContributionAdjustmentRecord,
 } from "../admin/contribution-shared/effective-values";
+import type { ContributionAdjustmentRecord } from "../admin/contribution-shared/effective-values";
 import {
   deriveSharedGiftDate,
   normalizeSharedPaymentStatus,
@@ -132,7 +132,9 @@ function netGiftValues(
   for (const adjustment of applied) {
     const values = adjustment.effectiveValues;
 
-    if (!("currency" in values) || values.currency === undefined) continue;
+    if (!("currency" in values) || values.currency === undefined) {
+      continue;
+    }
 
     if (typeof values.currency !== "string" && values.currency !== null) {
       throw new Error("A settled gift has an unreadable corrected currency.");
@@ -182,7 +184,9 @@ async function listSettledGifts(
 
     rows.push(...((data ?? []) as SettledGiftRow[]));
 
-    if (!data || data.length < PAGE_SIZE) return rows;
+    if (!data || data.length < PAGE_SIZE) {
+      return rows;
+    }
   }
 }
 
@@ -247,16 +251,22 @@ async function listAppliedAdjustments(
         );
       }
 
-      const page = (data ?? []) as Array<Record<string, unknown>>;
+      const page = (data ?? []) as Record<string, unknown>[];
 
       for (const row of page) {
-        if (typeof row.donation_id !== "string") continue;
+        if (typeof row.donation_id !== "string") {
+          continue;
+        }
+
         const adjustments = byDonationId.get(row.donation_id) ?? [];
         adjustments.push(mapContributionAdjustmentRow(row));
         byDonationId.set(row.donation_id, adjustments);
       }
 
-      if (page.length === 0) break;
+      if (page.length === 0) {
+        break;
+      }
+
       // Use the actual length so a server cap below PAGE_SIZE cannot skip rows.
       from += page.length;
     }
@@ -296,7 +306,10 @@ function buildGivingTrend(
       adjustmentsByDonationId.get(row.id) ?? [],
     );
 
-    if (!effective.settled) continue;
+    if (!effective.settled) {
+      continue;
+    }
+
     const giftDate = new Date(deriveSharedGiftDate(row));
 
     if (Number.isNaN(giftDate.getTime())) {
@@ -312,7 +325,10 @@ function buildGivingTrend(
 
     const bucket = buckets.get(key);
 
-    if (!bucket) continue;
+    if (!bucket) {
+      continue;
+    }
+
     bucket.giftCount += 1;
     bucket.netCents += effective.netCents;
 

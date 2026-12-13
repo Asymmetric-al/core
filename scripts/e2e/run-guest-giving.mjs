@@ -6,10 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { authMailEnvFromStatus, statusArguments } from "./run-auth-mail.mjs";
 
-const repoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+const repoRoot = path.resolve(import.meta.dirname, "../..");
 
 export function guestGivingMailEnv(env = process.env) {
   return {
@@ -35,7 +32,7 @@ function main(args) {
   const status = spawnSync(
     process.execPath,
     ["scripts/supabase-cli.mjs", ...statusArguments()],
-    { cwd: repoRoot, encoding: "utf8", shell: false },
+    { cwd: repoRoot, encoding: "utf-8", shell: false },
   );
 
   if (status.error || status.status !== 0) {
@@ -86,7 +83,8 @@ function main(args) {
 }
 
 const invokedDirectly =
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename;
 
-if (invokedDirectly) process.exit(main(process.argv.slice(2)));
+if (invokedDirectly) {
+  process.exit(main(process.argv.slice(2)));
+}

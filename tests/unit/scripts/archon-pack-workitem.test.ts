@@ -121,11 +121,13 @@ function refusal(action: () => unknown): { code: string; message: string } {
   try {
     action();
   } catch (error) {
-    if (error instanceof Refusal)
+    if (error instanceof Refusal) {
       return {
         code: (error as unknown as { code: string }).code,
         message: (error as Error).message,
       };
+    }
+
     throw error;
   }
 
@@ -876,12 +878,14 @@ describe("planFinish", () => {
   it("keeps only the last 12 rounds of history, dropping the oldest", () => {
     let document = observed(assign());
 
-    for (let round = 1; round <= 13; round += 1)
+    for (let round = 1; round <= 13; round += 1) {
       document = cycle(document, `run-${round}`, {
         outcome: "continue",
         route: "repair",
         limits: { maxRounds: 99 },
       });
+    }
+
     expect(
       (document.value!.history as { round: number }[]).map(
         (entry) => entry.round,
@@ -1003,12 +1007,14 @@ describe("planFinish", () => {
       "fp-b",
       "fp-a",
       "fp-b",
-    ].entries())
+    ].entries()) {
       document = cycle(document, `run-${index + 1}`, {
         outcome: "continue",
         route: "repair",
         fingerprint,
       });
+    }
+
     expect({
       status: document.value!.status,
       repeats: document.value!.repeats,
@@ -1021,11 +1027,13 @@ describe("planFinish", () => {
   it("does not count rounds that end without a fingerprint", () => {
     let document = observed(assign());
 
-    for (let round = 1; round <= 3; round += 1)
+    for (let round = 1; round <= 3; round += 1) {
       document = cycle(document, `run-${round}`, {
         outcome: "continue",
         route: "repair",
       });
+    }
+
     expect({
       status: document.value!.status,
       repeats: document.value!.repeats,
@@ -1191,12 +1199,13 @@ describe("planControl", () => {
   it("keeps only the last 20 control requests", () => {
     let document = observed(assign());
 
-    for (let index = 1; index <= 21; index += 1)
+    for (let index = 1; index <= 21; index += 1) {
       document = controlled(
         document,
         "hold",
         `req-${String(index).padStart(4, "0")}`,
       );
+    }
 
     const ids = (document.value!.requests as { id: string }[]).map(
       (request) => request.id,

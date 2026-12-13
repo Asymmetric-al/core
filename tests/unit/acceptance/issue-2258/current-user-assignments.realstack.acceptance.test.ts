@@ -51,8 +51,9 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
   let created = false;
   const id: Record<string, string> = {};
 
-  for (const k of "TA TB U1 U2 U3 U4 m1 m2 m3 m4 m5 m6 m7 m8 m9".split(" "))
+  for (const k of "TA TB U1 U2 U3 U4 m1 m2 m3 m4 m5 m6 m7 m8 m9".split(" ")) {
     id[k] = randomUUID();
+  }
 
   /**
    * §4 R fixture. m1 U1/TA staff+finance; m2 U1/TB donor; m3 U1/TB missionary
@@ -125,7 +126,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
           "-f",
           file,
         ],
-        { encoding: "utf8", env, timeout: 30_000 },
+        { encoding: "utf-8", env, timeout: 30_000 },
       );
 
       expect(r.status, `${file}: ${r.error?.message ?? r.stderr}`).toBe(0);
@@ -133,13 +134,15 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
 
     await db.connect();
   });
+
   afterAll(async () => {
     try {
       await db.end();
     } finally {
       try {
-        if (created)
+        if (created) {
           await admin.query(`DROP DATABASE ${database} WITH (FORCE)`);
+        }
       } finally {
         await admin.end();
       }
@@ -184,10 +187,13 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
       await db.query("rollback to savepoint q");
 
       return { rows: r.rows as Record<string, unknown>[], code: null };
-    } catch (e) {
+    } catch (error) {
       await db.query("rollback to savepoint q");
 
-      return { rows: [], code: (e as { code?: string }).code ?? String(e) };
+      return {
+        rows: [],
+        code: (error as { code?: string }).code ?? String(error),
+      };
     }
   }
 
@@ -210,7 +216,9 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
         `select coalesce(json_agg(t), '[]'::json) as rows from ${H.FN} t`,
       );
 
-      if (r.code) throw new Error(`rpc failed: ${r.code}`);
+      if (r.code) {
+        throw new Error(`rpc failed: ${r.code}`);
+      }
 
       return r.rows[0]!.rows as H.Row[];
     },
@@ -250,7 +258,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
       "GRANT EXECUTE ON FUNCTION public.current_user_assignments() TO authenticated;";
 
     const end = text.indexOf(endMarker, start);
-    expect(start >= 0 && end > start).toBe(true);
+    expect(start !== -1 && end > start).toBe(true);
     // A migration replay, on this file's private database (#2400's guard).
     await db.query(H.read(path).slice(start, end + endMarker.length));
   }
@@ -293,6 +301,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
         ]);
         expect(r.map((x) => x.is_tenant_admin)).toEqual([false, false]);
       }));
+
     it.each([
       ["U2", ["m4"]],
       ["U3", ["m5", "m6", "m7"]],
@@ -302,8 +311,9 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
         expect((await rows(u)).map((x) => keyOf(x.id)).sort()).toEqual(want),
       ),
     );
+
     it("7: no sub gives 0 rows", () =>
-      tx(async () => expect(await rows(null)).toEqual([])));
+      tx(async () => await expect(rows(null)).resolves.toEqual([])));
   });
 
   describe("criterion 7 (R): grants and attributes", () => {
@@ -311,6 +321,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
       tx(async () =>
         expect((await proc()).grantees).toEqual(["authenticated"]),
       ));
+
     it.each([
       ["anon", null],
       ["anon", "U1"],
@@ -319,6 +330,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
     ] as const)("7: %s (sub %s) gets 42501", (role, sub) =>
       tx(async () => expect((await as(role, sub, CALL)).code).toBe("42501")),
     );
+
     it("7: prosecdef = false, provolatile = 's', pronargs = 0, proconfig has the empty search_path", () =>
       tx(async () => {
         const p = await proc();
@@ -333,6 +345,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
           ]),
         );
       }));
+
     it("7 (addendum 1 item 3): hosted defaults: EXECUTE granted to PUBLIC, anon and service_role, then the migration body re-run → exactly {authenticated}", () =>
       tx(async () => {
         await db.query(
@@ -360,10 +373,9 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
       roleClass: RoleClass,
       extra: { proposedAssignmentId?: string; expectedTenantId?: string } = {},
     ) =>
-      (await resolver())(
-        { userId: id[sub]!, roleClass, ...extra },
-        reader(sub),
-      );
+      await (
+        await resolver()
+      )({ userId: id[sub]!, roleClass, ...extra }, reader(sub));
 
     const pick = (r: Awaited<ReturnType<typeof resolve>>) =>
       r.ok
@@ -380,9 +392,10 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
         expect(pick(r)).toEqual(["m1", "TA", "proposed"]);
         expect(Object.values(r).some(Array.isArray)).toBe(false);
       }));
+
     it("9: U1 proposing U2's row, or its own inactive row, gets not_owned_or_inactive", () =>
       tx(async () => {
-        for (const m of ["m4", "m3"])
+        for (const m of ["m4", "m3"]) {
           expect(
             pick(
               await resolve("U1", "missionary", {
@@ -390,7 +403,9 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
               }),
             ),
           ).toEqual(["not_owned_or_inactive"]);
+        }
       }));
+
     it.each([
       [
         "17: U3 on the staff surface → its staff+member_care row, sole",

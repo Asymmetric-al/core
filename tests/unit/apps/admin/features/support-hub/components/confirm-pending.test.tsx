@@ -59,7 +59,7 @@ it("keeps destructive confirmation open and blocks duplicates until its action c
     screen.getByRole("button", { name: "Cancel" }).hasAttribute("disabled"),
   ).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Delete label" }));
-  expect(action).toHaveBeenCalledTimes(1);
+  expect(action).toHaveBeenCalledOnce();
   finish();
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 });
@@ -87,7 +87,7 @@ it("keeps a failed deletion open for retry and blocks Escape while pending", asy
   fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "Escape" });
   expect(screen.getByRole("alertdialog")).toBeTruthy();
   reject(new Error("network failed"));
-  expect(await screen.findByRole("alert")).toBeTruthy();
+  await expect(screen.findByRole("alert")).resolves.toBeTruthy();
   expect(
     screen.getByRole("button", { name: "Cancel" }).hasAttribute("disabled"),
   ).toBe(false);

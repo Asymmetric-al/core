@@ -44,10 +44,15 @@ function rowOf(element: Element): Element | null {
 function isRowKeyTarget(target: Element, row: Element, key: string): boolean {
   const primary = target.closest(PRIMARY_SELECTOR);
 
-  if (primary && row.contains(primary)) return true;
+  if (primary && row.contains(primary)) {
+    return true;
+  }
+
   const control = target.closest(ROW_CONTROL_SELECTOR);
 
-  if (!control || !row.contains(control)) return true;
+  if (!control || !row.contains(control)) {
+    return true;
+  }
 
   // The row's selection checkbox has no use for the row keys, so they still
   // move and select from it; only Space, its own toggle, stays with it.
@@ -132,7 +137,9 @@ export function handleDataGridRowKeyDown(
 
   const targets = primaryTargets(container);
 
-  if (targets.length === 0) return false;
+  if (targets.length === 0) {
+    return false;
+  }
 
   const currentIndex = targets.findIndex(
     (element) => rowOf(element) === currentRow,
@@ -141,7 +148,10 @@ export function handleDataGridRowKeyDown(
   const moveTo = (index: number) => {
     const next = targets[Math.max(0, Math.min(targets.length - 1, index))];
 
-    if (!next) return;
+    if (!next) {
+      return;
+    }
+
     next.focus();
     next.scrollIntoView?.({ block: "nearest" });
   };
@@ -149,21 +159,32 @@ export function handleDataGridRowKeyDown(
   const modifier = event.ctrlKey || event.metaKey;
 
   switch (event.key) {
-    case "ArrowDown":
+    case "ArrowDown": {
       moveTo(currentIndex + 1);
       break;
-    case "ArrowUp":
+    }
+
+    case "ArrowUp": {
       moveTo(currentIndex - 1);
       break;
-    case "PageDown":
+    }
+
+    case "PageDown": {
       moveTo(currentIndex + PAGE_STEP);
       break;
-    case "PageUp":
+    }
+
+    case "PageUp": {
       moveTo(currentIndex - PAGE_STEP);
       break;
+    }
+
     case "Home":
     case "End": {
-      if (!modifier) return false;
+      if (!modifier) {
+        return false;
+      }
+
       const toEnd = event.key === "End";
       moveTo(toEnd ? targets.length - 1 : 0);
       // Virtualized: scroll the body to that edge, then focus the row the
@@ -179,7 +200,10 @@ export function handleDataGridRowKeyDown(
             ? edgeTargets[edgeTargets.length - 1]
             : edgeTargets[0];
 
-          if (!edge) return;
+          if (!edge) {
+            return;
+          }
+
           edge.focus();
           edge.scrollIntoView?.({ block: "nearest" });
         });
@@ -193,18 +217,27 @@ export function handleDataGridRowKeyDown(
       const checkbox =
         currentRow.querySelector<HTMLElement>('[role="checkbox"]');
 
-      if (!checkbox) return false;
+      if (!checkbox) {
+        return false;
+      }
+
       checkbox.click();
       break;
     }
 
     case "a":
-    case "A":
-      if (!modifier || !options.onSelectAll) return false;
+    case "A": {
+      if (!modifier || !options.onSelectAll) {
+        return false;
+      }
+
       options.onSelectAll();
       break;
-    default:
+    }
+
+    default: {
       return false;
+    }
   }
 
   event.preventDefault();

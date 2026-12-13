@@ -24,8 +24,8 @@ import {
   requiredJobFailsClosedOnFork,
   scenarioContext,
   stripExpressionWrapper,
-  type WorkflowJob,
 } from "./workflow-yaml";
+import type { WorkflowJob } from "./workflow-yaml";
 
 const G = SAME_REPO_GUARD;
 const PROXMOX_JSON = `fromJSON('["self-hosted", "linux", "x64", "proxmox"]')`;

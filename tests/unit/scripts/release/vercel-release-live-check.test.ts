@@ -141,7 +141,7 @@ describe("release job: live deployment verification and forced release", () => {
         attempts: 5,
       }),
     ).rejects.toThrow(/reads Supabase project btewedpsxwsjczvmegby/);
-    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledOnce();
   });
 
   it("verifyLive retries status-only ok and behind answers (e.g. rotated bypass secret on old deployment) until the new deployment ID answers", async () => {
@@ -257,7 +257,7 @@ describe("release job: live deployment verification and forced release", () => {
       stagedMessage = (error as Error).message;
     }
 
-    expect(wrongRef503).toHaveBeenCalledTimes(1);
+    expect(wrongRef503).toHaveBeenCalledOnce();
     expect(stagedMessage).toMatch(
       /reads Supabase project btewedpsxwsjczvmegby.*not promoted/,
     );
@@ -280,7 +280,7 @@ describe("release job: live deployment verification and forced release", () => {
       liveMessage = (error as Error).message;
     }
 
-    expect(wrongRef503).toHaveBeenCalledTimes(1);
+    expect(wrongRef503).toHaveBeenCalledOnce();
     expect(liveMessage).toContain(
       "reads Supabase project btewedpsxwsjczvmegby",
     );

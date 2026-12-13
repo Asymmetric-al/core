@@ -97,7 +97,7 @@ beforeEach(() => {
   m.writes = [];
   m.updateError = null;
   m.refresh.mockReset();
-  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockReturnValue(undefined);
 });
 
 describe("saving donor email preferences when the history refresh fails (AL-2681 WP8c-2 Piece 7b)", () => {

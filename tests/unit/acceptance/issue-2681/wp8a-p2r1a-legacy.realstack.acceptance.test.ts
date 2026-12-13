@@ -23,9 +23,8 @@ import {
   report,
   role,
   seedTwoTenants,
-  type Fixture,
-  type Intake,
 } from "./wp8a-p2r1a-harness";
+import type { Fixture, Intake } from "./wp8a-p2r1a-harness";
 import { summarizeWorkflowRuns } from "../../../../packages/api/src/workflows/summaries";
 import { runTenantRlsCatalogGate } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 
@@ -39,6 +38,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function requestIn(
@@ -59,26 +59,30 @@ describe.skipIf(!ADMIN_URL)(
       } else if (sent) {
         await claim(db, intake.operationId);
 
-        if (status === "linked")
+        if (status === "linked") {
           await report(db, intake.operationId, 1, {
             result: "succeeded",
             provider_object_id: paymentIntent(),
           });
+        }
 
-        if (status === "refused")
+        if (status === "refused") {
           await report(db, intake.operationId, 1, { result: "refused" });
+        }
 
-        if (status === "dead_letter")
+        if (status === "dead_letter") {
           await report(db, intake.operationId, 1, {
             result: "not_performed",
             retry_delay_seconds: 30,
           });
+        }
 
-        if (status === "parked" || status === "adopted")
+        if (status === "parked" || status === "adopted") {
           await report(db, intake.operationId, 1, {
             result: "unknown",
             retry_delay_seconds: 30,
           });
+        }
 
         if (status === "adopted") {
           await enterAs(db, "tenant_guard", fx.A.tenant);
@@ -174,16 +178,16 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT id, tenant_id, attempt_count FROM public.donation_saga_outbox WHERE status = ANY($1::text[]) AND next_attempt_at <= now() ORDER BY next_attempt_at ASC LIMIT 25",
             [["pending", "failed"]],
           )
-        ).rows as Array<{
+        ).rows as {
           id: string;
           tenant_id: string;
           attempt_count: number;
-        }>;
+        }[];
 
         await role(db, null);
 
-        for (const row of dueRows)
-          if (row.tenant_id === fx.A.tenant)
+        for (const row of dueRows) {
+          if (row.tenant_id === fx.A.tenant) {
             await db.query(
               `INSERT INTO public.workflow_dispatch_requests
                  (tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key, status, dispatch_attempts, dispatched_at)
@@ -194,6 +198,9 @@ describe.skipIf(!ADMIN_URL)(
                 `donation-saga-recovery/${row.id}/attempt-${row.attempt_count ?? 0}`,
               ],
             );
+          }
+        }
+
         const scanned = dueRows.map((row) => row.id);
         expect(scanned).toContain(legacy.outbox_id);
         expect(scanned.filter((id) => ids.has(id))).toEqual([]);
@@ -201,16 +208,19 @@ describe.skipIf(!ADMIN_URL)(
 
         const dropped: string[] = [];
 
-        for (const r of requests.slice(0, 3))
+        for (const r of requests.slice(0, 3)) {
           for (const sql of [
             "SELECT public.claim_donation_saga_event($1, gen_random_uuid())",
             "SELECT public.claim_donation_saga_event_with_fee_quote($1, gen_random_uuid(), '{}'::jsonb)",
             "SELECT public.complete_donation_saga_event($1, gen_random_uuid(), 'pi_x', NULL, '{}'::jsonb)",
             "SELECT public.record_donation_saga_failure($1, gen_random_uuid(), 'x', 'x', 60, 5, NULL)",
-          ])
+          ]) {
             dropped.push(
               (await attempt(db, sql, [r.operationId])).code ?? "ok",
             );
+          }
+        }
+
         dropped.push(
           (
             await attempt(
@@ -257,7 +267,7 @@ describe.skipIf(!ADMIN_URL)(
             .map((s) => [s.subjectId, s.state]),
         ).toEqual([[legacy.outbox_id, "dead_letter"]]);
         expect(summaries.filter((s) => ids.has(s.subjectId))).toEqual([]);
-        expect(await snapshot()).toEqual(before);
+        await expect(snapshot()).resolves.toEqual(before);
 
         const target = requests.find((r) => r.side === fx.A)!;
         await role(db, "service_role");
@@ -279,7 +289,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(refused.ok).toBe(false);
         expect(refused.code).toBe("42883");
-        expect(await counts()).toEqual(beforeCounts);
+        await expect(counts()).resolves.toEqual(beforeCounts);
 
         const stored = (
           await db.query(
@@ -592,7 +602,7 @@ describe.skipIf(!ADMIN_URL)(
         const intake = await guardIntake(db, fx.A, { maxAttempts: 1 });
         await claim(db, intake.operationId);
         await expireLease(db, intake.operationId);
-        expect(await claim(db, intake.operationId)).toMatchObject({
+        await expect(claim(db, intake.operationId)).resolves.toMatchObject({
           outcome: "parked",
         });
         await enterAs(db, "tenant_guard", fx.B.tenant);

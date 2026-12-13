@@ -3,7 +3,8 @@
 import { describe, expect, it } from "vitest";
 
 import { seedFactory } from "./fixtures/factory-fixture";
-import { workItemSchema, type WorkItem } from "../src/lib/factory";
+import { workItemSchema } from "../src/lib/factory";
+import type { WorkItem } from "../src/lib/factory";
 import { delivery, statistic, unverifiedReason } from "../src/lib/performance";
 
 const BASE = Date.parse("2026-11-10T12:00:00Z");

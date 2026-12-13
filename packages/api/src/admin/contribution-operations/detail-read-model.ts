@@ -1,28 +1,26 @@
 import { createHash } from "node:crypto";
 
-import {
-  buildContributionActionAvailability,
-  type ContributionActionAvailability,
-  type LineBasedRefundApprovalBlock,
+import { buildContributionActionAvailability } from "./action-availability";
+import type {
+  ContributionActionAvailability,
+  LineBasedRefundApprovalBlock,
 } from "./action-availability";
-import {
-  buildContributionCrmPostState,
-  type ContributionCrmPostState,
-  type CrmPostLinkInput,
+import { buildContributionCrmPostState } from "./crm-post-state";
+import type {
+  ContributionCrmPostState,
+  CrmPostLinkInput,
 } from "./crm-post-state";
-import {
-  buildContributionDesignationSet,
-  type DesignationAllocationInput,
-  type DesignationFundInput,
+import { buildContributionDesignationSet } from "../contribution-shared/designation-set";
+import type {
+  DesignationAllocationInput,
+  DesignationFundInput,
 } from "../contribution-shared/designation-set";
-import {
-  deriveEffectiveContribution,
-  type ContributionAdjustmentRecord,
-} from "../contribution-shared/effective-values";
-import {
-  buildSharedContributionRowFields,
-  type SharedContributionCorrectionState,
-  type SharedContributionRowFields,
+import { deriveEffectiveContribution } from "../contribution-shared/effective-values";
+import type { ContributionAdjustmentRecord } from "../contribution-shared/effective-values";
+import { buildSharedContributionRowFields } from "../contribution-shared/row-contract";
+import type {
+  SharedContributionCorrectionState,
+  SharedContributionRowFields,
 } from "../contribution-shared/row-contract";
 
 import type { CorrectionChangeLine } from "./correction-request-change";
@@ -99,20 +97,20 @@ export interface ContributionDetailInput {
     updatedAt?: string | null;
     holds?: GiftHold[];
   } | null;
-  auditEvents?: Array<{
+  auditEvents?: {
     id: string;
     actionType: string;
     sourceSurface: string;
     reason: string | null;
     createdAt: string;
-  }>;
-  corrections?: Array<{
+  }[];
+  corrections?: {
     id: string;
     correctionType: string;
     status: string;
-  }>;
+  }[];
   /** Correction requests linked to this donation (ADR-CD-005). */
-  correctionRequests?: Array<{
+  correctionRequests?: {
     id: string;
     actionType: string;
     status: string;
@@ -136,7 +134,7 @@ export interface ContributionDetailInput {
      * from the revision fingerprint like the receipt fields.
      */
     proposedChange?: CorrectionChangeLine[] | null;
-  }>;
+  }[];
   /** Applied/reversed adjustment records linked to this donation (ADR-CD-004). */
   adjustments?: ContributionAdjustmentRecord[];
   /** Allocation rows backing the designation set (staged_gift_allocations). */
@@ -146,10 +144,10 @@ export interface ContributionDetailInput {
   /** Fund metadata for designation lines (subtype derivation). */
   allocationFunds?: DesignationFundInput[];
   /** Missionary display names for designation lines. */
-  allocationMissionaries?: Array<{
+  allocationMissionaries?: {
     id: string;
     display_name: string | null;
-  }>;
+  }[];
   /** Parent and child CRM record links for this donation (ADR-CD-012). */
   crmLinks?: CrmPostLinkInput[];
   /**

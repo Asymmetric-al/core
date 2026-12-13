@@ -25,8 +25,10 @@ beforeEach(() => {
       if (
         String(input).endsWith("/api/auth/email-change") &&
         init?.method === "POST"
-      )
-        return changeRoute(JSON.parse(String(init.body)));
+      ) {
+        return await changeRoute(JSON.parse(String(init.body)));
+      }
+
       throw new Error(`Unexpected request from the form: ${String(input)}`);
     }),
   );

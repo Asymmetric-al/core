@@ -10,7 +10,9 @@ async function resolveWatchdogAdminClient() {
 export async function runEveLaunchCanaryWatchdog() {
   const client = await resolveWatchdogAdminClient();
 
-  if (!client) throw new Error("Eve launch watchdog is unavailable.");
+  if (!client) {
+    throw new Error("Eve launch watchdog is unavailable.");
+  }
 
   return {
     expired: await expireEveLaunchCanaries({
@@ -29,7 +31,7 @@ export async function resolveEveProductionGovernanceForBuild() {
     };
   }
 
-  return resolveEveSandboxNetworkDecision({
+  return await resolveEveSandboxNetworkDecision({
     supabaseAdmin: client,
     workerMode: false,
   });

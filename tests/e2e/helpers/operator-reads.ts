@@ -17,8 +17,9 @@ export function operatorDocumentProblems(reads: Read[]) {
   const problems: string[] = [];
   const canceled = reads.filter((read) => read.noBrowserResponse);
 
-  if (canceled.length > 1)
+  if (canceled.length > 1) {
     problems.push("multiple operator documents canceled before any response");
+  }
 
   for (const navigation of ["enrolment", "challenge", "delisting"] as const) {
     const status = navigation === "delisting" ? 404 : 200;
@@ -32,7 +33,7 @@ export function operatorDocumentProblems(reads: Read[]) {
           !read.readAgain,
       )
     ) {
-      problems.push(navigation + ": no delivered operator document");
+      problems.push(`${navigation}: no delivered operator document`);
     }
   }
 
@@ -112,7 +113,7 @@ export async function readFailedRequest(
       };
     }
 
-    const body = (await response.body()).toString("utf8");
+    const body = (await response.body()).toString("utf-8");
 
     return {
       where,

@@ -101,10 +101,15 @@ function stubRoutes(answerAction: () => Promise<Response>) {
   let detailReads = 0;
 
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-    if (String(input).includes("/actions")) return answerAction();
+    if (String(input).includes("/actions")) {
+      return await answerAction();
+    }
+
     detailReads += 1;
 
-    if (detailReads > 1) await reread.opened;
+    if (detailReads > 1) {
+      await reread.opened;
+    }
 
     return Response.json(detailAnswer());
   });
@@ -251,7 +256,7 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     const view = renderOverlay();
     fireEvent.click(await view.findByRole("button", { name: /send receipt/i }));
 
-    expect(await view.findByText(READ_FAILED_TOO)).toBeTruthy();
+    await expect(view.findByText(READ_FAILED_TOO)).resolves.toBeTruthy();
     expect(view.getByText("Receipt may have been sent")).toBeTruthy();
     expect(view.getByRole("button", { name: /send receipt/i })).toHaveProperty(
       "disabled",
@@ -282,9 +287,9 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
       await view.findByRole("button", { name: /approve and post/i }),
     );
 
-    expect(
-      await waitFor(() => statusRow().getByText(NOT_CONFIRMED)),
-    ).toBeTruthy();
+    await expect(
+      waitFor(() => statusRow().getByText(NOT_CONFIRMED)),
+    ).resolves.toBeTruthy();
     expect(
       statusRow().queryByText(SHARED_PAYMENT_STATUS_LABELS.completed),
     ).toBeNull();
@@ -322,7 +327,9 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
 
         readsOfSent += 1;
 
-        if (readsOfSent > 1) await rereadOfSent.opened;
+        if (readsOfSent > 1) {
+          await rereadOfSent.opened;
+        }
 
         return Response.json(detailAnswer());
       }),
@@ -353,9 +360,9 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     expect(statusRow().queryByText(NOT_CONFIRMED)).toBeNull();
 
     view.rerender(overlayOf(DONATION_ID));
-    expect(
-      await waitFor(() => statusRow().getByText(NOT_CONFIRMED)),
-    ).toBeTruthy();
+    await expect(
+      waitFor(() => statusRow().getByText(NOT_CONFIRMED)),
+    ).resolves.toBeTruthy();
     expect(
       statusRow().queryByText(SHARED_PAYMENT_STATUS_LABELS.completed),
     ).toBeNull();
@@ -416,14 +423,16 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
   it("while a refund's outcome is unknown, the refunded figure says Not confirmed instead of the old figure (red: the old figure shown as current)", async () => {
     const view = renderWithHoldElsewhere("refund", (contribution) => ({
       ...contribution,
-      shared: { ...contribution.shared, refundedAmountCents: 5_000 },
+      shared: { ...contribution.shared, refundedAmountCents: 5000 },
     }));
 
-    expect(await view.findByText("Refunded $50.00")).toBeTruthy();
+    await expect(view.findByText("Refunded $50.00")).resolves.toBeTruthy();
 
     fireEvent.click(view.getByText("Hold the write"));
 
-    expect(await view.findByText(`Refunded: ${NOT_CONFIRMED}`)).toBeTruthy();
+    await expect(
+      view.findByText(`Refunded: ${NOT_CONFIRMED}`),
+    ).resolves.toBeTruthy();
     expect(view.queryByText("Refunded $50.00")).toBeNull();
     expect(view.getByText("Refund may have been sent")).toBeTruthy();
   });
@@ -514,7 +523,10 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
 
         detailReads += 1;
 
-        if (detailReads > 1) await reread.opened;
+        if (detailReads > 1) {
+          await reread.opened;
+        }
+
         const answer = detailAnswer();
 
         return Response.json({
@@ -651,7 +663,9 @@ describe("Posted changes in the contribution detail", () => {
       await view.findByRole("button", { name: /send receipt/i });
 
       if (allowed) {
-        expect(await view.findByText("No change requests.")).toBeTruthy();
+        await expect(
+          view.findByText("No change requests."),
+        ).resolves.toBeTruthy();
       } else {
         expect(
           view.queryByRole("region", { name: "Posted gift requests" }),

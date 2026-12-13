@@ -28,10 +28,8 @@ import {
   createRequestSessionClient,
   requestCarriesSupabaseSession,
 } from "../../shared/request-session-client";
-import {
-  withPlatformOperation,
-  type OperationRouteContext,
-} from "../../shared/with-operation";
+import { withPlatformOperation } from "../../shared/with-operation";
+import type { OperationRouteContext } from "../../shared/with-operation";
 import { executeContributionAction } from "../contribution-operations/actions";
 import { parseContributionCommand } from "../contribution-operations/command";
 import { createContributionActionDependencies } from "../contribution-operations/dependencies";
@@ -195,10 +193,13 @@ function callerSession(
 ) {
   const scope = requestScopeOf(auth);
 
-  if (!scope) throw new ApiHttpError(403, "Select a staff assignment.");
+  if (!scope) {
+    throw new ApiHttpError(403, "Select a staff assignment.");
+  }
 
-  if (!requestCarriesSupabaseSession(request))
+  if (!requestCarriesSupabaseSession(request)) {
     throw new ApiHttpError(401, "Sign in again.");
+  }
 
   return createRequestSessionClient(request, scope);
 }
@@ -209,7 +210,9 @@ export const POST = withPlatformOperation(
       const body = batchRequestSchema.parse(await ensureJsonBody(request));
       const refusal = await requireRefundProof(body.actionType, request, auth);
 
-      if (refusal) return refusal;
+      if (refusal) {
+        return refusal;
+      }
 
       const executionMode = chooseContributionBatchExecutionMode({
         actionType: body.actionType,
@@ -278,7 +281,9 @@ export const POST = withPlatformOperation(
       if (replayInput) {
         const replayed = await replayContributionBatch(replayInput);
 
-        if (replayed) return NextResponse.json({ ...replayed, requestId });
+        if (replayed) {
+          return NextResponse.json({ ...replayed, requestId });
+        }
       }
 
       await assertSelectionInTenant({
@@ -314,9 +319,14 @@ export const POST = withPlatformOperation(
           .single();
 
         // A concurrent duplicate of this request created the batch first.
-        if (isUniqueViolation(error)) return replayOrConflict();
+        if (isUniqueViolation(error)) {
+          return replayOrConflict();
+        }
 
-        if (error) throw new Error(error.message);
+        if (error) {
+          throw new Error(error.message);
+        }
+
         const batchId = (data as { id?: string } | null)?.id ?? null;
 
         if (batchId) {
@@ -398,9 +408,13 @@ export const POST = withPlatformOperation(
             started_at: new Date().toISOString(),
           });
 
-        if (isUniqueViolation(error)) return replayOrConflict();
+        if (isUniqueViolation(error)) {
+          return replayOrConflict();
+        }
 
-        if (error) throw new Error(error.message);
+        if (error) {
+          throw new Error(error.message);
+        }
       }
 
       const contributionActionDependencies =
@@ -439,10 +453,13 @@ export const POST = withPlatformOperation(
               () => callerSession(request, auth),
             );
 
-            if (posted) return {};
+            if (posted) {
+              return {};
+            }
+
             const { actionType, payload, ...rest } = actionInput;
 
-            return executeContributionAction({
+            return await executeContributionAction({
               ...rest,
               command: parseContributionCommand(actionType, payload),
               actorPermissions: actionInput.actorPermissions ?? [],
@@ -558,7 +575,9 @@ export const POST_PROCESS_BATCH = withPlatformOperation(
           assertContributionActionPermission(auth, actionType);
           const refusal = await requireRefundProof(actionType, request, auth);
 
-          if (refusal) throw new RefundBatchRefusal(refusal);
+          if (refusal) {
+            throw new RefundBatchRefusal(refusal);
+          }
         },
         executeContributionAction: async (actionInput) => {
           const posted = await executePostedBatchItem(
@@ -573,10 +592,13 @@ export const POST_PROCESS_BATCH = withPlatformOperation(
             () => callerSession(request, auth),
           );
 
-          if (posted) return {};
+          if (posted) {
+            return {};
+          }
+
           const { actionType, payload, ...rest } = actionInput;
 
-          return executeContributionAction({
+          return await executeContributionAction({
             ...rest,
             command: parseContributionCommand(actionType, payload),
             actorPermissions: actionInput.actorPermissions ?? [],
@@ -611,7 +633,9 @@ export const POST_PROCESS_BATCH = withPlatformOperation(
 
       return NextResponse.json({ batch, requestId });
     } catch (error) {
-      if (error instanceof RefundBatchRefusal) return error.response;
+      if (error instanceof RefundBatchRefusal) {
+        return error.response;
+      }
 
       return toErrorResponse(
         error,

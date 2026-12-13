@@ -7,8 +7,10 @@ import { describe, expect, it } from "vitest";
 import {
   createDefaultProbeTransportPort,
   createNodeProbeLookup,
-  type ProbeHttpsRequestFn,
-  type ProbeLookupFn,
+} from "../../../../../packages/api/src/domains/ports";
+import type {
+  ProbeHttpsRequestFn,
+  ProbeLookupFn,
 } from "../../../../../packages/api/src/domains/ports";
 
 import type { RequestOptions } from "node:https";
@@ -186,13 +188,13 @@ describe("the refusal request on a website origin (AL-2671 N5 part 2 PR 1b, test
       request: request.fn,
     });
 
-    expect(
-      await port.probeRefusal({
+    await expect(
+      port.probeRefusal({
         url: `https://${HOST}/login`,
         host: HOST,
         method: "GET",
       }),
-    ).toEqual({ kind: "lookup_outage" });
+    ).resolves.toEqual({ kind: "lookup_outage" });
     expect(request.calls).toHaveLength(0);
   });
 
@@ -333,20 +335,20 @@ describe("the refusal request on a website origin (AL-2671 N5 part 2 PR 1b, test
       request: request.fn,
     });
 
-    expect(
-      await port.probeRefusal({
+    await expect(
+      port.probeRefusal({
         url: `https://${HOST}/login`,
         host: HOST,
         method: "GET",
       }),
-    ).toEqual({ kind: "lookup_outage" });
-    expect(
-      await port.fetchSignedProbe({
+    ).resolves.toEqual({ kind: "lookup_outage" });
+    await expect(
+      port.fetchSignedProbe({
         url: `https://${HOST}/_asym/domain-probe`,
         host: HOST,
         probeHeader: "v1.x",
       }),
-    ).toMatchObject({ ok: false, outage: true });
+    ).resolves.toMatchObject({ ok: false, outage: true });
     expect(request.calls).toHaveLength(0);
   });
 
@@ -359,13 +361,13 @@ describe("the refusal request on a website origin (AL-2671 N5 part 2 PR 1b, test
       timeoutMs: 20,
     });
 
-    expect(
-      await port.probeRefusal({
+    await expect(
+      port.probeRefusal({
         url: `https://${HOST}/login`,
         host: HOST,
         method: "GET",
       }),
-    ).toEqual({ kind: "lookup_outage" });
+    ).resolves.toEqual({ kind: "lookup_outage" });
     expect(request.calls).toHaveLength(0);
   });
 

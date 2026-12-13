@@ -2,7 +2,7 @@
 
 import { Toggle as TogglePrimitive } from "@base-ui/react/toggle";
 import { ToggleGroup as ToggleGroupPrimitive } from "@base-ui/react/toggle-group";
-import { type VariantProps } from "class-variance-authority";
+import type { VariantProps } from "class-variance-authority";
 import * as React from "react";
 
 import { cn } from "@asym/ui/lib/utils";
@@ -43,7 +43,7 @@ function ToggleGroup({
   const [uncontrolledValue, setUncontrolledValue] =
     React.useState(defaultValue);
 
-  const groupValue = value !== undefined ? value : uncontrolledValue;
+  const groupValue = value === undefined ? uncontrolledValue : value;
   // A single-select group behaves like a radio group, so its tab stop starts on
   // the pressed item; a multi-select group keeps starting on the first item.
   const activeValue = multiple || disabled ? undefined : groupValue?.[0];
@@ -64,18 +64,23 @@ function ToggleGroup({
   const pressed = React.useRef<string | undefined>(undefined);
   const [placement, setPlacement] = React.useState(0);
   React.useEffect(() => {
-    if (placedFor.current === activeValue) return;
+    if (placedFor.current === activeValue) {
+      return;
+    }
+
     placedFor.current = activeValue;
     const fromPress = pressed.current === activeValue;
     pressed.current = undefined;
 
-    if (fromPress || activeValue === undefined) return;
+    if (fromPress || activeValue === undefined) {
+      return;
+    }
 
     const timer = window.setTimeout(() => {
       if (!rootRef.current?.contains(document.activeElement)) {
         setPlacement((count) => count + 1);
       }
-    });
+    }, 0);
 
     return () => window.clearTimeout(timer);
   }, [activeValue]);
@@ -84,8 +89,11 @@ function ToggleGroup({
     (node: HTMLDivElement | null) => {
       rootRef.current = node;
 
-      if (typeof ref === "function") ref(node);
-      else if (ref) ref.current = node;
+      if (typeof ref === "function") {
+        ref(node);
+      } else if (ref) {
+        ref.current = node;
+      }
     },
     [ref],
   );

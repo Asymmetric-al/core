@@ -118,7 +118,10 @@ export function SignatureForm({
             ]}
             value={ownerAgentId ?? "workspace"}
             onValueChange={(value) => {
-              if (value === null) return;
+              if (value === null) {
+                return;
+              }
+
               setOwnerAgentId(value === "workspace" ? null : value);
             }}
             aria-label="Owner"

@@ -34,7 +34,7 @@ function DropdownMenuInput({
 }: MenuPrimitive.Input.Props) {
   return (
     <MenuPrimitive.Input
-      {...(!render ? { "data-slot": "dropdown-menu-input" } : {})}
+      {...(render ? {} : { "data-slot": "dropdown-menu-input" })}
       className={mergeBaseUIClassName(
         render ? undefined : inputStyles,
         className,

@@ -23,7 +23,7 @@ describe("the reset-password route streams behind its own boundary", () => {
   it.each(RESET_ROUTES)(
     "%s reads the recovery session in the page",
     (_app, dir) => {
-      const page = readFileSync(join(REPO_ROOT, dir, "page.tsx"), "utf8");
+      const page = readFileSync(join(REPO_ROOT, dir, "page.tsx"), "utf-8");
       expect(page).toContain("await readPasswordRecovery()");
     },
   );
@@ -33,7 +33,7 @@ describe("the reset-password route streams behind its own boundary", () => {
     (_app, dir) => {
       const file = join(REPO_ROOT, dir, "loading.tsx");
       expect(existsSync(file), `${dir}/loading.tsx`).toBe(true);
-      const loading = readFileSync(file, "utf8");
+      const loading = readFileSync(file, "utf-8");
       expect(loading).toMatch(/export default function \w+\(\)/);
       expect(loading).toContain(
         '<AuthScreenSkeleton label="Loading password reset" />',

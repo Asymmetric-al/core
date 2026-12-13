@@ -311,8 +311,8 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
     const response = await settingsGET(getRequest());
     expect(response.status).toBe(200);
     expectNoStore(response, "read");
-    expect(await bodyOf(response)).toEqual(answer);
-    expect(rpc).toHaveBeenCalledTimes(1);
+    await expect(bodyOf(response)).resolves.toEqual(answer);
+    expect(rpc).toHaveBeenCalledOnce();
     expect(rpc).toHaveBeenCalledWith("tenant_site_settings_v2", {
       p_tenant_id: TENANT,
     });
@@ -323,7 +323,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
     sessionAnswering(() => ({ data: { sites: [], brand: null }, error: null }));
     const response = await settingsGET(getRequest());
     expect(response.status).toBe(200);
-    expect(await bodyOf(response)).toEqual({ sites: [], brand: null });
+    await expect(bodyOf(response)).resolves.toEqual({ sites: [], brand: null });
   });
 
   it("creates a Site by calling create_site exactly once and no other RPC, 201 with the command's five fields", async () => {
@@ -340,7 +340,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
 
     expect(response.status).toBe(201);
     expectNoStore(response, "create");
-    expect(await bodyOf(response)).toEqual({
+    await expect(bodyOf(response)).resolves.toEqual({
       site: {
         id: SITE,
         name: "Spanish site (stored)",
@@ -349,7 +349,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
         primary_domain: null,
       },
     });
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledOnce();
     expect(rpc).toHaveBeenCalledWith("create_site", {
       p_tenant_id: TENANT,
       p_name: "Spanish site",
@@ -373,7 +373,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
 
     expect(response.status).toBe(200);
     expectNoStore(response, "status");
-    expect(await bodyOf(response)).toEqual({
+    await expect(bodyOf(response)).resolves.toEqual({
       site: {
         id: SEEDED_SITE,
         name: "Stored",
@@ -480,7 +480,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
     },
   );
 
-  const REFUSED_NAMES: Array<[string, string]> = [
+  const REFUSED_NAMES: [string, string][] = [
     ["empty", ""],
     ["a leading space", " a"],
     ["a trailing space", "a "],
@@ -523,7 +523,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
 
   const ASTRAL = "\u{1F30D}";
 
-  const ACCEPTED_NAMES: Array<[string, string]> = [
+  const ACCEPTED_NAMES: [string, string][] = [
     [
       "160 code points with an astral character counted once",
       `${ASTRAL}${"a".repeat(159)}`,
@@ -561,7 +561,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
     expect(args[label === "create" ? "p_name" : "p_display_name"]).toBe(value);
   });
 
-  const ERROR_MAP: Array<[string, string, number, string | null]> = [
+  const ERROR_MAP: [string, string, number, string | null][] = [
     ["read", "42501", 403, "NOT_PERMITTED"],
     ["read", "22004", 500, "SITES_UNAVAILABLE"],
     ["read", "PGRST202", 500, "SITES_UNAVAILABLE"],
@@ -623,7 +623,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
       expect(logged).not.toContain("tenant_guard:");
 
       if (status === 500) {
-        expect(h.captureError).toHaveBeenCalledTimes(1);
+        expect(h.captureError).toHaveBeenCalledOnce();
 
         const diagnostic = h.captureError.mock.calls[0]![1] as {
           code: string | null;
@@ -661,7 +661,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
 
       expect(logged).not.toContain("Spanish site");
       expect(logged).not.toContain("Hope Givers");
-      expect(h.captureError).toHaveBeenCalledTimes(1);
+      expect(h.captureError).toHaveBeenCalledOnce();
     },
   );
 
@@ -743,7 +743,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
       const body = await bodyOf(response);
       expect(body.code).toBe("SITES_UNAVAILABLE");
       expect(JSON.stringify(body)).not.toContain(OTHER_TENANT);
-      expect(h.captureError).toHaveBeenCalledTimes(1);
+      expect(h.captureError).toHaveBeenCalledOnce();
     },
   );
 
@@ -824,8 +824,10 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
       }: {
         readSite: (siteId: string) => Promise<unknown>;
       }) => {
-        seen.push(await readSite(SITE.toUpperCase()));
-        seen.push(await readSite(OTHER_TENANT));
+        seen.push(
+          await readSite(SITE.toUpperCase()),
+          await readSite(OTHER_TENANT),
+        );
       },
     );
 
@@ -835,7 +837,7 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
 
     expect(response.status).toBe(201);
     expectNoStore(response, "create");
-    expect(await bodyOf(response)).toEqual({
+    await expect(bodyOf(response)).resolves.toEqual({
       site: {
         id: SITE,
         name: "Spanish site (stored)",
@@ -844,7 +846,7 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
         primary_domain: null,
       },
     });
-    expect(step).toHaveBeenCalledTimes(1);
+    expect(step).toHaveBeenCalledOnce();
     expect(step).toHaveBeenCalledWith(
       expect.objectContaining({ siteId: SITE, tenantId: TENANT }),
     );
@@ -873,8 +875,10 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
     );
 
     expect(response.status).toBe(201);
-    expect(await bodyOf(response)).toMatchObject({ site: { id: SITE } });
-    expect(h.captureError).toHaveBeenCalledTimes(1);
+    await expect(bodyOf(response)).resolves.toMatchObject({
+      site: { id: SITE },
+    });
+    expect(h.captureError).toHaveBeenCalledOnce();
     expect(
       consoleError.mock.calls.filter((call: unknown[]) =>
         String(call[0]).startsWith("[admin.sites.create.presentation]"),
@@ -949,7 +953,7 @@ it.each([
     );
 
     expect(response.status).toBe(status);
-    expect(await bodyOf(response)).toMatchObject({ code: hint });
+    await expect(bodyOf(response)).resolves.toMatchObject({ code: hint });
     expect(response.headers.get("x-asym-fresh-proof")).toBe(challenge);
     expectNoStore(response, hint);
   },

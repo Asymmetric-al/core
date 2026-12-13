@@ -25,7 +25,7 @@ afterEach(() => {
 
 /** UI SDK wraps hints in left-to-right isolates so a right-to-left page never reorders them. */
 const plain = (text: string | null | undefined) =>
-  (text ?? "").replace(/[⁦⁩]/g, "");
+  (text ?? "").replaceAll(/[⁦⁩]/g, "");
 
 function headerProps(): ComponentProps<typeof EmailStudioHeader> {
   return {
@@ -126,6 +126,7 @@ describe("Email Studio header pending focus", () => {
     expect(props.onUndo).not.toHaveBeenCalled();
     expect(props.onRedo).not.toHaveBeenCalled();
   });
+
   it("names the document template metadata without treating it as personal email", () => {
     render(<Header {...headerProps()} />);
     const title = screen.getByRole("textbox", { name: "Template name" });

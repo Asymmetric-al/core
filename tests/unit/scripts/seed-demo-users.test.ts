@@ -18,7 +18,7 @@ const seeder = "packages/database/scripts/seed-demo-users.ts";
 
 function seed(supabaseUrl: string, demoPassword: string) {
   return spawnSync("bun", [seeder], {
-    encoding: "utf8",
+    encoding: "utf-8",
     timeout: 60_000,
     env: {
       ...process.env,

@@ -40,7 +40,7 @@ describe("front stamp signing and verification", () => {
       verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW + 60_000),
     ).resolves.toBe(true);
     await expect(
-      verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW - 5_000),
+      verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW - 5000),
     ).resolves.toBe(true);
   });
 
@@ -160,8 +160,8 @@ describe("front stamp signing and verification", () => {
   });
 
   it("counts UTF-8 byte length for key minimum (32 bytes)", async () => {
-    const multibyte32Bytes = "\u00e9".repeat(16);
-    const multibyte30Bytes = "\u00e9".repeat(15);
+    const multibyte32Bytes = "\u00E9".repeat(16);
+    const multibyte30Bytes = "\u00E9".repeat(15);
 
     const stamp = await signFrontStamp(ORIGIN, "/admin", multibyte32Bytes, NOW);
     await expect(
@@ -180,7 +180,7 @@ describe("front stamp signing and verification", () => {
       verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW + 61_000),
     ).resolves.toBe(false);
     await expect(
-      verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW - 6_000),
+      verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW - 6000),
     ).resolves.toBe(false);
   });
 
@@ -262,7 +262,7 @@ describe("front runtime variables in @asym/env schema", () => {
       vi.stubEnv(key, value);
     }
 
-    return import("../../../packages/env/src/schema");
+    return await import("../../../packages/env/src/schema");
   }
 
   it("declares the six server variables as optional and never NEXT_PUBLIC_, and no FRONT_NAMES (D-18, N3 PR 1: the front admits a dashboard by the verified-name lookup; FRONT_NAMES is gone)", async () => {
@@ -271,7 +271,7 @@ describe("front runtime variables in @asym/env schema", () => {
 
     const source = readFileSync(
       path.join(process.cwd(), "packages/env/src/schema.ts"),
-      "utf8",
+      "utf-8",
     );
 
     const expected = [
@@ -324,7 +324,7 @@ describe("front runtime variables in @asym/env schema", () => {
   ])(
     "refuses non-canonical or non-loopback http upstream origin %s at schema start-up",
     async (badOrigin) => {
-      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      vi.spyOn(console, "error").mockReturnValue(undefined);
       await expect(
         parseEnvWith({ FRONT_ADMIN_ORIGIN: badOrigin }),
       ).rejects.toThrow();

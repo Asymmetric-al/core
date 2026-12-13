@@ -73,7 +73,10 @@ export function SavedFilters({
   const editNameInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!editingFilter) return;
+    if (!editingFilter) {
+      return;
+    }
+
     editNameInputRef.current?.focus();
   }, [editingFilter]);
 
@@ -81,7 +84,10 @@ export function SavedFilters({
   savedFilters.find((f) => f.isDefault);
 
   const handleSave = useCallback(() => {
-    if (!name.trim()) return;
+    if (!name.trim()) {
+      return;
+    }
+
     onSaveFilter(name.trim(), description.trim() || undefined);
     setName("");
     setDescription("");
@@ -89,7 +95,10 @@ export function SavedFilters({
   }, [name, description, onSaveFilter]);
 
   const handleUpdate = useCallback(() => {
-    if (!editingFilter || !name.trim()) return;
+    if (!editingFilter || !name.trim()) {
+      return;
+    }
+
     onUpdateFilter(
       editingFilter.id,
       name.trim(),
@@ -358,8 +367,11 @@ function readSaved(key: string): string | null {
 }
 
 function writeSaved(key: string, value: string): void {
-  if (key.startsWith(PAGE_MEMORY_PREFIX)) pageMemory.set(key, value);
-  else localStorage.setItem(key, value);
+  if (key.startsWith(PAGE_MEMORY_PREFIX)) {
+    pageMemory.set(key, value);
+  } else {
+    localStorage.setItem(key, value);
+  }
 }
 
 function createLocalStorageSubscribe(key: string) {
@@ -369,7 +381,9 @@ function createLocalStorageSubscribe(key: string) {
     savedFiltersListeners.set(key, listeners);
 
     const handler = (e: StorageEvent) => {
-      if (e.key === key || e.key === null) callback();
+      if (e.key === key || e.key === null) {
+        callback();
+      }
     };
 
     window.addEventListener("storage", handler);
@@ -377,7 +391,10 @@ function createLocalStorageSubscribe(key: string) {
     return () => {
       listeners.delete(callback);
 
-      if (listeners.size === 0) savedFiltersListeners.delete(key);
+      if (listeners.size === 0) {
+        savedFiltersListeners.delete(key);
+      }
+
       window.removeEventListener("storage", handler);
     };
   };
@@ -388,13 +405,18 @@ function getLocalStorageSnapshot(key: string): SavedFilter[] {
     const stored = readSaved(key);
     const cached = savedFiltersCache.get(key);
 
-    if (cached?.raw === stored) return cached.filters;
+    if (cached?.raw === stored) {
+      return cached.filters;
+    }
+
     let filters = EMPTY_SAVED_FILTERS;
 
     try {
       const parsed: unknown = stored ? JSON.parse(stored) : null;
 
-      if (Array.isArray(parsed)) filters = parsed as SavedFilter[];
+      if (Array.isArray(parsed)) {
+        filters = parsed as SavedFilter[];
+      }
     } catch {
       // An unreadable saved view does not prevent using the table.
     }
@@ -438,8 +460,9 @@ export function useSavedFilters({
       if (typeof window !== "undefined") {
         writeSaved(fullKey, JSON.stringify(filters));
 
-        for (const listener of savedFiltersListeners.get(fullKey) ?? [])
+        for (const listener of savedFiltersListeners.get(fullKey) ?? []) {
           listener();
+        }
       }
     },
     [fullKey],
@@ -503,9 +526,10 @@ export function useSavedFilters({
     [onApply],
   );
 
-  const defaultFilter = useMemo(() => {
-    return savedFilters.find((f) => f.isDefault)?.filter ?? null;
-  }, [savedFilters]);
+  const defaultFilter = useMemo(
+    () => savedFilters.find((f) => f.isDefault)?.filter ?? null,
+    [savedFilters],
+  );
 
   return {
     savedFilters,

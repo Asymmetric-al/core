@@ -67,7 +67,10 @@ describe("a link into Web Studio that names an organization", () => {
     (_label, tenant, row) => {
       const search = new URLSearchParams({ limit: "10", organization: tenant });
 
-      if (row) search.set("assignment", row);
+      if (row) {
+        search.set("assignment", row);
+      }
+
       expect(
         entering(`/web-studio/collections/pages?${search}`)(allowedA),
       ).toBe(

@@ -257,7 +257,9 @@ function TaskTypeSelectField({ form }: { form: MissionaryTaskFormApi }) {
                 }
               }}
               onValueChange={(value) => {
-                if (value !== null) field.handleChange(value);
+                if (value !== null) {
+                  field.handleChange(value);
+                }
               }}
               value={field.state.value}
             >
@@ -319,7 +321,9 @@ function PrioritySelectField({ form }: { form: MissionaryTaskFormApi }) {
               }
             }}
             onValueChange={(value) => {
-              if (value !== null) field.handleChange(value);
+              if (value !== null) {
+                field.handleChange(value);
+              }
             }}
             value={field.state.value}
           >
@@ -434,7 +438,9 @@ function StatusSelectField({ form }: { form: MissionaryTaskFormApi }) {
               }
             }}
             onValueChange={(value) => {
-              if (value !== null) field.handleChange(value);
+              if (value !== null) {
+                field.handleChange(value);
+              }
             }}
             value={field.state.value}
           >
@@ -533,7 +539,9 @@ export function TaskDialog({
   if (readForOpen !== open) {
     setReadForOpen(open);
 
-    if (open) setPartnersRead("pending");
+    if (open) {
+      setPartnersRead("pending");
+    }
   }
 
   const [donorSearchOpen, setDonorSearchOpen] = React.useState(false);
@@ -570,16 +578,24 @@ export function TaskDialog({
     open === true && Boolean(profile?.id) && partnersRead === "pending";
 
   React.useEffect(() => {
-    if (!wantsPartners) return;
+    if (!wantsPartners) {
+      return;
+    }
+
     const controller = new AbortController();
     void listMissionaryTaskPartners(controller.signal).then(
       (partners) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted) {
+          return;
+        }
+
         setDonors(partners);
         setPartnersRead("loaded");
       },
       (error: unknown) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted) {
+          return;
+        }
 
         if (isWorkerRecordNotSetUpError(error) && notSetUpRef.current) {
           notSetUpRef.current();
@@ -598,7 +614,10 @@ export function TaskDialog({
   const identity = `${task?.id ?? ""}|${defaultDonorId ?? ""}|${initialStatus ?? ""}`;
   const shownIdentity = React.useRef(identity);
   React.useEffect(() => {
-    if (shownIdentity.current === identity) return;
+    if (shownIdentity.current === identity) {
+      return;
+    }
+
     shownIdentity.current = identity;
     form.reset(initialFormValues);
   }, [form, identity, initialFormValues]);

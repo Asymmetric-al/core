@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({
   cookies: new Map<string, string>(),
-  writes: [] as Array<{ name: string; value: string }>,
+  writes: [] as { name: string; value: string }[],
   take: vi.fn(),
   settle: vi.fn(),
 }));
@@ -61,7 +61,9 @@ function fakeInstalledPasswordGrant(options: { down?: boolean } = {}) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : input.toString();
 
-    if (options.down) throw new TypeError("fetch failed");
+    if (options.down) {
+      throw new TypeError("fetch failed");
+    }
 
     if (url.includes("/auth/v1/token?grant_type=password")) {
       const body = JSON.parse(String(init?.body)) as {
@@ -71,7 +73,7 @@ function fakeInstalledPasswordGrant(options: { down?: boolean } = {}) {
 
       const email = body.email.toLowerCase();
 
-      if (email === "unconfirmed@example.test")
+      if (email === "unconfirmed@example.test") {
         return Response.json(
           {
             code: 400,
@@ -80,8 +82,9 @@ function fakeInstalledPasswordGrant(options: { down?: boolean } = {}) {
           },
           { status: 400 },
         );
+      }
 
-      if (email === USER.email && body.password === RIGHT)
+      if (email === USER.email && body.password === RIGHT) {
         return Response.json({
           access_token: "fixture-access-token",
           token_type: "bearer",
@@ -90,6 +93,7 @@ function fakeInstalledPasswordGrant(options: { down?: boolean } = {}) {
           refresh_token: "fixture-refresh-token",
           user: USER,
         });
+      }
 
       return Response.json(
         {
@@ -142,10 +146,11 @@ beforeEach(() => {
   vi.stubGlobal("fetch", provider);
   logged.length = 0;
 
-  for (const level of ["log", "info", "warn", "error", "debug"] as const)
+  for (const level of ["log", "info", "warn", "error", "debug"] as const) {
     vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
       logged.push(args);
     });
+  }
 });
 
 afterEach(() => {
@@ -298,7 +303,7 @@ describe("Core's sign-in route (AL-2671 N4 PR 1)", () => {
       );
 
       expect(response.status).toBe(503);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         code: "SIGN_IN_UNAVAILABLE",
       });
       expect(fixture.take).not.toHaveBeenCalled();
@@ -358,11 +363,12 @@ describe("Core's sign-in route (AL-2671 N4 PR 1)", () => {
     for (const email of [
       "KNOWN@EXAMPLE.TEST".replace("K", "\u0130"),
       `${"\u0130".repeat(300)}@example.test`,
-    ])
-      expect(
-        await answer(await signIn({ email, password: RIGHT })),
-        email,
-      ).toEqual(unknown);
+    ]) {
+      await expect(
+        answer(await signIn({ email, password: RIGHT })),
+      ).resolves.toEqual(unknown);
+    }
+
     expect(fixture.take).not.toHaveBeenCalled();
     expect(provider).not.toHaveBeenCalled();
   });

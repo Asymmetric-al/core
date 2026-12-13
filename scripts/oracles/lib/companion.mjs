@@ -25,14 +25,15 @@ function sections(markdown) {
   const found = new Map();
   let current = null;
 
-  for (const line of markdown.replace(/\r\n?/g, "\n").split("\n")) {
+  for (const line of markdown.replaceAll(/\r\n?/g, "\n").split("\n")) {
     const heading = /^## (.+?)\s*$/.exec(line);
 
     if (heading !== null) {
       current = heading[1];
       found.set(current, "");
-    } else if (current !== null)
+    } else if (current !== null) {
       found.set(current, `${found.get(current)}${line}\n`);
+    }
   }
 
   return found;
@@ -48,17 +49,22 @@ export function companionProblems(markdown, properties) {
   const requireName = (heading, name) => {
     const body = found.get(heading);
 
-    if (body !== undefined && !body.includes(`\`${name}\``))
+    if (body !== undefined && !body.includes(`\`${name}\``)) {
       problems.push(`"## ${heading}" does not name \`${name}\``);
+    }
   };
 
   for (const property of properties) {
-    if (property.id) requireName("Laws", property.id);
+    if (property.id) {
+      requireName("Laws", property.id);
+    }
 
     for (const [part, heading] of Object.entries(PART_HEADING)) {
       const name = property.parts?.[part];
 
-      if (name) requireName(heading, name);
+      if (name) {
+        requireName(heading, name);
+      }
     }
   }
 

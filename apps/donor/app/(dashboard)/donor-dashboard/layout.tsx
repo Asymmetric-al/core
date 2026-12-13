@@ -145,7 +145,9 @@ async function DonorPortalDocument({
 
   const linkRedirect = await donorPortalLinkRedirect(scope);
 
-  if (linkRedirect) redirect(linkRedirect);
+  if (linkRedirect) {
+    redirect(linkRedirect);
+  }
 
   return (
     <PortalDocument scope={scope}>

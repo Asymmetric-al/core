@@ -1,10 +1,8 @@
 import { coreHostText, isCoreDevelopmentHost } from "@asym/auth/core-names";
 import { z } from "zod";
 
-import {
-  INVITATION_MAIL_REASONS,
-  type InvitationMailReason,
-} from "../../auth/invitation-delivery";
+import { INVITATION_MAIL_REASONS } from "../../auth/invitation-delivery";
+import type { InvitationMailReason } from "../../auth/invitation-delivery";
 
 export const membershipInvitationSummarySchema = z.object({
   id: z.string(),
@@ -78,13 +76,17 @@ export function readCreatedMembershipInvitation(
 ): ReadMembershipInvitation | null {
   const envelope = createdEnvelope.safeParse(payload);
 
-  if (!envelope.success) return null;
+  if (!envelope.success) {
+    return null;
+  }
 
   const reason = createdReason.safeParse(
     (payload as { reason?: unknown }).reason,
   );
 
-  if (!reason.success) return { ...envelope.data, reason: "unrecognised" };
+  if (!reason.success) {
+    return { ...envelope.data, reason: "unrecognised" };
+  }
 
   return reason.data === undefined
     ? envelope.data
@@ -94,7 +96,10 @@ export function readCreatedMembershipInvitation(
 const legacyCreatedInvitation = z.unknown().transform((payload, ctx) => {
   const answer = readCreatedMembershipInvitation(payload);
 
-  if (answer) return answer;
+  if (answer) {
+    return answer;
+  }
+
   ctx.addIssue({
     code: "custom",
     message: "Not a created membership invitation.",

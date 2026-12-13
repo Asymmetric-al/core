@@ -29,10 +29,8 @@ import {
   storeEvent,
   twoSessions,
   work,
-  type GiftRequest,
-  type Outcome,
-  type Side,
 } from "./wp8a-rest2a-harness";
+import type { GiftRequest, Outcome, Side } from "./wp8a-rest2a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the recording states database",
@@ -49,6 +47,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     const guest = (host: string, side: Side): GiftRequest => ({
@@ -78,10 +77,10 @@ describe.skipIf(!ADMIN_URL)(
     async function paid(side: Side, pi: string) {
       const event = await storeEvent(db, side, { pi, amount: AMOUNT });
 
-      return work(db, event.id);
+      return await work(db, event.id);
     }
 
-    for (const state of ["suspended organization", "restricted account"])
+    for (const state of ["suspended organization", "restricted account"]) {
       it(`${state}: the payment of an intake begun while it was active is applied, with one observation and one staged gift waiting for staff review, while a new intake is refused and writes nothing`, () =>
         inTx(db, async () => {
           const w = await rest2aWorld(db);
@@ -90,32 +89,35 @@ describe.skipIf(!ADMIN_URL)(
           await recordReference(db, first.donation_id, pi);
           await role(db, null);
 
-          if (state === "suspended organization")
+          if (state === "suspended organization") {
             await db.query(
               "UPDATE public.tenants SET status = 'suspended' WHERE id = $1",
               [w.A.tenant],
             );
-          else
+          } else {
             await db.query(
               "UPDATE public.payment_account_bindings SET status = 'restricted' WHERE id = $1",
               [w.A.binding],
             );
+          }
+
           const before = await intakeCounts(db, w.A.tenant);
           expect(refusal(await begin(db, guest(w.hostsA.site, w.A)))).toBe(
             state === "suspended organization"
               ? "55000 organization_inactive"
               : "55000 binding_unavailable",
           );
-          expect(await intakeCounts(db, w.A.tenant)).toEqual(before);
+          await expect(intakeCounts(db, w.A.tenant)).resolves.toEqual(before);
 
-          expect(await paid(w.A, pi)).toMatchObject({
+          await expect(paid(w.A, pi)).resolves.toMatchObject({
             outcome: "applied",
           });
-          expect(await recorded(first.donation_id)).toEqual({
+          await expect(recorded(first.donation_id)).resolves.toEqual({
             observations: [{ effect_kind: "succeeded", amount: AMOUNT }],
             staged: [{ status: "needs_review", amount: AMOUNT }],
           });
         }));
+    }
 
     it("a disconnected account refuses new intake as binding_unavailable and writes nothing", () =>
       inTx(db, async () => {
@@ -129,7 +131,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(refusal(await begin(db, guest(w.hostsA.site, w.A)))).toBe(
           "55000 binding_unavailable",
         );
-        expect(await intakeCounts(db, w.A.tenant)).toEqual(before);
+        await expect(intakeCounts(db, w.A.tenant)).resolves.toEqual(before);
       }));
 
     it("a signed-in gift whose confirmed email matches one donor is attributed to that donor and links no account: no account link, no profile on the donor, memberships unchanged (plan:1157 row 4)", () =>
@@ -158,7 +160,7 @@ describe.skipIf(!ADMIN_URL)(
         const before = await identityRows(db, w.A.tenant);
         const pi = paymentIntent();
         await recordReference(db, g.donation_id, pi);
-        expect(await paid(w.A, pi)).toMatchObject({
+        await expect(paid(w.A, pi)).resolves.toMatchObject({
           outcome: "applied",
           donor_id: donorId,
         });
@@ -187,7 +189,7 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.stripe_connect_events SET max_attempts = 1 WHERE id = $1",
           [event.id],
         );
-        expect(await claimEvent(db, event.id)).toMatchObject({
+        await expect(claimEvent(db, event.id)).resolves.toMatchObject({
           outcome: "claimed",
           attempt: 1,
         });
@@ -196,7 +198,7 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.stripe_connect_events SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE id = $1",
           [event.id],
         );
-        expect(await claimEvent(db, event.id)).toMatchObject({
+        await expect(claimEvent(db, event.id)).resolves.toMatchObject({
           outcome: "dead_letter",
         });
         await role(db, null);
@@ -283,7 +285,7 @@ describe.skipIf(!ADMIN_URL)(
             [id, attempt],
           );
 
-        expect(await claim()).toMatchObject({
+        await expect(claim()).resolves.toMatchObject({
           value: { claimed: true, attempt: 1 },
         });
         await replica(
@@ -291,10 +293,13 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.workflow_dispatch_requests SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE id = $1",
           [id],
         );
-        expect(await claim()).toMatchObject({
+        await expect(claim()).resolves.toMatchObject({
           value: { claimed: true, attempt: 2 },
         });
-        expect(await complete(1)).toEqual({ ok: false, code: "55000" });
+        await expect(complete(1)).resolves.toEqual({
+          ok: false,
+          code: "55000",
+        });
         await role(db, null);
 
         const row = async () =>
@@ -305,13 +310,13 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows;
 
-        expect(await row()).toEqual([
+        await expect(row()).resolves.toEqual([
           { status: "processing", dispatch_attempts: 2 },
         ]);
-        expect(await complete(2)).toMatchObject({
+        await expect(complete(2)).resolves.toMatchObject({
           value: { outcome: "dispatched" },
         });
-        expect(await row()).toEqual([
+        await expect(row()).resolves.toEqual([
           { status: "dispatched", dispatch_attempts: 2 },
         ]);
       }));
@@ -406,10 +411,11 @@ describe.skipIf(!ADMIN_URL)(
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const made = { tenants: [] as string[], users: [] as string[] };
     beforeAll(() => db.connect());
+
     afterAll(async () => {
       try {
         await removeTenantsAndLogins(db, made);
-        expect(await leftovers(db, made)).toEqual({});
+        await expect(leftovers(db, made)).resolves.toEqual({});
       } finally {
         await db.end();
       }
@@ -420,7 +426,7 @@ describe.skipIf(!ADMIN_URL)(
       await s.query("SET LOCAL ROLE service_role");
       await s.query("SET LOCAL lock_timeout = '3s'");
 
-      return launch(s, CHECKED, [
+      return await launch(s, CHECKED, [
         r.lines[0]!.fund,
         JSON.stringify(signedInRequest(r, { repeat_check: "clear" })),
       ]);
@@ -545,6 +551,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function sweep(donationId: string) {
@@ -588,14 +595,14 @@ describe.skipIf(!ADMIN_URL)(
         const old = begun(await begin(db, guest()));
         await backdate(db, young.donation_id, SEVEN_DAYS - 1);
         await backdate(db, old.donation_id, SEVEN_DAYS + 1);
-        expect(await sweep(young.donation_id)).toMatchObject({
+        await expect(sweep(young.donation_id)).resolves.toMatchObject({
           outcome: "not_due",
         });
-        expect(await status(young.donation_id)).toBe("pending");
-        expect(await sweep(old.donation_id)).toMatchObject({
+        await expect(status(young.donation_id)).resolves.toBe("pending");
+        await expect(sweep(old.donation_id)).resolves.toMatchObject({
           outcome: "abandoned",
         });
-        expect(await status(old.donation_id)).toBe("abandoned");
+        await expect(status(old.donation_id)).resolves.toBe("abandoned");
       }));
 
     it("the check pauses on this login's matching gift begun 24 hours less a minute ago and paid a minute ago, and is clear when that gift began 24 hours and a minute ago", () =>
@@ -608,17 +615,19 @@ describe.skipIf(!ADMIN_URL)(
           await paidPrior(db, w.A, r, minutes);
           const a = await signedInStep(db, r, "check", { provider: {} });
 
-          if (!a.ok) throw new Error(`check refused: ${a.code} ${a.message}`);
+          if (!a.ok) {
+            throw new Error(`check refused: ${a.code} ${a.message}`);
+          }
 
           return a.rows[0]!.r as Outcome;
         };
 
-        expect(await check(DAY - 1)).toMatchObject({
+        await expect(check(DAY - 1)).resolves.toMatchObject({
           state: "paused",
           outcome: "match_found",
           prior_state: "paid",
         });
-        expect(await check(DAY + 1)).toEqual({ state: "clear" });
+        await expect(check(DAY + 1)).resolves.toEqual({ state: "clear" });
       }));
 
     it("Continue answers repeat_check_stale for this login's matching gift begun 24 hours less a minute ago and paid a minute ago, and begins a gift when that gift began 24 hours and a minute ago", () =>
@@ -639,8 +648,8 @@ describe.skipIf(!ADMIN_URL)(
             : `${a.code} ${a.message}`;
         };
 
-        expect(await clear(DAY - 1)).toBe("22023 repeat_check_stale");
-        expect(await clear(DAY + 1)).toBe("created");
+        await expect(clear(DAY - 1)).resolves.toBe("22023 repeat_check_stale");
+        await expect(clear(DAY + 1)).resolves.toBe("created");
       }));
   },
 );

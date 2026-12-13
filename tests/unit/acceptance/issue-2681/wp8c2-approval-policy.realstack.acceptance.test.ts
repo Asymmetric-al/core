@@ -14,11 +14,8 @@ import {
   seedTwoTenants,
   staff,
   GUARD_TEST_REVOKES,
-  type Attempt,
-  type Fixture,
-  type Side,
-  type Staff,
 } from "./wp8a-rest1-harness";
+import type { Attempt, Fixture, Side, Staff } from "./wp8a-rest1-harness";
 
 import { blockedBy, pidOf } from "./wp8a-rest2a-harness";
 
@@ -41,7 +38,7 @@ function answer(result: Attempt) {
     id: string;
     status: string;
     reason?: string;
-    requests: Array<{ id: string; canDecide: boolean }>;
+    requests: { id: string; canDecide: boolean }[];
   };
 }
 
@@ -86,10 +83,14 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     let fx: Fixture;
-    let asker: Staff, admin: Staff, second: Staff, dualB: Staff, none: Staff;
+    let asker: Staff;
+    let admin: Staff;
+    let second: Staff;
+    let dualB: Staff;
+    let none: Staff;
 
-    let gift: Awaited<ReturnType<typeof post>>,
-      foreign: Awaited<ReturnType<typeof post>>;
+    let gift: Awaited<ReturnType<typeof post>>;
+    let foreign: Awaited<ReturnType<typeof post>>;
 
     beforeAll(async () => {
       await db.connect();
@@ -119,13 +120,17 @@ describe.skipIf(!ADMIN_URL)(
         gift = await post(db, fx.A, admin);
         foreign = await post(db, fx.B, dualB);
 
-        for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+        for (const statement of GUARD_TEST_REVOKES) {
+          await db.query(statement);
+        }
+
         await db.query("COMMIT");
-      } catch (e) {
+      } catch (error) {
         await db.query("ROLLBACK");
-        throw e;
+        throw error;
       }
     });
+
     afterAll(async () => {
       await db.end();
     });
@@ -199,6 +204,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0]!.n,
         ).toBe(0);
       }));
+
     it("keeps stronger categories above suppression and relaxed ownership", () =>
       inTx(db, async () => {
         answer(
@@ -227,6 +233,7 @@ describe.skipIf(!ADMIN_URL)(
           ).status,
         ).toBe("execution_unavailable");
       }));
+
     it("honors suppression under separation of duties unless the stronger list also names the action", () =>
       inTx(db, async () => {
         answer(
@@ -261,13 +268,16 @@ describe.skipIf(!ADMIN_URL)(
         answer(await policy(admin, "one_approver"));
         const r = answer(await request(admin));
 
-        for (const verdict of ["approve", "reject"])
+        for (const verdict of ["approve", "reject"]) {
           expect((await decision(admin, r.id, verdict)).code).toBe("42501");
+        }
       }));
+
     it("requires the refund capability in addition to request authority", () =>
       inTx(db, async () => {
         expect((await request(asker, gift.id, "refund")).code).toBe("42501");
       }));
+
     it("rechecks the requester's refund authority at decision time", () =>
       inTx(db, async () => {
         const r = answer(await request(admin, gift.id, "refund"));
@@ -277,6 +287,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect((await decision(second, r.id)).code).toBe("42501");
       }));
+
     it("refuses an approver who lost the capability after the request", () =>
       inTx(db, async () => {
         const r = answer(await request(asker));
@@ -286,6 +297,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect((await decision(second, r.id)).code).toBe("42501");
       }));
+
     it("requires explicit confirmation on each command", () =>
       inTx(db, async () => {
         const r = answer(await request(asker));
@@ -308,7 +320,8 @@ describe.skipIf(!ADMIN_URL)(
           "22023",
         );
       }));
-    it.each(["ab", "x".repeat(501), "\u00a0\u3000\ufeff"])(
+
+    it.each(["ab", "x".repeat(501), "\u00A0\u3000\uFEFF"])(
       "rejects invalid trimmed reason %#",
       (reason) =>
         inTx(db, async () => {
@@ -317,6 +330,7 @@ describe.skipIf(!ADMIN_URL)(
           ).toBe("22023");
         }),
     );
+
     it("stores the trimmed reason and binds replay to the original proposal", () =>
       inTx(db, async () => {
         const key = randomUUID();
@@ -326,7 +340,7 @@ describe.skipIf(!ADMIN_URL)(
             asker,
             gift.id,
             "amount_correction",
-            "\u3000new value\u00a0",
+            "\u3000new value\u00A0",
             true,
             false,
             key,
@@ -368,23 +382,25 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0]!.reason,
         ).toBe("new value");
       }));
+
     it("answers foreign and absent gift and request IDs alike for a dual member", () =>
       inTx(db, async () => {
         const b = answer(await request(dualB, foreign.id));
-        expect(await decision(admin, b.id)).toEqual(
-          await decision(admin, randomUUID()),
-        );
+        const foreignDecision = await decision(admin, b.id);
+        const absentDecision = await decision(admin, randomUUID());
+        expect(foreignDecision).toEqual(absentDecision);
         expect((await decision(admin, b.id)).code).toBe("P0002");
-        expect(await request(admin, foreign.id)).toEqual(
-          await request(admin, randomUUID()),
-        );
-        expect(await asCaller(db, admin, readSql, [foreign.id])).toEqual(
-          await asCaller(db, admin, readSql, [randomUUID()]),
-        );
+        const foreignRequest = await request(admin, foreign.id);
+        const absentRequest = await request(admin, randomUUID());
+        expect(foreignRequest).toEqual(absentRequest);
+        const foreignRead = await asCaller(db, admin, readSql, [foreign.id]);
+        const absentRead = await asCaller(db, admin, readSql, [randomUUID()]);
+        expect(foreignRead).toEqual(absentRead);
         expect(
           answer(await asCaller(db, dualB, readSql, [foreign.id])),
         ).toMatchObject({ requests: [{ id: b.id, status: "pending" }] });
       }));
+
     it("keeps settings scoped to the dual member's selected assignment", () =>
       inTx(db, async () => {
         answer(await policy(dualB, "one_approver", ["refund"]));
@@ -409,9 +425,9 @@ describe.skipIf(!ADMIN_URL)(
 
         const denied = await asCaller(db, admin, inner, [fx.B.tenant]);
         expect(denied).toMatchObject({ code: "42501", rows: [] });
-        expect(await asCaller(db, admin, inner, [randomUUID()])).toEqual(
-          denied,
-        );
+        await expect(
+          asCaller(db, admin, inner, [randomUUID()]),
+        ).resolves.toEqual(denied);
         expect((await readB()).rows).toEqual(before.rows);
       }));
 
@@ -434,7 +450,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rowCount,
         ).toBe(1);
-        expect(await decision(second, r.id)).toMatchObject({
+        await expect(decision(second, r.id)).resolves.toMatchObject({
           ok: false,
           code: "42501",
         });
@@ -443,6 +459,7 @@ describe.skipIf(!ADMIN_URL)(
           status: "refused",
         });
       }));
+
     it.each([
       [
         "set_contribution_approval_policy",
@@ -470,6 +487,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(r).toMatchObject({ ok: false, code: "42501", rows: [] });
       }),
     );
+
     it("shows a requester only their own request on a shared posted gift", () =>
       inTx(db, async () => {
         const own = answer(await request(asker));
@@ -490,6 +508,7 @@ describe.skipIf(!ADMIN_URL)(
           ]),
         );
       }));
+
     it("binds the selected non-fee allocation before a reviewer sees the proposal", () =>
       inTx(db, async () => {
         const line = (
@@ -536,6 +555,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(wrong.code).toBe("22023");
       }));
+
     it("validates and stores the Unicode-trimmed designation", () =>
       inTx(db, async () => {
         const proposed = (designation: string) =>
@@ -549,7 +569,7 @@ describe.skipIf(!ADMIN_URL)(
             false,
           ]);
 
-        expect(await proposed("\u0085\u3000")).toMatchObject({
+        await expect(proposed("\u0085\u3000")).resolves.toMatchObject({
           ok: false,
           code: "22023",
         });
@@ -563,6 +583,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
         ).toEqual([{ label: "Training" }]);
       }));
+
     it("allows an approver to refuse a request whose requester profile has gone", () =>
       inTx(db, async () => {
         const r = answer(await request(asker));
@@ -578,7 +599,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(answer(read).requests).toEqual([
           expect.objectContaining({ id: r.id, canDecide: true }),
         ]);
-        expect(await decision(admin, r.id)).toMatchObject({
+        await expect(decision(admin, r.id)).resolves.toMatchObject({
           ok: false,
           code: "42501",
         });
@@ -608,7 +629,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(entries.rowCount).toBe(8);
 
-      for (const row of entries.rows)
+      for (const row of entries.rows) {
         expect(row).toMatchObject({
           owner: row.nspname === "public" ? "postgres" : "tenant_guard",
           definer: row.nspname === "tenant_guard",
@@ -616,6 +637,7 @@ describe.skipIf(!ADMIN_URL)(
           anonymous: false,
           service: false,
         });
+      }
     });
 
     it("refuses a viewer without the capabilities before looking up a record", () =>
@@ -652,6 +674,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await submit(key, fx.B.fund)).code).toBe("23505");
         expect((await submit(randomUUID(), fx.A.fund)).code).toBe("22023");
       }));
+
     it("requires the selected assignment for a reconciliation", () =>
       inTx(db, async () => {
         const r = await asCaller(
@@ -708,6 +731,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(changed.rowCount).toBe(0);
       }));
+
     it("executes the first approval once and returns a conflict to the losing approver", async () => {
       const right = new pg.Client({ connectionString: ADMIN_URL });
       await right.connect();
@@ -741,7 +765,7 @@ describe.skipIf(!ADMIN_URL)(
           true,
         ]);
 
-        expect(await blockedBy(db, rivalPid)).toBe(true);
+        await expect(blockedBy(db, rivalPid)).resolves.toBe(true);
         await db.query("COMMIT");
         const returned = await rival;
         await right.query("COMMIT");
@@ -751,7 +775,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(after.operations).toBe(before.operations);
         await db.query("BEGIN");
         expect(answer(await decision(admin, r.id)).status).toBe("approved");
-        expect(await counts()).toEqual(after);
+        await expect(counts()).resolves.toEqual(after);
         expect(
           (
             await db.query(

@@ -243,7 +243,7 @@ describe("CorrectionApprovalPanel", () => {
       </QueryProvider>,
     );
 
-    expect(await view.findByText("Posted request")).toBeTruthy();
+    await expect(view.findByText("Posted request")).resolves.toBeTruthy();
     expect(view.getAllByText("Donor reported the wrong amount")).toHaveLength(
       1,
     );
@@ -366,6 +366,7 @@ describe("CorrectionApprovalPanel", () => {
     expect(posted[1]).toEqual(posted[0]);
     expect(posted[0]).toMatchObject({ execute: true, revision: 0 });
   });
+
   const postedGiftId = "10000000-0000-4000-8000-000000000021";
 
   const postedView = {
@@ -409,7 +410,7 @@ describe("CorrectionApprovalPanel", () => {
       const view = render(
         <QueryProvider>
           <CorrectionApprovalPanel
-            postedChangeIntakeId={"visibility-review-" + String(retry)}
+            postedChangeIntakeId={`visibility-review-${String(retry)}`}
             correctionRequests={[]}
           />
         </QueryProvider>,
@@ -480,6 +481,7 @@ describe("CorrectionApprovalPanel", () => {
       }
     },
   );
+
   it("refreshes the CRM contribution list after applying a posted correction", async () => {
     const client = getQueryClient();
     const list = ["admin", "crm", "records", "donations"];
@@ -509,6 +511,7 @@ describe("CorrectionApprovalPanel", () => {
     await view.findByText("Correction applied.");
     expect(client.getQueryState(list)?.isInvalidated).toBe(true);
   });
+
   it("starts on the permitted refund and switches away when the refreshed choices remove it", async () => {
     const fetchMock = vi
       .fn()
@@ -537,14 +540,15 @@ describe("CorrectionApprovalPanel", () => {
     });
     fireEvent.click(v.getByRole("checkbox", { name: "Confirm this request" }));
     fireEvent.click(await v.findByRole("button", { name: "Queue refund" }));
-    expect(
-      await v.findByRole("button", { name: "Apply correction" }),
-    ).toBeTruthy();
+    await expect(
+      v.findByRole("button", { name: "Apply correction" }),
+    ).resolves.toBeTruthy();
     expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toMatchObject({
       action: "refund",
       execute: true,
     });
   });
+
   it("keeps a posted conflict message, reloads the gift revision and requires a new confirmation", async () => {
     const view = { ...postedView, directActions: ["amount_correction"] };
 
@@ -589,6 +593,7 @@ describe("CorrectionApprovalPanel", () => {
         .map((c) => JSON.parse(c[1].body).revision),
     ).toEqual([1, 2]);
   });
+
   it("renders nothing when no pending request is decidable by the viewer", () => {
     const view = renderPanel({
       correctionRequests: [
@@ -673,7 +678,7 @@ describe("CorrectionApprovalPanel", () => {
 
     // A second click while pending posts nothing more.
     fireEvent.click(approve);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 
   it("keeps each pending request's change with its own request", () => {
@@ -769,7 +774,7 @@ describe("CorrectionApprovalPanel", () => {
     expect(approve).toHaveProperty("disabled", false);
     fireEvent.click(approve);
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(String(url)).toBe(DECISION_URL);
     const body = JSON.parse((init as RequestInit).body as string);
@@ -820,7 +825,7 @@ describe("CorrectionApprovalPanel", () => {
     });
     fireEvent.click(view.getByRole("button", { name: "Reject" }));
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
 
     const body = JSON.parse(
       (fetchMock.mock.calls[0]![1] as RequestInit).body as string,

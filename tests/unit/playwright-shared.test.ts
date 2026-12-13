@@ -22,8 +22,8 @@ import {
   normalizeLocalBaseUrl,
   resolveSurfaceBaseUrl,
   shouldReuseExistingServer,
-  type BoneyardSurface,
 } from "../../tests/e2e/playwright-shared";
+import type { BoneyardSurface } from "../../tests/e2e/playwright-shared";
 
 type WebServerEntry = {
   command: string;
@@ -153,7 +153,7 @@ describe("defineBoneyardConfig", () => {
   // route's first compile says so with its own timeout in the spec.
   it("sets an explicit assertion timeout for every surface", () => {
     for (const surface of [ADMIN_SURFACE, DONOR_SURFACE, MISSIONARY_SURFACE]) {
-      expect(defineBoneyardConfig(surface, {}).expect?.timeout).toBe(5_000);
+      expect(defineBoneyardConfig(surface, {}).expect?.timeout).toBe(5000);
     }
   });
 
@@ -360,8 +360,9 @@ describe("devServerCommand", () => {
 describe("the running dev-server check", () => {
   const roots: string[] = [];
   afterEach(() => {
-    for (const root of roots.splice(0))
+    for (const root of roots.splice(0)) {
       rmSync(root, { recursive: true, force: true });
+    }
   });
 
   function rootWithLock(app: string, content: string | undefined) {
@@ -454,20 +455,20 @@ describe("the running dev-server check", () => {
       error: (line: string) => errors.push(line),
     };
 
-    expect(
-      await checkDevServerLock(["donor", "3005", "127.0.0.1"], options),
-    ).toBe(1);
+    await expect(
+      checkDevServerLock(["donor", "3005", "127.0.0.1"], options),
+    ).resolves.toBe(1);
     expect(errors.join("\n")).toContain("PID 4242");
-    expect(
-      await checkDevServerLock(["missionary", "4000", "localhost"], options),
-    ).toBe(0);
+    await expect(
+      checkDevServerLock(["missionary", "4000", "localhost"], options),
+    ).resolves.toBe(0);
   });
 
   it("lets the start go ahead from the command line when no server holds the lock", () => {
     const result = spawnSync(
       process.execPath,
       ["tests/e2e/dev-server-lock.mjs", "no-such-app", "4000", "localhost"],
-      { encoding: "utf8", shell: false },
+      { encoding: "utf-8", shell: false },
     );
 
     expect(result.status, result.stderr).toBe(0);

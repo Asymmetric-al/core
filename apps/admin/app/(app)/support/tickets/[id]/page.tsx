@@ -141,13 +141,12 @@ function SupportTicketContactCard({
         </p>
         <p>
           <a
-            href={
-              "mailto:" +
-              (contact?.email ??
-                ticket.contactEmail ??
-                ticket.contactEmailSnapshot ??
-                "")
-            }
+            href={`mailto:${
+              contact?.email ??
+              ticket.contactEmail ??
+              ticket.contactEmailSnapshot ??
+              ""
+            }`}
           >
             {contact?.email ??
               ticket.contactEmail ??

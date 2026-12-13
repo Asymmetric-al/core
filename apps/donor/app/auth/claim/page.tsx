@@ -43,7 +43,7 @@ async function ClaimState() {
   await connection();
   const state = await readClaimPageState(await headers());
 
-  if (state === "signed_out")
+  if (state === "signed_out") {
     return (
       <div className="flex flex-col gap-4">
         <p className="text-sm text-muted-foreground">
@@ -60,8 +60,9 @@ async function ClaimState() {
         </div>
       </div>
     );
+  }
 
-  if (state === "no_site")
+  if (state === "no_site") {
     return (
       <div className="flex flex-col items-start gap-4">
         <p className="text-sm text-muted-foreground">
@@ -71,13 +72,15 @@ async function ClaimState() {
         <SwitchAccountButton />
       </div>
     );
+  }
 
   if (state === "linked") {
     const auth = await getAuthContext(undefined, { roleClass: "donor" });
     const scope = await readPortalDocumentScope(auth);
 
-    if (!scope || (await donorPortalLinkRedirect(scope)))
+    if (!scope || (await donorPortalLinkRedirect(scope))) {
       redirect("/no-access");
+    }
 
     return (
       <div className="flex flex-col gap-4">

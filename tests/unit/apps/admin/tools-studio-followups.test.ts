@@ -6,7 +6,7 @@ it.each(["email", "pdf"])(
   (studio) => {
     const source = readFileSync(
       `apps/admin/app/(app)/${studio}/page-client.tsx`,
-      "utf8",
+      "utf-8",
     );
 
     expect(source).toContain(
@@ -21,7 +21,7 @@ it.each(["email", "pdf"])(
 );
 
 it("loads Sign Studio as a page rather than a nonexistent table", () => {
-  const source = readFileSync("apps/admin/app/(app)/sign/loading.tsx", "utf8");
+  const source = readFileSync("apps/admin/app/(app)/sign/loading.tsx", "utf-8");
   expect(source).toContain('PageShellSkeleton label="Loading Sign Studio…"');
   expect(source).not.toContain("TableSkeleton");
 });

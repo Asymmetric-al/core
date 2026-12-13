@@ -256,9 +256,13 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
     const coverRes = await POST(makeUploadRequest({ path: "covers" }));
     expect(coverRes.status).toBe(403);
 
-    const gif = new File([Buffer.from("GIF89a\x01\x00\x01\x00")], "a.gif", {
-      type: "image/gif",
-    });
+    const gif = new File(
+      [Buffer.from("GIF89a\u0001\u0000\u0001\u0000")],
+      "a.gif",
+      {
+        type: "image/gif",
+      },
+    );
 
     const gifRes = await POST(makeUploadRequest({ file: gif }));
     expect(gifRes.status).toBe(415);
@@ -294,7 +298,9 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
     });
 
     mocks.sessionRpc.mockImplementation(async (fn: string) => {
-      if (fn === "resolve_staff_media_access") return { data: [], error: null };
+      if (fn === "resolve_staff_media_access") {
+        return { data: [], error: null };
+      }
 
       if (fn === "resolve_signed_in_media_tenant") {
         return {
@@ -303,8 +309,9 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
         };
       }
 
-      if (fn === "resolve_signed_in_media_access")
+      if (fn === "resolve_signed_in_media_access") {
         return { data: true, error: null };
+      }
 
       return { data: null, error: null };
     });
@@ -319,11 +326,13 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
 
     expect(ownerRes.status).toBe(304);
     expect(ownerRes.headers.get("etag")).toBe(etag);
-    expect(mocks.readMediaVariant).toHaveBeenCalledTimes(1);
+    expect(mocks.readMediaVariant).toHaveBeenCalledOnce();
 
     mocks.readMediaVariant.mockClear();
     mocks.sessionRpc.mockImplementation(async (fn: string) => {
-      if (fn === "resolve_staff_media_access") return { data: [], error: null };
+      if (fn === "resolve_staff_media_access") {
+        return { data: [], error: null };
+      }
 
       if (fn === "resolve_signed_in_media_tenant") {
         return {
@@ -332,8 +341,9 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
         };
       }
 
-      if (fn === "resolve_signed_in_media_access")
+      if (fn === "resolve_signed_in_media_access") {
         return { data: false, error: null };
+      }
 
       return { data: null, error: null };
     });
@@ -388,7 +398,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
     const { readMediaCustody } =
       await import("../../../../../apps/admin/src/cms/tenancy/core-session");
 
-    const calls: Array<{ method: string; args: unknown[] }> = [];
+    const calls: { method: string; args: unknown[] }[] = [];
 
     const chain = {
       select: (...args: unknown[]) => {
@@ -516,8 +526,8 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
     const mod =
       await import("../../../../../packages/api/src/storage/media-store");
 
-    expect(typeof mod.parseLegacyDonorAvatarObjectKey).toBe("function");
-    expect(typeof mod.backfillLegacyDonorAvatars).toBe("function");
+    expect(mod.parseLegacyDonorAvatarObjectKey).toBeTypeOf("function");
+    expect(mod.backfillLegacyDonorAvatars).toBeTypeOf("function");
 
     const ownLegacy = `${ORIGIN}/storage/v1/object/public/profiles/avatars/${TENANT_A}/${USER_DONOR_A}/photo.webp`;
     expect(
@@ -608,9 +618,9 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
     ];
 
     const storedBlobs = new Map<string, { bytes: Buffer; mime: string }>();
-    const orderCalls: Array<[string, { ascending: boolean }]> = [];
-    const gtCalls: Array<[string, string]> = [];
-    const discardedAssets: Array<Record<string, unknown>> = [];
+    const orderCalls: [string, { ascending: boolean }][] = [];
+    const gtCalls: [string, string][] = [];
+    const discardedAssets: Record<string, unknown>[] = [];
     let attachCalls = 0;
 
     mocks.adminFrom.mockImplementation((table: string) => {
@@ -728,7 +738,9 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
 
         const entry = storedBlobs.get(key);
 
-        if (!entry) return { data: null, error: { message: "not found" } };
+        if (!entry) {
+          return { data: null, error: { message: "not found" } };
+        }
 
         return {
           data: new Blob([new Uint8Array(entry.bytes)], { type: entry.mime }),
@@ -750,7 +762,9 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       info: async (key: string) => {
         const entry = storedBlobs.get(key);
 
-        if (!entry) return { data: null, error: { message: "not found" } };
+        if (!entry) {
+          return { data: null, error: { message: "not found" } };
+        }
 
         return {
           data: { size: entry.bytes.byteLength, contentType: entry.mime },
@@ -846,7 +860,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
     const cli =
       await import("../../../../../scripts/db/import-donor-avatars.mjs");
 
-    const seenAfterIds: Array<string | undefined> = [];
+    const seenAfterIds: (string | undefined)[] = [];
 
     const totals = await cli.runDonorAvatarImport({
       limit: 2,
@@ -992,7 +1006,9 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
         const chain: Record<string, unknown> = {
           select: () => chain,
           eq: (col: string, val: string) => {
-            if (col === "tenant_id") tenantFilter = val;
+            if (col === "tenant_id") {
+              tenantFilter = val;
+            }
 
             return chain;
           },
@@ -1139,7 +1155,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
         unknown
       >;
 
-    expect(typeof serviceMod.readCurrentDonorAvatarState).toBe("function");
+    expect(serviceMod.readCurrentDonorAvatarState).toBeTypeOf("function");
 
     const stateA = await readCurrentDonorAvatarState(
       makeSessionClientForTenant(TENANT_A) as never,
@@ -1261,7 +1277,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       mod as unknown as { uploadDonorAvatar?: (file: File) => Promise<string> }
     ).uploadDonorAvatar;
 
-    expect(typeof uploadFn).toBe("function");
+    expect(uploadFn).toBeTypeOf("function");
 
     try {
       globalThis.fetch = vi.fn().mockResolvedValueOnce(

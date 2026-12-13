@@ -6,29 +6,29 @@ import {
   RESEND_ERROR_CODES,
   validateResendApiKey,
 } from "@asym/email";
-import {
-  type ConnectResendRequest,
-  type DeliverabilityWarning,
-  type DomainAuthentication,
-  type ResendInboundProof,
+import type {
+  ConnectResendRequest,
+  DeliverabilityWarning,
+  DomainAuthentication,
+  ResendInboundProof,
 } from "@asym/email/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { extractEmailAddress } from "./address";
 import { encryptResendApiKey } from "./crypto";
-import {
-  type ResendConnectAnswer,
-  type ResendConnectionStateAnswer,
+import type {
+  ResendConnectAnswer,
+  ResendConnectionStateAnswer,
 } from "./resend-answers";
 import { recordVerifiedProviderFacts } from "./sender-secrets";
 import {
   disconnectTenantEmailSettings,
   isTenantEmailSettingsStorageUnavailable,
   readTenantEmailSettings,
-  type TenantEmailSettingsRow,
   upsertTenantEmailSettings,
 } from "./settings-store";
+import type { TenantEmailSettingsRow } from "./settings-store";
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 
@@ -38,7 +38,9 @@ function provenInboundDomain(
 ): string | null {
   const senderDomain = extractEmailAddress(defaultFromEmail)?.split("@")[1];
 
-  if (!senderDomain) return null;
+  if (!senderDomain) {
+    return null;
+  }
 
   return (listed ?? []).some(
     (domain) =>
@@ -80,21 +82,34 @@ const connectResendSchema = z.object({
 
 function statusFromResendCode(errorCode?: string): number {
   switch (errorCode) {
-    case RESEND_ERROR_CODES.UNAUTHORIZED:
+    case RESEND_ERROR_CODES.UNAUTHORIZED: {
       return 401;
-    case RESEND_ERROR_CODES.FORBIDDEN:
+    }
+
+    case RESEND_ERROR_CODES.FORBIDDEN: {
       return 403;
-    case RESEND_ERROR_CODES.RATE_LIMITED:
+    }
+
+    case RESEND_ERROR_CODES.RATE_LIMITED: {
       return 429;
-    case RESEND_ERROR_CODES.CONFLICT:
+    }
+
+    case RESEND_ERROR_CODES.CONFLICT: {
       return 409;
+    }
+
     case RESEND_ERROR_CODES.INVALID_API_KEY:
-    case RESEND_ERROR_CODES.VALIDATION_ERROR:
+    case RESEND_ERROR_CODES.VALIDATION_ERROR: {
       return 400;
-    case RESEND_ERROR_CODES.SERVER_ERROR:
+    }
+
+    case RESEND_ERROR_CODES.SERVER_ERROR: {
       return 502;
-    default:
+    }
+
+    default: {
       return 400;
+    }
   }
 }
 
@@ -296,8 +311,9 @@ export const POST = withOperation(async ({ auth, request, sessionClient }) => {
       apiKeyHint: getApiKeyHint(body.apiKey),
     });
 
-    if (!saved.connection_verified_at)
+    if (!saved.connection_verified_at) {
       throw new ApiHttpError(500, "The Resend connection could not be saved.");
+    }
 
     const settings =
       (await recordVerifiedProviderFacts({

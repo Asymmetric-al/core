@@ -28,13 +28,20 @@ async function blockedOrSettled(
   const end = Date.now() + ms;
 
   for (;;) {
-    if (settled) return false;
+    if (settled) {
+      return false;
+    }
+
     const r = await observer.query(BLOCKED, [waiter, holder]);
 
-    if (r.rows[0].blocked) return true;
+    if (r.rows[0].blocked) {
+      return true;
+    }
 
-    if (Date.now() > end)
+    if (Date.now() > end) {
       throw new Error(`backend ${waiter} neither finished nor waited`);
+    }
+
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
 }
@@ -128,10 +135,10 @@ describe.skipIf(!ADMIN_URL)(
         )
         .then(
           (r) => ({ ok: true as const, r: r.rows[0].r }),
-          (e: { code?: string; message?: string }) => ({
+          (error: { code?: string; message?: string }) => ({
             ok: false as const,
-            code: e.code,
-            message: e.message,
+            code: error.code,
+            message: error.message,
           }),
         );
 
@@ -188,11 +195,13 @@ describe.skipIf(!ADMIN_URL)(
           "missionaries",
           "parties",
           "legal_entities",
-        ])
+        ]) {
           await admin.query(
             `delete from public.${table} where tenant_id = $1`,
             [tenant],
           );
+        }
+
         await admin.query(
           "delete from authz.memberships where tenant_id = $1 or user_id = any($2::uuid[])",
           [tenant, staff],
@@ -265,11 +274,11 @@ describe.skipIf(!ADMIN_URL)(
         await finish(confirmer);
       }
 
-      expect(await state(party)).toEqual({
+      await expect(state(party)).resolves.toEqual({
         security_level: "standard",
         security_level_source: "manual",
       });
-      expect(await audits(party)).toEqual(before);
+      await expect(audits(party)).resolves.toEqual(before);
     });
 
     it("two sessions: a confirm sent while a lift holds the worker waits for it, then writes nothing and answers that the level changed (red: no entry takes the expected level and source)", async () => {
@@ -292,7 +301,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await lifter.query("commit");
-        expect(await pending).toMatchObject({
+        await expect(pending).resolves.toMatchObject({
           ok: false,
           code: "22023",
           message: "The level changed since it was read",
@@ -302,10 +311,12 @@ describe.skipIf(!ADMIN_URL)(
         await finish(lifter);
         await pending?.catch(() => undefined);
 
-        if (confirmer) await finish(confirmer);
+        if (confirmer) {
+          await finish(confirmer);
+        }
       }
 
-      expect(await state(party)).toEqual({
+      await expect(state(party)).resolves.toEqual({
         security_level: "standard",
         security_level_source: "manual",
       });
@@ -341,10 +352,10 @@ describe.skipIf(!ADMIN_URL)(
             ok: true as const,
             r: r.rows[0].r as Record<string, unknown>,
           }),
-          (e: { code?: string; message?: string }) => ({
+          (error: { code?: string; message?: string }) => ({
             ok: false as const,
-            code: e.code,
-            message: e.message,
+            code: error.code,
+            message: error.message,
           }),
         );
 
@@ -415,9 +426,9 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].n,
         ).toBe(1);
-        expect(
-          await confirm(c2, party, "standard", "unreviewed_default"),
-        ).toMatchObject({ ok: true });
+        await expect(
+          confirm(c2, party, "standard", "unreviewed_default"),
+        ).resolves.toMatchObject({ ok: true });
         expect(
           (
             await c2.query(
@@ -463,7 +474,7 @@ describe.skipIf(!ADMIN_URL)(
             await finish(c);
           }
 
-          expect(await counts(), label).toEqual(before);
+          await expect(counts()).resolves.toEqual(before);
         }
 
         const second = randomUUID();
@@ -477,7 +488,7 @@ describe.skipIf(!ADMIN_URL)(
           const c = await session(user);
 
           try {
-            expect(await create(c)).toMatchObject({
+            await expect(create(c)).resolves.toMatchObject({
               ok: false,
               code: "22023",
               message: "Name the legal entity",
@@ -486,7 +497,7 @@ describe.skipIf(!ADMIN_URL)(
             await finish(c);
           }
 
-          expect(await counts()).toEqual(before);
+          await expect(counts()).resolves.toEqual(before);
         } finally {
           await admin.query("delete from public.legal_entities where id = $1", [
             second,
@@ -521,12 +532,15 @@ describe.skipIf(!ADMIN_URL)(
           const c = await session(who);
 
           try {
-            expect(await create(c)).toMatchObject({ ok: false, code: "42501" });
+            await expect(create(c)).resolves.toMatchObject({
+              ok: false,
+              code: "42501",
+            });
           } finally {
             await finish(c);
           }
 
-          expect(await counts()).toEqual(before);
+          await expect(counts()).resolves.toEqual(before);
         }
       } finally {
         await admin.query(
@@ -555,13 +569,16 @@ describe.skipIf(!ADMIN_URL)(
           [user, tenant],
         );
         await changer.query("commit");
-        expect(await create(c)).toMatchObject({ ok: false, code: "42501" });
+        await expect(create(c)).resolves.toMatchObject({
+          ok: false,
+          code: "42501",
+        });
       } finally {
         await changer.end();
         await finish(c);
       }
 
-      expect(await counts()).toEqual(before);
+      await expect(counts()).resolves.toEqual(before);
     });
 
     it("a confirm whose level and source are as read marks the level reviewed, with the confirm's one audit row (guard)", async () => {
@@ -583,11 +600,11 @@ describe.skipIf(!ADMIN_URL)(
         await finish(c);
       }
 
-      expect(await state(party)).toEqual({
+      await expect(state(party)).resolves.toEqual({
         security_level: "sensitive",
         security_level_source: "manual",
       });
-      expect(await audits(party)).toHaveLength(1);
+      await expect(audits(party)).resolves.toHaveLength(1);
     });
 
     async function holdingRemoval(user: string) {
@@ -606,7 +623,7 @@ describe.skipIf(!ADMIN_URL)(
     for (const [label, level] of [
       ["prepared at a level the worker no longer has", "standard"],
       ["prepared at the level it has", "sensitive"],
-    ] as const)
+    ] as const) {
       it(`W2 (fix round of 2869), two sessions: while an administrator's removal of the confirmer's Restrict publication is held, a confirm ${label} waits for it and is then refused 42501, never told whether the level matched (red: 22023 for a stale level)`, async () => {
         const user = await staffLogin();
         const party = await worker("sensitive", "unreviewed_default");
@@ -626,21 +643,27 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           await remover.query("commit");
-          expect(await pending).toMatchObject({ ok: false, code: "42501" });
+          await expect(pending).resolves.toMatchObject({
+            ok: false,
+            code: "42501",
+          });
           expect(waited).toBe(true);
         } finally {
           await remover.query("rollback").catch(() => undefined);
           await remover.end();
           await pending?.catch(() => undefined);
 
-          if (confirmer) await finish(confirmer);
+          if (confirmer) {
+            await finish(confirmer);
+          }
         }
 
-        expect(await state(party)).toEqual({
+        await expect(state(party)).resolves.toEqual({
           security_level: "sensitive",
           security_level_source: "unreviewed_default",
         });
       });
+    }
 
     it("W2 (fix round of 2869), two sessions: while an administrator's removal of the creator's Restrict publication is held, a create naming another organization's legal entity waits for it and is refused 42501, not told about the entity, and writes nothing (red: P0002 at once)", async () => {
       const user = await staffLogin();
@@ -670,14 +693,20 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await remover.query("commit");
-        expect(await pending).toMatchObject({ ok: false, code: "42501" });
+        await expect(pending).resolves.toMatchObject({
+          ok: false,
+          code: "42501",
+        });
         expect(waited).toBe(true);
       } finally {
         await remover.query("rollback").catch(() => undefined);
         await remover.end();
         await pending?.catch(() => undefined);
 
-        if (creator) await finish(creator);
+        if (creator) {
+          await finish(creator);
+        }
+
         await admin.query(
           "delete from public.legal_entities where tenant_id = $1",
           [other],
@@ -685,7 +714,7 @@ describe.skipIf(!ADMIN_URL)(
         await admin.query("delete from public.tenants where id = $1", [other]);
       }
 
-      expect(await counts()).toEqual(before);
+      await expect(counts()).resolves.toEqual(before);
     });
 
     it("W7 (fix round of 2869), two sessions: a confirm holding the worker makes a lift wait; once the confirm commits the lift runs on the confirmed level, and each writes its one audit row (guard)", async () => {
@@ -722,14 +751,16 @@ describe.skipIf(!ADMIN_URL)(
         await finish(confirmer);
         await pending?.catch(() => undefined);
 
-        if (lifter) await finish(lifter);
+        if (lifter) {
+          await finish(lifter);
+        }
       }
 
-      expect(await state(party)).toEqual({
+      await expect(state(party)).resolves.toEqual({
         security_level: "standard",
         security_level_source: "manual",
       });
-      expect(await audits(party)).toHaveLength(2);
+      await expect(audits(party)).resolves.toHaveLength(2);
     });
 
     it("W7 (fix round of 2869), two sessions: two confirms prepared at the same level and source: the second waits for the first, then writes nothing and answers that the level changed, since the first marked it reviewed (guard)", async () => {
@@ -747,7 +778,7 @@ describe.skipIf(!ADMIN_URL)(
         pending = confirm(two, party, "sensitive", "unreviewed_default");
         const waited = await blockedOrSettled(admin, pending, two.pid, one.pid);
         await one.query("commit");
-        expect(await pending).toMatchObject({
+        await expect(pending).resolves.toMatchObject({
           ok: false,
           code: "22023",
           message: "The level changed since it was read",
@@ -757,14 +788,16 @@ describe.skipIf(!ADMIN_URL)(
         await finish(one);
         await pending?.catch(() => undefined);
 
-        if (two) await finish(two);
+        if (two) {
+          await finish(two);
+        }
       }
 
-      expect(await state(party)).toEqual({
+      await expect(state(party)).resolves.toEqual({
         security_level: "sensitive",
         security_level_source: "manual",
       });
-      expect(await audits(party)).toHaveLength(1);
+      await expect(audits(party)).resolves.toHaveLength(1);
     });
   },
 );

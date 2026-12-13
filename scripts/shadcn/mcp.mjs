@@ -13,17 +13,14 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseEnv } from "node:util";
 
-const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 
 const UI_PACKAGE_DIR = path.join(REPO_ROOT, "packages/ui");
 const INSTALLED_PACKAGE_DIR = path.join(REPO_ROOT, "node_modules/shadcn");
 
 function readText(file) {
   try {
-    return readFileSync(file, "utf8");
+    return readFileSync(file, "utf-8");
   } catch {
     return null;
   }
@@ -70,7 +67,9 @@ export function registryEnvironment({
   for (const [, name] of (components ?? "").matchAll(
     /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g,
   )) {
-    if (!result[name] && fallback[name]) result[name] = fallback[name];
+    if (!result[name] && fallback[name]) {
+      result[name] = fallback[name];
+    }
   }
 
   return result;
@@ -112,5 +111,9 @@ function main() {
   child.on("exit", (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
   main();
+}

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
-import { hasValidStampKey, type VerifyStampKeys } from "./front-stamp";
+import { hasValidStampKey } from "./front-stamp";
+import type { VerifyStampKeys } from "./front-stamp";
 
 export const DOMAIN_PROBE_PATH = "/_asym/domain-probe";
 export const DOMAIN_PROBE_HEADER = "x-asym-domain-probe";
@@ -41,14 +42,17 @@ function toBase64Url(bytes: ArrayBuffer): string {
   }
 
   return btoa(binary)
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
     .replace(/=+$/, "");
 }
 
 function fromBase64Url(text: string): Uint8Array<ArrayBuffer> | null {
-  if (!/^[A-Za-z0-9_-]{43}$/.test(text)) return null;
-  const binary = atob(text.replace(/-/g, "+").replace(/_/g, "/"));
+  if (!/^[A-Za-z0-9_-]{43}$/.test(text)) {
+    return null;
+  }
+
+  const binary = atob(text.replaceAll("-", "+").replaceAll("_", "/"));
   const bytes = new Uint8Array(new ArrayBuffer(binary.length));
 
   for (let index = 0; index < binary.length; index += 1) {
@@ -69,12 +73,17 @@ function hmacKey(secret: string) {
 }
 
 function normalizeHost(raw: string | null | undefined): string | null {
-  if (typeof raw !== "string") return null;
-  const trimmed = raw.replace(/^[ \t]+|[ \t]+$/g, "");
+  if (typeof raw !== "string") {
+    return null;
+  }
 
-  if (!trimmed || /[\s\r\n]/.test(trimmed)) return null;
+  const trimmed = raw.replaceAll(/^[ \t]+|[ \t]+$/g, "");
 
-  return trimmed.replace(/[A-Z]/g, (c) =>
+  if (!trimmed || /[\s\r\n]/.test(trimmed)) {
+    return null;
+  }
+
+  return trimmed.replaceAll(/[A-Z]/g, (c) =>
     String.fromCharCode(c.charCodeAt(0) + 32),
   );
 }
@@ -178,12 +187,19 @@ export async function verifyDomainProbe(input: {
 }): Promise<VerifiedDomainProbe> {
   const host = normalizeHost(input.host);
 
-  if (!host || !input.header) return { ok: false };
+  if (!host || !input.header) {
+    return { ok: false };
+  }
 
-  if (!hasValidStampKey(input.keys.key)) return { ok: false };
+  if (!hasValidStampKey(input.keys.key)) {
+    return { ok: false };
+  }
+
   const parts = input.header.split(".");
 
-  if (parts.length !== 6) return { ok: false };
+  if (parts.length !== 6) {
+    return { ok: false };
+  }
 
   const [
     version = "",
@@ -194,15 +210,22 @@ export async function verifyDomainProbe(input: {
     sig = "",
   ] = parts;
 
-  if (version !== PROBE_VERSION) return { ok: false };
+  if (version !== PROBE_VERSION) {
+    return { ok: false };
+  }
 
-  if (headerTarget !== input.target) return { ok: false };
+  if (headerTarget !== input.target) {
+    return { ok: false };
+  }
 
   if (!/^\d{1,12}$/.test(issuedStr) || !/^\d{1,18}$/.test(genStr)) {
     return { ok: false };
   }
 
-  if (!NONCE_PATTERN.test(nonce)) return { ok: false };
+  if (!NONCE_PATTERN.test(nonce)) {
+    return { ok: false };
+  }
+
   const issuedAt = Number(issuedStr);
   const generation = Number(genStr);
 
@@ -218,7 +241,9 @@ export async function verifyDomainProbe(input: {
 
   const sigBytes = fromBase64Url(sig);
 
-  if (!sigBytes) return { ok: false };
+  if (!sigBytes) {
+    return { ok: false };
+  }
 
   const reqPayload = buildPayload(
     REQ_DOMAIN,

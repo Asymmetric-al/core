@@ -23,7 +23,10 @@ export const scriptedAllowlist = {
 };
 
 function isScripted(target: unknown): boolean {
-  if (scriptedAllowlist.text === null) return false;
+  if (scriptedAllowlist.text === null) {
+    return false;
+  }
+
   const value = target instanceof URL ? target.pathname : String(target ?? "");
 
   return value.replaceAll("\\", "/").endsWith(scriptedAllowlist.suffix);
@@ -35,7 +38,7 @@ function encodeAs(text: string, options: unknown): string | Buffer {
       ? options
       : (options as { encoding?: string } | undefined)?.encoding;
 
-  return encoding ? text : Buffer.from(text, "utf8");
+  return encoding ? text : Buffer.from(text, "utf-8");
 }
 
 export function mockFs(
@@ -66,7 +69,7 @@ export function mockFsPromises(
     readFile: async (target: unknown, options?: unknown) =>
       isScripted(target)
         ? encodeAs(scriptedAllowlist.text as string, options)
-        : readFile(target, options),
+        : await readFile(target, options),
   };
 
   return { ...wrapped, default: wrapped };

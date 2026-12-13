@@ -27,7 +27,9 @@ type Write =
 const IDENT = /^[a-z_][a-z0-9_]*$/;
 
 function ident(name: string) {
-  if (!IDENT.test(name)) throw new Error(`Unsupported identifier: ${name}`);
+  if (!IDENT.test(name)) {
+    throw new Error(`Unsupported identifier: ${name}`);
+  }
 
   return name;
 }
@@ -48,12 +50,19 @@ function whereOf(filters: Filter[], values: unknown[], base?: string) {
   const where = filters.map((f) => {
     const col = column(f.col, base);
 
-    if (f.op === "is") return `${col} IS NULL`;
+    if (f.op === "is") {
+      return `${col} IS NULL`;
+    }
 
-    if (f.op === "notnull") return `${col} IS NOT NULL`;
+    if (f.op === "notnull") {
+      return `${col} IS NOT NULL`;
+    }
+
     values.push(f.val);
 
-    if (f.op === "in") return `${col} = ANY($${values.length})`;
+    if (f.op === "in") {
+      return `${col} = ANY($${values.length})`;
+    }
 
     const op =
       f.op === "eq"
@@ -87,7 +96,7 @@ const restTypes: pg.CustomTypesConfig = {
           const iso = new Date(value).toISOString();
           const microseconds = value.match(/\.[0-9]{3}([0-9]{1,3})/)?.[1];
 
-          return microseconds ? iso.slice(0, -1) + microseconds + "Z" : iso;
+          return microseconds ? `${iso.slice(0, -1) + microseconds}Z` : iso;
         }
       : oid === types.builtins.INT8 || oid === types.builtins.NUMERIC
         ? (value: string) => Number(value)
@@ -114,7 +123,10 @@ export function serviceClient(url: string, session?: SessionContext) {
           [session.claims, session.headers],
         );
         await c.query("SET LOCAL ROLE authenticated");
-      } else await c.query("SET LOCAL ROLE service_role");
+      } else {
+        await c.query("SET LOCAL ROLE service_role");
+      }
+
       const out = await fn(c);
       await c.query("COMMIT");
 
@@ -140,12 +152,17 @@ export function serviceClient(url: string, session?: SessionContext) {
     type ReadMode = "many" | "single" | "maybeSingle";
 
     const selectResult = (rows: Row[], mode: ReadMode) => {
-      if (mode === "many") return { data: rows, error: null };
+      if (mode === "many") {
+        return { data: rows, error: null };
+      }
 
-      if (rows.length === 1) return { data: rows[0], error: null };
+      if (rows.length === 1) {
+        return { data: rows[0], error: null };
+      }
 
-      if (rows.length === 0 && mode === "maybeSingle")
+      if (rows.length === 0 && mode === "maybeSingle") {
         return { data: null, error: null };
+      }
 
       return {
         data: null,
@@ -157,7 +174,7 @@ export function serviceClient(url: string, session?: SessionContext) {
     };
 
     const execWrite = async (w: Write, mode?: ReadMode) => {
-      const projection = mode ? " RETURNING " + cols : "";
+      const projection = mode ? ` RETURNING ${cols}` : "";
 
       try {
         const result = await run(async (c) => {
@@ -168,7 +185,7 @@ export function serviceClient(url: string, session?: SessionContext) {
             const sets = keys.map((k, i) => `${k} = $${i + 1}`).join(", ");
             const where = whereOf(filters, values);
 
-            return c.query(
+            return await c.query(
               `UPDATE public.${ident(table)} SET ${sets} ${where}${projection}`,
               values,
             );
@@ -190,7 +207,7 @@ export function serviceClient(url: string, session?: SessionContext) {
                 }`
               : "";
 
-          return c.query(
+          return await c.query(
             `INSERT INTO public.${ident(table)} (${keys.join(", ")}) VALUES (${slots})${conflict}${projection}`,
             values,
           );
@@ -238,21 +255,22 @@ export function serviceClient(url: string, session?: SessionContext) {
             `SELECT ${projection} FROM ${source}`,
             where,
             orders.length
-              ? "ORDER BY " +
-                orders
+              ? `ORDER BY ${orders
                   .map(
                     (o) =>
                       column(o.col, base) + (o.ascending ? " ASC" : " DESC"),
                   )
-                  .join(", ")
+                  .join(", ")}`
               : "",
-            limit !== null ? `LIMIT ${limit}` : "",
+            limit === null ? "" : `LIMIT ${limit}`,
             offset > 0 ? `OFFSET ${offset}` : "",
           ].join(" ");
 
           const found = (await c.query(sql, values)).rows as Row[];
 
-          if (!counted) return { rows: found, count: undefined };
+          if (!counted) {
+            return { rows: found, count: undefined };
+          }
 
           const total = await c.query(
             `SELECT count(*) AS n FROM ${source} ${where}`,
@@ -262,8 +280,9 @@ export function serviceClient(url: string, session?: SessionContext) {
           return { rows: found, count: Number(total.rows[0].n) };
         });
 
-        if (mode === "many" && count !== undefined)
+        if (mode === "many" && count !== undefined) {
           return { data: rows, count, error: null };
+        }
 
         return selectResult(rows, mode);
       } catch (error) {
@@ -292,7 +311,10 @@ export function serviceClient(url: string, session?: SessionContext) {
         return chain;
       },
       select(expr = "*", options?: { count?: "exact" }) {
-        if (!write) counted = options?.count === "exact";
+        if (!write) {
+          counted = options?.count === "exact";
+        }
+
         const parts = expr.split(/,(?![^(]*\))/).map((part) => part.trim());
         joins = parts.flatMap((part) => {
           const embed = /^([a-z_]+)!inner\(([a-z_, ]+)\)$/.exec(part);
@@ -352,8 +374,10 @@ export function serviceClient(url: string, session?: SessionContext) {
         return chain;
       },
       not(col: string, operator: "is", val: null) {
-        if (operator !== "is" || val !== null)
+        if (operator !== "is" || val !== null) {
           throw new Error(`Unsupported not filter: ${operator}`);
+        }
+
         filters.push({ op: "notnull", col, val });
 
         return chain;
@@ -424,13 +448,14 @@ export function serviceClient(url: string, session?: SessionContext) {
             : value,
         );
 
-        if (signatures.some((sig) => sig.returns_set))
+        if (signatures.some((sig) => sig.returns_set)) {
           return (
             await c.query(
               `SELECT * FROM public.${ident(name)}(${args})`,
               values,
             )
           ).rows;
+        }
 
         return (
           (
@@ -462,7 +487,7 @@ export function receiptClockClient(
     rpc: async (name: string, args: Record<string, unknown> = {}) =>
       name === "mail_receipt_clock"
         ? { data: await readClock(), error: null }
-        : client.rpc(name, args),
+        : await client.rpc(name, args),
   };
 }
 
@@ -484,11 +509,15 @@ export function historicalReceiptClient(url: string, db: pg.Client) {
     rpc(name: string, args: Record<string, unknown> = {}) {
       const historical = commands.get(name);
 
-      if (!historical) return client.rpc(name, args);
+      if (!historical) {
+        return client.rpc(name, args);
+      }
+
       const { p_expected_tenant_id, p_source_id, ...delivery } = args;
 
-      if (typeof p_source_id !== "string")
+      if (typeof p_source_id !== "string") {
         throw new Error("Missing receipt source");
+      }
 
       return client.rpc(historical, {
         p_tenant_id: p_expected_tenant_id,
@@ -649,15 +678,17 @@ export const noAnswer = (): EmailSendResult => ({
 type Step = EmailSendResult | Error | (() => Promise<EmailSendResult>);
 
 export function provider(steps: Step[] = []) {
-  const calls: Array<{ apiKey: string; options: SendEmailOptions }> = [];
+  const calls: { apiKey: string; options: SendEmailOptions }[] = [];
 
   const send = async (apiKey: string, options: SendEmailOptions) => {
     calls.push({ apiKey, options });
     const step = steps.shift() ?? accepted();
 
-    if (step instanceof Error) throw step;
+    if (step instanceof Error) {
+      throw step;
+    }
 
-    return typeof step === "function" ? step() : step;
+    return typeof step === "function" ? await step() : step;
   };
 
   return { calls, send };
@@ -682,7 +713,7 @@ export function mailDeps(
       const { evaluateEmailConsentRecord } =
         await import("../../../../packages/api/src/email/consent");
 
-      return evaluateEmailConsentRecord({
+      return await evaluateEmailConsentRecord({
         supabaseAdmin: client as never,
         tenantId: input.tenantId,
         email: input.email,

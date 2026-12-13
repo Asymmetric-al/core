@@ -104,11 +104,11 @@ export function EveEngineeringMonitorsPanel() {
                           : "secondary"
                       }
                     >
-                      {!config.enabled
-                        ? "Disabled"
-                        : config.paused
+                      {config.enabled
+                        ? config.paused
                           ? "Paused"
-                          : "Enabled"}
+                          : "Enabled"
+                        : "Disabled"}
                     </Badge>
                   </div>
                   <p className="mt-2 text-xs text-muted-foreground">

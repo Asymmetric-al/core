@@ -19,7 +19,7 @@ import {
 // This file never calls `setPlatform`, so UI SDK detects the platform the way
 // it does in a browser. The other shortcut tests pin it instead.
 const plain = (text: string | null | undefined) =>
-  (text ?? "").replace(/[\u2066\u2069]/g, "");
+  (text ?? "").replaceAll(/[\u2066\u2069]/g, "");
 
 function Hint() {
   const hint = useShortcutHint("mod+k");

@@ -71,13 +71,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-  "..",
-  "..",
-);
+const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..", "..");
 
 const ACCEPTANCE_DIR = "tests/unit/acceptance/issue-2154/";
 const MIRRORS = [".agents", ".claude", ".cursor"];
@@ -109,11 +103,13 @@ const STATE_DOCS = [
 function run(command: string, args: string[]) {
   const result = spawnSync(command, args, {
     cwd: REPO_ROOT,
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer: 64 * 1024 * 1024,
   });
 
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw result.error;
+  }
 
   return {
     status: result.status ?? 1,
@@ -123,7 +119,7 @@ function run(command: string, args: string[]) {
 }
 
 function read(relativePath: string): string {
-  return readFileSync(path.join(REPO_ROOT, relativePath), "utf8");
+  return readFileSync(path.join(REPO_ROOT, relativePath), "utf-8");
 }
 
 interface Hit {
@@ -136,9 +132,13 @@ interface Hit {
 function grep(args: string[], pathspecs: string[]): Hit[] {
   const result = run("git", ["grep", "-n", "-I", ...args, "--", ...pathspecs]);
 
-  if (result.status === 1) return [];
+  if (result.status === 1) {
+    return [];
+  }
 
-  if (result.status !== 0) throw new Error(`git grep failed: ${args}`);
+  if (result.status !== 0) {
+    throw new Error(`git grep failed: ${args}`);
+  }
 
   return result.stdout
     .split("\n")
@@ -162,7 +162,7 @@ const show = (hits: Hit[]) =>
 function blocks(text: string): string[] {
   return text
     .split(/\n\s*\n|\n(?=\s*(?:\d+\.|[-*])\s)/)
-    .map((block) => block.replace(/\s+/g, " ").trim())
+    .map((block) => block.replaceAll(/\s+/g, " ").trim())
     .filter(Boolean);
 }
 
@@ -208,10 +208,11 @@ describe("issue #2154 done criterion 1: retired readiness/status labels", () => 
   });
 
   const bodyFile = process.env.ACCEPTANCE_2154_PR_BODY_FILE?.trim() ?? "";
+
   it.skipIf(!bodyFile)(
     "criterion 1: the PR body explains each remaining reference (opt-in: ACCEPTANCE_2154_PR_BODY_FILE=<path>)",
     () => {
-      const body = readFileSync(bodyFile, "utf8");
+      const body = readFileSync(bodyFile, "utf-8");
       const files = [...new Set(retiredHits().map((hit) => hit.file))];
 
       const missing = files.filter(
@@ -284,7 +285,7 @@ describe("issue #2154 done criterion 3: Samson merges under Blake's authorizatio
     (file) => {
       const handoff = blocks(read(file)).filter(
         (block) =>
-          /DELIVERY_READY/.test(block) &&
+          block.includes("DELIVERY_READY") &&
           /\bSamson\b/.test(block) &&
           /stop before merge/i.test(block),
       );
@@ -297,7 +298,7 @@ describe("issue #2154 done criterion 3: Samson merges under Blake's authorizatio
     const text = [SAMSON_SKILL, SAMSON_PROTOCOL]
       .map(read)
       .join("\n")
-      .replace(/\s+/g, " ");
+      .replaceAll(/\s+/g, " ");
 
     expect(text).toMatch(/human approval/i);
     expect(text).toMatch(/protections?\b/i);
@@ -322,39 +323,49 @@ describe("issue #2154 done criterion 4: D1a triage mapping", () => {
       const problems: string[] = [];
       const needsTriage = row("needs-triage");
 
-      if (!NEGATED_READY.test(needsTriage) || /status:/.test(needsTriage))
+      if (!NEGATED_READY.test(needsTriage) || needsTriage.includes("status:")) {
         problems.push(`needs-triage (no readiness label): ${needsTriage}`);
+      }
+
       const needsInfo = row("needs-info");
 
       if (
         !NEGATED_READY.test(needsInfo) ||
         !/triage[- ]notes/i.test(needsInfo) ||
         /factory:blocked|status:/.test(needsInfo)
-      )
+      ) {
         problems.push(`needs-info (triage notes, no Ready): ${needsInfo}`);
+      }
+
       const forAgent = row("ready-for-agent");
 
       if (
-        !/`Ready`/.test(forAgent) ||
+        !forAgent.includes("`Ready`") ||
         NEGATED_READY.test(forAgent) ||
-        /status:/.test(forAgent)
-      )
+        forAgent.includes("status:")
+      ) {
         problems.push(`ready-for-agent (Ready): ${forAgent}`);
+      }
+
       const forHuman = row("ready-for-human");
 
       if (
         !NEGATED_READY.test(forHuman) ||
         !/assign/i.test(forHuman) ||
         !/human/i.test(forHuman) ||
-        /status:/.test(forHuman)
-      )
+        forHuman.includes("status:")
+      ) {
         problems.push(
           `ready-for-human (no Ready, human assignee): ${forHuman}`,
         );
+      }
+
       const wontfix = row("wontfix");
 
-      if (!/\bclos/i.test(wontfix) || !/comment/i.test(wontfix))
+      if (!/\bclos/i.test(wontfix) || !/comment/i.test(wontfix)) {
         problems.push(`wontfix (close with a comment): ${wontfix}`);
+      }
+
       expect(problems, `${file} rows not on the D1a mapping`).toEqual([]);
     },
   );
@@ -367,13 +378,14 @@ describe("issue #2154 done criterion 4: D1a triage mapping", () => {
     expect(
       lines.some(
         (line) =>
-          /needs-review/.test(line) && /`factory:ready-to-merge`/.test(line),
+          line.includes("needs-review") &&
+          line.includes("`factory:ready-to-merge`"),
       ),
     ).toBe(true);
     expect(
       lines.some(
         (line) =>
-          /`factory:/.test(line) &&
+          line.includes("`factory:") &&
           /\bonly\b/i.test(line) &&
           /in-flight/i.test(line),
       ),

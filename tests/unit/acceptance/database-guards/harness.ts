@@ -57,7 +57,9 @@ async function feeCoverFund(db: pg.Client, side: Tenant) {
     )
   ).rows[0] as { id: string } | undefined;
 
-  if (existing) return existing.id;
+  if (existing) {
+    return existing.id;
+  }
 
   return (
     await db.query(

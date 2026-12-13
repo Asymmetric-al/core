@@ -13,7 +13,7 @@ const CORE_DONOR = "donor.claim-link.example.test";
 const secret = () => randomBytes(32).toString("base64url");
 
 const sha256 = (text: string) =>
-  createHash("sha256").update(text, "utf8").digest();
+  createHash("sha256").update(text, "utf-8").digest();
 
 const hex = (bytes: Buffer) => `decode('${bytes.toString("hex")}', 'hex')`;
 const RECEIVED = [{ r: { status: "received" } }];
@@ -174,6 +174,7 @@ describe.skipIf(!ADMIN_URL)(
         [CORE_DONOR],
       );
     });
+
     afterAll(async () => {
       await db.query("rollback");
       await db.end();
@@ -318,14 +319,14 @@ describe.skipIf(!ADMIN_URL)(
         `);
         const issued = await issue("STA", "U");
         expect(issued.code).toBe("23514");
-        expect(await claims("U")).toEqual([
+        await expect(claims("U")).resolves.toEqual([
           expect.objectContaining({
             status: "pending",
             token_sha256: null,
             token_expires_at: null,
           }),
         ]);
-        expect(await linksOf("U")).toEqual([]);
+        await expect(linksOf("U")).resolves.toEqual([]);
       }));
 
     it("ending an unsent link expires only its own pending claim and leaves a retry usable", () =>
@@ -390,7 +391,7 @@ describe.skipIf(!ADMIN_URL)(
           status: "pending",
           token_sha256: null,
         });
-        expect(await linksOf("U")).toEqual([]);
+        await expect(linksOf("U")).resolves.toEqual([]);
       }));
 
     it("issues nothing for a login with no open claim, for another login's claim, after the login's confirmed address changed, or when Core has no donor name", () =>
@@ -425,8 +426,8 @@ describe.skipIf(!ADMIN_URL)(
           issued: false,
         });
         expect((await claims("U"))[0]).toMatchObject({ token_sha256: null });
-        expect(await linksOf("U")).toEqual([]);
-        expect(await linksOf("V")).toEqual([]);
+        await expect(linksOf("U")).resolves.toEqual([]);
+        await expect(linksOf("V")).resolves.toEqual([]);
       }));
 
     it("only service_role may ask for a claim link: anon and authenticated are refused, and nothing is written", () =>
@@ -463,7 +464,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(grants).toHaveLength(2);
         expect((await claims("U"))[0]).toMatchObject({ token_sha256: null });
-        expect(await linksOf("U")).toEqual([]);
+        await expect(linksOf("U")).resolves.toEqual([]);
       }));
 
     it("a claim's token lives one hour, the longest a link may live", async () => {

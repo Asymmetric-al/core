@@ -1,11 +1,14 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Locator } from "@playwright/test";
 
 import { FIXTURE, panel } from "./helpers";
 
 async function position(locator: Locator) {
   const bounds = await locator.boundingBox();
 
-  if (!bounds) throw new Error(`No visible bounds for ${locator}`);
+  if (!bounds) {
+    throw new Error(`No visible bounds for ${locator}`);
+  }
 
   return { x: bounds.x, y: bounds.y, width: bounds.width };
 }
@@ -53,7 +56,10 @@ for (const view of [
       const current = panel(page);
       const anchors = view.anchors(current);
 
-      for (const anchor of anchors) await expect(anchor).toBeVisible();
+      for (const anchor of anchors) {
+        await expect(anchor).toBeVisible();
+      }
+
       await expect(page.getByText("Connecting", { exact: true })).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
       const before = await Promise.all(anchors.map(position));
@@ -90,7 +96,7 @@ test("active agent columns stay put while elapsed times update", async ({
   const before = await Promise.all(headers.map(position));
   const time = await duration.textContent();
 
-  await page.clock.fastForward(1_000 * 60 * 60 * 24 * 14);
+  await page.clock.fastForward(1000 * 60 * 60 * 24 * 14);
 
   await expect(duration).not.toHaveText(time ?? "");
   expect(await Promise.all(headers.map(position))).toEqual(before);

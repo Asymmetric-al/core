@@ -15,8 +15,10 @@ import {
 import {
   settleSignInAttempt,
   takeSignInAttempt,
-  type SignInOutcome,
-  type SignInReservation,
+} from "../identity/sign-in-limits";
+import type {
+  SignInOutcome,
+  SignInReservation,
 } from "../identity/sign-in-limits";
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 
@@ -58,8 +60,9 @@ async function readCredentials(
   const email = readEmail(fields.email);
   const password = readPassword(fields.password);
 
-  if (!email || !password)
+  if (!email || !password) {
     return new ApiHttpError(400, "Enter your email and password.");
+  }
 
   return { email, password };
 }
@@ -78,20 +81,29 @@ async function settle(
 export async function POST(request: Request) {
   const refusal = refuseUnlessCoreName(request);
 
-  if (refusal) return refusal;
+  if (refusal) {
+    return refusal;
+  }
+
   const credentials = await readCredentials(request);
 
-  if (credentials instanceof ApiHttpError)
+  if (credentials instanceof ApiHttpError) {
     return noStoreJson(
       { ok: false, code: "SIGN_IN_INVALID", error: credentials.message },
       credentials.status,
     );
+  }
 
-  if (!ASCII_ADDRESS.test(credentials.email)) return refused();
+  if (!ASCII_ADDRESS.test(credentials.email)) {
+    return refused();
+  }
 
   const address = signInClientAddress(request);
 
-  if (!address) return unavailable();
+  if (!address) {
+    return unavailable();
+  }
+
   const key = { account: signInAccountKey(credentials.email), address };
 
   let reservation: SignInReservation | null;
@@ -104,7 +116,9 @@ export async function POST(request: Request) {
     return unavailable();
   }
 
-  if (!reservation) return refused();
+  if (!reservation) {
+    return refused();
+  }
 
   let error: { status?: number; name?: string } | null;
 

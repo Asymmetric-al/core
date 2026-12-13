@@ -14,7 +14,7 @@ function MissionarySummaryFixture() {
       className="grid grid-cols-1 gap-6 p-4"
       data-testid="missionary-summary"
     >
-      {[0, -1234.56, 1234567890123.45].map((balance) => (
+      {[0, -1234.56, 1_234_567_890_123.45].map((balance) => (
         <section key={balance} data-testid={`balance-${balance}`}>
           <BalanceCard currentBalance={balance} />
         </section>

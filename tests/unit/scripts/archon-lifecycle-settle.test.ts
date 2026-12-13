@@ -72,12 +72,15 @@ function store(seed: Record<string, Doc>) {
       ) => {
         const doc = docs.get(name) ?? { revision: 0, value: null, lease: null };
 
-        if (doc.revision !== options.ifRevision)
+        if (doc.revision !== options.ifRevision) {
           throw new StateConflict("conflict", null);
-        const bytes = Buffer.byteLength(JSON.stringify(value), "utf8");
+        }
 
-        if (bytes > 65_536)
+        const bytes = Buffer.byteLength(JSON.stringify(value), "utf-8");
+
+        if (bytes > 65_536) {
           throw new Error(`StateDocumentTooLarge: ${bytes} > 65536`);
+        }
 
         const lease =
           options.lease === "release" && doc.lease
@@ -594,13 +597,14 @@ describe("executor capacity and native faults", () => {
 
       const nativeFaults = {
         ...nativeFault("native-recovery"),
-        faults: [{ transcript: "\u754c".repeat(24_000) }],
+        faults: [{ transcript: "\u754C".repeat(24_000) }],
       };
 
-      if (fault === "snapshot-failure")
+      if (fault === "snapshot-failure") {
         mkdirSync(path.join(artifactsDir, "round", "native-fault-state.json"), {
           recursive: true,
         });
+      }
 
       try {
         const { state, result, fire } = settle(
@@ -623,7 +627,7 @@ describe("executor capacity and native faults", () => {
         const document = state.doc("core/issues/12")!;
         expect(document.lease?.live).toBe(true);
         expect(
-          Buffer.byteLength(JSON.stringify(document.value), "utf8"),
+          Buffer.byteLength(JSON.stringify(document.value), "utf-8"),
         ).toBeLessThanOrEqual(65_536);
         expect(document.value.nativeFaults).toMatchObject({
           schema: "core-native-faults/v1",
@@ -641,10 +645,12 @@ describe("executor capacity and native faults", () => {
             createHash("sha256").update(archived).digest("hex"),
           );
           expect(
-            JSON.parse(archived.toString("utf8")).workItem.nativeFaults,
+            JSON.parse(archived.toString("utf-8")).workItem.nativeFaults,
           ).toEqual(nativeFaults);
-        } else
+        } else {
           expect(document.value.blocker.recovery).toContain("archival failed");
+        }
+
         expect(state.doc("core/reservations")?.value.areas).toEqual({
           lockfile: 12,
         });
@@ -708,7 +714,7 @@ describe("freeze cleanup settlement", () => {
         reusable: confirmed,
         labels: cleanup.receipt.labels,
         remaining: confirmed ? [] : ["owned-container"],
-        transcript: "\u754c".repeat(30_000),
+        transcript: "\u754C".repeat(30_000),
       };
 
       try {
@@ -731,7 +737,7 @@ describe("freeze cleanup settlement", () => {
         expect(document.value.cleanupReconciliation.confirmed).toBe(confirmed);
         expect(document.lease?.live).toBe(!confirmed);
         expect(
-          Buffer.byteLength(JSON.stringify(document.value), "utf8"),
+          Buffer.byteLength(JSON.stringify(document.value), "utf-8"),
         ).toBeLessThanOrEqual(65_536);
         expect(document.value.cleanupStateArtifact.path).toBe(
           "round/cleanup-reconciliation-state.json",
@@ -748,7 +754,7 @@ describe("freeze cleanup settlement", () => {
           createHash("sha256").update(archived).digest("hex"),
         );
         expect(
-          JSON.parse(archived.toString("utf8")).workItem.cleanupReconciliation
+          JSON.parse(archived.toString("utf-8")).workItem.cleanupReconciliation
             .evidence,
         ).toEqual(evidence);
         expect(fire).toHaveBeenCalledTimes(confirmed ? 1 : 0);
@@ -800,7 +806,7 @@ describe("freeze cleanup settlement", () => {
       expect(document.value.blocker.recovery).toContain("archival failed");
       expect(document.lease?.live).toBe(true);
       expect(
-        Buffer.byteLength(JSON.stringify(document.value), "utf8"),
+        Buffer.byteLength(JSON.stringify(document.value), "utf-8"),
       ).toBeLessThanOrEqual(65_536);
       expect(fire).not.toHaveBeenCalled();
     } finally {
@@ -972,8 +978,9 @@ describe("freeze cleanup settlement", () => {
       const outcome = await result;
       expect(reconcileCleanup).toHaveBeenCalledTimes(2);
 
-      if (allConfirmed) expect(outcome.cleanupPending).toBe(false);
-      else {
+      if (allConfirmed) {
+        expect(outcome.cleanupPending).toBe(false);
+      } else {
         expect(outcome).toMatchObject({
           cleanupPending: true,
           reservations: "kept",
@@ -1214,7 +1221,7 @@ describe("freeze cleanup settlement", () => {
         Object.assign(holder, replacement, { revision: holder.revision + 1 });
       }
 
-      return originalPut(name, value, options);
+      return await originalPut(name, value, options);
     });
     const fire = vi.fn(async () => ({ ok: true }));
 
@@ -1270,8 +1277,9 @@ describe("freeze cleanup settlement", () => {
       const original = JSON.stringify(ledger.freeze, null, 2);
       writeFileSync(path.join(artifactsDir, "round", "freeze.json"), original);
 
-      if (fault === "unwritable-receipt")
+      if (fault === "unwritable-receipt") {
         mkdirSync(path.join(artifactsDir, "round", "cleanup-state.json"));
+      }
 
       if (fault === "linked-receipt") {
         const target = path.join(artifactsDir, "original-receipt.json");
@@ -1286,7 +1294,7 @@ describe("freeze cleanup settlement", () => {
       const active = activeItem("repair");
       active.value.brief = { report: "" };
       active.value.brief.report = "x".repeat(
-        65_500 - Buffer.byteLength(JSON.stringify(active.value), "utf8"),
+        65_500 - Buffer.byteLength(JSON.stringify(active.value), "utf-8"),
       );
       const reconcileCleanup = vi.fn(async () => ({ ok: true }));
 
@@ -1315,10 +1323,13 @@ describe("freeze cleanup settlement", () => {
           "Receipt archival failed",
         );
         expect(
-          Buffer.byteLength(JSON.stringify(held.value), "utf8"),
+          Buffer.byteLength(JSON.stringify(held.value), "utf-8"),
         ).toBeLessThanOrEqual(65_536);
         expect(
-          readFileSync(path.join(artifactsDir, "round", "freeze.json"), "utf8"),
+          readFileSync(
+            path.join(artifactsDir, "round", "freeze.json"),
+            "utf-8",
+          ),
         ).toBe(original);
         expect(state.doc("core/reservations")?.value.areas).toEqual({
           lockfile: 12,
@@ -1377,7 +1388,7 @@ describe("freeze cleanup settlement", () => {
     const active = activeItem("repair");
     active.value.brief = { report: "" };
     active.value.brief.report = "x".repeat(
-      65_500 - Buffer.byteLength(JSON.stringify(active.value), "utf8"),
+      65_500 - Buffer.byteLength(JSON.stringify(active.value), "utf-8"),
     );
 
     try {
@@ -1396,7 +1407,7 @@ describe("freeze cleanup settlement", () => {
       });
       const held = state.doc("core/issues/12")!;
       expect(
-        Buffer.byteLength(JSON.stringify(held.value), "utf8"),
+        Buffer.byteLength(JSON.stringify(held.value), "utf-8"),
       ).toBeLessThanOrEqual(65_536);
       expect(held.lease?.live).toBe(true);
       expect(held.value.cleanup.receiptReference.path).toBe(
@@ -1406,7 +1417,7 @@ describe("freeze cleanup settlement", () => {
       const retained = JSON.parse(
         readFileSync(
           path.join(artifactsDir, "round", "cleanup-item-state.json"),
-          "utf8",
+          "utf-8",
         ),
       );
 
@@ -1478,8 +1489,11 @@ describe("freeze cleanup settlement", () => {
           state.doc("core/issues/12")!.value.cleanup,
         );
 
-        if (fault === "absent") rmSync(original.receiptReference.path);
-        else writeFileSync(original.receiptReference.path, "{}");
+        if (fault === "absent") {
+          rmSync(original.receiptReference.path);
+        } else {
+          writeFileSync(original.receiptReference.path, "{}");
+        }
 
         const reconcileCleanup = vi.fn(async () => ({
           ok: true,
@@ -1552,7 +1566,7 @@ describe("freeze cleanup settlement", () => {
 
       const content = Buffer.from(
         JSON.stringify(cleanup.receipt, null, 2),
-        "utf8",
+        "utf-8",
       );
 
       mkdirSync(directory, { recursive: true });
@@ -1560,16 +1574,19 @@ describe("freeze cleanup settlement", () => {
       let referencePath = expectedPath;
       let artifactsDir: string | null = trustedRoot;
 
-      if (fault === "outside") referencePath = path.join(root, "outside.json");
+      if (fault === "outside") {
+        referencePath = path.join(root, "outside.json");
+      }
 
-      if (fault === "sibling-prefix")
+      if (fault === "sibling-prefix") {
         referencePath = path.join(
           `${trustedRoot}-other`,
           "round",
           "cleanup-state.json",
         );
+      }
 
-      if (fault === "other-run")
+      if (fault === "other-run") {
         referencePath = path.join(
           root,
           "artifacts",
@@ -1577,19 +1594,24 @@ describe("freeze cleanup settlement", () => {
           "round",
           "cleanup-state.json",
         );
+      }
 
-      if (fault === "other-file")
+      if (fault === "other-file") {
         referencePath = path.join(directory, "other.json");
+      }
 
       if (referencePath !== expectedPath) {
         mkdirSync(path.dirname(referencePath), { recursive: true });
         writeFileSync(referencePath, content);
       }
 
-      if (fault === "missing-root") artifactsDir = null;
+      if (fault === "missing-root") {
+        artifactsDir = null;
+      }
 
-      if (fault === "relative-root")
+      if (fault === "relative-root") {
         artifactsDir = path.relative(process.cwd(), trustedRoot);
+      }
 
       if (fault === "file-symlink") {
         const target = path.join(root, "linked-receipt.json");
@@ -1676,10 +1698,11 @@ describe("freeze cleanup settlement", () => {
     const reconcileCleanup = vi.fn(
       async ({ cleanup: retained, labels }: any) => {
         const content = readFileSync(retained.receiptReference.path);
-        const receipt = JSON.parse(content.toString("utf8"));
+        const receipt = JSON.parse(content.toString("utf-8"));
 
-        if (JSON.stringify(receipt.labels) !== JSON.stringify(labels))
+        if (JSON.stringify(receipt.labels) !== JSON.stringify(labels)) {
           throw new Error("Exact labels were not supplied");
+        }
 
         return {
           ok: true,
@@ -1719,16 +1742,16 @@ describe("freeze cleanup settlement", () => {
       });
       expect(
         JSON.parse(
-          readFileSync(settled.value.cleanup.receiptReference.path, "utf8"),
+          readFileSync(settled.value.cleanup.receiptReference.path, "utf-8"),
         ),
       ).toEqual(cleanup.receipt);
-      expect(fire).toHaveBeenCalledTimes(1);
+      expect(fire).toHaveBeenCalledOnce();
     } finally {
       rmSync(artifactsDir, { recursive: true, force: true });
     }
   });
 
-  it.each(["x", "\u754c"])(
+  it.each(["x", "\u754C"])(
     "retains an oversized %s cleanup receipt outside the bounded leased item",
     async (character) => {
       const artifactsDir = mkdtempSync(
@@ -1769,7 +1792,7 @@ describe("freeze cleanup settlement", () => {
         );
 
         const content = readFileSync(receiptPath);
-        expect(JSON.parse(content.toString("utf8"))).toEqual(cleanup.receipt);
+        expect(JSON.parse(content.toString("utf-8"))).toEqual(cleanup.receipt);
         const { receipt: _receipt, ...identity } = cleanup;
         expect(held.value.cleanup).toEqual({
           ...identity,
@@ -1784,7 +1807,7 @@ describe("freeze cleanup settlement", () => {
         expect(held.value.status).toBe("active");
         expect(held.value.blocker.code).toBe("cleanup-unconfirmed");
         expect(
-          Buffer.byteLength(JSON.stringify(held.value), "utf8"),
+          Buffer.byteLength(JSON.stringify(held.value), "utf-8"),
         ).toBeLessThanOrEqual(65_536);
         expect(state.doc("core/reservations")?.value.areas).toEqual({
           lockfile: 12,
@@ -1804,7 +1827,9 @@ describe("freeze cleanup settlement", () => {
       active.value.head = "a".repeat(40);
       active.value.run.head = active.value.head;
 
-      if (route === "review") active.value.head = "b".repeat(40);
+      if (route === "review") {
+        active.value.head = "b".repeat(40);
+      }
 
       const evidence = {
         ok: true,
@@ -1860,7 +1885,7 @@ describe("freeze cleanup settlement", () => {
       expect(state.doc("core/reservations")!.value.areas).toEqual({
         lockfile: 12,
       });
-      expect(fire).toHaveBeenCalledTimes(1);
+      expect(fire).toHaveBeenCalledOnce();
     },
   );
 });
@@ -1884,9 +1909,9 @@ describe("oversized repair settlement", () => {
       const field = fault === "large-checkpoint" ? "reviews" : "brief";
       active.value[field] = { report: "" };
       active.value[field].report = "x".repeat(
-        65_500 - Buffer.byteLength(JSON.stringify(active.value), "utf8"),
+        65_500 - Buffer.byteLength(JSON.stringify(active.value), "utf-8"),
       );
-      expect(Buffer.byteLength(JSON.stringify(active.value), "utf8")).toBe(
+      expect(Buffer.byteLength(JSON.stringify(active.value), "utf-8")).toBe(
         65_500,
       );
       const ledger = { ...claimed, "after-assess": { repair } };
@@ -1897,8 +1922,9 @@ describe("oversized repair settlement", () => {
         original,
       );
 
-      if (fault === "snapshot-unavailable")
+      if (fault === "snapshot-unavailable") {
         mkdirSync(path.join(artifactsDir, "round", "repair-state.json"));
+      }
 
       try {
         const { state, result, fire } = settle(
@@ -1921,12 +1947,12 @@ describe("oversized repair settlement", () => {
           route: "repair",
         });
         expect(
-          Buffer.byteLength(JSON.stringify(settled.value), "utf8"),
+          Buffer.byteLength(JSON.stringify(settled.value), "utf-8"),
         ).toBeLessThanOrEqual(65_536);
         expect(
           readFileSync(
             path.join(artifactsDir, "round", "after-assess.json"),
-            "utf8",
+            "utf-8",
           ),
         ).toBe(original);
 
@@ -1934,7 +1960,7 @@ describe("oversized repair settlement", () => {
           const retained = JSON.parse(
             readFileSync(
               path.join(artifactsDir, "round", "repair-state.json"),
-              "utf8",
+              "utf-8",
             ),
           );
 
@@ -1956,7 +1982,7 @@ describe("oversized repair settlement", () => {
     },
   );
 
-  it.each(["x", "\u754c"])(
+  it.each(["x", "\u754C"])(
     "blocks a repair larger than the UTF-8 state limit without losing its %s corrections",
     async (character) => {
       const artifactsDir = mkdtempSync(
@@ -1991,7 +2017,7 @@ describe("oversized repair settlement", () => {
       };
 
       expect(
-        Buffer.byteLength(JSON.stringify(proposed), "utf8"),
+        Buffer.byteLength(JSON.stringify(proposed), "utf-8"),
       ).toBeGreaterThan(65_536);
 
       try {
@@ -2024,21 +2050,21 @@ describe("oversized repair settlement", () => {
           "round/repair-state.json",
         );
         expect(
-          Buffer.byteLength(JSON.stringify(settled.value), "utf8"),
+          Buffer.byteLength(JSON.stringify(settled.value), "utf-8"),
         ).toBeLessThanOrEqual(65_536);
         expect(state.doc("core/reservations")?.value.areas).toEqual({});
         expect(fire).not.toHaveBeenCalled();
         expect(
           readFileSync(
             path.join(artifactsDir, "round", "after-assess.json"),
-            "utf8",
+            "utf-8",
           ),
         ).toBe(original);
 
         const retained = JSON.parse(
           readFileSync(
             path.join(artifactsDir, "round", "repair-state.json"),
-            "utf8",
+            "utf-8",
           ),
         );
 
@@ -2222,7 +2248,7 @@ describe("terminal rounds release the issue's reservations", () => {
         state.doc("core/reservations")!.revision += 1;
       }
 
-      return originalPut(name, value, options);
+      return await originalPut(name, value, options);
     });
     const fire = vi.fn();
 

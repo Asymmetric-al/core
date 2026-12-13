@@ -125,7 +125,7 @@ beforeEach(() => {
   vi.spyOn(process, "exit").mockImplementation(() => {
     throw stopped;
   });
-  vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+  vi.spyOn(process.stdout, "write").mockReturnValue(true);
 });
 
 afterEach(() => {
@@ -134,7 +134,7 @@ afterEach(() => {
 });
 
 const run = async () =>
-  expect(
+  await expect(
     import("../../../scripts/archon-factory/pack/select/scripts/admit.ts"),
   ).rejects.toThrow(stopped);
 
@@ -151,6 +151,7 @@ describe("final admission fresh observation barrier", () => {
       );
     },
   );
+
   it("refuses newly unsatisfied integration dependencies", async () => {
     state.fresh.input.items["#12"].value.dependencies = [
       { kind: "implementation", targetId: "#50", requires: "integrated" },
@@ -159,21 +160,25 @@ describe("final admission fresh observation barrier", () => {
     await run();
     expect(state.put).not.toHaveBeenCalled();
   });
+
   it("refuses material context drift even when the selected issue remains eligible", async () => {
     state.fresh.input.items["#12"].value.contextRevision = "context-v2";
     await run();
     expect(state.put).not.toHaveBeenCalled();
   });
+
   it("refuses a full capacity observation", async () => {
     state.fresh.capacity = 0;
     await run();
     expect(state.put).not.toHaveBeenCalled();
   });
+
   it("refuses unavailable fresh evidence", async () => {
     state.observe.mockRejectedValue(new Error("synthetic unavailable"));
     await run();
     expect(state.put).not.toHaveBeenCalled();
   });
+
   it.each(["scopeRevision", "scopeDocumentRevision"])(
     "refuses changed %s",
     async (field) => {
@@ -182,11 +187,13 @@ describe("final admission fresh observation barrier", () => {
       expect(state.put).not.toHaveBeenCalled();
     },
   );
+
   it("refuses a missing historical context baseline", async () => {
     delete state.ledger.input;
     await run();
     expect(state.put).not.toHaveBeenCalled();
   });
+
   it("durably refuses malformed fresh input", async () => {
     state.fresh.input = null;
     await run();
@@ -196,6 +203,7 @@ describe("final admission fresh observation barrier", () => {
       expect.stringContaining("admission-observations-unavailable"),
     );
   });
+
   it("writes an unchanged eligible choice only after the awaited identity and fresh checks", async () => {
     await run();
     expect(state.observe).toHaveBeenCalledOnce();

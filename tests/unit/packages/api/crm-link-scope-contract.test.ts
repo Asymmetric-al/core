@@ -7,7 +7,7 @@ const stagedGiftsSource = readFileSync(
     "../../../../packages/api/src/giving/staged-gifts.ts",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 const crmDetailSource = readFileSync(
@@ -15,7 +15,7 @@ const crmDetailSource = readFileSync(
     "../../../../packages/api/src/admin/crm/detail/service.ts",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 const crmReportsSource = readFileSync(
@@ -23,7 +23,7 @@ const crmReportsSource = readFileSync(
     "../../../../packages/api/src/admin/crm/reports/service.ts",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 const crmLinksMigrationSource = readFileSync(
@@ -31,7 +31,7 @@ const crmLinksMigrationSource = readFileSync(
     "../../../../supabase/migrations/20260611155000_crm_links_parent_child_scope.sql",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 function sourceSection(

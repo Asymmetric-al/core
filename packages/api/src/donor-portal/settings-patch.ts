@@ -38,7 +38,10 @@ export function splitDisplayName(displayName: string | null | undefined): {
 } {
   const trimmed = (displayName ?? "").trim();
 
-  if (!trimmed) return { firstName: "", lastName: "" };
+  if (!trimmed) {
+    return { firstName: "", lastName: "" };
+  }
+
   const [firstName = "", ...rest] = trimmed.split(/\s+/);
 
   return { firstName, lastName: rest.join(" ") };
@@ -100,15 +103,25 @@ export function buildDonorSettingsPatch(
   const parsed = donorPortalPatchSchema.parse(input);
   const patch: DonorSettingsPatch = {};
 
-  if (parsed.firstName !== undefined) patch.firstName = parsed.firstName;
+  if (parsed.firstName !== undefined) {
+    patch.firstName = parsed.firstName;
+  }
 
-  if (parsed.lastName !== undefined) patch.lastName = parsed.lastName;
+  if (parsed.lastName !== undefined) {
+    patch.lastName = parsed.lastName;
+  }
 
-  if (parsed.displayName !== undefined) patch.displayName = parsed.displayName;
+  if (parsed.displayName !== undefined) {
+    patch.displayName = parsed.displayName;
+  }
 
-  if (parsed.phone !== undefined) patch.phone = parsed.phone;
+  if (parsed.phone !== undefined) {
+    patch.phone = parsed.phone;
+  }
 
-  if (parsed.avatarUrl !== undefined) patch.avatarUrl = parsed.avatarUrl;
+  if (parsed.avatarUrl !== undefined) {
+    patch.avatarUrl = parsed.avatarUrl;
+  }
 
   if (parsed.preferredContact !== undefined) {
     patch.preferredContact = parsed.preferredContact;
@@ -130,7 +143,9 @@ export function buildDonorSettingsPatch(
     patch.doNotContact = parsed.doNotContact;
   }
 
-  if (parsed.doNotEmail !== undefined) patch.doNotEmail = parsed.doNotEmail;
+  if (parsed.doNotEmail !== undefined) {
+    patch.doNotEmail = parsed.doNotEmail;
+  }
 
   if (parsed.givingPreferences !== undefined) {
     patch.givingPreferences = parsed.givingPreferences;
@@ -170,9 +185,13 @@ export function buildDonorProfileSettingsPatch(
     patch.firstName = next.firstName;
   }
 
-  if (next.lastName !== before.lastName) patch.lastName = next.lastName;
+  if (next.lastName !== before.lastName) {
+    patch.lastName = next.lastName;
+  }
 
-  if (next.phone !== before.phone) patch.phone = next.phone || null;
+  if (next.phone !== before.phone) {
+    patch.phone = next.phone || null;
+  }
 
   if (next.avatarUrl !== before.avatarUrl) {
     patch.avatarUrl = next.avatarUrl || null;

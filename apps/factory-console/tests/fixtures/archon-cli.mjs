@@ -10,7 +10,9 @@ const response = await fetch("http://127.0.0.1:39994/fixture/cli", {
 
 const result = await response.json();
 
-if (result.stderr) process.stderr.write(`${result.stderr}\n`);
+if (result.stderr) {
+  process.stderr.write(`${result.stderr}\n`);
+}
 
 process.stdout.write(result.stdout ?? "");
 

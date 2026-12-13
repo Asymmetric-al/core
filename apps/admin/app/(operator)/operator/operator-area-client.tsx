@@ -82,7 +82,10 @@ interface PendingEnrolment {
 const RAW_SVG_PREFIX = "data:image/svg+xml;utf-8,";
 
 function qrImageSource(qrCode: string): string {
-  if (!qrCode.startsWith(RAW_SVG_PREFIX)) return qrCode.trim();
+  if (!qrCode.startsWith(RAW_SVG_PREFIX)) {
+    return qrCode.trim();
+  }
+
   const svg = qrCode.slice(RAW_SVG_PREFIX.length).trim();
 
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
@@ -152,7 +155,9 @@ function useAlive() {
 }
 
 function FailureAlert({ message }: { message: string | null }) {
-  if (!message) return null;
+  if (!message) {
+    return null;
+  }
 
   return (
     <Alert variant="destructive">
@@ -180,7 +185,10 @@ function EnrolmentPanel({
   const titleId = useId();
 
   async function start() {
-    if (inFlight.current) return;
+    if (inFlight.current) {
+      return;
+    }
+
     inFlight.current = true;
     setPending(true);
     setMessage(null);
@@ -188,7 +196,9 @@ function EnrolmentPanel({
     try {
       const result = await startEnrolment();
 
-      if (!alive.current) return;
+      if (!alive.current) {
+        return;
+      }
 
       if (result.ok) {
         setCode("");
@@ -211,7 +221,10 @@ function EnrolmentPanel({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (!enrolment || inFlight.current || code.length !== CODE_LENGTH) return;
+    if (!enrolment || inFlight.current || code.length !== CODE_LENGTH) {
+      return;
+    }
+
     inFlight.current = true;
     setPending(true);
     setMessage(null);
@@ -219,7 +232,9 @@ function EnrolmentPanel({
     try {
       const result = await verifyCode(enrolment.factorId, code);
 
-      if (!alive.current) return;
+      if (!alive.current) {
+        return;
+      }
 
       if (result.ok) {
         setEnrolment(null);
@@ -240,7 +255,10 @@ function EnrolmentPanel({
   }
 
   async function cancel() {
-    if (!enrolment || inFlight.current) return;
+    if (!enrolment || inFlight.current) {
+      return;
+    }
+
     const { factorId } = enrolment;
     inFlight.current = true;
     setEnrolment(null);
@@ -251,12 +269,18 @@ function EnrolmentPanel({
     try {
       const result = await removeFactor(factorId);
 
-      if (!alive.current) return;
+      if (!alive.current) {
+        return;
+      }
 
       if (!result.ok) {
-        if (result.message) setMessage(result.message);
+        if (result.message) {
+          setMessage(result.message);
+        }
 
-        if (result.reread) onReread();
+        if (result.reread) {
+          onReread();
+        }
       }
     } finally {
       inFlight.current = false;
@@ -385,7 +409,10 @@ function ChallengePanel({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (inFlight.current || code.length !== CODE_LENGTH || gone()) return;
+    if (inFlight.current || code.length !== CODE_LENGTH || gone()) {
+      return;
+    }
+
     inFlight.current = true;
     setPending(true);
     setMessage(null);
@@ -394,10 +421,15 @@ function ChallengePanel({
       let failure: string | null = null;
 
       for (const factorId of factorIds) {
-        if (gone()) return;
+        if (gone()) {
+          return;
+        }
+
         const result = await verifyCode(factorId, code);
 
-        if (gone()) return;
+        if (gone()) {
+          return;
+        }
 
         if (result.ok) {
           setCode("");
@@ -414,10 +446,15 @@ function ChallengePanel({
 
         failure = result.message;
 
-        if (!result.mismatch) break;
+        if (!result.mismatch) {
+          break;
+        }
       }
 
-      if (gone()) return;
+      if (gone()) {
+        return;
+      }
+
       setCode("");
       setMessage(failure);
     } finally {
@@ -495,14 +532,20 @@ function AreaPanel({
   const canRemove = factors.length >= 2 && !removalLocked;
 
   function askToRemove(factor: VerifiedFactor) {
-    if (removalLocked) return;
+    if (removalLocked) {
+      return;
+    }
+
     setMessage(null);
     setTarget(factor);
     setDialogOpen(true);
   }
 
   async function confirmRemoval() {
-    if (!target || !beginRemoval()) return;
+    if (!target || !beginRemoval()) {
+      return;
+    }
+
     const { id } = target;
     setDialogOpen(false);
     setMessage(null);
@@ -610,11 +653,13 @@ function StateBody({
   removal: RemovalLock;
 }) {
   switch (view.kind) {
-    case "enrol":
+    case "enrol": {
       return signingOut ? null : (
         <EnrolmentPanel mode="first" onVerified={reread} onReread={reread} />
       );
-    case "challenge":
+    }
+
+    case "challenge": {
       return signingOut ? null : (
         <ChallengePanel
           factorIds={view.factorIds}
@@ -623,7 +668,9 @@ function StateBody({
           stopped={isSigningOut}
         />
       );
-    case "area":
+    }
+
+    case "area": {
       return (
         <AreaPanel
           factors={view.factors}
@@ -634,13 +681,17 @@ function StateBody({
           settleRemoval={removal.settleRemoval}
         />
       );
-    case "refused":
+    }
+
+    case "refused": {
       return (
         <Alert variant="destructive">
           <AlertDescription>{REFUSED_TEXT}</AlertDescription>
         </Alert>
       );
-    case "failed":
+    }
+
+    case "failed": {
       return (
         <div className="flex flex-col gap-3">
           <Alert variant="destructive">
@@ -653,6 +704,7 @@ function StateBody({
           </div>
         </div>
       );
+    }
   }
 }
 
@@ -668,7 +720,10 @@ export function OperatorAreaClient() {
     reads.current += 1;
     const turn = reads.current;
     void readFactorState().then((nextView) => {
-      if (turn !== reads.current) return;
+      if (turn !== reads.current) {
+        return;
+      }
+
       const lock = removal.current;
 
       if (lock && lock.settledAt !== null && turn >= lock.settledAt) {
@@ -681,7 +736,10 @@ export function OperatorAreaClient() {
   }, []);
 
   const beginRemoval = useCallback(() => {
-    if (removal.current) return false;
+    if (removal.current) {
+      return false;
+    }
+
     removal.current = { settledAt: null };
     setRemovalLocked(true);
 

@@ -60,11 +60,12 @@ export function fakeServiceClient(
     rpc(fn: string, args: Record<string, unknown>) {
       calls.push(`rpc:${fn}`);
 
-      if (fn === "tenant_member_directory")
+      if (fn === "tenant_member_directory") {
         return new StrictTableQuery(
           "tenant_member_directory",
           directoryRows(data, args.p_tenant_id as string),
         );
+      }
 
       if (fn === "support_member_names") {
         const profileIds = (args.p_profile_ids as string[] | null) ?? [];
@@ -76,10 +77,16 @@ export function fakeServiceClient(
           .flatMap((m) => {
             const profile = profiles.find((p) => p.user_id === m.user_id);
 
-            if (!profile) return [];
+            if (!profile) {
+              return [];
+            }
+
             const id = profile.id as string;
 
-            if (!profileIds.includes(id) || seen.has(id)) return [];
+            if (!profileIds.includes(id) || seen.has(id)) {
+              return [];
+            }
+
             seen.add(id);
 
             return [
@@ -94,11 +101,13 @@ export function fakeServiceClient(
         return Promise.resolve({ data: rows, error: null });
       }
 
-      if (fn !== "tenant_member_profiles")
+      if (fn !== "tenant_member_profiles") {
         return Promise.resolve({
           data: null,
           error: { message: `unknown rpc ${fn}` },
         });
+      }
+
       const profileIds = args.p_profile_ids as string[] | null;
       const userIds = args.p_user_ids as string[] | null;
       const role = (args.p_role ?? null) as string | null;
@@ -120,12 +129,17 @@ export function fakeServiceClient(
         .flatMap((m) => {
           const profile = profiles.find((p) => p.user_id === m.user_id);
 
-          if (!profile) return [];
-
-          if (profileIds && !profileIds.includes(profile.id as string))
+          if (!profile) {
             return [];
+          }
 
-          if (userIds && !userIds.includes(m.user_id)) return [];
+          if (profileIds && !profileIds.includes(profile.id as string)) {
+            return [];
+          }
+
+          if (userIds && !userIds.includes(m.user_id)) {
+            return [];
+          }
 
           return [
             {

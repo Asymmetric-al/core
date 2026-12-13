@@ -1,9 +1,5 @@
-import {
-  expect as baseExpect,
-  test,
-  type Locator,
-  type Page,
-} from "@playwright/test";
+import { expect as baseExpect, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
 import { TENANTS } from "./helpers/tenant-address";
@@ -60,7 +56,9 @@ function logRequests(page: Page, paths: readonly string[]) {
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
 
-    if (!paths.includes(path)) return;
+    if (!paths.includes(path)) {
+      return;
+    }
 
     const entry = {
       path,
@@ -76,7 +74,9 @@ function logRequests(page: Page, paths: readonly string[]) {
   page.on("requestfailed", (request) => {
     const entry = entries.get(request);
 
-    if (entry) entry.failed = request.failure()?.errorText ?? "failed";
+    if (entry) {
+      entry.failed = request.failure()?.errorText ?? "failed";
+    }
   });
 
   return log;
@@ -96,7 +96,10 @@ function logOwnApiCallsOfMainDocument(page: Page) {
   page.on("request", (request) => {
     const frame = request.frame();
 
-    if (frame !== page.mainFrame()) return;
+    if (frame !== page.mainFrame()) {
+      return;
+    }
+
     const url = new URL(request.url());
     const sentFrom = new URL(frame.url());
 
@@ -172,7 +175,10 @@ test("leaving the portal for the public checkout loads one new document, whose o
   };
 
   await page.route("**/api/donor/portal", async (route) => {
-    if (route.request().method() !== "GET") return route.continue();
+    if (route.request().method() !== "GET") {
+      return await route.continue();
+    }
+
     const response = await route.fetch();
     const snapshot = (await response.json()) as { donations?: unknown[] };
     snapshot.donations = [
@@ -208,7 +214,10 @@ test("leaving the portal for the public checkout loads one new document, whose o
   // none in this state, one with a real login (two under StrictMode).
   const configHeaders: Record<string, string>[] = [];
   await page.route("**/api/checkout/config", async (route) => {
-    if (route.request().method() !== "POST") return route.continue();
+    if (route.request().method() !== "POST") {
+      return await route.continue();
+    }
+
     configHeaders.push(await route.request().allHeaders());
     await route.fulfill({ json: {} });
   });

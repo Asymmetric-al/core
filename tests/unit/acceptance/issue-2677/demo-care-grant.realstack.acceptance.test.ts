@@ -19,7 +19,9 @@ function grantSource() {
   const start = sql.indexOf("DO $$");
   const end = sql.indexOf("END $$;", start) + "END $$;".length;
 
-  if (start < 0 || end <= start) throw new Error("no DO block in the grant");
+  if (start === -1 || end <= start) {
+    throw new Error("no DO block in the grant");
+  }
 
   return { sql, block: sql.slice(start, end) };
 }
@@ -69,6 +71,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.connect();
       db.on("notice", (notice) => notices.push(notice.message ?? ""));
     });
+
     afterAll(() => db.end());
 
     async function rolledBack<T>(run: () => Promise<T>): Promise<T> {
@@ -137,7 +140,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     it("the seeded owner is the demonstration organization's administrator on one development row, and holds no member care row", async () => {
-      expect(await ownerStaffRows()).toEqual([
+      await expect(ownerStaffRows()).resolves.toEqual([
         { staff_role: "development", is_active: true, is_tenant_admin: true },
       ]);
     });
@@ -183,10 +186,10 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         const second = await grant();
-        expect(await writtenMemberships()).toEqual(rows);
-        expect(await writtenAudit()).toEqual(audit);
+        await expect(writtenMemberships()).resolves.toEqual(rows);
+        await expect(writtenAudit()).resolves.toEqual(audit);
         expect(second.join("\n")).toMatch(/already holds/i);
-        expect(await ownerStaffRows()).toEqual([
+        await expect(ownerStaffRows()).resolves.toEqual([
           {
             staff_role: "development",
             is_active: true,
@@ -217,8 +220,8 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ]);
         const said = await grant();
-        expect(await writtenMemberships()).toEqual(before);
-        expect(await writtenAudit()).toEqual([]);
+        await expect(writtenMemberships()).resolves.toEqual(before);
+        await expect(writtenAudit()).resolves.toEqual([]);
         expect(said.join("\n")).toMatch(/already holds/i);
       });
     });
@@ -255,11 +258,14 @@ describe.skipIf(!ADMIN_URL)(
         await rolledBack(async () => {
           await db.query("select pg_catalog.txid_current()");
 
-          if (setup) await db.query(setup, [OWNER, DEMO]);
+          if (setup) {
+            await db.query(setup, [OWNER, DEMO]);
+          }
+
           const before = await writtenMemberships();
           const said = await grant(rewrite(grantSource().block));
-          expect(await writtenMemberships()).toEqual(before);
-          expect(await writtenAudit()).toEqual([]);
+          await expect(writtenMemberships()).resolves.toEqual(before);
+          await expect(writtenAudit()).resolves.toEqual([]);
           expect(said.join("\n")).toMatch(/nothing changed/i);
           expect(
             (await ownerStaffRows()).filter(

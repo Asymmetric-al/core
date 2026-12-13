@@ -51,13 +51,13 @@ export const FAKE_SERVICE_ROLE_KEY = [
 ].join("-");
 
 const CONFIG_TOML = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
+  import.meta.dirname,
   "../../../../supabase/config.toml",
 );
 
 /** `[api] schemas` from the committed supabase/config.toml. */
 export function committedExposedSchemas(): string[] {
-  const text = readFileSync(CONFIG_TOML, "utf8");
+  const text = readFileSync(CONFIG_TOML, "utf-8");
   const api = /^\[api\]\s*$([\s\S]*?)(?=^\[)/m.exec(text)?.[1] ?? "";
   const list = /^\s*schemas\s*=\s*\[([^\]]*)\]/m.exec(api)?.[1];
 
@@ -86,7 +86,7 @@ export const fakeDb = {
   schemaVersion: null as string | null,
   tableRows: new Map<string, Row[]>(),
   users: [] as Row[],
-  clients: [] as Array<{ url: string; key: string }>,
+  clients: [] as { url: string; key: string }[],
   writes: [] as string[],
   reads: [] as string[],
   reset(): void {
@@ -132,7 +132,7 @@ function writeSpy(trail: string, method: string) {
 
 function failureResult() {
   switch (fakeDb.mode) {
-    case "permission_denied":
+    case "permission_denied": {
       return {
         data: null,
         count: null,
@@ -142,7 +142,9 @@ function failureResult() {
         },
         status: 403,
       };
-    case "unavailable":
+    }
+
+    case "unavailable": {
       return {
         data: null,
         count: null,
@@ -152,15 +154,20 @@ function failureResult() {
         },
         status: 0,
       };
-    case "unknown_shape":
+    }
+
+    case "unknown_shape": {
       return {
         data: { unexpected: "shape" },
         count: null,
         error: null,
         status: 200,
       };
-    default:
+    }
+
+    default: {
       return undefined;
+    }
   }
 }
 
@@ -190,7 +197,9 @@ function respond(ctx: QueryContext) {
 
   const failure = failureResult();
 
-  if (failure) return failure;
+  if (failure) {
+    return failure;
+  }
 
   if (ctx.key !== FAKE_SERVICE_ROLE_KEY) {
     // RLS on the prototype tables filters every row for a restricted role.
@@ -257,9 +266,13 @@ function queryBuilder(ctx: QueryContext): unknown {
           ) => Promise.resolve(respond(ctx)).then(resolve, reject);
         }
 
-        if (typeof prop === "symbol") return undefined;
+        if (typeof prop === "symbol") {
+          return undefined;
+        }
 
-        if (WRITE_METHODS.has(prop)) return writeSpy(ctx.table, prop);
+        if (WRITE_METHODS.has(prop)) {
+          return writeSpy(ctx.table, prop);
+        }
 
         if (prop === "select") {
           return (_columns?: string, options?: { head?: boolean }) =>

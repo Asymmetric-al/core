@@ -59,7 +59,7 @@ function detailAnswer({
   holds,
   canResolveHolds,
 }: {
-  holds: Array<typeof openHold | typeof resolvedHold>;
+  holds: (typeof openHold | typeof resolvedHold)[];
   canResolveHolds?: boolean;
 }) {
   const base = fullContributionDetail(DONATION_ID);
@@ -97,7 +97,7 @@ function stubRoutes({
   detailReads,
   resolve,
 }: {
-  detailReads: Array<ReturnType<typeof detailAnswer>>;
+  detailReads: ReturnType<typeof detailAnswer>[];
   resolve?: (body: unknown) => Response | Promise<Response>;
 }) {
   let reads = 0;
@@ -105,9 +105,11 @@ function stubRoutes({
   const fetchMock = vi.fn(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       if (String(input).includes(RESOLVE_URL)) {
-        if (!resolve) throw new Error("Unexpected resolve-hold request");
+        if (!resolve) {
+          throw new Error("Unexpected resolve-hold request");
+        }
 
-        return resolve(JSON.parse(String(init?.body)));
+        return await resolve(JSON.parse(String(init?.body)));
       }
 
       const answer =
@@ -144,7 +146,7 @@ function renderOverlay() {
 }
 
 async function holdsRegion(view: ReturnType<typeof renderOverlay>) {
-  return view.findByRole("region", { name: "Gift holds" });
+  return await view.findByRole("region", { name: "Gift holds" });
 }
 
 beforeEach(() => {
@@ -246,7 +248,9 @@ describe("AL-2681: resolving an open gift hold from the contribution detail", ()
     fireEvent.change(field, { target: { value: reason } });
     fireEvent.click(within(card).getByRole("button", { name: "Resolve hold" }));
 
-    expect(await within(card).findByText(REASON_REQUIRED)).toBeTruthy();
+    await expect(
+      within(card).findByText(REASON_REQUIRED),
+    ).resolves.toBeTruthy();
     expect(field.getAttribute("aria-invalid")).toBe("true");
     expect(routes.resolveCalls()).toHaveLength(0);
   });

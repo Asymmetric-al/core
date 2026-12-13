@@ -40,11 +40,13 @@ export async function exerciseMovedDonorPatch(
       [assignment, tenant, person],
     );
 
-    if (elsewhere)
+    if (elsewhere) {
       await db.query(
         "insert into authz.memberships(tenant_id,user_id,role) values ($1,$2,'donor')",
         [otherTenant, person],
       );
+    }
+
     // D-18, AL-2678 (WP5 rest part C): the workspace's routes find the
     // person's worker row through their account link; the released
     // handler the SQL transport calls reads by profile and ignores both.
@@ -89,7 +91,9 @@ export async function exerciseMovedDonorPatch(
 
     expect(reassigned.rows).toEqual([{ ministry_assignment_id: null }]);
 
-    if (transport === "http") await db.query("commit");
+    if (transport === "http") {
+      await db.query("commit");
+    }
   } catch (error) {
     await db.query("rollback");
     throw error;
@@ -119,8 +123,9 @@ export async function exerciseMovedDonorPatch(
     await check({ donor_id: replacement }, "echoed", replacement, replacement);
     await check({ donor_id: null }, "echoed", null, null);
   } finally {
-    if (transport === "sql") await db.query("rollback");
-    else {
+    if (transport === "sql") {
+      await db.query("rollback");
+    } else {
       await db.query("delete from public.missionary_tasks where id=$1", [task]);
 
       const parties = await db.query(

@@ -1,7 +1,8 @@
 "use client";
 
 import { Check, ChevronDown, Search, X } from "lucide-react";
-import { useMemo, useRef, type Ref } from "react";
+import { useMemo, useRef } from "react";
+import type { Ref } from "react";
 
 import { cn } from "../../../../lib/utils";
 import { Badge } from "../../badge";
@@ -187,7 +188,9 @@ export function FilterMultiSelectInput({
       onValueChange={onChange}
       filter={matchesFilterOption}
       onInputValueChange={(_query, details) => {
-        if (details.isItemPress) details.cancel();
+        if (details.isItemPress) {
+          details.cancel();
+        }
       }}
     >
       <div
@@ -229,9 +232,9 @@ export function FilterMultiSelectInput({
         >
           {selectedOptions.length > 2 ? (
             <Badge variant="secondary">{selectedOptions.length} selected</Badge>
-          ) : !selectedOptions.length ? (
+          ) : selectedOptions.length ? null : (
             <span>{field.placeholder ?? "Select options..."}</span>
-          ) : null}
+          )}
           <ChevronDown className="ml-auto size-3.5 shrink-0 opacity-50" />
         </ComboboxTrigger>
       </div>

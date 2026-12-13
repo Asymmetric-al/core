@@ -1,12 +1,8 @@
-import fs from "fs";
-import path from "path";
+import fs from "node:fs";
+import path from "node:path";
 
-import {
-  test,
-  expect,
-  type APIRequestContext,
-  type Page,
-} from "@playwright/test";
+import { test, expect } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 
 import { getDemoRoleMap } from "./helpers/demo-auth";
 import { installDonorPhotoFixture } from "./helpers/donor-photo";
@@ -87,7 +83,9 @@ async function observeAvatar(page: Page) {
 async function getDemoAuthState(
   request: APIRequestContext,
 ): Promise<DemoAuthState> {
-  if (demoAuthState) return demoAuthState;
+  if (demoAuthState) {
+    return demoAuthState;
+  }
 
   const availabilityRes = await request.get("/api/auth/demo-account");
 

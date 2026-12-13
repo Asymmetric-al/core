@@ -28,7 +28,7 @@ type Result = {
   schemaVersion: number;
   inputIdentity: string;
   outcome: "valid" | "invalid";
-  diagnostics: Array<{ owner: string; token: string; code: string }>;
+  diagnostics: { owner: string; token: string; code: string }[];
 };
 
 type Manifest = {
@@ -45,7 +45,7 @@ type Manifest = {
     retry: { first: Result; second: Result };
     recovery: Result;
   };
-  diagnostics?: Array<{ owner: string; token: string; code: string }>;
+  diagnostics?: { owner: string; token: string; code: string }[];
 };
 
 function git(root: string, args: string[]) {
@@ -56,7 +56,7 @@ function git(root: string, args: string[]) {
       GIT_AUTHOR_DATE: "2000-01-01T00:00:00Z",
       GIT_COMMITTER_DATE: "2000-01-01T00:00:00Z",
     },
-    encoding: "utf8",
+    encoding: "utf-8",
     shell: false,
   });
 
@@ -89,7 +89,7 @@ function checkout() {
   const catalogPath = `${base}/phase-24-authority-contract.json`;
 
   const catalog = JSON.parse(
-    readFileSync(path.join(repository, catalogPath), "utf8"),
+    readFileSync(path.join(repository, catalogPath), "utf-8"),
   ) as {
     authorities: Record<string, string>;
   };
@@ -101,7 +101,9 @@ function checkout() {
   ];
 
   for (const name of readdirSync(path.join(repository, base))) {
-    if (/^phase-24-.*\.md$/.test(name)) files.push(`${base}/${name}`);
+    if (/^phase-24-.*\.md$/.test(name)) {
+      files.push(`${base}/${name}`);
+    }
   }
 
   for (const relative of files) {
@@ -134,7 +136,7 @@ function run(root: string, sha: string, script = path.join(root, runner)) {
     {
       cwd: root,
       env,
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 20_000,
       maxBuffer: 4 * 1024 * 1024,
       shell: false,
@@ -155,7 +157,7 @@ function runConcurrent(root: string, sha: string) {
       {
         cwd: root,
         env,
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 20_000,
         maxBuffer: 4 * 1024 * 1024,
         shell: false,
@@ -170,15 +172,20 @@ function identity(root: string) {
 
   function visit(relative: string) {
     for (const name of readdirSync(path.join(root, relative)).sort()) {
-      if (!relative && name === ".git") continue;
+      if (!relative && name === ".git") {
+        continue;
+      }
+
       const next = path.join(relative, name);
       const absolute = path.join(root, next);
 
-      if (lstatSync(absolute).isDirectory()) visit(next);
-      else
+      if (lstatSync(absolute).isDirectory()) {
+        visit(next);
+      } else {
         files.push(
           `${next}:${createHash("sha256").update(readFileSync(absolute)).digest("hex")}`,
         );
+      }
     }
   }
 
@@ -201,8 +208,9 @@ function failure(root: string, sha: string, token: string, script?: string) {
 }
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 describe("P24-01 approved repository-only proof through the existing runner", () => {
@@ -225,7 +233,7 @@ describe("P24-01 approved repository-only proof through the existing runner", ()
     const source = spawnSync(
       process.execPath,
       [path.join(root, validator), "--json"],
-      { cwd: root, env, encoding: "utf8", shell: false },
+      { cwd: root, env, encoding: "utf-8", shell: false },
     );
 
     expect(source.status).toBe(0);
@@ -239,7 +247,8 @@ describe("P24-01 approved repository-only proof through the existing runner", ()
     expect(
       report.evidence.adverse.diagnostics.some(
         (diagnostic) =>
-          diagnostic.owner === "US24-119" && /scenario/.test(diagnostic.code),
+          diagnostic.owner === "US24-119" &&
+          diagnostic.code.includes("scenario"),
       ),
     ).toBe(true);
     expect(report.evidence.retry.first).toEqual(report.evidence.adverse);
@@ -262,8 +271,10 @@ describe("P24-01 approved repository-only proof through the existing runner", ()
     for (const stdout of await Promise.all([
       runConcurrent(root, sha),
       runConcurrent(root, sha),
-    ]))
+    ])) {
       expect(stdout).toBe(first.stdout);
+    }
+
     expect(identity(root)).toEqual(before);
     expect(git(root, ["status", "--porcelain=v1"])).toBe("");
   });
@@ -280,7 +291,7 @@ describe("P24-01 approved repository-only proof through the existing runner", ()
       const absolute = path.join(root, relative);
       writeFileSync(
         absolute,
-        `${readFileSync(absolute, "utf8")}\n${relative.endsWith(".mjs") ? "//" : "<!--"} dirty acceptance fixture ${relative.endsWith(".mjs") ? "" : "-->"}\n`,
+        `${readFileSync(absolute, "utf-8")}\n${relative.endsWith(".mjs") ? "//" : "<!--"} dirty acceptance fixture ${relative.endsWith(".mjs") ? "" : "-->"}\n`,
       );
       failure(root, sha, relative);
     },
@@ -291,10 +302,13 @@ describe("P24-01 approved repository-only proof through the existing runner", ()
     const filename = path.join(root, matrix);
     let count = 0;
 
-    const changed = readFileSync(filename, "utf8")
+    const changed = readFileSync(filename, "utf-8")
       .split("\n")
       .map((line) => {
-        if (!/^\|\s*US24-119\s*\|/.test(line)) return line;
+        if (!/^\|\s*US24-119\s*\|/.test(line)) {
+          return line;
+        }
+
         count++;
         const cells = line.split("|");
         cells[6] = " An unresolvable P24-01 fixture scenario ";

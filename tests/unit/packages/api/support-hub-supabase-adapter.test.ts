@@ -155,7 +155,9 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
       });
 
       const fromSpy = vi.fn().mockImplementation((table: string) => {
-        if (table === "support_messages") return qbMessages;
+        if (table === "support_messages") {
+          return qbMessages;
+        }
 
         if (table === "support_message_attachments") {
           return createQueryMock({ data: [], error: null });
@@ -209,9 +211,13 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
       const fromSpy = vi.fn().mockImplementation((table: string) => {
         callCount++;
 
-        if (table === "support_messages") return qbMessages;
+        if (table === "support_messages") {
+          return qbMessages;
+        }
 
-        if (table === "support_message_attachments") return qbAttachments;
+        if (table === "support_message_attachments") {
+          return qbAttachments;
+        }
 
         return createQueryMock({ data: [], error: null });
       });
@@ -446,7 +452,7 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
           return createQueryMock({ data: [conversationRow], error: null });
         }
 
-        if (table === "support_agents")
+        if (table === "support_agents") {
           return createQueryMock({
             data: [
               {
@@ -459,6 +465,7 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
             ],
             error: null,
           });
+        }
 
         return createQueryMock({ data: [], error: null });
       });

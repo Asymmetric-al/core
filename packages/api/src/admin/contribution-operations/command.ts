@@ -1,7 +1,5 @@
-import {
-  CONTRIBUTION_ACTION_TYPES,
-  type ContributionActionType,
-} from "./types";
+import { CONTRIBUTION_ACTION_TYPES } from "./types";
+import type { ContributionActionType } from "./types";
 import { ApiHttpError } from "../../shared/http-errors";
 import { isRecord } from "../../shared/json-coerce";
 
@@ -133,7 +131,7 @@ function extrasFromPayload(
   return extras;
 }
 
-function representedKeys(entries: Array<[string, unknown]>): Set<string> {
+function representedKeys(entries: [string, unknown][]): Set<string> {
   return new Set(
     entries.filter(([, value]) => value !== undefined).map(([key]) => key),
   );
@@ -167,8 +165,9 @@ export function parseContributionCommand(
           !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
             rawResendOf,
           ))
-      )
+      ) {
         throw new ApiHttpError(400, "Invalid receipt delivery id.");
+      }
 
       const resendOf =
         typeof rawResendOf === "string" ? rawResendOf.toLowerCase() : undefined;
@@ -297,11 +296,13 @@ export function parseContributionCommand(
     }
 
     case "receipt_correction":
-    case "statement_correction":
+    case "statement_correction": {
       return {
         type: actionType,
         extras: extrasFromPayload(bag, new Set()),
       };
+    }
+
     case "payment_state_correction": {
       const status = optionalStringField(bag.status);
 
@@ -349,39 +350,57 @@ export function serializeContributionCommand(
   command: ContributionCommand,
 ): Record<string, unknown> {
   switch (command.type) {
-    case "resend_receipt":
+    case "resend_receipt": {
       return overlayDefined(command.extras, {
         stagedGiftId: command.stagedGiftId,
         resendOf: command.resendOf,
         currentReceipt: command.currentReceipt,
       });
-    case "approve_staged_gift":
+    }
+
+    case "approve_staged_gift": {
       return overlayDefined(command.extras, {
         stagedGiftId: command.stagedGiftId,
       });
+    }
+
     case "receipt_correction":
-    case "statement_correction":
+    case "statement_correction": {
       return overlayDefined(command.extras, {});
-    case "refund":
+    }
+
+    case "refund": {
       return overlayDefined(command.extras, { amount: command.amount });
-    case "donor_relink":
+    }
+
+    case "donor_relink": {
       return overlayDefined(command.extras, { donorId: command.donorId });
-    case "amount_correction":
+    }
+
+    case "amount_correction": {
       return overlayDefined(command.extras, {
         amount: command.amount,
         receiptDelivery: command.receiptDelivery,
       });
+    }
+
     case "designation_correction":
-    case "fund_correction":
+    case "fund_correction": {
       return overlayDefined(command.extras, { fundId: command.fundId });
-    case "allocation_correction":
+    }
+
+    case "allocation_correction": {
       return overlayDefined(command.extras, {
         designationLines: command.designationLines,
         fundId: command.fundId,
         missionaryId: command.missionaryId,
       });
-    case "payment_state_correction":
+    }
+
+    case "payment_state_correction": {
       return overlayDefined(command.extras, { status: command.status });
+    }
+
     default: {
       const exhaustive: never = command;
 

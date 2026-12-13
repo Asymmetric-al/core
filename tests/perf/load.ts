@@ -2,13 +2,8 @@ import { setCacheBustingSearchParam } from "next/dist/client/components/router-r
 
 import { directoryPath } from "./directory";
 import { directoryLinks } from "./directory-links.mjs";
-import {
-  type Budgets,
-  countResponse,
-  emptyCounts,
-  makeReport,
-  type Samples,
-} from "./report";
+import { countResponse, emptyCounts, makeReport } from "./report";
+import type { Budgets, Samples } from "./report";
 import { publicReadCounts } from "../e2e/helpers/public-release";
 
 import type pg from "pg";
@@ -32,7 +27,7 @@ async function get(
   headers: Record<string, string> = {},
   html = false,
 ) {
-  const signal = AbortSignal.timeout(15000);
+  const signal = AbortSignal.timeout(15_000);
   const start = performance.now();
 
   try {
@@ -40,7 +35,9 @@ async function get(
     const ttfb = performance.now() - start;
     const body = html ? await response.text() : null;
 
-    if (!html) await response.arrayBuffer();
+    if (!html) {
+      await response.arrayBuffer();
+    }
 
     return {
       status: response.status,
@@ -104,12 +101,16 @@ export async function runLoad(
   const beforeWarm = await reads();
   const warm = await request(page, 200, {}, true);
 
-  if (warm.status !== 200 || !warm.body) return makeReport(samples, budgets);
+  if (warm.status !== 200 || !warm.body) {
+    return makeReport(samples, budgets);
+  }
 
-  if ((await reads()).admit_public_request <= beforeWarm.admit_public_request)
+  if ((await reads()).admit_public_request <= beforeWarm.admit_public_request) {
     return makeReport(samples, budgets, [
       "warm page: no admission read observed",
     ]);
+  }
+
   const links = directoryLinks(warm.body);
 
   const media = links.images
@@ -123,28 +124,35 @@ export async function runLoad(
     media.some(({ url }) => url.origin !== page.origin) ||
     new Set(media.map(({ url }) => url.href)).size !== media.length ||
     !links.hasPrivacyLink
-  )
+  ) {
     return makeReport(samples, budgets);
+  }
+
   const invalidThumbnails = media.some(({ lazy }) => !lazy);
 
-  if (invalidThumbnails || media.length > budgets.thumbnails)
+  if (invalidThumbnails || media.length > budgets.thumbnails) {
     return makeReport(
       samples,
       budgets,
       invalidThumbnails ? ["thumbnail is not lazy"] : [],
     );
+  }
+
   const images: { url: URL; headers: { "if-none-match": string } }[] = [];
 
   for (const { url } of media) {
     const response = await request(url, 200);
 
-    if (response.status !== 200 || !response.etag)
+    if (response.status !== 200 || !response.etag) {
       return makeReport(samples, budgets);
+    }
+
     images.push({ url, headers: { "if-none-match": response.etag } });
   }
 
-  if ((await request(prefetch, 200, prefetchHeaders)).status !== 200)
+  if ((await request(prefetch, 200, prefetchHeaders)).status !== 200) {
     return makeReport(samples, budgets);
+  }
 
   const cohort = (visit: () => Promise<void>) =>
     Promise.all(Array.from({ length: visitors }, visit));
@@ -155,18 +163,27 @@ export async function runLoad(
 
     do {
       await cohort(async () => {
-        if (withdrawn) samples.refused++;
-        else samples.pages++;
+        if (withdrawn) {
+          samples.refused++;
+        } else {
+          samples.pages++;
+        }
+
         const response = await request(page, withdrawn ? 404 : 200);
 
-        if (withdrawn || response.status !== 200) return;
+        if (withdrawn || response.status !== 200) {
+          return;
+        }
+
         samples.pageMs.push(response.ttfb!);
 
         for (const image of images) {
           samples.images++;
           const result = await request(image.url, 304, image.headers);
 
-          if (result.status === 304) samples.imageMs.push(result.ttfb!);
+          if (result.status === 304) {
+            samples.imageMs.push(result.ttfb!);
+          }
         }
       });
       const afterPages = await reads();
@@ -174,8 +191,12 @@ export async function runLoad(
       const pageReads =
         afterPages.admit_public_request - before.admit_public_request;
 
-      if (withdrawn) samples.refusedReads += pageReads;
-      else samples.pageReads += pageReads;
+      if (withdrawn) {
+        samples.refusedReads += pageReads;
+      } else {
+        samples.pageReads += pageReads;
+      }
+
       samples.imageReads +=
         afterPages.admit_public_media - before.admit_public_media;
       before = afterPages;

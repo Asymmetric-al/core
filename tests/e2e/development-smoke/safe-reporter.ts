@@ -41,11 +41,16 @@ function secretRepresentations() {
   for (const name of secretKeys) {
     const configured = process.env[name];
 
-    if (!configured) continue;
+    if (!configured) {
+      continue;
+    }
 
     for (const secret of new Set([configured, configured.trim()])) {
-      if (!secret) continue;
-      const base64 = Buffer.from(secret, "utf8").toString("base64");
+      if (!secret) {
+        continue;
+      }
+
+      const base64 = Buffer.from(secret, "utf-8").toString("base64");
       const base64url = base64.replaceAll("+", "-").replaceAll("/", "_");
 
       for (const variant of [
@@ -57,8 +62,9 @@ function secretRepresentations() {
         base64.replace(/=+$/u, ""),
         base64url,
         base64url.replace(/=+$/u, ""),
-      ])
+      ]) {
         variants.add(variant);
+      }
     }
   }
 
@@ -66,15 +72,17 @@ function secretRepresentations() {
 }
 
 function redact(value: unknown, limit = 200): string | null {
-  if (typeof value !== "string") return null;
+  if (typeof value !== "string") {
+    return null;
+  }
 
   const patterns = secretRepresentations().map((variant) =>
     variant
-      .replace(/[|\\{}()[\]^$+*?.]/gu, "\\$&")
-      .replace(/%[0-9a-f]{2}/giu, (escape) =>
-        escape.replace(
+      .replaceAll(/[|\\{}()[\]^$+*?.]/gu, "\\$&")
+      .replaceAll(/%[0-9a-f]{2}/giu, (escape) =>
+        escape.replaceAll(
           /[a-f]/giu,
-          (letter) => "[" + letter.toLowerCase() + letter.toUpperCase() + "]",
+          (letter) => `[${letter.toLowerCase()}${letter.toUpperCase()}]`,
         ),
       ),
   );
@@ -82,7 +90,7 @@ function redact(value: unknown, limit = 200): string | null {
   // One replacement pass avoids rescanning the replacement marker. This is a
   // bounded set of known representations, not arbitrary obfuscation detection.
   const redacted = patterns.length
-    ? value.replace(new RegExp(patterns.join("|"), "gu"), "[redacted]")
+    ? value.replaceAll(new RegExp(patterns.join("|"), "gu"), "[redacted]")
     : value;
 
   return redacted.slice(0, limit);
@@ -98,12 +106,20 @@ function canonicalPath(path: string): string {
     } catch (error) {
       // Follow the nearest existing parent for new run directories. A dangling
       // symlink or inaccessible/non-directory parent is not a missing suffix.
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        throw error;
+      }
 
-      if (lstatSync(current, { throwIfNoEntry: false })) throw error;
+      if (lstatSync(current, { throwIfNoEntry: false })) {
+        throw error;
+      }
+
       const parent = dirname(current);
 
-      if (parent === current) throw error;
+      if (parent === current) {
+        throw error;
+      }
+
       missing.unshift(basename(current));
       current = parent;
     }
@@ -116,7 +132,7 @@ function inside(root: string, path: string) {
   return (
     child !== "" &&
     child !== ".." &&
-    !child.startsWith(".." + sep) &&
+    !child.startsWith(`..${sep}`) &&
     !isAbsolute(child)
   );
 }
@@ -156,7 +172,10 @@ export function assertSmokeArtifactDirectories(
 }
 
 function safeEvidence(value: unknown) {
-  if (!value || typeof value !== "object") return null;
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+
   const record = value as Record<string, unknown>;
   let location = null;
 
@@ -179,7 +198,10 @@ function safeEvidence(value: unknown) {
         : null,
     network: Array.isArray(record.network)
       ? record.network.slice(-50).flatMap((entry: unknown) => {
-          if (!entry || typeof entry !== "object") return [];
+          if (!entry || typeof entry !== "object") {
+            return [];
+          }
+
           const response = entry as Record<string, unknown>;
 
           if (
@@ -198,8 +220,9 @@ function safeEvidence(value: unknown) {
             response.status < 100 ||
             response.status > 599 ||
             typeof response.url !== "string"
-          )
+          ) {
             return [];
+          }
 
           try {
             const url = new URL(response.url);
@@ -239,8 +262,11 @@ type ResultRecord = {
 export default class DevelopmentSmokeReporter implements Reporter {
   private reportDirectory: string;
   private outputDirectories: string[] = [];
-  private results: ResultRecord[] = [];
-  private evidenceFiles: { directory: string; record: ResultRecord }[] = [];
+  private readonly results: ResultRecord[] = [];
+  private readonly evidenceFiles: {
+    directory: string;
+    record: ResultRecord;
+  }[] = [];
   private prepared = false;
 
   constructor(options: { outputFolder: string }) {
@@ -275,8 +301,9 @@ export default class DevelopmentSmokeReporter implements Reporter {
         try {
           const resolved = canonicalPath(attachment.path);
 
-          if (this.outputDirectories.some((root) => inside(root, resolved)))
+          if (this.outputDirectories.some((root) => inside(root, resolved))) {
             ownedPath = resolved;
+          }
         } catch {
           // Unresolvable paths are not owned evidence sources.
         }
@@ -287,8 +314,9 @@ export default class DevelopmentSmokeReporter implements Reporter {
           const contents =
             attachment.body ?? (ownedPath ? readFileSync(ownedPath) : null);
 
-          if (contents)
-            evidence = safeEvidence(JSON.parse(contents.toString("utf8")));
+          if (contents) {
+            evidence = safeEvidence(JSON.parse(contents.toString("utf-8")));
+          }
         } catch {
           // Malformed/unavailable attachments do not enter the public bundle.
         }
@@ -321,7 +349,9 @@ export default class DevelopmentSmokeReporter implements Reporter {
   }
 
   onEnd(result: FullResult) {
-    if (!this.prepared) return;
+    if (!this.prepared) {
+      return;
+    }
 
     const current = assertSmokeArtifactDirectories(
       this.reportDirectory,
@@ -348,7 +378,7 @@ export default class DevelopmentSmokeReporter implements Reporter {
       mkdirSync(directory, { recursive: true });
       writeFileSync(
         join(directory, "evidence.json"),
-        JSON.stringify(record, null, 2) + "\n",
+        `${JSON.stringify(record, null, 2)}\n`,
       );
     }
 
@@ -360,7 +390,7 @@ export default class DevelopmentSmokeReporter implements Reporter {
 
     const sanitizedDirectory = join(this.reportDirectory, "sanitized");
     mkdirSync(sanitizedDirectory, { recursive: true });
-    writeFileSync(join(sanitizedDirectory, "results.json"), json + "\n");
+    writeFileSync(join(sanitizedDirectory, "results.json"), `${json}\n`);
     writeFileSync(
       join(sanitizedDirectory, "index.html"),
       `<!doctype html><html lang="en"><meta charset="utf-8"><title>Smoke diagnostics</title><h1>Smoke diagnostics</h1><pre>${escapeHtml(json)}</pre></html>\n`,

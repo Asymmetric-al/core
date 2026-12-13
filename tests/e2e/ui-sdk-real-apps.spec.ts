@@ -4,23 +4,20 @@ import os from "node:os";
 import path from "node:path";
 
 import AxeBuilder from "@axe-core/playwright";
-import {
-  expect,
-  test,
-  type Locator,
-  type Page,
-  type PlaywrightWorkerArgs,
-  type TestInfo,
+import { expect, test } from "@playwright/test";
+import type {
+  Locator,
+  Page,
+  PlaywrightWorkerArgs,
+  TestInfo,
 } from "@playwright/test";
 
 import { waitForOverlayOpen } from "./helpers/overlay";
 
 import { adminBaseURL, donorBaseURL } from "./base-urls";
 import { getDemoRoleMap } from "./helpers/demo-auth";
-import {
-  installDemoSessionInBrowser,
-  type DemoAccountRole,
-} from "./helpers/install-demo-session";
+import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
+import type { DemoAccountRole } from "./helpers/install-demo-session";
 import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
 import { skipUnlessRequired } from "./ui-sdk-real-apps-required";
 
@@ -191,14 +188,20 @@ function collectConsole(page: Page) {
   page.on("console", (message) => {
     const text = `${message.type()}: ${message.text()}`;
 
-    if (HYDRATION.test(message.text())) collected.hydration.push(text);
-    else if (message.type() === "error") collected.errors.push(text);
+    if (HYDRATION.test(message.text())) {
+      collected.hydration.push(text);
+    } else if (message.type() === "error") {
+      collected.errors.push(text);
+    }
   });
   page.on("pageerror", (error) => {
     const text = `pageerror: ${error.message}`;
 
-    if (HYDRATION.test(error.message)) collected.hydration.push(text);
-    else collected.errors.push(text);
+    if (HYDRATION.test(error.message)) {
+      collected.hydration.push(text);
+    } else {
+      collected.errors.push(text);
+    }
   });
 }
 
@@ -412,7 +415,7 @@ function checkPatternScript() {
       { cwd: process.cwd(), stdio: "pipe", timeout: 120_000 },
     );
 
-    return readFile(bundle, "utf8");
+    return await readFile(bundle, "utf-8");
   })();
 
   return checkPatternBundle;
@@ -433,7 +436,7 @@ async function checkPattern(page: Page, selector: string, pattern: string) {
     await page.addScriptTag({ content: await checkPatternScript() });
   }
 
-  return page.evaluate(
+  return await page.evaluate(
     ([root, name]) => (window as SpecWindow).__checkPattern!(root, name),
     [selector, pattern] as const,
   );
@@ -472,7 +475,9 @@ function readCascadeLayers(page: Page) {
     const declared = new Map<string, Set<string>>();
 
     const name = (layer: string) => {
-      if (layer && !order.includes(layer)) order.push(layer);
+      if (layer && !order.includes(layer)) {
+        order.push(layer);
+      }
     };
 
     const declarations = (rules: CSSRuleList, into: Set<string>) => {
@@ -503,9 +508,13 @@ function readCascadeLayers(page: Page) {
           declared.set(rule.name, into);
           declarations(rule.cssRules, into);
         } else if (rule instanceof CSSImportRule) {
-          if (rule.layerName) name(rule.layerName);
+          if (rule.layerName) {
+            name(rule.layerName);
+          }
 
-          if (rule.styleSheet) visit(rule.styleSheet.cssRules);
+          if (rule.styleSheet) {
+            visit(rule.styleSheet.cssRules);
+          }
         } else if (
           rule instanceof CSSMediaRule ||
           rule instanceof CSSSupportsRule
@@ -548,7 +557,7 @@ function readCascadeLayers(page: Page) {
 // Shortcut help rows
 
 async function readHelpRows(help: Locator) {
-  return help.locator("li").evaluateAll((items) =>
+  return await help.locator("li").evaluateAll((items) =>
     items.map((item) => {
       const spoken = item.querySelector(".sr-only");
       const kbd = item.querySelector("kbd");
@@ -617,7 +626,9 @@ function callTool(page: Page, name: string, input: unknown) {
     async ([toolName, toolInput]) => {
       const tool = (window as SpecWindow).__tools?.get(toolName);
 
-      if (!tool) return { missing: toolName };
+      if (!tool) {
+        return { missing: toolName };
+      }
 
       try {
         return { result: await tool.execute(toolInput) };
@@ -660,7 +671,10 @@ for (const app of APPS) {
     test.afterEach(async ({ page }, testInfo) => {
       const collected = consoleOf.get(page);
 
-      if (!collected) return;
+      if (!collected) {
+        return;
+      }
+
       await attachJson(testInfo, "console-errors", collected.errors);
       expect(collected.hydration, "hydration errors").toEqual([]);
     });
@@ -794,20 +808,7 @@ for (const app of APPS) {
               ? expect(sheet).toBeHidden()
               : expect(sidebar).toHaveAttribute("data-state", "expanded");
 
-          if (!viewport.phone) {
-            await expect(sidebar).toHaveAttribute("data-state", "expanded");
-            await focusBody(page);
-            await page.keyboard.press("Control+B");
-            await expect(sidebar).toHaveAttribute("data-state", "collapsed");
-            expect(await lastKey(page)).toEqual(takenFromBrowser("b"));
-            await snap(
-              page,
-              testInfo,
-              `${app.role}-sidebar-collapsed-${viewport.label}`,
-            );
-            await page.keyboard.press("Control+B");
-            await expect(sidebar).toHaveAttribute("data-state", "expanded");
-          } else {
+          if (viewport.phone) {
             await expect(sheet).toBeHidden();
             await focusBody(page);
             await page.keyboard.press("Control+B");
@@ -830,6 +831,19 @@ for (const app of APPS) {
             // From inside the sheet the same keys close it.
             await page.keyboard.press("Control+B");
             await expect(sheet).toBeHidden();
+          } else {
+            await expect(sidebar).toHaveAttribute("data-state", "expanded");
+            await focusBody(page);
+            await page.keyboard.press("Control+B");
+            await expect(sidebar).toHaveAttribute("data-state", "collapsed");
+            expect(await lastKey(page)).toEqual(takenFromBrowser("b"));
+            await snap(
+              page,
+              testInfo,
+              `${app.role}-sidebar-collapsed-${viewport.label}`,
+            );
+            await page.keyboard.press("Control+B");
+            await expect(sidebar).toHaveAttribute("data-state", "expanded");
           }
 
           // With the palette open, Ctrl+B leaves the sidebar behind it alone.
@@ -878,8 +892,12 @@ for (const app of APPS) {
           const url = page.url();
 
           for (const where of ["page", "text field"] as const) {
-            if (where === "page") await focusBody(page);
-            else await addProbeField(page);
+            if (where === "page") {
+              await focusBody(page);
+            } else {
+              await addProbeField(page);
+            }
+
             await page.keyboard.press("Control+B");
             await nextFrames(page);
             expect(await lastKey(page), where).toEqual(leftToBrowser("b"));

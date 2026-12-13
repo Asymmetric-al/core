@@ -66,8 +66,11 @@ describe("issue #2068 done criterion 4: any one gate unmet", () => {
       for (const unmet of [false, undefined]) {
         const status: Record<string, boolean> = allMet();
 
-        if (unmet === undefined) delete status[gate];
-        else status[gate] = unmet;
+        if (unmet === undefined) {
+          delete status[gate];
+        } else {
+          status[gate] = unmet;
+        }
 
         const result = await resolvePurposeAvailability(
           { purpose_id: PURPOSE_ID, context: contextWith(status) },

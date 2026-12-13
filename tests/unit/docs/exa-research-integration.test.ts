@@ -59,7 +59,7 @@ const skillAuditSchema = z.looseObject({
 });
 
 function readRepoFile(relativePath: string): string {
-  return readFileSync(join(REPO_ROOT, relativePath), "utf8");
+  return readFileSync(join(REPO_ROOT, relativePath), "utf-8");
 }
 
 function parseTomlMcpServers(
@@ -71,7 +71,7 @@ function parseTomlMcpServers(
       "-e",
       "process.stdout.write(JSON.stringify(Bun.TOML.parse(await Bun.stdin.text())))",
     ],
-    { input: toml, encoding: "utf8" },
+    { input: toml, encoding: "utf-8" },
   );
 
   const parsed = tomlMcpConfigSchema.parse(JSON.parse(stdout));
@@ -128,7 +128,7 @@ function extractClientBlock(
       ? rest.slice(0, sectionLabel.length + nextHeadingOffset)
       : rest;
 
-  const regex = new RegExp("```" + language + "\\r?\\n([\\s\\S]*?)```");
+  const regex = new RegExp(`\`\`\`${language}\\r?\\n([\\s\\S]*?)\`\`\``);
   const match = regex.exec(sectionSlice);
   expect(
     match?.[1],
@@ -333,7 +333,7 @@ describe("Exa external research integration", () => {
     const uncommentedExample = exampleToml
       .slice(exaExampleStart)
       .split(/\r?\n\r?\n/)[0]!
-      .replace(/^#\s?/gm, "");
+      .replaceAll(/^#\s?/gm, "");
 
     const parsedExampleServers = parseTomlMcpServers(uncommentedExample);
     expect(parsedExampleServers.exa).toBeDefined();

@@ -46,24 +46,28 @@ export const REALSTACK =
   "tests/unit/acceptance/issue-2258/current-user-assignments.realstack.acceptance.test.ts";
 
 export const read = (f: string) =>
-  existsSync(f) ? readFileSync(f, "utf8") : "";
+  existsSync(f) ? readFileSync(f, "utf-8") : "";
 
 /** SQL with comments removed (executable text only). */
 export const code = (sql: string) =>
-  sql.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/--[^\n]*/g, " ");
+  sql.replaceAll(/\/\*[\s\S]*?\*\//g, " ").replaceAll(/--[^\n]*/g, " ");
 
 /** The migration as a batch that runs inside a caller's transaction (top-level BEGIN;/COMMIT; dropped). */
 export const migrationBatch = () =>
-  read(MIGRATION).replace(/^\s*(BEGIN|COMMIT)\s*;\s*$/gim, "");
+  read(MIGRATION).replaceAll(/^\s*(BEGIN|COMMIT)\s*;\s*$/gim, "");
 
 /** Non-test source files under principal/** (relative paths). */
 export function principalSources(dir = PRINCIPAL_DIR): string[] {
-  if (!existsSync(dir)) return [];
+  if (!existsSync(dir)) {
+    return [];
+  }
 
   return readdirSync(dir).flatMap((n) => {
     const p = `${dir}/${n}`;
 
-    if (statSync(p).isDirectory()) return principalSources(p);
+    if (statSync(p).isDirectory()) {
+      return principalSources(p);
+    }
 
     return /\.(ts|tsx|mts)$/.test(n) && !/\.(test|spec)\.tsx?$/.test(n)
       ? [p]
@@ -82,7 +86,7 @@ export type Row = {
   updated_at: string;
 };
 
-export type Reader = { listActiveAssignments(): Promise<ReadonlyArray<Row>> };
+export type Reader = { listActiveAssignments(): Promise<readonly Row[]> };
 
 export type Resolve = (
   input: {

@@ -87,7 +87,9 @@ function SaveViewForm({
       return;
     }
 
-    if (scope === "workspace" && !access.canManageAll) return;
+    if (scope === "workspace" && !access.canManageAll) {
+      return;
+    }
 
     try {
       await saveSavedView.mutateAsync({
@@ -136,7 +138,9 @@ function SaveViewForm({
         onSubmit={(event) => {
           event.preventDefault();
 
-          if (!saveSavedView.isPending) void handleSave();
+          if (!saveSavedView.isPending) {
+            void handleSave();
+          }
         }}
       >
         <div className="flex flex-col gap-4 py-2">
@@ -181,7 +185,7 @@ function SaveViewForm({
                   id="scope-workspace"
                   disabled={!access.canManageAll}
                   aria-describedby={
-                    !access.canManageAll ? "workspace-scope-reason" : undefined
+                    access.canManageAll ? undefined : "workspace-scope-reason"
                   }
                 />
                 <Label htmlFor="scope-workspace">Whole workspace</Label>
@@ -221,7 +225,7 @@ function SaveViewForm({
 function slugify(value: string): string {
   return value
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
+    .replaceAll(/[^a-z0-9]+/g, "-")
+    .replaceAll(/^-+|-+$/g, "")
     .slice(0, 60);
 }

@@ -102,11 +102,11 @@ export function getWebStudioCollectionConfig(
   return WEB_STUDIO_COLLECTION_CONFIGS[slug];
 }
 
-export const WEB_STUDIO_COLLECTION_GROUPS: ReadonlyArray<{
+export const WEB_STUDIO_COLLECTION_GROUPS: readonly {
   id: "content" | "site";
   label: string;
   slugs: readonly WebStudioCollectionSlug[];
-}> = [
+}[] = [
   {
     id: "content",
     label: "Content",

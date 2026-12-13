@@ -1,8 +1,5 @@
-import {
-  sessionProfileOf,
-  sessionUserOf,
-  type SessionProfile,
-} from "@asym/auth/session-profile";
+import { sessionProfileOf, sessionUserOf } from "@asym/auth/session-profile";
+import type { SessionProfile } from "@asym/auth/session-profile";
 import { createClient } from "@asym/database/supabase/server";
 
 import { refuseUnlessCoreName } from "./core-name-only";
@@ -34,7 +31,10 @@ async function readProfile(
 export async function GET(request: Request) {
   const refusal = refuseUnlessCoreName(request);
 
-  if (refusal) return refusal;
+  if (refusal) {
+    return refusal;
+  }
+
   const withProfile = new URL(request.url).searchParams.get("profile") === "1";
 
   try {
@@ -53,7 +53,9 @@ export async function GET(request: Request) {
         : noStoreJson(body);
     }
 
-    if (!withProfile) return noStoreJson({ user: sessionUserOf(user) });
+    if (!withProfile) {
+      return noStoreJson({ user: sessionUserOf(user) });
+    }
 
     return noStoreJson({
       user: sessionUserOf(user),

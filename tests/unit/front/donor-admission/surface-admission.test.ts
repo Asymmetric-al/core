@@ -49,7 +49,7 @@ vi.mock("@supabase/ssr", () => ({
     options: {
       cookies: {
         setAll: (
-          cookies: Array<{ name: string; value: string }>,
+          cookies: { name: string; value: string }[],
           headers: Record<string, string>,
         ) => void;
       };
@@ -69,7 +69,9 @@ vi.mock("@supabase/ssr", () => ({
       },
     },
     rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
 
       return { data: state.rows, error: null };
     },
@@ -98,7 +100,10 @@ vi.mock("@supabase/supabase-js", () => ({
           };
         }
 
-        if (fn !== "resolve_verified_host") throw new Error(fn);
+        if (fn !== "resolve_verified_host") {
+          throw new Error(fn);
+        }
+
         state.lookups.push(args.p_host);
         const answer = state.answer(args.p_host, state.lookups.length);
 
@@ -251,8 +256,9 @@ describe("AL-2681 PR 2b item zero 3: the giving routes on a website-only name, b
       vi.stubEnv(name, value);
       const proxy = await freshProxy();
 
-      for (const path of GIVING_PATHS)
+      for (const path of GIVING_PATHS) {
         await expectRefused(await proxy(donorRequest(SITE_A, path)), path);
+      }
     },
   );
 

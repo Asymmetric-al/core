@@ -36,7 +36,7 @@ const NESTED_AGENTS_PATHS = [
 ] as const;
 
 function readRepoFile(relativePath: string): string {
-  return readFileSync(join(REPO_ROOT, relativePath), "utf8");
+  return readFileSync(join(REPO_ROOT, relativePath), "utf-8");
 }
 
 const NON_INSTRUCTION_DIRECTORIES = new Set([
@@ -101,7 +101,7 @@ function findScopedAgentsFiles(root: string = REPO_ROOT): string[] {
       "--",
       ":(glob)**/AGENTS.md",
     ],
-    { cwd: root, encoding: "utf8" },
+    { cwd: root, encoding: "utf-8" },
   );
 
   return [...new Set(listed.split("\0").filter(Boolean))].filter(
@@ -124,7 +124,8 @@ function findAgentsFilesWithoutClaudeImport(
 
     return (
       !existsSync(claudePath) ||
-      readFileSync(claudePath, "utf8").replace(/\r\n/g, "\n") !== "@AGENTS.md\n"
+      readFileSync(claudePath, "utf-8").replaceAll("\r\n", "\n") !==
+        "@AGENTS.md\n"
     );
   });
 }
@@ -142,7 +143,7 @@ function parseApplyTo(source: string): string | undefined {
     return undefined;
   }
 
-  return apply[1].trim().replace(/^["']|["']$/g, "");
+  return apply[1].trim().replaceAll(/^["']|["']$/g, "");
 }
 
 function countOccurrences(haystack: string, needle: string): number {
@@ -215,9 +216,9 @@ describe("agent instruction routing fixtures", () => {
   const componentsJson = readRepoFile("packages/ui/components.json");
 
   it("keeps root AGENTS.md inside the measured Codex instruction budget", () => {
-    const bytes = Buffer.byteLength(agents, "utf8");
+    const bytes = Buffer.byteLength(agents, "utf-8");
     const lines = agents.split(/\r?\n/);
-    expect(bytes).toBeGreaterThan(5_000);
+    expect(bytes).toBeGreaterThan(5000);
     expect(bytes).toBeLessThanOrEqual(MAX_ROOT_AGENTS_BYTES);
     expect(lines.length).toBeLessThanOrEqual(MAX_ROOT_AGENTS_LINES);
     expect(Math.max(...lines.map((line) => line.length))).toBeLessThanOrEqual(
@@ -358,8 +359,9 @@ describe("agent instruction routing fixtures", () => {
         "`get_errors`",
         "`agent-browser`",
         "Don't run `next build` to check compilation while editing",
-      ])
+      ]) {
         expect(workflow, `${app}: ${required}`).toContain(required);
+      }
     },
   );
 
@@ -432,8 +434,12 @@ describe("agent instruction routing fixtures", () => {
         "apps/example/AGENTS.md",
       ]);
     } finally {
-      if (previous === undefined) delete process.env.GIT_CONFIG_GLOBAL;
-      else process.env.GIT_CONFIG_GLOBAL = previous;
+      if (previous === undefined) {
+        delete process.env.GIT_CONFIG_GLOBAL;
+      } else {
+        process.env.GIT_CONFIG_GLOBAL = previous;
+      }
+
       rmSync(root, { recursive: true, force: true });
     }
   });
@@ -488,8 +494,9 @@ describe("agent instruction routing fixtures", () => {
           }) !== undefined,
       );
 
-      if (shipsSkillGuide)
+      if (shipsSkillGuide) {
         expect(ignored, root).toContain(`${root}/skills/*/AGENTS.md`);
+      }
     }
   });
 
@@ -662,7 +669,9 @@ describe("agent instruction routing fixtures", () => {
           manifest.dependencies?.[packageName] ??
           manifest.devDependencies?.[packageName];
 
-        if (declared) expect(declared).toBe(tableVersion);
+        if (declared) {
+          expect(declared).toBe(tableVersion);
+        }
       }
     }
 
@@ -700,7 +709,7 @@ describe("agent instruction routing fixtures", () => {
       "**Resend CLI** (`docs/ai/skills/resend-cli/`)",
     );
     expect(
-      readRepoFile("packages/eve-runtime/AGENTS.md").replace(/\s+/g, " "),
+      readRepoFile("packages/eve-runtime/AGENTS.md").replaceAll(/\s+/g, " "),
     ).toContain("Do not expose the full repository development skill library");
     expect(readRepoFile("supabase/AGENTS.md")).toContain(
       "docs/ai/skills/supabase/SKILL.md",

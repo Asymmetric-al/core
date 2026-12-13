@@ -23,8 +23,8 @@ import {
   syncLease,
   tryApply,
   work,
-  type Outcome,
 } from "./wp8a-p2r2a-harness";
+import type { Outcome } from "./wp8a-p2r2a-harness";
 import { runTenantRlsCatalogGate } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -58,15 +58,17 @@ const SQL_WORDS = new Set(
 function unqualifiedCalls(definition: string) {
   const body = definition
     .slice(definition.indexOf("AS $"))
-    .replace(/--[^\n]*/g, "")
-    .replace(/'(?:[^']|'')*'/g, "''");
+    .replaceAll(/--[^\n]*/g, "")
+    .replaceAll(/'(?:[^']|'')*'/g, "''");
 
   const names = new Set<string>();
 
   for (const m of body.matchAll(/(^|[^.\w"])([a-z_][a-z0-9_]*)\s*\(/gi)) {
     const name = m[2]!.toLowerCase();
 
-    if (!SQL_WORDS.has(name)) names.add(name);
+    if (!SQL_WORDS.has(name)) {
+      names.add(name);
+    }
   }
 
   return [...names].sort();
@@ -77,6 +79,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     const paid = async (fx: Awaited<ReturnType<typeof seedTwoTenants>>) => {
@@ -102,8 +105,8 @@ describe.skipIf(!ADMIN_URL)(
             : `${r.code} ${r.message}`;
         };
 
-        expect(await code(0)).toBe("55000 lease_lost");
-        expect(await claimEvent(db, e.id)).toMatchObject({
+        await expect(code(0)).resolves.toBe("55000 lease_lost");
+        await expect(claimEvent(db, e.id)).resolves.toMatchObject({
           outcome: "claimed",
           attempt: 1,
         });
@@ -116,7 +119,7 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.stripe_connect_events SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE id = $1",
           [e.id],
         );
-        expect(await code(1)).toBe("55000 lease_lost");
+        await expect(code(1)).resolves.toBe("55000 lease_lost");
         await db.query(
           "UPDATE public.stripe_connect_events SET lease_expires_at = clock_timestamp() + interval '5 minutes' WHERE id = $1",
           [e.id],
@@ -126,14 +129,14 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.payment_provider_accounts SET sync_lease_event_id = $2 WHERE tenant_id = $1",
           [fx.A.tenant, other.id],
         );
-        expect(await code(1)).toBe("55000 lease_lost");
+        await expect(code(1)).resolves.toBe("55000 lease_lost");
         await db.query(
           "UPDATE public.payment_provider_accounts SET sync_lease_event_id = $2 WHERE tenant_id = $1",
           [fx.A.tenant, e.id],
         );
         expect(JSON.stringify(await moneyRows(db, fx.A.tenant))).toBe(before);
-        expect(await code(1)).toBe("ok applied");
-        expect(await syncLease(db, fx.A)).toBeNull();
+        await expect(code(1)).resolves.toBe("ok applied");
+        await expect(syncLease(db, fx.A)).resolves.toBeNull();
       }));
 
     it("C11: the stored event is checked against its row before anything is read or written: account, mode, type, id, object, creation time; a PaymentIntent that is not one of this mode with integer amounts, a lower-case currency and metadata: 22023 payment_event_malformed; a type outside the four is ignored_type and the event is completed", () =>
@@ -157,7 +160,7 @@ describe.skipIf(!ADMIN_URL)(
           ["created as text", (p) => ({ ...p, created: String(p.created) })],
           ["not a PaymentIntent", (p) => ((pio(p).object = "charge"), p)],
           ["id not pi_", (p) => ((pio(p).id = "ch_1234"), p)],
-          ["amount 10300.5", (p) => ((pio(p).amount = 10300.5), p)],
+          ["amount 10300.5", (p) => ((pio(p).amount = 10_300.5), p)],
           ["amount as text", (p) => ((pio(p).amount = "10300"), p)],
           ["received as text", (p) => ((pio(p).amount_received = "10300"), p)],
           ["received missing", (p) => (delete pio(p).amount_received, p)],
@@ -222,19 +225,19 @@ describe.skipIf(!ADMIN_URL)(
           payload: (p) => ({ ...p, data: { object: { object: "charge" } } }),
         });
 
-        expect(await work(db, ignored.id)).toEqual({
+        await expect(work(db, ignored.id)).resolves.toEqual({
           outcome: "ignored_type",
           attempt: 1,
           replayed: false,
           event_id: ignored.id,
           tenant_id: fx.A.tenant,
         });
-        expect(await eventRow(db, ignored.id)).toMatchObject({
+        await expect(eventRow(db, ignored.id)).resolves.toMatchObject({
           processing_status: "processed",
           lease_expires_at: null,
           processing_outcome: { outcome: "ignored_type", attempt: 1 },
         });
-        expect(await syncLease(db, fx.A)).toBeNull();
+        await expect(syncLease(db, fx.A)).resolves.toBeNull();
       }));
 
     it("D1: the function table of index section 3.5; anon and authenticated get 42501 on the wrapper and the entry; the entry called with another tenant is 42501; the wrapper on an event with no tenant answers unknown_anchor; the catalog gate passes", () =>
@@ -322,7 +325,7 @@ describe.skipIf(!ADMIN_URL)(
         await claimEvent(db, e.id);
         const denied: string[] = [];
 
-        for (const who of ["anon", "authenticated"])
+        for (const who of ["anon", "authenticated"]) {
           for (const [sql, params] of [
             ["SELECT public.apply_payment_outcome($1, 1)", [e.id]],
             [
@@ -334,6 +337,7 @@ describe.skipIf(!ADMIN_URL)(
             denied.push(`${who} ${(await attempt(db, sql, [...params])).code}`);
             await role(db, null);
           }
+        }
 
         expect(denied).toEqual([
           "anon 42501",
@@ -380,7 +384,9 @@ describe.skipIf(!ADMIN_URL)(
           await role(db, null);
         }
 
-        expect(await apply(db, e.id, 1)).toMatchObject({ outcome: "applied" });
+        await expect(apply(db, e.id, 1)).resolves.toMatchObject({
+          outcome: "applied",
+        });
         await enterAs(db, "tenant_guard", fx.B.tenant);
         expect(
           (
@@ -408,7 +414,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(defs).toHaveLength(11);
 
         const findings = defs.flatMap(({ f, d }) => {
-          const body = d.replace(/'(?:[^']|'')*'/g, "''");
+          const body = d.replaceAll(/'(?:[^']|'')*'/g, "''");
 
           return [
             ...(/(SELECT|RETURNING|,)\s+\*|\.\*|%ROWTYPE/i.test(body)

@@ -10,7 +10,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-const read = (f: string) => readFileSync(f, "utf8");
+const read = (f: string) => readFileSync(f, "utf-8");
 
 describe("#2223 criteria 7, 10: callers and protected config unchanged", () => {
   it("package.json keeps the verify:e2e, loop and test:e2e commands", () => {
@@ -24,6 +24,7 @@ describe("#2223 criteria 7, 10: callers and protected config unchanged", () => {
       'node scripts/run-with-ci-env.mjs -- node node_modules/@playwright/test/cli.js test --grep-invert "@perf|@manual|@cms"',
     );
   });
+
   it("turbo.json keeps verify:e2e uncached and the loop persistent", () => {
     const { tasks } = JSON.parse(read("turbo.json")) as {
       tasks: Record<string, unknown>;
@@ -35,12 +36,15 @@ describe("#2223 criteria 7, 10: callers and protected config unchanged", () => {
       persistent: true,
     });
   });
+
   it("no workflow runs verify:e2e or the loop (not added to any gate)", () => {
     const dir = ".github/workflows";
 
-    for (const f of readdirSync(dir))
+    for (const f of readdirSync(dir)) {
       expect(read(path.join(dir, f)), f).not.toMatch(/verify[-:]e2e/);
+    }
   });
+
   it("playwright.config.ts keeps the report-dir rule, JSON reporter path and retries", () => {
     const cfg = read("playwright.config.ts");
     expect(cfg).toMatch(
@@ -67,7 +71,8 @@ describe("#2223 spec §2.4: getting-started.md documents the real default projec
       "mobile-chrome",
       "chromium-donor",
       "chromium-admin",
-    ])
+    ]) {
       expect(row).toContain(`\`${p}\``);
+    }
   });
 });

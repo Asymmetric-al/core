@@ -48,12 +48,12 @@ test.beforeAll(async () => {
   });
   javascript = await readFile(
     path.join(temporaryDirectory, "missionary-dashboard-charts.js"),
-    "utf8",
+    "utf-8",
   );
   const stylesheet = path.join(root, "packages/ui/styles/globals.css");
   css = (
     await postcss([tailwindPostcss({ base: root, optimize: false })]).process(
-      await readFile(stylesheet, "utf8"),
+      await readFile(stylesheet, "utf-8"),
       { from: stylesheet },
     )
   ).css;
@@ -104,8 +104,8 @@ for (const width of [320, 768, 1280]) {
       test(`missionary charts retain container geometry and tooltip values at ${width}px in ${theme}, motion ${reducedMotion}`, async ({
         page,
       }) => {
-        const errors: string[] = [],
-          requests: string[] = [];
+        const errors: string[] = [];
+        const requests: string[] = [];
 
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", (route) => {
@@ -127,10 +127,11 @@ for (const width of [320, 768, 1280]) {
 
         const sizes = await page.locator("[data-chart]").evaluateAll((nodes) =>
           nodes.map((n) => {
-            const r = n.getBoundingClientRect(),
-              svg = n
-                .querySelector("svg.recharts-surface")!
-                .getBoundingClientRect();
+            const r = n.getBoundingClientRect();
+
+            const svg = n
+              .querySelector("svg.recharts-surface")!
+              .getBoundingClientRect();
 
             return {
               width: r.width,
@@ -175,8 +176,9 @@ for (const width of [320, 768, 1280]) {
           "$900719925.5k",
         ]);
 
-        for (const amount of amountBoundaries)
+        for (const amount of amountBoundaries) {
           expect(amount.right).toBeLessThanOrEqual(amount.chartLeft + 1);
+        }
 
         const tickBounds = await page
           .getByTestId("breakdown")
@@ -185,10 +187,11 @@ for (const width of [320, 768, 1280]) {
           )
           .evaluateAll((nodes) =>
             nodes.map((n) => {
-              const r = n.getBoundingClientRect(),
-                svg = n
-                  .closest("svg.recharts-surface")!
-                  .getBoundingClientRect();
+              const r = n.getBoundingClientRect();
+
+              const svg = n
+                .closest("svg.recharts-surface")!
+                .getBoundingClientRect();
 
               return {
                 text: n.textContent,

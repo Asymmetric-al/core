@@ -183,18 +183,25 @@ function fixture() {
   };
 
   const runCli = vi.fn(async (args: string[]) => {
-    if (args[0] === "--version") return SHADCN_CLI_VERSION;
+    if (args[0] === "--version") {
+      return SHADCN_CLI_VERSION;
+    }
 
-    if (args[0] === "info")
+    if (args[0] === "info") {
       return JSON.stringify({
         config: { base: "base", style: "base-maia" },
         components: ["dialog", "button"],
       });
+    }
 
-    if (args[2] === "--dry-run")
+    if (args[2] === "--dry-run") {
       return previews[args[1] as keyof typeof previews];
+    }
 
-    if (args[2] === "--diff") return diffs[args[1] as keyof typeof diffs];
+    if (args[2] === "--diff") {
+      return diffs[args[1] as keyof typeof diffs];
+    }
+
     throw new Error("Unreviewed CLI mutation");
   });
 
@@ -274,9 +281,9 @@ describe("shadcn upstream review gate", () => {
     const readOnlyArgs = ["add", "button", "--dry-run"];
 
     const publicFailure = (status: number) =>
-      "Failed to fetch from registry (" +
-      status +
-      "): https://ui.shadcn.com/r/styles/base-maia/button.json\n";
+      `Failed to fetch from registry (${
+        status
+      }): https://ui.shadcn.com/r/styles/base-maia/button.json\n`;
 
     function failingCli({
       failures = 1,
@@ -292,34 +299,28 @@ describe("shadcn upstream review gate", () => {
         path.join(input.packageDirectory, "dist/index.js"),
         [
           "const fs = require('node:fs');",
-          "const marker = " + JSON.stringify(marker) + ";",
+          `const marker = ${JSON.stringify(marker)};`,
           "const attempts = fs.existsSync(marker) ? JSON.parse(fs.readFileSync(marker, 'utf8')) : [];",
           "attempts.push(process.argv.slice(2));",
           "fs.writeFileSync(marker, JSON.stringify(attempts));",
-          "const failed = attempts.length <= " + failures + ";",
+          `const failed = attempts.length <= ${failures};`,
           "setTimeout(() => {",
-          "process.stdout.write('x'.repeat(" +
-            paddingBytes +
-            ") + String.fromCharCode(10));",
-          "process.stdout.write(failed ? " +
-            JSON.stringify(message) +
-            " : " +
-            JSON.stringify(preview("button")) +
-            ", () => process.exit(failed ? " +
-            exitCode +
-            " : 0));",
-          "}, attempts.length === 1 ? " +
-            firstDelayMs +
-            " : " +
-            laterDelayMs +
-            ");",
+          `process.stdout.write('x'.repeat(${
+            paddingBytes
+          }) + String.fromCharCode(10));`,
+          `process.stdout.write(failed ? ${JSON.stringify(
+            message,
+          )} : ${JSON.stringify(
+            preview("button"),
+          )}, () => process.exit(failed ? ${exitCode} : 0));`,
+          `}, attempts.length === 1 ? ${firstDelayMs} : ${laterDelayMs});`,
         ].join("\n"),
       );
 
       return {
         ...input,
         command: process.execPath,
-        attempts: () => JSON.parse(readFileSync(marker, "utf8")) as string[][],
+        attempts: () => JSON.parse(readFileSync(marker, "utf-8")) as string[][],
       };
     }
 
@@ -327,7 +328,7 @@ describe("shadcn upstream review gate", () => {
       "retries a public HTTP%s once using identical read-only arguments",
       async (status) => {
         const input = failingCli({
-          message: publicFailure(status) + "opaque-test-provider-token\n",
+          message: `${publicFailure(status)}opaque-test-provider-token\n`,
         });
 
         const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -336,8 +337,8 @@ describe("shadcn upstream review gate", () => {
           parseDryRun(preview("button"), "button", input.root),
         );
         expect(input.attempts()).toEqual([readOnlyArgs, readOnlyArgs]);
-        expect(warning).toHaveBeenCalledTimes(1);
-        expect(String(warning.mock.calls)).toContain("HTTP " + status);
+        expect(warning).toHaveBeenCalledOnce();
+        expect(String(warning.mock.calls)).toContain(`HTTP ${status}`);
         expect(String(warning.mock.calls)).not.toContain(
           "opaque-test-provider-token",
         );
@@ -399,7 +400,7 @@ describe("shadcn upstream review gate", () => {
         args: readOnlyArgs,
       },
       {
-        message: publicFailure(503) + "certificate has expired\n",
+        message: `${publicFailure(503)}certificate has expired\n`,
         exitCode: 1,
         args: readOnlyArgs,
       },
@@ -417,7 +418,7 @@ describe("shadcn upstream review gate", () => {
         const input = failingCli({ message, exitCode, failures: 10 });
         const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
         await expect(createCliRunner(input)(args)).rejects.toThrow(
-          "shadcn CLI coverage failed (exit " + exitCode + ")",
+          `shadcn CLI coverage failed (exit ${exitCode})`,
         );
         expect(input.attempts()).toEqual([args]);
         expect(warning).not.toHaveBeenCalled();
@@ -490,10 +491,10 @@ describe("shadcn upstream review gate", () => {
           );
 
           if (attempts === 2) {
-            expect(children[1].kill).toHaveBeenCalledTimes(1);
+            expect(children[1].kill).toHaveBeenCalledOnce();
           }
 
-          await vi.advanceTimersByTimeAsync(2_000);
+          await vi.advanceTimersByTimeAsync(2000);
           expect(spawn).toHaveBeenCalledTimes(attempts);
           expect(vi.getTimerCount()).toBe(0);
         } finally {
@@ -539,7 +540,7 @@ describe("shadcn upstream review gate", () => {
           parseDryRun(preview("button"), "button", input.root),
         );
         expect(input.attempts()).toEqual([readOnlyArgs, readOnlyArgs]);
-        expect(warning).toHaveBeenCalledTimes(1);
+        expect(warning).toHaveBeenCalledOnce();
         expect(String(warning.mock.calls)).toContain(
           `public registry connect failure (${kind})`,
         );
@@ -555,7 +556,7 @@ describe("shadcn upstream review gate", () => {
       vi.spyOn(console, "warn").mockImplementation(() => {});
 
       const error = await createCliRunner(input)(readOnlyArgs).catch(
-        (caught: Error) => caught,
+        (error_: Error) => error_,
       );
 
       expect(input.attempts()).toHaveLength(3);
@@ -583,8 +584,9 @@ describe("shadcn upstream review gate", () => {
       ],
       [
         "a TLS failure",
-        requestFailure("read ECONNRESET") +
-          "unable to verify the first certificate\n",
+        `${requestFailure(
+          "read ECONNRESET",
+        )}unable to verify the first certificate\n`,
       ],
       [
         "two request failures",
@@ -613,7 +615,7 @@ describe("shadcn upstream review gate", () => {
     });
 
     it("names the CLI's own reason with URL credentials and proxy userinfo redacted", async () => {
-      const cases: Array<[string, string, string[]]> = [
+      const cases: [string, string, string[]][] = [
         [
           publicFailure(401).replace(
             ".json",
@@ -636,14 +638,15 @@ describe("shadcn upstream review gate", () => {
         vi.spyOn(console, "warn").mockImplementation(() => {});
 
         const error = (await createCliRunner(input)(readOnlyArgs).catch(
-          (caught: Error) => caught,
+          (error_: Error) => error_,
         )) as Error;
 
         expect(error.message).toContain(" for button: ");
         expect(error.message).toContain(shown);
 
-        for (const secret of hidden)
+        for (const secret of hidden) {
           expect(error.message).not.toContain(secret);
+        }
       }
     });
 
@@ -800,7 +803,7 @@ describe("shadcn upstream review gate", () => {
       [path.join(scripts, "shadcn-diff.mjs")],
       {
         cwd: root,
-        encoding: "utf8",
+        encoding: "utf-8",
         env: {
           PATH: process.env.PATH,
           HOME: process.env.HOME,
@@ -849,7 +852,7 @@ describe("shadcn upstream review gate", () => {
               config: { base: "base", style: "base-maia" },
               components,
             })
-          : original(args),
+          : await original(args),
       );
       await expect(runUpstreamReview(input)).rejects.toThrow(
         /component.*coverage/i,
@@ -873,7 +876,7 @@ describe("shadcn upstream review gate", () => {
       input.runCli.mockImplementation(async (args) =>
         args[0] === "add" && args[1] === "button" && args[2] === "--dry-run"
           ? output
-          : original(args),
+          : await original(args),
       );
       await expect(runUpstreamReview(input)).rejects.toThrow(/coverage/i);
     },
@@ -979,9 +982,14 @@ describe("shadcn upstream review gate", () => {
     async (omission) => {
       const input = fixture();
 
-      if (omission === "empty") input.baseline.proofSources = [];
-      else if (omission === "partial") input.baseline.proofSources.pop();
-      else Reflect.deleteProperty(input.baseline, "proofSources");
+      if (omission === "empty") {
+        input.baseline.proofSources = [];
+      } else if (omission === "partial") {
+        input.baseline.proofSources.pop();
+      } else {
+        Reflect.deleteProperty(input.baseline, "proofSources");
+      }
+
       await expect(runUpstreamReview(input)).rejects.toThrow(
         /proof.*coverage/i,
       );
@@ -1011,10 +1019,14 @@ describe("shadcn upstream review gate", () => {
     async (change) => {
       const input = fixture();
 
-      if (change === "duplicate")
+      if (change === "duplicate") {
         input.baseline.proofSources.push(input.baseline.proofSources[0]);
-      else if (change === "reordered") input.baseline.proofSources.reverse();
-      else input.baseline.proofSources[0].sha256 = "unreviewed";
+      } else if (change === "reordered") {
+        input.baseline.proofSources.reverse();
+      } else {
+        input.baseline.proofSources[0].sha256 = "unreviewed";
+      }
+
       await expect(runUpstreamReview(input)).rejects.toThrow(/review proof/i);
     },
   );
@@ -1081,7 +1093,7 @@ describe("shadcn upstream review gate", () => {
       await new Promise((resolve) => setTimeout(resolve, 2));
       active -= 1;
 
-      return original(args);
+      return await original(args);
     });
     await expect(runUpstreamReview(input)).resolves.toMatchObject({ files: 2 });
     expect(maximum).toBe(2);
@@ -1096,7 +1108,7 @@ describe("shadcn upstream review gate", () => {
   it("normalizes ANSI, checkout roots and CRLF without hiding source changes", () => {
     expect(
       normalizePreview(
-        "\u001b[31mC:\\checkout/file\u001b[0m\r\n",
+        "\u001B[31mC:\\checkout/file\u001B[0m\r\n",
         "C:\\checkout",
       ),
     ).toBe("<repo-root>/file\n");
@@ -1123,7 +1135,9 @@ describe("shadcn upstream review gate", () => {
     const input = fixture();
     const original = input.runCli.getMockImplementation()!;
     input.runCli.mockImplementation(async (args) =>
-      args[0] === "info" ? "opaque-test-only-invalid-json" : original(args),
+      args[0] === "info"
+        ? "opaque-test-only-invalid-json"
+        : await original(args),
     );
     await expect(runUpstreamReview(input)).rejects.toThrow(
       "Invalid CLI info JSON coverage",
@@ -1216,7 +1230,9 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
     ];
 
     function clearTransport() {
-      for (const key of transportKeys) vi.stubEnv(key, undefined);
+      for (const key of transportKeys) {
+        vi.stubEnv(key, undefined);
+      }
     }
 
     function publicCaFixture() {
@@ -1263,8 +1279,10 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
         "NODE_TLS_REJECT_UNAUTHORIZED",
       ];
 
-      for (const key of excluded)
+      for (const key of excluded) {
         vi.stubEnv(key, "opaque-test-only-excluded-value");
+      }
+
       vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", "0");
 
       const runCli = observeEnvironment([
@@ -1359,7 +1377,7 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
           .then(attempt)
           .then(
             () => undefined,
-            (failure: unknown) => failure,
+            (error_: unknown) => error_,
           );
 
         expect(error).toBeInstanceOf(Error);
@@ -1415,8 +1433,10 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
         "SUPABASE_SERVICE_ROLE_KEY",
       ];
 
-      for (const key of excluded)
+      for (const key of excluded) {
         vi.stubEnv(key, "opaque-test-only-excluded-value");
+      }
+
       vi.stubEnv("SSL_CERT_FILE", input.certificate);
       vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", "0");
 
@@ -1433,7 +1453,7 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
         publicCaMatches: true,
         excluded: [],
       });
-      expect(readFileSync(input.certificate, "utf8")).toBe(certificateBytes);
+      expect(readFileSync(input.certificate, "utf-8")).toBe(certificateBytes);
     });
 
     it("starts the child with approved proxy routing when optional CA is an empty setting", async () => {
@@ -1496,7 +1516,7 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
         sameCertificate: true,
         sameBytes: true,
       });
-      expect(readFileSync(input.certificate, "utf8")).toBe(
+      expect(readFileSync(input.certificate, "utf-8")).toBe(
         publicTestCertificate,
       );
     });
@@ -1565,33 +1585,37 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
         const privateMaterial =
           "-----BEGIN PRIVATE KEY-----\nopaque-test-only-material\n-----END PRIVATE KEY-----\n";
 
-        if (defect === "absent") rmSync(input.certificate);
-        else if (defect === "directory") {
+        if (defect === "absent") {
+          rmSync(input.certificate);
+        } else if (defect === "directory") {
           rmSync(input.certificate);
           mkdirSync(input.certificate);
-        } else if (defect === "empty") writeFileSync(input.certificate, "");
-        else if (defect === "private key")
+        } else if (defect === "empty") {
+          writeFileSync(input.certificate, "");
+        } else if (defect === "private key") {
           writeFileSync(input.certificate, privateMaterial);
-        else if (defect === "invalid X509")
+        } else if (defect === "invalid X509") {
           writeFileSync(
             input.certificate,
             "-----BEGIN CERTIFICATE-----\nZm9v\n-----END CERTIFICATE-----\n",
           );
-        else if (defect === "mixed material")
+        } else if (defect === "mixed material") {
           writeFileSync(
             input.certificate,
             publicTestCertificate + privateMaterial,
           );
-        else if (defect === "unsupported PEM")
+        } else if (defect === "unsupported PEM") {
           writeFileSync(
             input.certificate,
             "-----BEGIN PUBLIC KEY-----\nopaque-test-only-material\n-----END PUBLIC KEY-----\n",
           );
-        else
+        } else {
           writeFileSync(
             input.certificate,
             publicTestCertificate + " ".repeat(1024 * 1024),
           );
+        }
+
         vi.stubEnv("HTTPS_PROXY", proxy);
         vi.stubEnv("NODE_EXTRA_CA_CERTS", input.certificate);
         const marker = path.join(input.directory, "child-started");
@@ -1682,7 +1706,7 @@ function splitFixture() {
   };
 
   const hash = (file: string) =>
-    sourceHash(readFileSync(path.join(input.root, file), "utf8"));
+    sourceHash(readFileSync(path.join(input.root, file), "utf-8"));
 
   const sourceMappings = structuredClone(SHADCN_SOURCE_MAPPINGS);
   const exports: Record<string, string> = {};
@@ -1772,17 +1796,25 @@ function splitFixture() {
   };
 
   const runCli = vi.fn(async (args: string[]) => {
-    if (args[0] === "--version") return SHADCN_CLI_VERSION;
+    if (args[0] === "--version") {
+      return SHADCN_CLI_VERSION;
+    }
 
-    if (args[0] === "info")
+    if (args[0] === "info") {
       return JSON.stringify({
         config: { base: "base", style: "base-maia" },
         components: names,
       });
+    }
 
-    if (args[2] === "--dry-run") return previews[args[1]];
+    if (args[2] === "--dry-run") {
+      return previews[args[1]];
+    }
 
-    if (args[2] === "--diff") return diff(args[1], args[3]);
+    if (args[2] === "--diff") {
+      return diff(args[1], args[3]);
+    }
+
     throw new Error("Unexpected CLI mutation");
   });
 
@@ -1805,6 +1837,7 @@ describe("split TypeScript public component review", () => {
       toolkitDirectories: 1,
     });
   });
+
   it.each(["entrypoint", "implementation", "support"] as const)(
     "rejects a missing mapped %s",
     async (kind) => {
@@ -1817,6 +1850,7 @@ describe("split TypeScript public component review", () => {
       );
     },
   );
+
   it.each(["entrypoint", "implementation", "support"] as const)(
     "rejects independently changed %s bytes",
     async (kind) => {
@@ -1828,29 +1862,38 @@ describe("split TypeScript public component review", () => {
       await expect(runUpstreamReview(input)).rejects.toThrow(/changed/);
     },
   );
+
   it.each(["missing", "duplicate", "unknown", "redirected"])(
     "rejects %s mapping coverage",
     async (kind) => {
       const input = splitFixture();
 
-      if (kind === "missing") input.baseline.sourceMappings.pop();
+      if (kind === "missing") {
+        input.baseline.sourceMappings.pop();
+      }
 
-      if (kind === "duplicate")
+      if (kind === "duplicate") {
         input.baseline.sourceMappings[0] = input.baseline.sourceMappings[1];
+      }
 
-      if (kind === "unknown") input.baseline.sourceMappings[0].name = "unknown";
+      if (kind === "unknown") {
+        input.baseline.sourceMappings[0].name = "unknown";
+      }
 
-      if (kind === "redirected")
+      if (kind === "redirected") {
         input.baseline.sourceMappings[0].implementation = "../other.tsx";
+      }
+
       await expect(runUpstreamReview(input)).rejects.toThrow(
         /mapping coverage/,
       );
     },
   );
+
   it("rejects package export redirection", async () => {
     const input = splitFixture();
     const manifest = path.join(input.root, "packages/ui/package.json");
-    const value = JSON.parse(readFileSync(manifest, "utf8"));
+    const value = JSON.parse(readFileSync(manifest, "utf-8"));
     value.exports["./components/shadcn/button"] =
       "./components/shadcn/button-component.tsx";
     writeFileSync(manifest, JSON.stringify(value));
@@ -1858,6 +1901,7 @@ describe("split TypeScript public component review", () => {
       /Public component export button/,
     );
   });
+
   it("rejects a competing canonical .tsx beside the public .ts entrypoint", async () => {
     const input = splitFixture();
     writeFileSync(
@@ -1872,6 +1916,7 @@ describe("split TypeScript public component review", () => {
       /Ambiguous canonical/,
     );
   });
+
   it.each(["ts", "tsx"])(
     "rejects an unreviewed extra direct .%s source",
     async (ext) => {
@@ -1885,6 +1930,7 @@ describe("split TypeScript public component review", () => {
       );
     },
   );
+
   it("rejects omitting a mapped component from canonical inventory", async () => {
     const input = splitFixture();
     input.baseline.components = input.baseline.components.filter(
@@ -1894,6 +1940,7 @@ describe("split TypeScript public component review", () => {
       /Mapped component omitted: button/,
     );
   });
+
   it("keeps projected canonical bytes exact and leaves source/index untouched", () => {
     const input = splitFixture();
     mkdirSync(path.join(input.root, ".git"));
@@ -1902,7 +1949,7 @@ describe("split TypeScript public component review", () => {
     const before = input.sourceMappings.map((m) =>
       readFileSync(
         path.join(input.root, "packages/ui", m.implementation),
-        "utf8",
+        "utf-8",
       ),
     );
 
@@ -1912,12 +1959,14 @@ describe("split TypeScript public component review", () => {
     );
 
     try {
-      for (const [i, m] of input.sourceMappings.entries())
-        expect(readFileSync(path.join(view.cwd, m.registryPath), "utf8")).toBe(
+      for (const [i, m] of input.sourceMappings.entries()) {
+        expect(readFileSync(path.join(view.cwd, m.registryPath), "utf-8")).toBe(
           before[i],
         );
+      }
+
       expect(existsSync(path.join(view.root, ".git"))).toBe(false);
-      expect(readFileSync(path.join(input.root, ".git/index"), "utf8")).toBe(
+      expect(readFileSync(path.join(input.root, ".git/index"), "utf-8")).toBe(
         "owned index\n",
       );
 
@@ -1925,7 +1974,7 @@ describe("split TypeScript public component review", () => {
         expect(
           readFileSync(
             path.join(input.root, "packages/ui", m.implementation),
-            "utf8",
+            "utf-8",
           ),
         ).toBe(before[i]);
         expect(
@@ -1938,28 +1987,35 @@ describe("split TypeScript public component review", () => {
 
     expect(existsSync(view.root)).toBe(false);
   });
+
   it("cleans a failed source view only after both in-flight preview reads finish", async () => {
-    const input = splitFixture(),
-      original = input.runCli.getMockImplementation()!,
-      before = sourceViewNames();
+    const input = splitFixture();
+    const original = input.runCli.getMockImplementation()!;
+    const before = sourceViewNames();
 
     let active = 0;
     input.runCli.mockImplementation(async (args) => {
-      if (args[2] !== "--dry-run") return original(args);
+      if (args[2] !== "--dry-run") {
+        return await original(args);
+      }
+
       active++;
       await new Promise((resolve) =>
         setTimeout(resolve, args[1] === "badge" ? 2 : 8),
       );
       active--;
 
-      if (args[1] === "badge") throw new Error("preview failed");
+      if (args[1] === "badge") {
+        throw new Error("preview failed");
+      }
 
-      return original(args);
+      return await original(args);
     });
     await expect(runUpstreamReview(input)).rejects.toThrow(/preview failed/);
     expect(active).toBe(0);
     expect(sourceViewNames()).toEqual(before);
   });
+
   it("does not permit legacy baselines to redirect source hashes", async () => {
     const input = fixture();
     Reflect.set(
@@ -1976,11 +2032,11 @@ describe("split TypeScript public component review", () => {
 it.skipIf(process.platform === "win32")(
   "waits for delayed CLI process close before source-view cleanup",
   async () => {
-    const input = splitFixture(),
-      view = createUpstreamSourceView(input.root, input.sourceMappings);
+    const input = splitFixture();
+    const view = createUpstreamSourceView(input.root, input.sourceMappings);
 
-    const marker = path.join(input.root, "exited.json"),
-      script = path.join(input.root, "delayed-cli.cjs");
+    const marker = path.join(input.root, "exited.json");
+    const script = path.join(input.root, "delayed-cli.cjs");
 
     const canonical = path.join(view.cwd, input.sourceMappings[0].registryPath);
     writeFileSync(
@@ -2001,7 +2057,7 @@ it.skipIf(process.platform === "win32")(
       view.dispose();
     }
 
-    expect(JSON.parse(readFileSync(marker, "utf8"))).toEqual({
+    expect(JSON.parse(readFileSync(marker, "utf-8"))).toEqual({
       readable: true,
     });
     expect(existsSync(view.root)).toBe(false);
@@ -2013,7 +2069,10 @@ it("rejects downgrading a split source tree to a reduced legacy registry invento
   const baseline = { ...input.baseline, schemaVersion: 2 };
   Reflect.deleteProperty(baseline, "sourceMappings");
 
-  for (const file of baseline.files) Reflect.deleteProperty(file, "localPath");
+  for (const file of baseline.files) {
+    Reflect.deleteProperty(file, "localPath");
+  }
+
   baseline.components = baseline.components.filter(
     (x) => !SHADCN_SOURCE_MAPPINGS.some((m) => m.name === x.name),
   );

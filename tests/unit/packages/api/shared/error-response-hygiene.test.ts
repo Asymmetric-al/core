@@ -45,12 +45,14 @@ function gitGrepFiles(pattern: string): string[] {
     ],
     {
       cwd: REPO_ROOT,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: repositoryGitEnvironment(),
     },
   );
 
-  if (result.status === 1) return [];
+  if (result.status === 1) {
+    return [];
+  }
 
   if (result.status !== 0) {
     throw new Error(`git grep failed: ${result.stderr}`);
@@ -77,9 +79,13 @@ function unwrapExpression(node: ts.Expression): ts.Expression {
 function getBaseIdentifierName(expr: ts.Expression): string | null {
   const unwrapped = unwrapExpression(expr);
 
-  if (ts.isIdentifier(unwrapped)) return unwrapped.text;
+  if (ts.isIdentifier(unwrapped)) {
+    return unwrapped.text;
+  }
 
-  if (ts.isPropertyAccessExpression(unwrapped)) return unwrapped.name.text;
+  if (ts.isPropertyAccessExpression(unwrapped)) {
+    return unwrapped.name.text;
+  }
 
   return null;
 }
@@ -201,7 +207,9 @@ function isInsideSafeInstanceofGuard(
 
     if (ts.isBlock(current)) {
       for (const stmt of current.statements) {
-        if (stmt.end > node.pos) break;
+        if (stmt.end > node.pos) {
+          break;
+        }
 
         if (
           ts.isIfStatement(stmt) &&
@@ -409,7 +417,7 @@ describe("API error response hygiene structural guard (AL-2671)", () => {
     const unexpectedHits: string[] = [];
 
     for (const relativeFile of matchedFiles) {
-      const source = readFileSync(path.join(REPO_ROOT, relativeFile), "utf8");
+      const source = readFileSync(path.join(REPO_ROOT, relativeFile), "utf-8");
       const hits = findDirectNextResponseErrorMessageHits(relativeFile, source);
 
       if (hits.length > 0) {
@@ -442,7 +450,7 @@ describe("API error response hygiene structural guard (AL-2671)", () => {
     const unexpectedHits: string[] = [];
 
     for (const relativeFile of matchedFiles) {
-      const source = readFileSync(path.join(REPO_ROOT, relativeFile), "utf8");
+      const source = readFileSync(path.join(REPO_ROOT, relativeFile), "utf-8");
       const hits = findErrorMessageAsFallbackHits(relativeFile, source);
 
       if (hits.length > 0) {

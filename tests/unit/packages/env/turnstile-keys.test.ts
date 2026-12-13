@@ -72,7 +72,7 @@ describe("AL-2681 WP8c fix round R1: Cloudflare's published Turnstile testing ke
       { CI: "true" },
       { VERCEL_ENV: "preview", VERCEL_TARGET_ENV: "preview" },
       { VERCEL_TARGET_ENV: "development" },
-    ])
+    ]) {
       expect(
         turnstileTestingKeyProblem({
           ...target,
@@ -80,5 +80,6 @@ describe("AL-2681 WP8c fix round R1: Cloudflare's published Turnstile testing ke
           NEXT_PUBLIC_TURNSTILE_SITE_KEY: TESTING_SITE,
         }),
       ).toBeNull();
+    }
   });
 });

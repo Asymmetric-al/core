@@ -43,7 +43,9 @@ export const ConsoleContext = createContext<ConsoleContextValue | null>(null);
 export function useConsole() {
   const value = useContext(ConsoleContext);
 
-  if (!value) throw new Error("ConsoleContext is missing");
+  if (!value) {
+    throw new Error("ConsoleContext is missing");
+  }
 
   return value;
 }
@@ -96,10 +98,15 @@ export function When({
   value: string | null | undefined;
   fallback?: string;
 }) {
-  if (!value) return <>{fallback}</>;
+  if (!value) {
+    return <>{fallback}</>;
+  }
+
   const parsed = Date.parse(value);
 
-  if (!Number.isFinite(parsed)) return <>{value}</>;
+  if (!Number.isFinite(parsed)) {
+    return <>{value}</>;
+  }
 
   return (
     <time
@@ -115,10 +122,16 @@ export function When({
 export function Ago({ value }: { value: string | null | undefined }) {
   const { now } = useConsole();
 
-  if (!value) return <>never</>;
+  if (!value) {
+    return <>never</>;
+  }
+
   const parsed = Date.parse(value);
 
-  if (!Number.isFinite(parsed) || !now) return <When value={value} />;
+  if (!Number.isFinite(parsed) || !now) {
+    return <When value={value} />;
+  }
+
   const seconds = Math.max(0, Math.round((now - parsed) / 1000));
 
   const text =
@@ -301,14 +314,15 @@ export function Section<T>({
   label: string;
   children: (data: T, observedAt: string) => React.ReactNode;
 }) {
-  if (!value)
+  if (!value) {
     return loading ? (
       <LoadingRows label={`Loading ${label}…`} />
     ) : (
       <Unavailable>No {label} has been read yet.</Unavailable>
     );
+  }
 
-  if (value.state === "unavailable")
+  if (value.state === "unavailable") {
     return (
       <Unavailable
         title={`${label[0].toUpperCase()}${label.slice(1)} unavailable`}
@@ -320,6 +334,7 @@ export function Section<T>({
         </p>
       </Unavailable>
     );
+  }
 
   return <>{children(value.data, value.observedAt)}</>;
 }
@@ -409,7 +424,9 @@ export function ExternalLink({
 }) {
   const safe = safeHref(href, hosts);
 
-  if (!safe) return <span className="break-words">{children}</span>;
+  if (!safe) {
+    return <span className="break-words">{children}</span>;
+  }
 
   return (
     <a
@@ -432,7 +449,9 @@ export function TextList({
   items: readonly string[] | null | undefined;
   empty?: string;
 }) {
-  if (!items?.length) return <EmptyNote>{empty}</EmptyNote>;
+  if (!items?.length) {
+    return <EmptyNote>{empty}</EmptyNote>;
+  }
 
   return (
     <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">

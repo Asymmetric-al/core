@@ -36,12 +36,12 @@ export function oracleEnvironment(env, explore) {
 
 export function parseRunArguments(argv) {
   const separator = argv.indexOf("--");
-  const own = separator < 0 ? argv : argv.slice(0, separator);
+  const own = separator === -1 ? argv : argv.slice(0, separator);
 
   return {
     workspaces: own.filter((argument) => !argument.startsWith("-")),
     explore: own.includes("--explore"),
-    passthrough: separator < 0 ? [] : argv.slice(separator + 1),
+    passthrough: separator === -1 ? [] : argv.slice(separator + 1),
   };
 }
 
@@ -53,11 +53,13 @@ export const oracleVitestArguments = (passthrough) => [
 ];
 
 export function coreReplayLine(line, workspaceDir) {
-  const plain = line.replace(ANSI, "").trim();
+  const plain = line.replaceAll(ANSI, "").trim();
   const replay = REPLAY.exec(plain);
 
-  if (replay !== null)
+  if (replay !== null) {
     return `Core replay${replay[1] ?? ""}: ${replay[2]} bun run test:oracles ${workspaceDir} -- ${replay[3]}`;
+  }
+
   const rerun = RERUN.exec(plain);
 
   return rerun === null
@@ -98,11 +100,15 @@ function runWorkspace(root, workspace, env, passthrough) {
           sink.write(`${line}\n`);
           const core = coreReplayLine(line, workspace.dir);
 
-          if (core !== null) sink.write(`${core}\n`);
+          if (core !== null) {
+            sink.write(`${core}\n`);
+          }
         }
       });
       stream.on("end", () => {
-        if (pending !== "") sink.write(pending);
+        if (pending !== "") {
+          sink.write(pending);
+        }
       });
     };
 
@@ -159,7 +165,9 @@ export async function main(
     console.log(`oracles: ${workspace.dir}`);
     const code = await run(root, workspace, env, passthrough);
 
-    if (code !== 0) status = 1;
+    if (code !== 0) {
+      status = 1;
+    }
   }
 
   return status;
@@ -169,4 +177,6 @@ const isMain =
   typeof process.argv[1] === "string" &&
   import.meta.url === pathToFileURL(process.argv[1]).href;
 
-if (isMain) process.exit(await main(process.argv.slice(2)));
+if (isMain) {
+  process.exit(await main(process.argv.slice(2)));
+}

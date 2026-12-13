@@ -77,7 +77,7 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation(async () => new Response(null, { status: 204 }));
   vi.stubGlobal("fetch", provider);
-  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockReturnValue(undefined);
 });
 
 afterEach(() => {

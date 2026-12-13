@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
 export const root = import.meta.url.startsWith("file:")
-  ? resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
+  ? resolve(import.meta.dirname, "../../..")
   : process.cwd();
 
 export const policyFiles = [
@@ -41,8 +41,10 @@ export const bin = (name: string) =>
   `${name}${process.platform === "win32" ? ".exe" : ""}`;
 
 export function removeFixture(parent: string, directory: string) {
-  if (dirname(resolve(directory)) !== resolve(parent))
+  if (dirname(resolve(directory)) !== resolve(parent)) {
     throw new Error(`Unexpected fixture: ${directory}`);
+  }
+
   rmSync(directory, { recursive: true, force: true });
 }
 
@@ -67,7 +69,7 @@ export function invoke(
 
   const result = spawnSync(process.execPath, command, {
     cwd,
-    encoding: "utf8",
+    encoding: "utf-8",
     shell: false,
     timeout: timeout - 10_000,
     env: {
@@ -80,7 +82,9 @@ export function invoke(
     },
   });
 
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw result.error;
+  }
 
   return {
     status: result.status,
@@ -138,14 +142,17 @@ export function lintSamples(
     join(directory, "tooling/quality/lint.mts"),
   );
 
-  if (result.status !== status)
+  if (result.status !== status) {
     throw new Error(
       `Expected lint exit ${status}, got ${result.status}: ${result.output.slice(0, 1200)}`,
     );
+  }
+
   const report = reportSchema.parse(JSON.parse(result.stdout));
 
-  if (report.number_of_files !== files.size)
+  if (report.number_of_files !== files.size) {
     throw new Error(`Linted ${report.number_of_files} of ${files.size} files`);
+  }
 
   return report.diagnostics.map((row) => ({
     ...row,

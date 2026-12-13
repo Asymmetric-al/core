@@ -90,7 +90,7 @@ function createFakeGpu() {
       lost.resolve({ reason: "destroyed", message: "" });
     }),
     createBuffer: vi.fn(({ usage }: { usage: number }) =>
-      usage & 0x0001 ? probe : { destroy: vi.fn() },
+      usage & 0x00_01 ? probe : { destroy: vi.fn() },
     ),
     createShaderModule: vi.fn(() => ({})),
     createRenderPipelineAsync: vi.fn(() =>
@@ -137,7 +137,9 @@ function createFakeGpu() {
     raiseUncapturedError: () => {
       const event = { preventDefault: vi.fn(), error: { message: "bad" } };
 
-      for (const listener of errorListeners) listener(event);
+      for (const listener of errorListeners) {
+        listener(event);
+      }
 
       return event;
     },
@@ -163,14 +165,19 @@ function runFrames(count: number, stepMs = FRAME_MS) {
     const pending = [...frames.values()];
     frames.clear();
     act(() => {
-      for (const callback of pending) callback(clock);
+      for (const callback of pending) {
+        callback(clock);
+      }
     });
   }
 }
 
 function runUntilSettled(container: HTMLElement, stepMs = FRAME_MS) {
   for (let index = 0; index < 1000; index += 1) {
-    if (backdropLayer(container).dataset.state !== "animating") return index;
+    if (backdropLayer(container).dataset.state !== "animating") {
+      return index;
+    }
+
     runFrames(1, stepMs);
   }
 
@@ -186,14 +193,18 @@ async function flush() {
 function setReducedMotion(next: boolean) {
   prefersReducedMotion = next;
   act(() => {
-    for (const listener of [...motionListeners]) listener();
+    for (const listener of [...motionListeners]) {
+      listener();
+    }
   });
 }
 
 function setUltrawide(next: boolean) {
   ultrawide = next;
   act(() => {
-    for (const listener of [...ultrawideListeners]) listener();
+    for (const listener of [...ultrawideListeners]) {
+      listener();
+    }
   });
 }
 
@@ -202,7 +213,9 @@ function backdropLayer(container: HTMLElement) {
     '[data-slot="sign-in-backdrop"]',
   );
 
-  if (!layer) throw new Error("The backdrop layer is missing.");
+  if (!layer) {
+    throw new Error("The backdrop layer is missing.");
+  }
 
   return layer;
 }
@@ -311,7 +324,9 @@ beforeEach(() => {
           return fill;
         },
         set fillStyle(value: string) {
-          if (value in PAINTABLE) fill = value;
+          if (value in PAINTABLE) {
+            fill = value;
+          }
         },
         fillRect: vi.fn(),
         getImageData: () => ({
@@ -386,7 +401,7 @@ describe("SignInBackdrop", () => {
     setReducedMotion(false);
 
     await vi.waitFor(() => expect(fake.context.configure).toHaveBeenCalled());
-    expect(fake.gpu.requestAdapter).toHaveBeenCalledTimes(1);
+    expect(fake.gpu.requestAdapter).toHaveBeenCalledOnce();
   });
 
   it("keeps the still on windows wider than the 4:1 still", async () => {
@@ -406,7 +421,7 @@ describe("SignInBackdrop", () => {
     setUltrawide(false);
 
     await vi.waitFor(() => expect(fake.context.configure).toHaveBeenCalled());
-    expect(fake.gpu.requestAdapter).toHaveBeenCalledTimes(1);
+    expect(fake.gpu.requestAdapter).toHaveBeenCalledOnce();
   });
 
   it("returns to the still when the window becomes wider than 4:1 mid-sway", async () => {
@@ -416,7 +431,7 @@ describe("SignInBackdrop", () => {
     await flush();
 
     expect(backdropLayer(container).dataset.state).toBe("still");
-    expect(fake.device.destroy).toHaveBeenCalledTimes(1);
+    expect(fake.device.destroy).toHaveBeenCalledOnce();
     expect(frames.size).toBe(0);
   });
 
@@ -559,7 +574,7 @@ describe("SignInBackdrop", () => {
     expect(backdropLayer(container).dataset.state).toBe("settled");
     expect(canvasClasses(container)).toContain("opacity-0");
     expect(fake.context.unconfigure).toHaveBeenCalled();
-    expect(fake.device.destroy).toHaveBeenCalledTimes(1);
+    expect(fake.device.destroy).toHaveBeenCalledOnce();
     expect(frames.size).toBe(0);
   });
 
@@ -571,7 +586,7 @@ describe("SignInBackdrop", () => {
     setReducedMotion(false);
     await flush();
 
-    expect(fake.gpu.requestAdapter).toHaveBeenCalledTimes(1);
+    expect(fake.gpu.requestAdapter).toHaveBeenCalledOnce();
     expect(backdropLayer(container).dataset.state).toBe("settled");
   });
 
@@ -621,7 +636,7 @@ describe("SignInBackdrop", () => {
     expect(backdropLayer(container).dataset.state).toBe("failed");
     expect(canvasClasses(container)).toContain("opacity-0");
     expect(frames.size).toBe(0);
-    expect(fake.gpu.requestAdapter).toHaveBeenCalledTimes(1);
+    expect(fake.gpu.requestAdapter).toHaveBeenCalledOnce();
   });
 
   it("returns to the still when the GPU reports an error", async () => {
@@ -668,9 +683,9 @@ describe("SignInBackdrop", () => {
 
     expect(backdropLayer(container).dataset.state).toBe("still");
     expect(canvasClasses(container)).toContain("opacity-0");
-    expect(fake.device.destroy).toHaveBeenCalledTimes(1);
+    expect(fake.device.destroy).toHaveBeenCalledOnce();
     expect(frames.size).toBe(0);
-    expect(fake.gpu.requestAdapter).toHaveBeenCalledTimes(1);
+    expect(fake.gpu.requestAdapter).toHaveBeenCalledOnce();
   });
 
   it("asks for no device when unmounted while waiting for an adapter", async () => {
@@ -699,7 +714,7 @@ describe("SignInBackdrop", () => {
     pipeline.resolve({ getBindGroupLayout: () => ({}) });
     await flush();
 
-    expect(fake.device.destroy).toHaveBeenCalledTimes(1);
+    expect(fake.device.destroy).toHaveBeenCalledOnce();
     expect(fake.context.configure).not.toHaveBeenCalled();
     expect(frames.size).toBe(0);
   });
@@ -724,8 +739,8 @@ describe("SignInBackdrop", () => {
     await flush();
 
     expect(layer.dataset.state).toBe("still");
-    expect(fake.device.destroy).toHaveBeenCalledTimes(1);
-    expect(fake.context.unconfigure).toHaveBeenCalledTimes(1);
+    expect(fake.device.destroy).toHaveBeenCalledOnce();
+    expect(fake.context.unconfigure).toHaveBeenCalledOnce();
   });
 
   it("creates one device and one frame loop under StrictMode", async () => {
@@ -743,8 +758,8 @@ describe("SignInBackdrop", () => {
     runFrames(5);
 
     expect(backdropLayer(container).dataset.state).toBe("animating");
-    expect(fake.gpu.requestAdapter).toHaveBeenCalledTimes(1);
-    expect(fake.adapter.requestDevice).toHaveBeenCalledTimes(1);
+    expect(fake.gpu.requestAdapter).toHaveBeenCalledOnce();
+    expect(fake.adapter.requestDevice).toHaveBeenCalledOnce();
     expect(frames.size).toBe(1);
   });
 

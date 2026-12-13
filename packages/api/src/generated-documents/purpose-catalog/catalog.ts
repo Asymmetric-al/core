@@ -900,7 +900,9 @@ export const DOCUMENT_PURPOSE_CATALOG = {
 } as const satisfies Record<DocumentPurposeId, DocumentPurposeContract>;
 
 function deepFreeze<T>(value: T): T {
-  if (typeof value !== "object" || value === null) return value;
+  if (typeof value !== "object" || value === null) {
+    return value;
+  }
 
   for (const child of Object.values(value as Record<string, unknown>)) {
     deepFreeze(child);

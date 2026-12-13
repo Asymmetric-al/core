@@ -169,7 +169,7 @@ describe("CRM relationships through crm_relationships_page", () => {
     for (const answer of [
       { data: null, error: { message: "denied" } },
       { data: { totalCount: "x", rows: null }, error: null },
-    ])
+    ]) {
       await expect(
         listMissionControlCrmRelationships({
           actor: actor(),
@@ -177,5 +177,6 @@ describe("CRM relationships through crm_relationships_page", () => {
           params,
         }),
       ).rejects.toMatchObject({ status: 500 });
+    }
   });
 });

@@ -21,7 +21,7 @@ type SupabaseQueryState = {
   select: string | null;
   eqFilters: Map<string, unknown>;
   inFilters: Map<string, unknown[]>;
-  orderBy: Array<{ column: string; ascending?: boolean }>;
+  orderBy: { column: string; ascending?: boolean }[];
   limitCount: number | null;
 };
 
@@ -125,7 +125,9 @@ function createSupabaseStub(
       }
 
       // The reader goes on until a page comes back empty (round 2, R2).
-      if (args.p_after_membership_id) return { data: [], error: null };
+      if (args.p_after_membership_id) {
+        return { data: [], error: null };
+      }
 
       return {
         data: members
@@ -832,9 +834,9 @@ describe("contribution operations store", () => {
 
 function createCorrectionInsertStub(): {
   client: AdminSupabaseClient;
-  inserts: Array<Record<string, unknown>>;
+  inserts: Record<string, unknown>[];
 } {
-  const inserts: Array<Record<string, unknown>> = [];
+  const inserts: Record<string, unknown>[] = [];
 
   const client = {
     from(table: string) {

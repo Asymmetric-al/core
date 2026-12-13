@@ -19,7 +19,7 @@ export const eveDynamicWorkflowStepSchema = z
     id: identifier,
     operation: z.enum(EVE_DYNAMIC_WORKFLOW_OPERATIONS),
     specialistId: z.enum(EVE_SPECIALIST_IDS),
-    task: z.string().min(1).max(8_000),
+    task: z.string().min(1).max(8000),
     targetPaths: z.array(repositoryPath).min(1).max(64),
     dependsOn: z.array(identifier).max(16),
     maxAttempts: z.number().int().min(1).max(3),
@@ -40,7 +40,7 @@ export const eveDynamicWorkflowPlanSchema = z
     workflowId: identifier,
     rootSessionId: identifier,
     workflowType: z.enum(EVE_WORKFLOW_TYPES),
-    goal: z.string().min(1).max(8_000),
+    goal: z.string().min(1).max(8000),
     scope: z
       .object({
         repository: z.literal("Asymmetric-al/core"),

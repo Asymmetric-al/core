@@ -72,13 +72,16 @@ afterEach(() => {
   vi.clearAllMocks();
   vi.unstubAllGlobals();
 
-  if (scrollDescriptor)
+  if (scrollDescriptor) {
     Object.defineProperty(
       HTMLElement.prototype,
       "scrollIntoView",
       scrollDescriptor,
     );
-  else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  } else {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  }
+
   navigation.pathname = "/donor-dashboard/history";
 });
 
@@ -150,7 +153,7 @@ it("keeps the account menu in the header, with sign-out inside the menu and no l
   await waitFor(() =>
     expect(screen.getByRole("status").textContent).toBe("Signing out…"),
   );
-  expect(navigation.signOut).toHaveBeenCalledTimes(1);
+  expect(navigation.signOut).toHaveBeenCalledOnce();
   await act(async () => finish());
 });
 

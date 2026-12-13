@@ -88,7 +88,7 @@ describe.each(["missionary", "donor"] as const)(
               ? await (
                   route as typeof import("../../../packages/api/src/auth/signout")
                 ).POST(
-                  new Request(origin + "/api/auth/" + way, {
+                  new Request(`${origin}/api/auth/${way}`, {
                     method: "POST",
                     headers: { origin, "content-type": "application/json" },
                     body: JSON.stringify({ role: app }),
@@ -96,7 +96,7 @@ describe.each(["missionary", "donor"] as const)(
                 )
               : await (
                   route as typeof import("../../../packages/api/src/auth/callback")
-                ).GET(new Request(origin + "/auth/callback?code=fixture"));
+                ).GET(new Request(`${origin}/auth/callback?code=fixture`));
 
           expect(response.status).toBe(
             "GET" in route && way !== "demo" ? 307 : 200,
@@ -111,7 +111,10 @@ describe.each(["missionary", "donor"] as const)(
               /^asym_clipboard_reset=1; Path=\/; SameSite=lax$/i,
             );
             document.cookie = mark!;
-          } else expect(mark).toBeUndefined();
+          } else {
+            expect(mark).toBeUndefined();
+          }
+
           render(<PayloadClipboardGuard />);
           expect(localStorage.getItem("_payloadClipboard")).toBe(
             mode === "1" ? null : "first person's copied block",

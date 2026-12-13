@@ -178,11 +178,11 @@ async function submitOperation(input: {
           reason: input.reason,
           confirmationToken: input.confirmationToken,
           expectedRevision: input.expectedRevision,
-          ...(input.expectedStagedGiftUpdatedAt !== undefined
-            ? {
+          ...(input.expectedStagedGiftUpdatedAt === undefined
+            ? {}
+            : {
                 expectedStagedGiftUpdatedAt: input.expectedStagedGiftUpdatedAt,
-              }
-            : {}),
+              }),
           idempotencyKey: input.idempotencyKey,
           payload: input.payload,
         }),
@@ -1387,7 +1387,7 @@ function operationSubmitPayload(
 ) {
   return operation.buildPayload({
     values,
-    stagedGiftId: stagedGiftId,
+    stagedGiftId,
   });
 }
 
@@ -1420,15 +1420,21 @@ function resolveRequirementHint({
   confirmOutstanding: boolean;
   otherError: boolean;
 }): string | null {
-  if (otherError) return null;
+  if (otherError) {
+    return null;
+  }
 
   if (reasonOutstanding && confirmOutstanding) {
     return "Add a reason and confirm the change to submit.";
   }
 
-  if (reasonOutstanding) return "Add a reason to submit.";
+  if (reasonOutstanding) {
+    return "Add a reason to submit.";
+  }
 
-  if (confirmOutstanding) return "Confirm the change to submit.";
+  if (confirmOutstanding) {
+    return "Confirm the change to submit.";
+  }
 
   return null;
 }
@@ -1726,7 +1732,10 @@ function ContributionOperationDialog({
 
                 // Enter in the amount field submits even while Reload
                 // replaces the submit; a stale draft is never resent.
-                if (needsStaleDraftRecovery || detailQuery.isPending) return;
+                if (needsStaleDraftRecovery || detailQuery.isPending) {
+                  return;
+                }
+
                 void handleSubmit();
               }}
             >
@@ -2163,41 +2172,43 @@ function useContributionOperationSession({
       return;
     }
 
-    if (!keepDraft) resetDraftState();
+    if (!keepDraft) {
+      resetDraftState();
+    }
   };
 
   return {
-    open: open,
-    onClose: onClose,
-    operation: operation,
-    detailLoading: detailLoading,
-    blocked: blocked,
-    blockedReason: blockedReason,
-    blockedNextStep: blockedNextStep,
-    operationBlock: operationBlock,
-    onOpenFullDetail: onOpenFullDetail,
-    donationId: donationId,
-    detailQuery: detailQuery,
-    phase: phase,
-    detail: detail,
-    isRefundOperation: isRefundOperation,
-    remainingRefundableCents: remainingRefundableCents,
-    pendingRefundMessage: pendingRefundMessage,
-    amountError: amountError,
-    amountId: amountId,
-    amountCurrencyCode: amountCurrencyCode,
-    values: values,
-    captureDraftRevision: captureDraftRevision,
-    setValues: setValues,
-    fundError: fundError,
-    fundId: fundId,
-    showReceiptBoundaryNotice: showReceiptBoundaryNotice,
+    open,
+    onClose,
+    operation,
+    detailLoading,
+    blocked,
+    blockedReason,
+    blockedNextStep,
+    operationBlock,
+    onOpenFullDetail,
+    donationId,
+    detailQuery,
+    phase,
+    detail,
+    isRefundOperation,
+    remainingRefundableCents,
+    pendingRefundMessage,
+    amountError,
+    amountId,
+    amountCurrencyCode,
+    values,
+    captureDraftRevision,
+    setValues,
+    fundError,
+    fundId,
+    showReceiptBoundaryNotice,
     reasonError: touchedFields.reason ? reasonError : null,
-    reasonId: reasonId,
+    reasonId,
     markReasonTouched: () =>
       setTouchedFields((current) => ({ ...current, reason: true })),
     confirmError: touchedFields.confirmed ? confirmError : null,
-    confirmId: confirmId,
+    confirmId,
     markConfirmTouched: () =>
       setTouchedFields((current) => ({ ...current, confirmed: true })),
     requirementHint: resolveRequirementHint({
@@ -2205,14 +2216,14 @@ function useContributionOperationSession({
       confirmOutstanding: Boolean(confirmError) && !touchedFields.confirmed,
       otherError: Boolean(amountError ?? fundError),
     }),
-    hasBackgroundConflict: hasBackgroundConflict,
-    detailStale: detailStale,
+    hasBackgroundConflict,
+    detailStale,
     refundUnconfirmed: detailReread.held("refund"),
-    needsStaleDraftRecovery: needsStaleDraftRecovery,
-    handleReloadLatestDetail: handleReloadLatestDetail,
-    validationMessage: validationMessage,
-    availability: availability,
-    handleSubmit: handleSubmit,
+    needsStaleDraftRecovery,
+    handleReloadLatestDetail,
+    validationMessage,
+    availability,
+    handleSubmit,
     writeHeld,
     unconfirmed: {
       write:

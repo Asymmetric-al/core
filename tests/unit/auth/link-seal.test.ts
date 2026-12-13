@@ -13,8 +13,8 @@ import {
   sealWithVerifier,
   verifierDigest,
   VERIFIER_DIGEST_VERSION,
-  type LinkContext,
 } from "../../../packages/api/src/auth/link-seal";
+import type { LinkContext } from "../../../packages/api/src/auth/link-seal";
 
 const TOKEN = "pkce_3f0c0b1e9a2d4c5b8e7f6a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f";
 
@@ -51,7 +51,7 @@ describe("AL-2671 N4 2a: a protected link's secrets, digest and sealed credentia
     expect(selector).not.toBe(verifier);
     expect(isLinkSecret(`${selector}=`)).toBe(false);
     expect(isLinkSecret(selector.slice(1))).toBe(false);
-    expect(isLinkSecret("a".repeat(42) + "+")).toBe(false);
+    expect(isLinkSecret(`${"a".repeat(42)}+`)).toBe(false);
   });
 
   it("stores only a versioned 32-byte digest of the verifier, bound to its selector", () => {

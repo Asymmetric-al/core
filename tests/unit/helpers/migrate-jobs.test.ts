@@ -27,7 +27,7 @@ it.each([...MIGRATION_JOBS, "test-unit"])(
     };
 
     delete env.TENANT_GUARD_IT_ADMIN_DATABASE_URL;
-    const reportFile = join(reports, job + ".json");
+    const reportFile = join(reports, `${job}.json`);
 
     const result = spawnSync(
       process.execPath,
@@ -41,10 +41,10 @@ it.each([...MIGRATION_JOBS, "test-unit"])(
         "--outputFile",
         reportFile,
       ],
-      { encoding: "utf8", env },
+      { encoding: "utf-8", env },
     );
 
-    const report = JSON.parse(readFileSync(reportFile, "utf8"));
+    const report = JSON.parse(readFileSync(reportFile, "utf-8"));
 
     const assertion = report.testResults[0].assertionResults.find(
       (test: { title: string }) => test.title === guard,
@@ -74,7 +74,7 @@ it("test files use the shared migration job guard", () => {
   expect(
     files.filter(
       (file) =>
-        resolve(file) !== shared && literal.test(readFileSync(file, "utf8")),
+        resolve(file) !== shared && literal.test(readFileSync(file, "utf-8")),
     ),
   ).toEqual([]);
 });

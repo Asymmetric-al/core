@@ -196,7 +196,7 @@ describe.skipIf(!ADMIN_URL)(
         assignment: id.mST,
       } as Pick<AdmissionIds, "user" | "assignment">;
 
-      for (const worker of [id.mA, id.m2])
+      for (const worker of [id.mA, id.m2]) {
         await insertRelease(db, publisher, {
           tenant: id.TA,
           site,
@@ -204,6 +204,7 @@ describe.skipIf(!ADMIN_URL)(
           kind: "page",
           subject: { kind: "missionary", worker },
         });
+      }
 
       const live = await insertRelease(db, publisher, {
         tenant: id.TA,
@@ -229,7 +230,7 @@ describe.skipIf(!ADMIN_URL)(
 
       await db.query("set local session_replication_role = replica");
 
-      for (const key of ALL_KEYS)
+      for (const key of ALL_KEYS) {
         await db.query(
           `insert into public.media_assets
              (id, tenant_id, status, declared_byte_size, declared_mime_type, mime_type,
@@ -239,17 +240,19 @@ describe.skipIf(!ADMIN_URL)(
                    1000, 10, 10, $3)`,
           [asset[key], id.TA, id.UST],
         );
+      }
 
       for (const [key, release] of [
         ["releaseLive", live],
         ["releaseSupersededBySamePage", superseded],
         ["releaseWithdrawn", withdrawn],
-      ] as const)
+      ] as const) {
         await db.query(
           `insert into public.media_uses (tenant_id, asset_id, release_id, created_by)
            values ($1, $2, $3, $4)`,
           [id.TA, asset[key], release, id.UST],
         );
+      }
 
       for (const key of POST_KEYS) {
         const state = POSTS[key];
@@ -346,7 +349,10 @@ describe.skipIf(!ADMIN_URL)(
         `select public.delete_media_asset(${lit(id.TA)}, ${lit(asset[key])})`,
       );
 
-      if (r.code === "55006") return true;
+      if (r.code === "55006") {
+        return true;
+      }
+
       expect(r.code, `${key}: ${r.message}`).toBeNull();
 
       return false;
@@ -368,29 +374,39 @@ describe.skipIf(!ADMIN_URL)(
         const p1 = await publiclyAdmitted(key);
         const p2 = await deleteRefusedAsLive(key);
 
-        if (p1) admitted.push(key);
+        if (p1) {
+          admitted.push(key);
+        }
 
-        if (p2) kept.push(key);
+        if (p2) {
+          kept.push(key);
+        }
 
-        if (p1 && !p2)
+        if (p1 && !p2) {
           disagreements.push(`${key}: public read admits, deletion allows`);
+        }
 
         if (key in POSTS) {
           const state = POSTS[key as PostKey];
           const p3 = await liveForSignedIn(key as PostKey);
 
-          if (p3) signedIn.push(key);
+          if (p3) {
+            signedIn.push(key);
+          }
 
-          if (p1 && !p3)
+          if (p1 && !p3) {
             disagreements.push(`${key}: public read admits, signed-in refuses`);
+          }
 
-          if (p3 && !p2)
+          if (p3 && !p2) {
             disagreements.push(`${key}: signed-in admits, deletion allows`);
+          }
 
-          if (p2 !== p3 && !state.withheld)
+          if (p2 !== p3 && !state.withheld) {
             disagreements.push(
               `${key}: deletion ${p2}, signed-in ${p3}, worker not withheld`,
             );
+          }
         } else if (p1 !== p2) {
           disagreements.push(`${key}: public read ${p1}, deletion ${p2}`);
         }
@@ -441,13 +457,17 @@ describe.skipIf(!ADMIN_URL)(
       const disagreements: string[] = [];
       const seen: string[] = [];
 
-      for (const [name, caller] of Object.entries(callers))
+      for (const [name, caller] of Object.entries(callers)) {
         for (const key of POST_KEYS) {
           const state = POSTS[key];
 
-          if (state.version !== state.useVersion) continue;
+          if (state.version !== state.useVersion) {
+            continue;
+          }
 
-          if (!caller.everyState && !readable(state)) continue;
+          if (!caller.everyState && !readable(state)) {
+            continue;
+          }
 
           const policy = await flag(
             caller.as,
@@ -464,13 +484,17 @@ describe.skipIf(!ADMIN_URL)(
             `select exists(select 1 from authz.post_comment_author_names(${lit(post[key])})) as v`,
           );
 
-          if (policy) seen.push(`${name} ${key}`);
+          if (policy) {
+            seen.push(`${name} ${key}`);
+          }
 
-          if (policy !== image || policy !== names)
+          if (policy !== image || policy !== names) {
             disagreements.push(
               `${name} ${key}: policy ${policy}, image ${image}, names ${names}`,
             );
+          }
         }
+      }
 
       expect(disagreements).toEqual([]);
       expect(seen.sort()).toEqual(

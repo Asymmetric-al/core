@@ -17,13 +17,13 @@ it.each([
 ])("%s enforces the application's lookup chunk size", (rpc, parameter) => {
   expect(migration).toHaveLength(1);
 
-  const sql = readFileSync(join(migrations, migration[0]!), "utf8")
-    .replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ")
+  const sql = readFileSync(join(migrations, migration[0]!), "utf-8")
+    .replaceAll(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ")
     .toLowerCase();
 
   const definition = sql
     .split(/\bcreate\s+(?:or\s+replace\s+)?function\s+public\./)
-    .find((part) => part.startsWith(rpc + "("));
+    .find((part) => part.startsWith(`${rpc}(`));
 
   const guard = definition?.match(
     /\bif\s+coalesce\s*\(\s*pg_catalog\.cardinality\s*\(\s*(\w+)\s*\)\s*,\s*0\s*\)\s*>\s*(\d+)\s+then\s+raise\s+exception\b/,

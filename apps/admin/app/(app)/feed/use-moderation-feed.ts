@@ -10,12 +10,8 @@ import {
 } from "@asym/api/admin/moderation-answers";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useMC } from "@asym/lib/mission-control/context";
-import {
-  queryOptions,
-  useQuery,
-  useQueryClient,
-  type QueryClient,
-} from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
 
 import type { ReadResult } from "@/features/mission-control/use-reread-after-unknown";
@@ -190,10 +186,12 @@ export async function readModeration(
     let fetching = cache.findAll({ queryKey: scope, fetchStatus: "fetching" });
     fetching.length > 0;
     fetching = cache.findAll({ queryKey: scope, fetchStatus: "fetching" })
-  )
+  ) {
     await Promise.all(
       fetching.map((query) => query.fetch().catch(() => undefined)),
     );
+  }
+
   const read: ModerationRead = { posts: [], profiles: [], policies: null };
   let answered = false;
 
@@ -201,25 +199,28 @@ export async function readModeration(
     if (
       query.state.status !== "success" ||
       query.state.dataUpdateCount <= (before.get(query) ?? 0)
-    )
+    ) {
       continue;
+    }
+
     answered = true;
     const kind = query.queryKey[scope.length];
 
-    if (kind === "posts" || kind === "review")
+    if (kind === "posts" || kind === "review") {
       read.posts.push(
         ...(queryClient.getQueryData<ModerationPostsAnswer>(query.queryKey)
           ?.posts ?? []),
       );
-    else if (kind === "profiles")
+    } else if (kind === "profiles") {
       read.profiles.push(
         ...(queryClient.getQueryData<ProfileRevisionsAnswer>(query.queryKey)
           ?.revisions ?? []),
       );
-    else if (kind === "policies")
+    } else if (kind === "policies") {
       read.policies =
         queryClient.getQueryData<PublicationPoliciesAnswer>(query.queryKey)
           ?.policies ?? null;
+    }
   }
 
   if (
@@ -278,24 +279,32 @@ async function sendJson(
     body: JSON.stringify(body),
   }).catch(() => null);
 
-  if (!response) return { status: null, error: null, unknown: true };
+  if (!response) {
+    return { status: null, error: null, unknown: true };
+  }
+
   const answer: unknown = await response.json().catch(() => null);
 
-  if (response.ok)
+  if (response.ok) {
     return {
       status: response.status,
       error: null,
       unknown: !moderationReceiptSchema.safeParse(answer).success,
     };
+  }
 
   if (
     moderationUnconfirmedSchema.safeParse(answer).success ||
     UNWRITTEN.has(response.status)
-  )
+  ) {
     return { status: response.status, error: null, unknown: true };
+  }
+
   const said = readRefusalError(answer);
 
-  if (said) return { status: response.status, error: said, unknown: false };
+  if (said) {
+    return { status: response.status, error: said, unknown: false };
+  }
 
   return response.status < 500
     ? { status: response.status, error: refused, unknown: false }
@@ -318,14 +327,17 @@ export function useModerationActions() {
 
     for (const [, data] of queryClient.getQueriesData<
       Partial<ModerationPostsResponse>
-    >({ queryKey: ["moderation"] }))
-      for (const post of data?.posts ?? [])
+    >({ queryKey: ["moderation"] })) {
+      for (const post of data?.posts ?? []) {
         if (
           post.id === id &&
           (latest === null ||
             (post.content_version ?? 0) > (latest.content_version ?? 0))
-        )
+        ) {
           latest = post;
+        }
+      }
+    }
 
     return latest;
   };
@@ -351,18 +363,20 @@ export function useModerationActions() {
       "Nothing was changed. Reload the update and try again.",
     );
 
-    if (sent.unknown && request.report())
+    if (sent.unknown && request.report()) {
       notices.unconfirmed(
         key,
         `Couldn’t confirm whether your decision on “${post.name}” went through. Check the update before you try again.`,
         (read) => read?.posts.some((shown) => shown.id === post.id) ?? false,
       );
-    else if (
+    } else if (
       sent.status !== null &&
       (sent.status < 300 || sent.status === 409) &&
       request.report()
-    )
+    ) {
       notices.settle(key);
+    }
+
     await refresh();
 
     return request.latest()
@@ -409,19 +423,21 @@ export function useModerationActions() {
         "The profile decision failed.",
       );
 
-      if (result.unknown && request.report())
+      if (result.unknown && request.report()) {
         notices.unconfirmed(
           key,
           `Couldn’t confirm your decision on ${revision.worker?.display_name?.trim() || revision.display_name || "this profile"}. Check its status before trying again.`,
           (read) =>
             read?.profiles.some((shown) => shown.id === revision.id) ?? false,
         );
-      else if (
+      } else if (
         result.status !== null &&
         (result.status < 300 || result.status === 409) &&
         request.report()
-      )
+      ) {
         notices.settle(key);
+      }
+
       await refresh();
 
       return request.latest() ? result.error : null;
@@ -445,14 +461,20 @@ export function useModerationActions() {
         "Nothing was changed. Reload the policy and try again.",
       );
 
-      if (sent.unknown && request.report())
+      if (sent.unknown && request.report()) {
         notices.unconfirmed(
           key,
           `Couldn’t confirm whether your change to ${author}’s publication policy went through. Check the policy before you try again.`,
           (read) => Boolean(read?.policies),
         );
-      else if (sent.status !== null && sent.status < 300 && request.report())
+      } else if (
+        sent.status !== null &&
+        sent.status < 300 &&
+        request.report()
+      ) {
         notices.settle(key);
+      }
+
       await refresh();
 
       return request.latest() ? sent.error : null;

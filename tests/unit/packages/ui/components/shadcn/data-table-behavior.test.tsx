@@ -296,7 +296,7 @@ describe("DataTable searching", () => {
     });
 
     // The engine applies the page reset in a queued microtask, not synchronously.
-    expect(await screen.findByText("Page 1 of 1")).toBeTruthy();
+    await expect(screen.findByText("Page 1 of 1")).resolves.toBeTruthy();
     expect(visibleNames(container)).toEqual(["Mallory"]);
   });
 });
@@ -435,7 +435,7 @@ describe("DataTable row selection", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
     fireEvent.click(screen.getByRole("button", { name: "Archive" }));
 
-    expect(onArchive).toHaveBeenCalledTimes(1);
+    expect(onArchive).toHaveBeenCalledOnce();
     expect(onArchive).toHaveBeenCalledWith(people.slice(0, 5));
   });
 });

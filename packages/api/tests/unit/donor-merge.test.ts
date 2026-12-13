@@ -4,8 +4,8 @@ import {
   buildMergeCandidate,
   planDonorMerge,
   deriveReceiptCorrectionsForMerge,
-  type ReceiptSnapshotRef,
 } from "../../src/donate/guest/donor-merge";
+import type { ReceiptSnapshotRef } from "../../src/donate/guest/donor-merge";
 
 /**
  * TDD — merge candidate + auditable merge workflow (Conrad §2.5–§2.6).

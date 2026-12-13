@@ -6,8 +6,8 @@ import { useReportStatus } from "../../../../../../apps/admin/features/support-h
 
 describe("report readiness", () => {
   it("retries only failed dependencies and never treats failures as ready zero series", async () => {
-    const failed = vi.fn(async () => ({ isError: false })),
-      ready = vi.fn();
+    const failed = vi.fn(async () => ({ isError: false }));
+    const ready = vi.fn();
 
     const { result } = renderHook(() =>
       useReportStatus([
@@ -21,6 +21,7 @@ describe("report readiness", () => {
     expect(failed).toHaveBeenCalledOnce();
     expect(ready).not.toHaveBeenCalled();
   });
+
   it("waits for all dependencies but accepts successful zero totals", () => {
     expect(
       renderHook(() => useReportStatus([{ isReady: true }, { isReady: false }]))
@@ -31,6 +32,7 @@ describe("report readiness", () => {
         .isLoading,
     ).toBe(false);
   });
+
   it("reports a retry as running until its refetches settle and ignores presses meanwhile", async () => {
     let settle: (value: unknown) => void = () => {};
 
@@ -53,6 +55,7 @@ describe("report readiness", () => {
     expect(result.current.isRetrying).toBe(false);
     expect(result.current.failedRetries).toBe(0);
   });
+
   // useSupportReport's refetch resolves Promise.all's array of results;
   // useSupportTeams' resolves the one query result.
   it.each([
@@ -61,7 +64,12 @@ describe("report readiness", () => {
       async () => [{ isError: false }, { isError: true }],
     ],
     ["a failed query result", async () => ({ isError: true })],
-    ["a rejection", async () => Promise.reject(new Error("offline"))],
+    [
+      "a rejection",
+      async () => {
+        throw new Error("offline");
+      },
+    ],
   ])(
     "counts a retry whose refetch resolves %s as failed",
     async (_, refetch) => {

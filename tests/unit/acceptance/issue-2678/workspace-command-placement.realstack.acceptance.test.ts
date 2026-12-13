@@ -26,6 +26,7 @@ describe.skipIf(!ADMIN_URL)(
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const h = addPartnerHarness(db);
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     const submit = (tenant: string) =>
@@ -66,7 +67,7 @@ describe.skipIf(!ADMIN_URL)(
         expect({ code: withdrawn.code, hint: withdrawn.hint }).toEqual(
           NOT_SET_UP,
         );
-        expect(await rows(id.TA!)).toEqual(before);
+        await expect(rows(id.TA!)).resolves.toEqual(before);
       });
     });
 
@@ -86,9 +87,9 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             () => ({ code: "inserted", constraint: null }),
-            (e: { code?: string; constraint?: string }) => ({
-              code: e.code ?? "?",
-              constraint: e.constraint ?? null,
+            (error: { code?: string; constraint?: string }) => ({
+              code: error.code ?? "?",
+              constraint: error.constraint ?? null,
             }),
           );
 
@@ -106,9 +107,9 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             () => ({ code: "inserted", constraint: null }),
-            (e: { code?: string; constraint?: string }) => ({
-              code: e.code ?? "?",
-              constraint: e.constraint ?? null,
+            (error: { code?: string; constraint?: string }) => ({
+              code: error.code ?? "?",
+              constraint: error.constraint ?? null,
             }),
           );
 
@@ -266,8 +267,10 @@ describe.skipIf(!ADMIN_URL)(
         "delete from public.legal_entities where tenant_id = any($1::uuid[])",
         "delete from authz.memberships where tenant_id = any($1::uuid[])",
         "delete from public.tenants where id = any($1::uuid[])",
-      ])
+      ]) {
         await db.query(sql, [[id.TA, id.TB]]);
+      }
+
       await db.query("delete from auth.users where id = any($1::uuid[])", [
         USERS.map((k) => id[k]),
       ]);
@@ -306,17 +309,19 @@ describe.skipIf(!ADMIN_URL)(
           await callerClient.query("savepoint raced");
           outcome = callerClient.query(COMMANDS[command].sql(id)).then(
             () => ({ code: "answered", hint: null }),
-            (e: { code?: string; hint?: string }) => ({
-              code: e.code ?? "?",
-              hint: e.hint ?? null,
+            (error: { code?: string; hint?: string }) => ({
+              code: error.code ?? "?",
+              hint: error.hint ?? null,
             }),
           );
           await waitsOrSettles(db, outcome, callerPid, holderPid);
           await holder.query("commit");
           const got = await outcome;
 
-          if (got.code !== "answered")
+          if (got.code !== "answered") {
             await callerClient.query("rollback to savepoint raced");
+          }
+
           await callerClient.query("reset role");
 
           const written = await callerClient.query(COMMANDS[command].written, [
@@ -330,7 +335,10 @@ describe.skipIf(!ADMIN_URL)(
         } finally {
           await holder.query("rollback").catch(() => undefined);
 
-          if (outcome) await outcome;
+          if (outcome) {
+            await outcome;
+          }
+
           await callerClient.query("rollback").catch(() => undefined);
           await holder.end().catch(() => undefined);
           await callerClient.end().catch(() => undefined);

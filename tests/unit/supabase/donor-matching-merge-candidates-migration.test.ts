@@ -7,7 +7,7 @@ const migrationSql = readFileSync(
     "../../../supabase/migrations/20260704140000_donor_matching_merge_candidates.sql",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 const rollbackSql = readFileSync(
@@ -15,7 +15,7 @@ const rollbackSql = readFileSync(
     "../../../supabase/migrations/rollback_20260704140000_donor_matching_merge_candidates.sql",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 function scopedConstraintLookup(

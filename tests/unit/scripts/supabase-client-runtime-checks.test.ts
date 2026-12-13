@@ -7,6 +7,7 @@ import {
 
 describe("local Supabase SDK qualification checks", () => {
   afterEach(() => vi.useRealTimers());
+
   it("attempts later cleanup and census after earlier cleanup fails", async () => {
     const attempted: string[] = [];
 
@@ -16,8 +17,9 @@ describe("local Supabase SDK qualification checks", () => {
         run: async () => {
           attempted.push(label);
 
-          if (label === "channels" || label === "user")
+          if (label === "channels" || label === "user") {
             throw new Error("Synthetic provider detail must stay private");
+          }
         },
       })),
     );

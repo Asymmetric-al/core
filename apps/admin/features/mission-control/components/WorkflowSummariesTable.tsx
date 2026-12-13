@@ -8,9 +8,11 @@ import {
   DataGridToolbarSpacer,
   dataGridFeatures,
   useTable,
-  type DataGridColumnDef,
-  type DataGridRow,
-  type SortingState,
+} from "@asym/ui/components/data-grid-panel";
+import type {
+  DataGridColumnDef,
+  DataGridRow,
+  SortingState,
 } from "@asym/ui/components/data-grid-panel";
 import { DataGridColumnHeader } from "@asym/ui/components/reui/data-grid/data-grid-column-header";
 import { Badge } from "@asym/ui/components/shadcn/badge";
@@ -137,9 +139,13 @@ export function isUrgentWorkflowRun(
 }
 
 function matchesStatus(run: WorkflowSummaryRow, filter: StatusFilter) {
-  if (filter === "all") return true;
+  if (filter === "all") {
+    return true;
+  }
 
-  if (filter === "urgent") return isUrgentWorkflowRun(run);
+  if (filter === "urgent") {
+    return isUrgentWorkflowRun(run);
+  }
 
   return (STATE_BUCKETS[filter] as readonly string[]).includes(run.state);
 }
@@ -160,14 +166,21 @@ export function workflowRecordHref(
   const id = encodeURIComponent(subjectId);
 
   switch (subjectType) {
-    case "donation":
+    case "donation": {
       return `/contributions?gift=${id}`;
-    case "donor":
+    }
+
+    case "donor": {
       return `/crm?donor=${id}`;
-    case "support_conversation_move":
+    }
+
+    case "support_conversation_move": {
       return `/support?id=${id}`;
-    default:
+    }
+
+    default: {
       return null;
+    }
   }
 }
 
@@ -199,7 +212,10 @@ const RECORD_LABELS: Record<string, string> = {
 function recordLabel(subjectType: string) {
   const known = RECORD_LABELS[subjectType];
 
-  if (known) return known;
+  if (known) {
+    return known;
+  }
+
   const words = subjectType.replaceAll("_", " ");
 
   return words.charAt(0).toUpperCase() + words.slice(1);
@@ -272,7 +288,9 @@ export function shortWorkflowRecordId(id: string): string {
 function WorkflowRecordId({ id }: { id: string }) {
   const short = shortWorkflowRecordId(id);
 
-  if (short === id) return <span className="font-mono">{id}</span>;
+  if (short === id) {
+    return <span className="font-mono">{id}</span>;
+  }
 
   const copy = () => {
     const written =
@@ -349,7 +367,7 @@ function WorkflowName({ name }: { name: string }) {
   return (
     <span title={name}>
       {label}
-      {label !== name ? <span className="sr-only"> ({name})</span> : null}
+      {label === name ? null : <span className="sr-only"> ({name})</span>}
     </span>
   );
 }
@@ -360,9 +378,9 @@ function WorkflowError({ code }: { code: string }) {
   return (
     <span className="flex min-w-0 flex-col">
       <span>{label}</span>
-      {label !== code ? (
+      {label === code ? null : (
         <span className="font-mono text-xs">{code}</span>
-      ) : null}
+      )}
     </span>
   );
 }

@@ -40,7 +40,7 @@ try {
         ...process.env,
         CMS_PUBLIC_BOUNDARY_DIST_DIR: path.basename(buildDir),
       },
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 120_000,
     },
   );
@@ -70,7 +70,7 @@ const adminFixtureImport = "../../../../../apps/admin/lib/admin-access";
 
 assert.ok(
   existsSync(
-    path.resolve(apiDir, "src/cms/public", adminFixtureImport + ".ts"),
+    path.resolve(apiDir, "src/cms/public", `${adminFixtureImport}.ts`),
   ),
   "admin-app fixture import must target an existing source module",
 );
@@ -126,7 +126,7 @@ try {
     {
       cwd: lintDir,
       env: { ...process.env, CORE_LINT_PARALLEL: "1" },
-      encoding: "utf8",
+      encoding: "utf-8",
       shell: false,
       timeout: 120_000,
     },

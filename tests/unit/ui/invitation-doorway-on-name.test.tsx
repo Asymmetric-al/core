@@ -46,7 +46,7 @@ async function acceptedDestination() {
   );
   await waitFor(() => expect(window.location.hash).toBe(""));
   fireEvent.click(screen.getByRole("button", { name: /accept invitation/i }));
-  await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(navigate).toHaveBeenCalledOnce());
 
   return navigate.mock.calls[0]![0] as string;
 }
@@ -55,11 +55,11 @@ describe("the invitation doorway's fallback", () => {
   it("is / with the switch on, never /<tenant> (base: /<tenant>)", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
-    expect(await acceptedDestination()).toBe("/");
+    await expect(acceptedDestination()).resolves.toBe("/");
   });
 
   it("is /<tenant> with the switch off (guard)", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
-    expect(await acceptedDestination()).toBe(`/${TENANT}`);
+    await expect(acceptedDestination()).resolves.toBe(`/${TENANT}`);
   });
 });

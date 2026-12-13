@@ -5,8 +5,8 @@ import { withOperation } from "../../shared/with-operation";
 import {
   countWorkflowNotifications,
   evaluateWorkflowNotification,
-  type WorkflowNotificationOverrides,
 } from "../../workflows/notification-policy";
+import type { WorkflowNotificationOverrides } from "../../workflows/notification-policy";
 
 import type { WorkflowSummariesAnswer } from "./summaries-answers";
 import type { RequestSessionClient } from "../../shared/request-session-client";
@@ -43,10 +43,11 @@ async function loadOverrides(
     .eq("tenant_id", tenantId)
     .maybeSingle();
 
-  if (error)
+  if (error) {
     throw new Error(
       "workflow_summaries_failed: workflow_notification_policies",
     );
+  }
 
   return (data?.overrides ?? {}) as WorkflowNotificationOverrides;
 }
@@ -56,7 +57,9 @@ async function loadSummaries(
 ): Promise<WorkflowRunSummary[]> {
   const { data, error } = await client.rpc("admin_workflow_run_summaries");
 
-  if (error) throw new Error("workflow_summaries_failed: run summaries");
+  if (error) {
+    throw new Error("workflow_summaries_failed: run summaries");
+  }
 
   return z
     .array(summaryRowSchema)

@@ -11,7 +11,7 @@ const env: Record<string, string | undefined> = {
   VERCEL_PROJECT_PRODUCTION_URL: "core-admin.vercel.app:443",
 };
 
-const CASES: ReadonlyArray<readonly [string, boolean]> = [
+const CASES: readonly (readonly [string, boolean])[] = [
   ["asymmetric.al", true],
   ["admin.asymmetric.al", true],
   ["ADMIN.Asymmetric.AL.:443", true],
@@ -84,8 +84,11 @@ describe("isCoreName: the one rule for names Core controls", () => {
       }
     } finally {
       for (const key of Object.keys(env)) {
-        if (saved[key] === undefined) delete process.env[key];
-        else process.env[key] = saved[key];
+        if (saved[key] === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = saved[key];
+        }
       }
     }
   });

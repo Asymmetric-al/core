@@ -27,8 +27,9 @@ function makeReq({
   const find = vi.fn(async () => ({ docs: locks }));
 
   const findVersionByID = vi.fn(async () => {
-    if (versionMissing)
+    if (versionMissing) {
       throw Object.assign(new Error("Not Found"), { status: 404 });
+    }
 
     return { id: VERSION, parent: PAGE };
   });
@@ -50,7 +51,7 @@ const secondsAgo = (seconds: number) =>
   new Date(Date.now() - seconds * 1000).toISOString();
 
 async function restore(req: unknown, operation = "restoreVersion") {
-  return refuseRestoreUnderLock({
+  return await refuseRestoreUnderLock({
     args: { id: VERSION, draft: true },
     collection: { slug: "pages" },
     context: {},
@@ -190,8 +191,8 @@ describe("item zero #2839 #2: restoring a published page version writes a draft 
     } as never;
 
     return [
-      ...(refusePublishedStatus(args) as Array<{ path: string }>),
-      ...(refuseLiveWrite(args) as Array<{ path: string }>),
+      ...(refusePublishedStatus(args) as { path: string }[]),
+      ...(refuseLiveWrite(args) as { path: string }[]),
     ];
   }
 

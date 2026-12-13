@@ -50,11 +50,11 @@ const allowedModel: EveModelResolution = {
   allowed: true,
   budget: {
     maxInputTokens: 20_000,
-    maxOutputTokens: 2_000,
+    maxOutputTokens: 2000,
     maxRequestsPerMinute: 6,
     maxUsdMicros: 500_000,
   },
-  evalGate: { minimumScoreBps: 9_000, suiteId: "eve-foundation" },
+  evalGate: { minimumScoreBps: 9000, suiteId: "eve-foundation" },
   primary: { modelId: "gateway/provider-model", route: "vercel_ai_gateway" },
   reasoning: "medium",
   role: "agent",
@@ -71,7 +71,7 @@ async function filesUnder(directory: string): Promise<string[]> {
       .map(async (entry) => {
         const entryPath = path.join(directory, entry.name);
 
-        return entry.isDirectory() ? filesUnder(entryPath) : [entryPath];
+        return entry.isDirectory() ? await filesUnder(entryPath) : [entryPath];
       }),
   );
 
@@ -95,11 +95,11 @@ describe("Eve runtime foundation", () => {
       .filter((file) => /\.(?:ts|tsx|js|jsx|mjs|cjs)$/u.test(file));
 
     const runtimeSource = await Promise.all(
-      runtimeFiles.map((file) => readFile(file, "utf8")),
+      runtimeFiles.map((file) => readFile(file, "utf-8")),
     );
 
     const appSource = await Promise.all(
-      appFiles.map((file) => readFile(file, "utf8")),
+      appFiles.map((file) => readFile(file, "utf-8")),
     );
 
     expect(runtimeSource.join("\n")).not.toMatch(
@@ -111,7 +111,7 @@ describe("Eve runtime foundation", () => {
   it("keeps authority-bearing defaults disabled or behind authored guardrails", async () => {
     const docs = await readFile(
       path.join(runtimeRoot, "docs/installed-eve-0.25.1.md"),
-      "utf8",
+      "utf-8",
     );
 
     const toolFiles = await readdir(path.join(runtimeRoot, "agent/tools"));
@@ -144,22 +144,22 @@ describe("Eve runtime foundation", () => {
 
     const bash = await readFile(
       path.join(runtimeRoot, "agent/tools/bash.ts"),
-      "utf8",
+      "utf-8",
     );
 
     const writeFile = await readFile(
       path.join(runtimeRoot, "agent/tools/write_file.ts"),
-      "utf8",
+      "utf-8",
     );
 
     const githubOperator = await readFile(
       path.join(runtimeRoot, "agent/tools/github_operator.ts"),
-      "utf8",
+      "utf-8",
     );
 
     const strictAutoMerge = await readFile(
       path.join(runtimeRoot, "agent/tools/github_strict_auto_merge.ts"),
-      "utf8",
+      "utf-8",
     );
 
     // Assert the call form, not the bare name: a substring match also passes
@@ -178,7 +178,7 @@ describe("Eve runtime foundation", () => {
 
     const engineeringHealthSchedule = await readFile(
       path.join(runtimeRoot, "agent/schedules/engineering-health.ts"),
-      "utf8",
+      "utf-8",
     );
 
     expect(engineeringHealthSchedule).toContain('cron: "*/5 * * * *"');
@@ -188,7 +188,7 @@ describe("Eve runtime foundation", () => {
 
     const notificationSchedule = await readFile(
       path.join(runtimeRoot, "agent/schedules/operator-notifications.ts"),
-      "utf8",
+      "utf-8",
     );
 
     expect(notificationSchedule).toContain('cron: "* * * * *"');
@@ -196,7 +196,7 @@ describe("Eve runtime foundation", () => {
 
     const launchWatchdogSchedule = await readFile(
       path.join(runtimeRoot, "agent/schedules/launch-canary-watchdog.ts"),
-      "utf8",
+      "utf-8",
     );
 
     expect(launchWatchdogSchedule).toContain('cron: "* * * * *"');
@@ -308,7 +308,7 @@ describe("Eve runtime foundation", () => {
       enabled: true,
       limits: {
         maxInputTokensPerSession: 20_000,
-        maxOutputTokensPerSession: 2_000,
+        maxOutputTokensPerSession: 2000,
         maxRequestsPerMinute: 6,
         maxUsdMicros: 500_000,
       },

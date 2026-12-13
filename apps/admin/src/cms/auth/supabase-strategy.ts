@@ -9,8 +9,10 @@ import {
   createRpcAssignmentReader,
   listE2EAuthAssignments,
   resolveActiveAssignment,
-  type ActiveAssignment,
-  type AssignmentRpcClient,
+} from "@asym/auth/principal";
+import type {
+  ActiveAssignment,
+  AssignmentRpcClient,
 } from "@asym/auth/principal";
 import {
   ASSIGNMENT_HEADER,
@@ -21,14 +23,14 @@ import {
   readNameTenantState,
   SCOPE_GENERATION_HEADER,
   TENANT_HEADER,
-  type NameGenerationState,
 } from "@asym/auth/request-headers";
+import type { NameGenerationState } from "@asym/auth/request-headers";
 import {
   decideWebStudioAccess,
   WEB_STUDIO_TENANT_COOKIE,
   webStudioResolveInput,
-  type WebStudioCookieState,
 } from "@asym/auth/web-studio";
+import type { WebStudioCookieState } from "@asym/auth/web-studio";
 import {
   sessionCookieClient,
   sessionCookiePolicyForHeaders,
@@ -39,16 +41,12 @@ import {
   canPublishWebStudio,
   PRINCIPAL_LINKS_SLUG,
 } from "../access/tenant-context";
-import {
-  ensurePrincipalLink,
-  type PrincipalLinkRow,
-} from "../ports/service-port";
+import { ensurePrincipalLink } from "../ports/service-port";
+import type { PrincipalLinkRow } from "../ports/service-port";
 import { CANONICAL_UUID } from "../tenancy/reference-guard";
 import { readWebStudioTenantCookie } from "../web-studio-tenant-cookie";
-import {
-  markWebStudioRefusal,
-  type WebStudioRefusal,
-} from "./web-studio-refusal";
+import { markWebStudioRefusal } from "./web-studio-refusal";
+import type { WebStudioRefusal } from "./web-studio-refusal";
 
 import type { StaffSubrole } from "@asym/database/types";
 import type { AuthStrategy, BasePayload } from "payload";
@@ -77,7 +75,7 @@ export type SupabaseStrategyDependencies = {
 
 function parseCookieHeader(cookieHeader: string | null) {
   if (!cookieHeader) {
-    return [] as Array<{ name: string; value: string }>;
+    return [] as { name: string; value: string }[];
   }
 
   return cookieHeader
@@ -99,7 +97,7 @@ function parseCookieHeader(cookieHeader: string | null) {
 }
 
 function readCookieValue(
-  cookies: Array<{ name: string; value: string }>,
+  cookies: { name: string; value: string }[],
   name: string | null,
 ) {
   if (!name) {
@@ -126,7 +124,10 @@ async function signInPrincipal({
   assignment: ActiveAssignment;
   strategy: string;
 }): Promise<AuthenticationOutcome> {
-  if (!CANONICAL_UUID.test(userId)) return refused(null);
+  if (!CANONICAL_UUID.test(userId)) {
+    return refused(null);
+  }
+
   const row = await ensurePrincipalLink(payload, { userId, email });
 
   return {
@@ -178,7 +179,10 @@ function isFromCurrentDocument(
   assignment: ActiveAssignment,
   generation: NameGenerationState,
 ): boolean {
-  if (!request) return true;
+  if (!request) {
+    return true;
+  }
+
   const tenantId = headers.get(TENANT_HEADER)?.trim() || null;
   const assignmentId = headers.get(ASSIGNMENT_HEADER)?.trim() || null;
 
@@ -250,7 +254,7 @@ async function decideE2EBypass({
   isGraphQL,
 }: {
   headers: Headers;
-  requestCookies: Array<{ name: string; value: string }>;
+  requestCookies: { name: string; value: string }[];
   cookie: WebStudioCookieState;
   request: CallerRequest | null;
   isGraphQL?: boolean;

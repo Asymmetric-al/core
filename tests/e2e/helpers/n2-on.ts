@@ -1,9 +1,5 @@
-import {
-  expect,
-  type BrowserContext,
-  type Page,
-  type Request,
-} from "@playwright/test";
+import { expect } from "@playwright/test";
+import type { BrowserContext, Page, Request } from "@playwright/test";
 
 import {
   isLoopbackDatabaseUrl,
@@ -89,9 +85,9 @@ const DOMAIN_COLUMNS =
   "host, tenant_id, generation, surfaces, site_id, expected_project, control_proved_at, attached_at, attached_by, routing_proved_at, https_proved_at, sign_in_ready_at, activation_proved_at, activation_proved_by";
 
 export function restoreName(saved: SavedName): void {
-  const domain = saved.domain.replace(/'/g, "''");
-  const homes = saved.homes.replace(/'/g, "''");
-  const sites = saved.sites.replace(/'/g, "''");
+  const domain = saved.domain.replaceAll("'", "''");
+  const homes = saved.homes.replaceAll("'", "''");
+  const sites = saved.sites.replaceAll("'", "''");
   sql(`BEGIN;
     UPDATE public.donor_portal_hosts SET primary_domain = NULL WHERE primary_domain IN ('${NAME}', '${SPARE_NAME}');
     UPDATE public.sites SET primary_domain = NULL WHERE primary_domain IN ('${NAME}', '${SPARE_NAME}');
@@ -174,7 +170,9 @@ export function recordOwnApi(page: Page): OwnApiCall[] {
   page.on("request", (request) => {
     const url = new URL(request.url());
 
-    if (!url.pathname.startsWith("/admin/api/")) return;
+    if (!url.pathname.startsWith("/admin/api/")) {
+      return;
+    }
 
     const call: OwnApiCall = {
       url: url.pathname + url.search,
@@ -191,7 +189,10 @@ export function recordOwnApi(page: Page): OwnApiCall[] {
   page.on("response", (response) => {
     const call = byRequest.get(response.request());
 
-    if (!call) return;
+    if (!call) {
+      return;
+    }
+
     call.status = response.status();
     call.refused = response.headers()["x-asym-scope-refused"] ?? null;
   });
@@ -230,7 +231,7 @@ export async function sendAs(
   claims: Record<string, string>,
   init: { method?: string; body?: unknown } = {},
 ): Promise<Answer> {
-  return page.evaluate(
+  return await page.evaluate(
     async ({ path: target, claims: headers, method, body }) => {
       const response = await fetch(target, {
         method: method ?? "GET",
@@ -264,7 +265,9 @@ export function claimsOf(call: OwnApiCall): Record<string, string> {
   ]) {
     const value = call.headers[name];
 
-    if (value !== undefined) claims[name] = value;
+    if (value !== undefined) {
+      claims[name] = value;
+    }
   }
 
   return claims;
@@ -300,7 +303,7 @@ export async function recordReloadNotices(context: BrowserContext) {
 }
 
 export async function reloadNoticesSeen(page: Page): Promise<number> {
-  return page.evaluate(() =>
+  return await page.evaluate(() =>
     Number(sessionStorage.getItem("n2-on:notice") ?? "0"),
   );
 }

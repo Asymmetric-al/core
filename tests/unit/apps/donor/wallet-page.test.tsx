@@ -126,7 +126,7 @@ describe("WalletPage", () => {
   it.each([
     [1000, "jpy", "¥1,000 a month"],
     [1234, "kwd", "KWD 1.234 a month"],
-    [9007199254740991, "usd", "$90,071,992,547,409.91 a month"],
+    [9_007_199_254_740_991, "usd", "$90,071,992,547,409.91 a month"],
   ])(
     "formats %i minor units in %s exactly",
     (amountCents, currency, expected) => {
@@ -146,7 +146,7 @@ describe("WalletPage", () => {
     [1000, "unknown"],
     [1.5, "usd"],
     [-1, "usd"],
-    [9007199254740992, "usd"],
+    [9_007_199_254_740_992, "usd"],
   ])(
     "does not invent an amount for %s minor units in %s",
     (amountCents, currency) => {
@@ -326,7 +326,7 @@ describe("WalletPage", () => {
 
     act(() => open.focus());
     fireEvent.click(open);
-    expect(state.portal.mutateAsync).toHaveBeenCalledTimes(1);
+    expect(state.portal.mutateAsync).toHaveBeenCalledOnce();
 
     state.portal.isPending = true;
     view.rerender(<WalletPage />);
@@ -334,7 +334,7 @@ describe("WalletPage", () => {
     expect(open.querySelector(".animate-spin")).not.toBeNull();
     expect(document.activeElement).toBe(open);
     fireEvent.click(open);
-    expect(state.portal.mutateAsync).toHaveBeenCalledTimes(1);
+    expect(state.portal.mutateAsync).toHaveBeenCalledOnce();
   });
 
   it("exposes the loading payment methods as a named status", () => {
@@ -374,7 +374,10 @@ describe("WalletPage", () => {
   function failToLoad({ cached = false } = {}) {
     const loaded = state.wallet.data;
 
-    if (!cached) state.wallet.data = undefined;
+    if (!cached) {
+      state.wallet.data = undefined;
+    }
+
     state.wallet.error = new Error("stripe down");
     const view = render(<WalletPage />);
     const retry = screen.getByRole("button", { name: "Try again" });
@@ -388,7 +391,7 @@ describe("WalletPage", () => {
     state.wallet.refetch.mockReturnValue(pending.promise);
     const { view, retry, loaded } = failToLoad();
     fireEvent.click(retry);
-    expect(state.wallet.refetch).toHaveBeenCalledTimes(1);
+    expect(state.wallet.refetch).toHaveBeenCalledOnce();
 
     // With nothing cached, TanStack Query clears the error and loads again;
     // the button stays put instead of giving way to the skeleton.
@@ -421,7 +424,7 @@ describe("WalletPage", () => {
     expect(busy.getAttribute("aria-disabled")).toBe("true");
     expect(document.activeElement).toBe(busy);
     fireEvent.click(busy);
-    expect(state.wallet.refetch).toHaveBeenCalledTimes(1);
+    expect(state.wallet.refetch).toHaveBeenCalledOnce();
 
     state.wallet.error = null;
     await act(async () => pending.resolve({ isError: false, data: loaded }));

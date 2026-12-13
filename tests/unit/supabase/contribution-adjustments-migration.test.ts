@@ -7,7 +7,7 @@ const adjustmentSql = readFileSync(
     "../../../supabase/migrations/20260611100000_contribution_adjustments.sql",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 const receiptDeliverySql = readFileSync(
@@ -15,7 +15,7 @@ const receiptDeliverySql = readFileSync(
     "../../../supabase/migrations/20260611140000_contribution_receipt_delivery.sql",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 describe("contribution adjustment migrations", () => {

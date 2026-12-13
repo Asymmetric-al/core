@@ -42,7 +42,7 @@ function checkBlockOf(text: string) {
   const start = lines.indexOf("-- Check begins");
   const end = lines.indexOf("-- Check ends");
 
-  if (start < 0 || end < start) {
+  if (start === -1 || end < start) {
     throw new Error("missing Check block in migration header");
   }
 
@@ -423,7 +423,7 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         const state = await seed(seeded);
-        expect(await statuses(seeded, state)).toEqual({
+        await expect(statuses(seeded, state)).resolves.toEqual({
           state2: "live:-:1",
           state7: "live:-:1",
           page12: "live:-:1",
@@ -434,14 +434,14 @@ describe.skipIf(!ADMIN_URL)(
           unreadableB: "live:-:1",
         });
         const files = screeningFiles();
-        const sql = readFileSync(files.forward, "utf8");
+        const sql = readFileSync(files.forward, "utf-8");
         const check = checkBlockOf(sql);
         expect((await seeded.rows(check))[0]!.committed).toBe(false);
 
         await (await seeded.db()).query(sql);
 
         expect((await seeded.rows(check))[0]!.committed).toBe(true);
-        expect(await statuses(seeded, state)).toEqual({
+        await expect(statuses(seeded, state)).resolves.toEqual({
           state2: "withdrawn:worker_restriction:2",
           state7: "withdrawn:manual:2",
           page12: "live:-:1",
@@ -502,13 +502,13 @@ describe.skipIf(!ADMIN_URL)(
         const down = spawnSync(
           process.env.PSQL_BIN?.trim() || "psql",
           [seededPsql.connection, "-X", "-f", files.down],
-          { encoding: "utf8", env: seededPsql.env, timeout: 60_000 },
+          { encoding: "utf-8", env: seededPsql.env, timeout: 60_000 },
         );
 
         expect(down.error).toBeUndefined();
         expect(down.status, down.stderr).toBe(0);
         expect((await seeded.rows(check))[0]!.committed).toBe(false);
-        expect(await statuses(seeded, state)).toEqual({
+        await expect(statuses(seeded, state)).resolves.toEqual({
           state2: "withdrawn:worker_restriction:2",
           state7: "withdrawn:manual:2",
           page12: "live:-:1",
@@ -518,12 +518,12 @@ describe.skipIf(!ADMIN_URL)(
           encodedA: "withdrawn:worker_restriction:2",
           unreadableB: "withdrawn:manual:2",
         });
-        expect(
-          await seeded.rows(
+        await expect(
+          seeded.rows(
             "select version from supabase_migrations.schema_migrations where version = $1",
             [VERSION],
           ),
-        ).toEqual([]);
+        ).resolves.toEqual([]);
         expect(
           releaseDatabase.reportRescreenWithdrawals({
             databaseUrl: seeded.url,
@@ -537,8 +537,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("a clean application withdraws nothing and prints 0; it refuses live heads whose sources it cannot read; its Down refuses a later version, restores every 2929 definition and grant exactly, and the migration applies again", async () => {
       const files = screeningFiles();
-      const sql = readFileSync(files.forward, "utf8");
-      const downSql = readFileSync(files.down, "utf8");
+      const sql = readFileSync(files.forward, "utf-8");
+      const downSql = readFileSync(files.down, "utf-8");
       expect(downSql.startsWith("\\set ON_ERROR_STOP on")).toBe(true);
       expect(sql).toContain(`supabase/migrations/${path.basename(files.down)}`);
       expect(sql).not.toContain("-- Down begins");
@@ -574,7 +574,7 @@ describe.skipIf(!ADMIN_URL)(
           spawnSync(
             process.env.PSQL_BIN?.trim() || "psql",
             [cleanPsql.connection, "-X", "-f", files.down],
-            { encoding: "utf8", env: cleanPsql.env, timeout: 60_000 },
+            { encoding: "utf-8", env: cleanPsql.env, timeout: 60_000 },
           );
 
         const refused = runDown();
@@ -589,12 +589,12 @@ describe.skipIf(!ADMIN_URL)(
         expect((await clean.rows(CATALOG_SQL))[0]!.catalog).toEqual(
           baseCatalog,
         );
-        expect(
-          await clean.rows(
+        await expect(
+          clean.rows(
             "select version from supabase_migrations.schema_migrations where version = $1",
             [VERSION],
           ),
-        ).toEqual([]);
+        ).resolves.toEqual([]);
 
         await (await clean.db()).query(sql);
         expect(

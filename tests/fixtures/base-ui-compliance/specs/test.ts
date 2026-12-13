@@ -19,8 +19,9 @@ export const test = base.extend<{ runtimeErrors: string[]; fixture: Fixture }>({
             /duplicate extension names|multiple versions|already registered|loaded more than once/i.test(
               message.text(),
             ))
-        )
+        ) {
           errors.push(message.text());
+        }
       });
       await page.route("**/*", async (route) => {
         const url = new URL(route.request().url());
@@ -39,10 +40,13 @@ export const test = base.extend<{ runtimeErrors: string[]; fixture: Fixture }>({
         }
       });
 
-      if (!fixture.themeAfterNavigation)
+      if (!fixture.themeAfterNavigation) {
         await page.addInitScript((dark) => {
           const applyTheme = () => {
-            if (!document.documentElement) return false;
+            if (!document.documentElement) {
+              return false;
+            }
+
             document.documentElement.classList.toggle("dark", dark);
 
             return true;
@@ -50,12 +54,16 @@ export const test = base.extend<{ runtimeErrors: string[]; fixture: Fixture }>({
 
           if (!applyTheme()) {
             const observer = new MutationObserver(() => {
-              if (applyTheme()) observer.disconnect();
+              if (applyTheme()) {
+                observer.disconnect();
+              }
             });
 
             observer.observe(document, { childList: true });
           }
         }, testInfo.project.use.colorScheme === "dark");
+      }
+
       await page.goto(fixture.path);
 
       if (fixture.themeAfterNavigation) {

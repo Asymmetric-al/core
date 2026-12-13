@@ -1,17 +1,16 @@
 import { withinPublicReadDeadline } from "@asym/auth/release-admission";
 
-import {
-  listPublicOrganizationFundsForHost,
-  type PublicOrganizationFund,
-  type PublicOrganizationFundsRpc,
+import { listPublicOrganizationFundsForHost } from "../public-organization-funds";
+import type {
+  PublicOrganizationFund,
+  PublicOrganizationFundsRpc,
 } from "../public-organization-funds";
 import { givingConfigDeps } from "./config-deps";
-import {
-  askGivingConfig,
-  openGiving,
-  type GivingConfigDeps,
-  type GivingConfigRpc,
-  type GivingTarget,
+import { askGivingConfig, openGiving } from "./config-handler";
+import type {
+  GivingConfigDeps,
+  GivingConfigRpc,
+  GivingTarget,
 } from "./config-handler";
 
 export const MOST_ASKED = 12;
@@ -27,10 +26,15 @@ export async function acceptedGivingTargets(
   const asked = host.trim();
   const some = targets.slice(0, MOST_ASKED);
 
-  if (!asked || some.length === 0) return new Set();
+  if (!asked || some.length === 0) {
+    return new Set();
+  }
+
   const open = openGiving(deps);
 
-  if (!open) return new Set();
+  if (!open) {
+    return new Set();
+  }
 
   const ask = (these: readonly GivingTarget[]) =>
     withinPublicReadDeadline(async (signal) => {
@@ -58,7 +62,9 @@ export async function acceptedGivingTargets(
         },
       );
 
-      if (config !== null) return { taken: true };
+      if (config !== null) {
+        return { taken: true };
+      }
 
       return refused ? { taken: false } : null;
     });
@@ -66,9 +72,13 @@ export async function acceptedGivingTargets(
   if (some.length > 1) {
     const together = await ask(some);
 
-    if (together === null) return new Set();
+    if (together === null) {
+      return new Set();
+    }
 
-    if (together.taken) return new Set(some.map(targetId));
+    if (together.taken) {
+      return new Set(some.map(targetId));
+    }
   }
 
   const answers = await Promise.all(some.map((target) => ask([target])));
@@ -88,7 +98,9 @@ export async function givableOrganizationFunds(
   const asked = host.trim();
   const giving = deps.giving ?? givingConfigDeps;
 
-  if (!asked || !openGiving(giving)) return [];
+  if (!asked || !openGiving(giving)) {
+    return [];
+  }
 
   const listed = await withinPublicReadDeadline((signal) =>
     listPublicOrganizationFundsForHost(asked, deps.funds, signal),
@@ -96,7 +108,9 @@ export async function givableOrganizationFunds(
 
   const shown = (listed ?? []).slice(0, MOST_ASKED);
 
-  if (shown.length === 0) return [];
+  if (shown.length === 0) {
+    return [];
+  }
 
   const accepted = await acceptedGivingTargets(
     asked,

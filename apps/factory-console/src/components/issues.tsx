@@ -1,10 +1,8 @@
 "use client";
 
 import { Button } from "@asym/ui/components/shadcn/button-component";
-import {
-  DataTableResponsive,
-  type DataTableFilterField,
-} from "@asym/ui/components/shadcn/data-table";
+import { DataTableResponsive } from "@asym/ui/components/shadcn/data-table";
+import type { DataTableFilterField } from "@asym/ui/components/shadcn/data-table";
 import {
   Field,
   FieldDescription,
@@ -115,7 +113,9 @@ export function Issues({ loading }: { loading: boolean }) {
 type FactoryValue = Availability<FactoryState> | null | undefined;
 
 function Observed({ value }: { value: FactoryValue }) {
-  if (!value) return <>Not observed yet.</>;
+  if (!value) {
+    return <>Not observed yet.</>;
+  }
 
   return (
     <>
@@ -159,7 +159,7 @@ function ScopeSummary({ state }: { state: FactoryState }) {
     (entry) => entry.name === "core/scope",
   );
 
-  if (!scope)
+  if (!scope) {
     return malformed ? (
       <ErrorNote>
         <p className="font-medium">The scope document could not be read</p>
@@ -174,6 +174,7 @@ function ScopeSummary({ state }: { state: FactoryState }) {
         nothing until a scope exists.
       </Unavailable>
     );
+  }
 
   const outside = state.issues.filter(
     (issue) => issue.admitted && !issue.inScope,
@@ -215,7 +216,10 @@ function ScopeSummary({ state }: { state: FactoryState }) {
 }
 
 function IssueNumbers({ issues }: { issues: number[] }) {
-  if (!issues.length) return null;
+  if (!issues.length) {
+    return null;
+  }
+
   const shown = issues.slice(0, 40);
 
   return (
@@ -231,8 +235,9 @@ function IssueNumbers({ issues }: { issues: number[] }) {
 function StatusCounts({ issues }: { issues: IssueSummary[] }) {
   const counts = new Map<Status, number>();
 
-  for (const issue of issues)
+  for (const issue of issues) {
     counts.set(issue.status, (counts.get(issue.status) ?? 0) + 1);
+  }
 
   return (
     <ul aria-label="Issues by status" className="flex flex-wrap gap-2">
@@ -298,12 +303,14 @@ type ParsedIssues =
 function parseIssues(text: string): ParsedIssues {
   const tokens = text.split(/[\s,]+/).filter(Boolean);
 
-  if (!tokens.length)
+  if (!tokens.length) {
     return {
       ok: false,
       empty: true,
       message: "Enter at least one issue number.",
     };
+  }
+
   const numbers: number[] = [];
 
   for (const token of tokens) {
@@ -311,23 +318,26 @@ function parseIssues(text: string): ParsedIssues {
       ? Number(token.replace("#", ""))
       : Number.NaN;
 
-    if (!Number.isInteger(value) || value < 1 || value > 10_000_000)
+    if (!Number.isInteger(value) || value < 1 || value > 10_000_000) {
       return {
         ok: false,
         empty: false,
         message: `“${token.slice(0, 24)}” is not a positive issue number. Separate numbers with commas or spaces.`,
       };
+    }
+
     numbers.push(value);
   }
 
   const issues = [...new Set(numbers)].sort((left, right) => left - right);
 
-  if (issues.length > MAX_SCOPE_ISSUES)
+  if (issues.length > MAX_SCOPE_ISSUES) {
     return {
       ok: false,
       empty: false,
       message: `At most ${MAX_SCOPE_ISSUES} issues can be assigned at once; ${issues.length} were entered.`,
     };
+  }
 
   return { ok: true, issues };
 }
@@ -372,13 +382,13 @@ function AssignScopeForm({
   const ownerValid = OWNER_PATTERN.test(owner) && owners.includes(owner);
   const trimmedNote = note.trim();
 
-  const problem = !parsed.ok
-    ? parsed.message
-    : !ownerValid
-      ? "Choose a configured owner."
-      : trimmedNote.length > MAX_NOTE
+  const problem = parsed.ok
+    ? ownerValid
+      ? trimmedNote.length > MAX_NOTE
         ? `The note is limited to ${MAX_NOTE} characters.`
-        : null;
+        : null
+      : "Choose a configured owner."
+    : parsed.message;
 
   const issues = parsed.ok ? parsed.issues : [];
 
@@ -391,11 +401,17 @@ function AssignScopeForm({
   };
 
   const prefill = () => {
-    if (!scope) return;
+    if (!scope) {
+      return;
+    }
+
     setIssuesText(scope.issues.join(", "));
     setEndState(scope.endState);
 
-    if (owners.includes(scope.owner)) setOwner(scope.owner);
+    if (owners.includes(scope.owner)) {
+      setOwner(scope.owner);
+    }
+
     setNote(scope.note ?? "");
   };
 
@@ -446,8 +462,9 @@ function AssignScopeForm({
             items={END_STATE_ITEMS}
             value={endState}
             onValueChange={(value) => {
-              if (value === "PR_READY" || value === "MERGED")
+              if (value === "PR_READY" || value === "MERGED") {
                 setEndState(value);
+              }
             }}
           >
             <SelectControlLabel>End state</SelectControlLabel>
@@ -468,7 +485,9 @@ function AssignScopeForm({
             items={owners.map((value) => ({ value, label: value }))}
             value={owner}
             onValueChange={(value) => {
-              if (typeof value === "string") setOwner(value);
+              if (typeof value === "string") {
+                setOwner(value);
+              }
             }}
           >
             <SelectControlLabel>Owner</SelectControlLabel>
@@ -546,7 +565,7 @@ function ScopeChange({
   problem: string | null;
   empty: boolean;
 }) {
-  if (empty || problem)
+  if (empty || problem) {
     return (
       <p className="text-sm text-muted-foreground">
         {empty
@@ -554,6 +573,8 @@ function ScopeChange({
           : `Not ready to assign: ${problem}`}
       </p>
     );
+  }
+
   const current = new Set(scope?.issues ?? []);
   const next = new Set(issues);
   const added = issues.filter((issue) => !current.has(issue));
@@ -577,12 +598,12 @@ function ScopeChange({
           {removed.length
             ? `Removes ${listIssues(removed)} from the list (admitted work items are kept).`
             : "Removes no issues."}
-          {scope.endState !== endState
-            ? ` Changes the end state from ${END_STATE_TEXT[scope.endState]}.`
-            : ""}
-          {scope.owner !== owner
-            ? ` Changes the owner from ${scope.owner}.`
-            : ""}
+          {scope.endState === endState
+            ? ""
+            : ` Changes the end state from ${END_STATE_TEXT[scope.endState]}.`}
+          {scope.owner === owner
+            ? ""
+            : ` Changes the owner from ${scope.owner}.`}
         </p>
       ) : (
         <p className="text-muted-foreground">
@@ -646,7 +667,9 @@ function MalformedList({
 }: {
   malformed: FactoryState["malformed"];
 }) {
-  if (!malformed.length) return null;
+  if (!malformed.length) {
+    return null;
+  }
 
   return (
     <ErrorNote>
@@ -701,8 +724,9 @@ const includesFilter = (
   value.includes(row.getValue(id));
 
 function ControlCell({ issue }: { issue: IssueSummary }) {
-  if (!issue.control)
+  if (!issue.control) {
     return <span className="text-sm text-muted-foreground">No work item</span>;
+  }
 
   return (
     <span className="flex min-w-0 flex-col items-start gap-1">
@@ -717,8 +741,9 @@ function ControlCell({ issue }: { issue: IssueSummary }) {
 }
 
 function RoundCell({ issue }: { issue: IssueSummary }) {
-  if (!issue.admitted)
+  if (!issue.admitted) {
     return <span className="text-sm text-muted-foreground">Not started</span>;
+  }
 
   return (
     <span className="flex flex-col items-start gap-1 text-sm">
@@ -731,8 +756,9 @@ function RoundCell({ issue }: { issue: IssueSummary }) {
 }
 
 function PrCell({ issue }: { issue: IssueSummary }) {
-  if (!issue.pr)
+  if (!issue.pr) {
     return <span className="text-sm text-muted-foreground">None</span>;
+  }
 
   return (
     <span className="flex flex-col items-start gap-1 text-sm">
@@ -745,8 +771,9 @@ function PrCell({ issue }: { issue: IssueSummary }) {
 }
 
 function BlockerCell({ issue }: { issue: IssueSummary }) {
-  if (!issue.blocker)
+  if (!issue.blocker) {
     return <span className="text-sm text-muted-foreground">None</span>;
+  }
 
   return (
     <span className="flex min-w-0 flex-col items-start gap-1">
@@ -761,8 +788,9 @@ function BlockerCell({ issue }: { issue: IssueSummary }) {
 }
 
 function UpdatedCell({ value }: { value: string | null }) {
-  if (!value)
+  if (!value) {
     return <span className="text-sm text-muted-foreground">Not recorded</span>;
+  }
 
   return (
     <span className="text-sm">

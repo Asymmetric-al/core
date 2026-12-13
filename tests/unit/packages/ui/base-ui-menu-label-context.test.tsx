@@ -78,7 +78,7 @@ describe.each(menus)(
     }
 
     it("rejects a label without the required public group", () => {
-      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      vi.spyOn(console, "error").mockReturnValue(undefined);
       expect(() => render(menu(false))).toThrow(/MenuGroupContext is missing/u);
     });
 

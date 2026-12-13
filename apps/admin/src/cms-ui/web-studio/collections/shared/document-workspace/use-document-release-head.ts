@@ -47,7 +47,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function recordId(value: unknown): string | null {
-  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return String(value);
+  }
 
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
@@ -57,14 +59,18 @@ function parseReach(value: unknown): "listed" | "link_only" | null {
 }
 
 function parseHead(value: unknown): DocumentReleaseHead | null {
-  if (!isRecord(value) || typeof value.id !== "string") return null;
+  if (!isRecord(value) || typeof value.id !== "string") {
+    return null;
+  }
 
   const status =
     value.status === "live" || value.status === "withdrawn"
       ? value.status
       : null;
 
-  if (!status) return null;
+  if (!status) {
+    return null;
+  }
 
   return {
     id: value.id,
@@ -90,7 +96,10 @@ function parseHead(value: unknown): DocumentReleaseHead | null {
 }
 
 function parsePayload(raw: unknown): DocumentReleaseHeadPayload | null {
-  if (!isRecord(raw) || typeof raw.canPublish !== "boolean") return null;
+  if (!isRecord(raw) || typeof raw.canPublish !== "boolean") {
+    return null;
+  }
+
   const siteNavigations: SiteNavigationSummary[] = [];
 
   if (Array.isArray(raw.siteNavigations)) {
@@ -203,7 +212,9 @@ export function useDocumentReleaseHead(
     retry: false,
     placeholderData: () => undefined,
     queryFn: async ({ signal }) => {
-      if (!docKind || !documentId || !siteId) return null;
+      if (!docKind || !documentId || !siteId) {
+        return null;
+      }
 
       const params = new URLSearchParams({
         docKind,
@@ -238,10 +249,15 @@ export function useDocumentReleaseHead(
 
         const raw: unknown = await response.json();
 
-        if (signal.aborted) return null;
+        if (signal.aborted) {
+          return null;
+        }
+
         const parsed = parsePayload(raw);
 
-        if (!parsed) throw new Error();
+        if (!parsed) {
+          throw new Error();
+        }
 
         if (targetKey) {
           setConfirmed({ key: targetKey, data: parsed });
@@ -268,13 +284,13 @@ export function useDocumentReleaseHead(
 
   const confirmedHead = confirmedData ? confirmedData.head : null;
 
-  const status: DocumentReleaseHeadStatus = !targetKey
-    ? "idle"
-    : query.isError
+  const status: DocumentReleaseHeadStatus = targetKey
+    ? query.isError
       ? "unavailable"
       : activeData
         ? "ready"
-        : "loading";
+        : "loading"
+    : "idle";
 
   return {
     apiRoute: api,

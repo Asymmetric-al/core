@@ -46,8 +46,8 @@ type MatcherEntry =
   | string
   | {
       source: string;
-      has?: Array<{ type: string; key: string; value?: string }>;
-      missing?: Array<{ type: string; key: string; value?: string }>;
+      has?: { type: string; key: string; value?: string }[];
+      missing?: { type: string; key: string; value?: string }[];
     };
 
 const SERVICE_WORKER_MATCHER: MatcherEntry = {
@@ -92,7 +92,9 @@ function donorRewriteFor(pathname: string): string | null {
       sensitive: false,
     });
 
-    if (match(pathname)) return rule.destination;
+    if (match(pathname)) {
+      return rule.destination;
+    }
   }
 
   return null;
@@ -156,7 +158,7 @@ describe("the donor proxy's matcher and the dashboards' static files", () => {
   });
 
   it("holds the matcher as one string literal inside export const config", () => {
-    const source = readFileSync("apps/donor/proxy.ts", "utf8");
+    const source = readFileSync("apps/donor/proxy.ts", "utf-8");
     const start = source.indexOf("export const config = {");
     expect(start).toBeGreaterThan(-1);
     const block = source.slice(start);
@@ -309,7 +311,9 @@ const ROOT_METADATA_ROUTE =
 
 function appFilesAtTheRoot(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    if (!entry.isDirectory()) return [entry.name];
+    if (!entry.isDirectory()) {
+      return [entry.name];
+    }
 
     return entry.name.startsWith("(")
       ? appFilesAtTheRoot(path.join(dir, entry.name))
@@ -322,7 +326,7 @@ const APP_ROOT_FILES = appFilesAtTheRoot("apps/donor/app");
 const PUBLIC_ROOT_FILES = execFileSync(
   "git",
   ["ls-files", "--", "apps/donor/public/"],
-  { encoding: "utf8" },
+  { encoding: "utf-8" },
 )
   .split("\n")
   .map((file) => file.slice("apps/donor/public/".length))
@@ -531,7 +535,7 @@ describe("Service-Worker header refusal across proxies, static assets, and redir
 
         const response = await proxies[app](request);
         expect(response.status).toBe(403);
-        expect(await response.text()).toBe("");
+        await expect(response.text()).resolves.toBe("");
         expect(response.headers.get("cache-control")).toBe("no-store");
         expect(response.headers.get("x-content-type-options")).toBe("nosniff");
       }
@@ -652,7 +656,7 @@ describe("Service-Worker header refusal across proxies, static assets, and redir
 
     expect(refused.status).toBe(403);
     expect(refused.headers.get("location")).toBeNull();
-    expect(await refused.text()).toBe("");
+    await expect(refused.text()).resolves.toBe("");
   });
 });
 
@@ -791,7 +795,7 @@ describe.each(["admin", "donor", "missionary"] as const)(
             response.status,
             `${app} routing=${routing} ${encodedPath}`,
           ).toBe(404);
-          expect(await response.text(), encodedPath).toBe("");
+          await expect(response.text()).resolves.toBe("");
           expect(response.headers.get("cache-control"), encodedPath).toBe(
             "no-store",
           );
@@ -831,7 +835,7 @@ describe.each(["admin", "donor", "missionary"] as const)(
         };
         const response = await mod.proxy(request);
         expect(response.status, `${app} initURL=${initURL}`).toBe(404);
-        expect(await response.text(), initURL).toBe("");
+        await expect(response.text()).resolves.toBe("");
         expect(response.headers.get("cache-control"), initURL).toBe("no-store");
         expect(response.headers.get("x-content-type-options"), initURL).toBe(
           "nosniff",

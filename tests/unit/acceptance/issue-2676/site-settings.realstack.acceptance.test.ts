@@ -7,10 +7,10 @@ import { caller } from "./site-fixture";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
-  type Caller,
   fixtureIds,
   fixtureSql,
 } from "../issue-2675/harness";
+import type { Caller } from "../issue-2675/harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -43,8 +43,10 @@ describe.skipIf(!ADMIN_URL)(
       "siteB2",
       "homeA",
       "homeB",
-    ])
+    ]) {
       id[key] = randomUUID();
+    }
+
     const run = caller(db, id);
 
     const ADM: Caller = {
@@ -60,6 +62,7 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(async () => {
       await db.connect();
     });
+
     afterAll(async () => {
       await db.end();
     });
@@ -120,6 +123,7 @@ describe.skipIf(!ADMIN_URL)(
           "insert into public.donor_account_brands(tenant_id,display_name) values ($1,'Brand A'),($2,'Brand B secret')",
           [id.TA, id.TB],
         );
+
         await test();
       } finally {
         await db.query("rollback");
@@ -169,8 +173,10 @@ describe.skipIf(!ADMIN_URL)(
           "Zeta A",
         ]);
 
-        for (const site of answer.sites)
+        for (const site of answer.sites) {
           expect(Object.keys(site).sort()).toEqual(SITE_KEYS);
+        }
+
         expect(
           answer.sites.find((site) => site.id === id.siteA2),
         ).toMatchObject({
@@ -181,8 +187,15 @@ describe.skipIf(!ADMIN_URL)(
         expect(answer.brand).toEqual({ display_name: "Brand A" });
         const text = JSON.stringify(answer);
 
-        for (const absent of [id.TB!, id.siteB!, id.siteB2!, "secret", id.TA!])
+        for (const absent of [
+          id.TB!,
+          id.siteB!,
+          id.siteB2!,
+          "secret",
+          id.TA!,
+        ]) {
           expect(text).not.toContain(absent);
+        }
       }));
 
     it("refuses with 42501 every caller who may not manage A's Sites, and NULL with 22004", () =>
@@ -297,8 +310,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("answers an organization with neither Sites nor brand with an empty list and a null brand", () =>
       fixture(async () => {
-        expect(
-          await settings(
+        await expect(
+          settings(
             {
               sub: "UCADM",
               headers: {
@@ -308,7 +321,7 @@ describe.skipIf(!ADMIN_URL)(
             },
             id.TC!,
           ),
-        ).toEqual({ sites: [], brand: null });
+        ).resolves.toEqual({ sites: [], brand: null });
       }));
 
     it("writes no audit row and changes no Site or brand", () =>
@@ -326,7 +339,7 @@ describe.skipIf(!ADMIN_URL)(
         const before = await state();
         const outcome = await run("authenticated", ADM, read(id.TA!), true);
         expect(outcome.code, outcome.message).toBeNull();
-        expect(await state()).toEqual(before);
+        await expect(state()).resolves.toEqual(before);
       }));
 
     it("gives anon and service_role no EXECUTE on either function", () =>

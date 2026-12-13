@@ -130,7 +130,7 @@ it("keeps focus on Try again while updates load again, then moves it to the head
   const retry = more().getByRole("button", { name: "Try again" });
   act(() => retry.focus());
   fireEvent.click(retry);
-  expect(feed.refetch).toHaveBeenCalledTimes(1);
+  expect(feed.refetch).toHaveBeenCalledOnce();
 
   // With nothing cached, TanStack Query clears the error and loads again; the
   // buttons stay put instead of giving way to the skeletons.
@@ -147,7 +147,7 @@ it("keeps focus on Try again while updates load again, then moves it to the head
       .getAttribute("aria-disabled"),
   ).toBe("true");
   fireEvent.click(busy);
-  expect(feed.refetch).toHaveBeenCalledTimes(1);
+  expect(feed.refetch).toHaveBeenCalledOnce();
 
   feed.isLoading = false;
   feed.data = [update, { ...update, id: "post-2", title: "Clinic opened" }];

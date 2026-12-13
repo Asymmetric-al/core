@@ -19,8 +19,9 @@ import GuardedFailureSummary from "../../../scripts/ci/guarded-failure-summary.c
 const roots: string[] = [];
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 it("reports each failed test and collection failure, with its file rerun, and preserves Vitest's exit status", () => {
@@ -59,13 +60,13 @@ it("reports each failed test and collection failure, with its file rerun, and pr
         "--config",
         path.resolve("vitest.config.mts"),
       ],
-      { encoding: "utf8", env },
+      { encoding: "utf-8", env },
     );
 
   const failure = run();
   expect(failure.status).toBe(1);
   expect.soft(failure.stdout + failure.stderr).toContain("::error");
-  const result = readFileSync(summary, "utf8");
+  const result = readFileSync(summary, "utf-8");
   expect(result).toContain("a &lt; b");
   expect(result).toContain("TENANT_GUARD_IT_ADMIN_DATABASE_URL");
   expect(result).not.toContain("fixture-value-never-display");
@@ -79,7 +80,7 @@ it("reports each failed test and collection failure, with its file rerun, and pr
   rmSync(broken);
   rmSync(summary);
   expect(run().status).toBe(0);
-  expect(readFileSync(summary, "utf8")).not.toContain("### Failed tests");
+  expect(readFileSync(summary, "utf-8")).not.toContain("### Failed tests");
   delete env.GITHUB_ACTIONS;
   rmSync(summary);
   expect(run().status).toBe(0);
@@ -107,12 +108,12 @@ it("reports an unexpected browser case with its project, config and line", () =>
     {
       cwd: root,
       env: { ...process.env, GITHUB_STEP_SUMMARY: summary },
-      encoding: "utf8",
+      encoding: "utf-8",
     },
   );
 
   expect(result.status).toBe(1);
-  const text = readFileSync(summary, "utf8");
+  const text = readFileSync(summary, "utf-8");
   expect(text).toContain("browser &lt;failure&gt;");
   expect(text).toContain(
     "bunx playwright test --config 'playwright.config.cjs' --project 'sample project' --retries=0 'sample.spec.cjs:2'",
@@ -140,13 +141,13 @@ function runBrowserFixture(name: string, config: string, spec: string) {
     {
       cwd: root,
       env: { ...process.env, GITHUB_STEP_SUMMARY: summary },
-      encoding: "utf8",
+      encoding: "utf-8",
     },
   );
 
   return {
     status: result.status,
-    text: existsSync(summary) ? readFileSync(summary, "utf8") : "",
+    text: existsSync(summary) ? readFileSync(summary, "utf-8") : "",
   };
 }
 
@@ -255,8 +256,9 @@ function reporterFixture() {
   };
 
   for (const key of Object.keys(env)) {
-    if (key.startsWith("VITEST") || key === "GITHUB_STEP_SUMMARY")
+    if (key.startsWith("VITEST") || key === "GITHUB_STEP_SUMMARY") {
       delete (env as NodeJS.ProcessEnv)[key];
+    }
   }
 
   return { root, env };
@@ -290,7 +292,7 @@ it.each(["missing", "load", "event"])(
         ["scripts/verify/acceptance-tests.mjs"],
         {
           cwd: root,
-          encoding: "utf8",
+          encoding: "utf-8",
           env: {
             ...env,
             ...(summary
@@ -300,8 +302,8 @@ it.each(["missing", "load", "event"])(
         },
       );
 
-      const output = (child.stdout + child.stderr).replace(
-        /\x1b\[[\d;]*m/g,
+      const output = (child.stdout + child.stderr).replaceAll(
+        /\u001B\[[\d;]*m/g,
         "",
       );
 
@@ -319,7 +321,7 @@ it.each(["missing", "load", "event"])(
     for (const expected of [0, 1]) {
       writeFileSync(
         path.join(dir, "proof.test.ts"),
-        'test("fixture outcome", () => expect(0).toBe(' + expected + "));",
+        `test("fixture outcome", () => expect(0).toBe(${expected}));`,
       );
       const reference = run(false);
       const result = run(true);
@@ -333,7 +335,9 @@ it.each(["missing", "load", "event"])(
         /summary (?:load|event|finish) broke|Failed to load custom Reporter/,
       );
 
-      if (expected) expect(result.output).toContain("::error");
+      if (expected) {
+        expect(result.output).toContain("::error");
+      }
     }
   },
   60_000,
@@ -373,7 +377,7 @@ it.each(["missing", "load", "event"])(
       {
         cwd: root,
         env: { ...env, GITHUB_STEP_SUMMARY: path.join(root, "summary.md") },
-        encoding: "utf8",
+        encoding: "utf-8",
       },
     );
 

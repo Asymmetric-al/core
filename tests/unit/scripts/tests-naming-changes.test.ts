@@ -416,10 +416,13 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
     const git = (args: string[]) => {
       calls.push(args);
 
-      if (args.includes("origin/develop...HEAD"))
+      if (args.includes("origin/develop...HEAD")) {
         return "committed.ts\0both.ts\0";
+      }
 
-      if (args.includes("--others")) return "un tracked.ts\0";
+      if (args.includes("--others")) {
+        return "un tracked.ts\0";
+      }
 
       return "edited\nfile.ts\0both.ts\0";
     };
@@ -438,7 +441,7 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
   });
 
   it("runs only the files the root Vitest configuration includes, and nothing at all for an empty list", () => {
-    const config = readFileSync("vitest.config.mts", "utf8");
+    const config = readFileSync("vitest.config.mts", "utf-8");
 
     const include = config.slice(
       config.indexOf("include: ["),
@@ -832,8 +835,11 @@ describe("the search does not take a longer path for the file (AL-2671, fix roun
 
 describe("the search, run in a repository (AL-2671, D1)", () => {
   const sandboxes: string[] = [];
+
   afterAll(() => {
-    for (const dir of sandboxes) rmSync(dir, { recursive: true, force: true });
+    for (const dir of sandboxes) {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   const repository = () => {
@@ -841,7 +847,7 @@ describe("the search, run in a repository (AL-2671, D1)", () => {
     sandboxes.push(dir);
 
     const git = (...args: string[]) =>
-      execFileSync("git", args, { cwd: dir, encoding: "utf8" });
+      execFileSync("git", args, { cwd: dir, encoding: "utf-8" });
 
     const write = (file: string, text: string) => {
       mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
@@ -864,7 +870,10 @@ describe("the search, run in a repository (AL-2671, D1)", () => {
     write("tests/unit/script.test.ts", 'run("bun run verify:thing");\n');
     write("tests/unit/unrelated.test.ts", 'read("package.json"); read("x");\n');
 
-    for (const guard of MANIFEST_GUARDS) write(guard, "export {};\n");
+    for (const guard of MANIFEST_GUARDS) {
+      write(guard, "export {};\n");
+    }
+
     git("add", "-A");
     git("commit", "-q", "-m", "base");
     git("update-ref", "refs/remotes/origin/develop", "HEAD");
@@ -873,7 +882,7 @@ describe("the search, run in a repository (AL-2671, D1)", () => {
   };
 
   const search = (dir: string, ...args: string[]) =>
-    spawnSync("node", [SCRIPT, ...args], { cwd: dir, encoding: "utf8" });
+    spawnSync("node", [SCRIPT, ...args], { cwd: dir, encoding: "utf-8" });
 
   it("covers a committed change, an uncommitted edit and an untracked file, and prints nothing for a clean branch", () => {
     const { dir, git, write } = repository();
@@ -1016,7 +1025,7 @@ describe("the search, run in a repository (AL-2671, D1)", () => {
     expect(result.status).toBe(7);
     expect(
       JSON.parse(
-        readFileSync(path.join(dir, "node_modules/runner.json"), "utf8"),
+        readFileSync(path.join(dir, "node_modules/runner.json"), "utf-8"),
       ),
     ).toEqual({
       args: ["run", "tests/unit/with space.test.ts"],
@@ -1050,7 +1059,7 @@ describe("the search, run in a repository (AL-2671, D1)", () => {
       const file = path.join(sandbox.dir, "node_modules", `${name}.json`);
 
       return existsSync(file)
-        ? (JSON.parse(readFileSync(file, "utf8")) as string[])
+        ? (JSON.parse(readFileSync(file, "utf-8")) as string[])
         : null;
     };
 

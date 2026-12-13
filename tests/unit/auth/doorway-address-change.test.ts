@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
-  after: [] as Array<() => Promise<void> | void>,
+  after: [] as (() => Promise<void> | void)[],
   person: null as { id: string; email: string } | null,
   sessionDown: false,
   press: vi.fn(),
@@ -28,11 +28,12 @@ vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => ({
     auth: {
       getUser: async () => {
-        if (h.sessionDown)
+        if (h.sessionDown) {
           return {
             data: { user: null },
             error: { name: "AuthRetryableFetchError", status: 503 },
           };
+        }
 
         return h.person
           ? { data: { user: h.person }, error: null }
@@ -183,7 +184,9 @@ function landed(kind: Kind) {
 }
 
 async function runAfter() {
-  for (const task of h.after.splice(0)) await task();
+  for (const task of h.after.splice(0)) {
+    await task();
+  }
 }
 
 beforeEach(() => {
@@ -204,8 +207,10 @@ beforeEach(() => {
     h.send,
     h.suppressed,
     h.origin,
-  ])
+  ]) {
     fn.mockReset();
+  }
+
   h.origin.mockResolvedValue({
     tenantId: TENANT,
     host: HOST,
@@ -242,7 +247,7 @@ describe("AL-2671 N4 2c (ruling D3): an authenticated link is never spent while 
       "signed in as another login",
       () => (h.person = { id: OTHER, email: "other@example.test" }),
     ],
-  ] as const)
+  ] as const) {
     it(`answers a press ${who} with the sign-in page and seals nothing`, async () => {
       setup();
       const { selector, verifier } = link("address_change_new");
@@ -261,6 +266,7 @@ describe("AL-2671 N4 2c (ruling D3): an authenticated link is never spent while 
       expect(h.press.mock.calls[0]![0].landingSealed).toBeNull();
       expect(landingCookie(response)).toBeUndefined();
     });
+  }
 
   it("seals the press of a login signed in as the link's recipient and asks it to confirm", async () => {
     const { selector, verifier } = link("address_change_new");
@@ -288,7 +294,7 @@ describe("AL-2671 N4 2c (ruling D3): an authenticated link is never spent while 
       401,
     ],
     ["signed in as the link's login", () => undefined, 200],
-  ] as const)
+  ] as const) {
     it(`admits a press that resumes an earlier one again before it shows Confirm: ${who} (R6)`, async () => {
       setup();
       const { selector, verifier } = newLinkSecrets();
@@ -312,9 +318,13 @@ describe("AL-2671 N4 2c (ruling D3): an authenticated link is never spent while 
       if (status === 401) {
         expect(html).toContain("Sign in to continue");
         expect(html).not.toContain('name="step" value="confirm"');
-      } else expect(html).toContain('name="step" value="confirm"');
+      } else {
+        expect(html).toContain('name="step" value="confirm"');
+      }
+
       expect(h.press).toHaveBeenCalledOnce();
     });
+  }
 
   it("records nothing for a confirmation made while signed out, and keeps the landing", async () => {
     h.person = null;
@@ -332,7 +342,7 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
     const { confirm, landing, selector } = landed("address_change_current");
     const response = await confirm();
     expect(response.status).toBe(200);
-    expect(await response.text()).toContain("One more step");
+    await expect(response.text()).resolves.toContain("One more step");
     expect(h.record).toHaveBeenCalledWith(
       {
         selector,
@@ -401,7 +411,9 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
     const { confirm } = landed("address_change_new");
     const failed = await confirm();
     expect(failed.status).toBe(503);
-    expect(await failed.text()).toContain('name="step" value="confirm"');
+    await expect(failed.text()).resolves.toContain(
+      'name="step" value="confirm"',
+    );
     expect(landingCleared(failed)).toBe(false);
     expect(h.finish).not.toHaveBeenCalled();
     expect(h.send).not.toHaveBeenCalled();
@@ -462,12 +474,12 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
       const response = await confirm();
       expect(response.status).toBe(200);
       const html = await response.text();
-      bodies.push(html.replace(/nonce="[^"]*"/g, ""));
+      bodies.push(html.replaceAll(/nonce="[^"]*"/g, ""));
       expect(html).toContain("Your sign-in e-mail wasn’t changed");
       expect(html).not.toContain(NEW);
       expect(landingCleared(response)).toBe(true);
 
-      if (applied === false)
+      if (applied === false) {
         expect(h.finish).toHaveBeenCalledWith(
           expect.anything(),
           "address_change_new",
@@ -475,7 +487,9 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
           REQUEST,
           false,
         );
-      else expect(h.finish).not.toHaveBeenCalled();
+      } else {
+        expect(h.finish).not.toHaveBeenCalled();
+      }
     }
 
     expect(new Set(bodies).size).toBe(1);

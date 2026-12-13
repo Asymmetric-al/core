@@ -36,7 +36,9 @@ const SIGNAL = "asym-session";
 function signalFor(value: string | null) {
   document.cookie = `${SIGNAL}=; max-age=0; path=/`;
 
-  if (value !== null) document.cookie = `${SIGNAL}=${value}; path=/`;
+  if (value !== null) {
+    document.cookie = `${SIGNAL}=${value}; path=/`;
+  }
 }
 
 const fetchMock = vi.fn(async () => Response.json({}));
@@ -103,22 +105,25 @@ describe("AL-2671 N6 PR 1 addendum 2, E1: a render only reads the document's sco
       expect.soft(hookReads.at(-1)).toEqual([null, null]);
       expect(listener).not.toHaveBeenCalled();
 
-      if (restored) signalFor(SIGNAL_A);
+      if (restored) {
+        signalFor(SIGNAL_A);
+      }
+
       await act(async () => {
         await Promise.resolve();
       });
-      expect(listener).toHaveBeenCalledTimes(1);
+      expect(listener).toHaveBeenCalledOnce();
       unsubscribe();
 
       expect(
         errors.some((args) =>
-          /Cannot update a component/.test(String(args[0])),
+          String(args[0]).includes("Cannot update a component"),
         ),
       ).toBe(false);
       expect(reads.at(-1)).toBeNull();
       expect(mod.getDocumentScope()).toBeNull();
       expect(screen.queryByText("gifts of the first person")).toBeNull();
-      expect(reloadDocument).toHaveBeenCalledTimes(1);
+      expect(reloadDocument).toHaveBeenCalledOnce();
     },
   );
 
@@ -147,7 +152,7 @@ describe("AL-2671 N6 PR 1 addendum 2, E1: a render only reads the document's sco
         "retired",
       );
     });
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("a request about to be sent after a sign-out elsewhere is still never sent (JR1)", async () => {

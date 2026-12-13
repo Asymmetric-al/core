@@ -16,14 +16,16 @@ import {
   DATA_GRID_ROW_PRIMARY_ATTRIBUTE,
   dataGridFeatures,
   useTable,
-  type ColumnFiltersState,
-  type DataGridColumnDef,
-  type DataGridRow,
-  type DataGridView,
-  type PaginationState,
-  type RowSelectionState,
-  type SortingState,
-  type VisibilityState,
+} from "@asym/ui/components/data-grid-panel";
+import type {
+  ColumnFiltersState,
+  DataGridColumnDef,
+  DataGridRow,
+  DataGridView,
+  PaginationState,
+  RowSelectionState,
+  SortingState,
+  VisibilityState,
 } from "@asym/ui/components/data-grid-panel";
 import {
   MetricCard,
@@ -81,8 +83,8 @@ import {
   continueContributionBatch,
   createContributionBatch,
   MAX_CONTRIBUTION_BATCH_RECORDS,
-  type ContributionBatchResponse,
 } from "./batch-continuation";
+import type { ContributionBatchResponse } from "./batch-continuation";
 import {
   CONTRIBUTION_DEFAULT_COLUMNS_WIDTH,
   CONTRIBUTION_DEFAULT_HIDDEN_COLUMNS,
@@ -110,8 +112,8 @@ import {
   isContributionLoadCapped,
   planBulkReceipt,
   summarizeContributions,
-  type ContributionHubSummary,
 } from "./hub-model";
+import type { ContributionHubSummary } from "./hub-model";
 import {
   ContributionNeedsAttentionPanel,
   needsAttentionGroupLabel,
@@ -511,7 +513,10 @@ function describeEarlierBatch(
 ): string {
   const intro = `An earlier receipt batch for ${formatGiftCount(earlierCount)} may not have finished. Resume it first.`;
 
-  if (outside === 0) return intro;
+  if (outside === 0) {
+    return intro;
+  }
+
   const verb = outside === 1 ? "isn’t" : "aren’t";
 
   return outside === selected
@@ -599,16 +604,15 @@ function BulkReceiptConfirmDialog({
               gifts that already have a receipt, so the dialog asks about a
               resend instead of promising first receipts. */}
           <AlertDialogTitle>
-            {earlierBatch !== null
-              ? "Resume the earlier receipt batch?"
-              : onlyResends
+            {earlierBatch === null
+              ? onlyResends
                 ? "Resend receipts?"
-                : "Send receipts?"}
+                : "Send receipts?"
+              : "Resume the earlier receipt batch?"}
           </AlertDialogTitle>
           <AlertDialogDescription>
-            {earlierBatch !== null
-              ? describeEarlierBatch(eligibleCount, earlierBatch)
-              : onlyResends
+            {earlierBatch === null
+              ? onlyResends
                 ? describeResendOnly({
                     alreadySentCount,
                     selectedCount,
@@ -616,11 +620,12 @@ function BulkReceiptConfirmDialog({
                     includeResends,
                     resendLocked,
                   })
-                : `Sends a receipt for each ready gift among ${formatSelectedContributionCount(selectedCount)}.`}
+                : `Sends a receipt for each ready gift among ${formatSelectedContributionCount(selectedCount)}.`
+              : describeEarlierBatch(eligibleCount, earlierBatch)}
           </AlertDialogDescription>
         </AlertDialogHeader>
 
-        {earlierBatch !== null ? (
+        {earlierBatch === null ? null : (
           <div className="flex flex-col gap-1 text-sm">
             <p id={earlierListId} className="font-medium text-foreground">
               Gifts in the earlier batch
@@ -639,7 +644,7 @@ function BulkReceiptConfirmDialog({
               ) : null}
             </ul>
           </div>
-        ) : null}
+        )}
 
         {/* Two by two on phones, one row from sm. The 1px gap over the
             border colour draws the dividers in either layout. */}
@@ -906,9 +911,10 @@ function ContributionSummarySection({
 interface HeldBulkReceipt {
   token: string;
   rows: Contribution[];
-  records: ReadonlyArray<
-    Pick<Contribution, "id" | "receiptStatus" | "stagedGiftId">
-  >;
+  records: readonly Pick<
+    Contribution,
+    "id" | "receiptStatus" | "stagedGiftId"
+  >[];
   excludedCount: number;
   includeResends: boolean;
   continuation: ContributionBatchResponse | null;
@@ -984,13 +990,18 @@ async function runHeldBulkReceipt(
 
     return body;
   } catch (error) {
-    if (!current()) throw error;
+    if (!current()) {
+      throw error;
+    }
 
     if (isUnknownOutcome(error)) {
       held.message = error.message;
       toast.warning(error.message);
     } else {
-      if (!held.continuation && held.message === null) heldBulkReceipt = null;
+      if (!held.continuation && held.message === null) {
+        heldBulkReceipt = null;
+      }
+
       toast.error(
         error instanceof Error
           ? error.message
@@ -1231,11 +1242,16 @@ export function ContributionsMainBody({
   );
 
   const submitBulkReceipt = useCallback(async () => {
-    if (!bulkReceiptDialogOpenRef.current) return;
+    if (!bulkReceiptDialogOpenRef.current) {
+      return;
+    }
+
     const openedFor = bulkReceiptOpenedForRef.current;
 
     if (openedFor && heldBulkReceipt !== openedFor) {
-      if (!isBulkReceiptSubmittingRef.current) closeBulkReceiptDialog();
+      if (!isBulkReceiptSubmittingRef.current) {
+        closeBulkReceiptDialog();
+      }
 
       return;
     }
@@ -1301,7 +1317,10 @@ export function ContributionsMainBody({
       bulkReceiptDialogOpenRef.current = true;
       const kept = heldBulkReceipt === batch;
 
-      if (!kept) bulkReceiptOpenedForRef.current = null;
+      if (!kept) {
+        bulkReceiptOpenedForRef.current = null;
+      }
+
       setBulkReceiptBatchLock(
         kept ? (batch.continuation ? "saved" : "held") : null,
       );

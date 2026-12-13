@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({
   cookies: new Map<string, string>(),
-  writes: [] as Array<{
+  writes: [] as {
     name: string;
     value: string;
     options?: { maxAge?: number };
-  }>,
+  }[],
 }));
 
 vi.mock("@asym/database/supabase/config", () => ({
@@ -108,7 +108,7 @@ describe("password recovery callback", () => {
         value: expect.stringContaining("base64-"),
       }),
     );
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledOnce();
     expectPrivate(response);
   });
 

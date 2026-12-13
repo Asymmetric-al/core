@@ -91,7 +91,7 @@ describe("filter comboboxes", () => {
       await screen.findByRole("combobox", { name: "Search Status" }),
       { target: { value: "missing" } },
     );
-    expect(await screen.findByText("No options found.")).toBeTruthy();
+    await expect(screen.findByText("No options found.")).resolves.toBeTruthy();
     expect(screen.queryAllByRole("option")).toHaveLength(0);
   });
 
@@ -142,6 +142,7 @@ describe("filter comboboxes", () => {
     expect(screen.getByLabelText("Filter value").textContent).toBe("[]");
     expect(screen.queryByText("3 selected")).toBeNull();
   });
+
   it("keeps focus in the search after the focused Clear all button unmounts", async () => {
     render(<ControlledFilter multiple initialValue={["a"]} />);
     fireEvent.click(screen.getByRole("combobox", { name: "Status" }));

@@ -22,8 +22,8 @@ import {
   rowOf,
   seedTwoTenants,
   windowEndsIn,
-  type Fixture,
 } from "./wp8a-p2r1a-harness";
+import type { Fixture } from "./wp8a-p2r1a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -35,6 +35,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     const unknown = { result: "unknown", retry_delay_seconds: 30 };
@@ -42,10 +43,12 @@ describe.skipIf(!ADMIN_URL)(
 
     async function parkedRow(fx: Fixture) {
       const intake = await guardIntake(db, fx.A, { maxAttempts: 1 });
-      expect(await claim(db, intake.operationId)).toMatchObject({
+      await expect(claim(db, intake.operationId)).resolves.toMatchObject({
         outcome: "claimed",
       });
-      expect(await report(db, intake.operationId, 1, unknown)).toMatchObject({
+      await expect(
+        report(db, intake.operationId, 1, unknown),
+      ).resolves.toMatchObject({
         outcome: "parked",
       });
 
@@ -71,7 +74,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const got: string[] = [];
 
-        for (const who of ["service_role", "postgres"])
+        for (const who of ["service_role", "postgres"]) {
           for (const assignment of assignments) {
             await role(db, who === "postgres" ? null : who);
             got.push(
@@ -85,6 +88,7 @@ describe.skipIf(!ADMIN_URL)(
             );
             await role(db, null);
           }
+        }
 
         expect(got).toEqual(
           ["service_role", "postgres"].flatMap((who) =>
@@ -154,12 +158,12 @@ describe.skipIf(!ADMIN_URL)(
         for (const [label, reason] of [
           [
             "a blank reason",
-            `  \t${String.fromCharCode(160)}${String.fromCharCode(65279)} `,
+            `  \t${String.fromCharCode(160)}${String.fromCharCode(65_279)} `,
           ],
           ["a reason of 2 characters", "ab"],
           [
             "a padded reason of 2 characters",
-            `${String.fromCharCode(12288)}ab${String.fromCharCode(8239)}`,
+            `${String.fromCharCode(12_288)}ab${String.fromCharCode(8239)}`,
           ],
           ["a reason of 501 characters", "x".repeat(501)],
         ] as const) {
@@ -273,7 +277,9 @@ describe.skipIf(!ADMIN_URL)(
           (sent.send_deadline as Date).getTime() -
             (sent.first_sent_at as Date).getTime(),
         ).toBe(23 * 3600 * 1000);
-        expect(await report(db, intake.operationId, 1, unknown)).toMatchObject({
+        await expect(
+          report(db, intake.operationId, 1, unknown),
+        ).resolves.toMatchObject({
           outcome: "parked",
         });
         expect((await rowOf(db, intake.operationId)).parked_at).toBeInstanceOf(
@@ -297,10 +303,11 @@ describe.skipIf(!ADMIN_URL)(
           "REVOKE INSERT (max_attempts) ON TABLE public.donation_saga_outbox FROM tenant_guard",
         );
 
-        for (const i of [linked, parked, dead, refused, waiting])
-          expect(await claim(db, i.operationId)).toMatchObject({
+        for (const i of [linked, parked, dead, refused, waiting]) {
+          await expect(claim(db, i.operationId)).resolves.toMatchObject({
             outcome: "claimed",
           });
+        }
 
         const outcomes = [
           (
@@ -318,9 +325,11 @@ describe.skipIf(!ADMIN_URL)(
 
         await makeDue(db, waiting.operationId);
         await windowEndsIn(db, waiting.operationId, 60);
-        outcomes.push((await claim(db, waiting.operationId)).outcome);
-        outcomes.push((await claim(db, parked.operationId)).outcome);
-        outcomes.push((await claim(db, linked.operationId)).outcome);
+        outcomes.push(
+          (await claim(db, waiting.operationId)).outcome,
+          (await claim(db, parked.operationId)).outcome,
+          (await claim(db, linked.operationId)).outcome,
+        );
         expect(outcomes).toEqual([
           "linked",
           "parked",
@@ -365,7 +374,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(bodies).toHaveLength(5);
 
         const problems = bodies.flatMap(({ f, def }) => {
-          const code = def.replace(/'(?:[^']|'')*'/g, "''");
+          const code = def.replaceAll(/'(?:[^']|'')*'/g, "''");
 
           return [
             /\bSELECT\s+(?:[a-z_]+\.)?\*/i.test(code) ? `${f}: SELECT *` : null,

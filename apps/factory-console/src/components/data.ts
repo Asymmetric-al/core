@@ -85,11 +85,13 @@ export const keys = {
 /** Why a read failed, in words an operator can act on. */
 export function failureText(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.status === 401 || error.status === 403)
+    if (error.status === 401 || error.status === 403) {
       return "Owner authentication is required for this read. Reload the page and sign in as the Console owner.";
+    }
 
-    if (error.status === null)
+    if (error.status === null) {
       return "Disconnected: the Console could not reach its server. Nothing is retried for you except the next scheduled read.";
+    }
   }
 
   return error instanceof Error ? error.message : "The read failed.";
@@ -98,8 +100,11 @@ export function failureText(error: unknown): string {
 export function ledgerPath(query: LedgerQuery) {
   const params = new URLSearchParams();
 
-  for (const [key, value] of Object.entries(query))
-    if (value !== undefined && value !== "") params.set(key, String(value));
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined && value !== "") {
+      params.set(key, String(value));
+    }
+  }
 
   return `ledger?${params.toString()}`;
 }
@@ -202,7 +207,7 @@ export function useChat(
     queryKey: keys.chat(scope),
     queryFn: () => api<ChatView>("chat"),
     refetchInterval: (query) =>
-      paused || idle ? false : fast(query.state.data) ? 4_000 : 20_000,
+      paused || idle ? false : fast(query.state.data) ? 4000 : 20_000,
     refetchOnWindowFocus: !paused && !idle,
     refetchOnReconnect: !paused,
   });
@@ -220,7 +225,7 @@ export function useConversation(
         `chat/${encodeURIComponent(id ?? "")}`,
       ),
     enabled: Boolean(id) && poll,
-    refetchInterval: poll ? 3_000 : false,
+    refetchInterval: poll ? 3000 : false,
   });
 }
 
@@ -264,7 +269,10 @@ export function useControl(scope: string) {
 
   const send = useCallback(
     async (action: ControlAction, confirmed: boolean, reuse: string | null) => {
-      if (busy.current) return;
+      if (busy.current) {
+        return;
+      }
+
       busy.current = true;
       let requestId = reuse;
       setState({
@@ -315,7 +323,10 @@ export function useControl(scope: string) {
     run(action: ControlAction, { confirmed = false } = {}) {
       // A click while an attempt is in flight is dropped before it can
       // overwrite the retry record of that attempt.
-      if (busy.current) return Promise.resolve();
+      if (busy.current) {
+        return Promise.resolve();
+      }
+
       last.current = { action, confirmed, requestId: null };
 
       return send(action, confirmed, null);
@@ -323,7 +334,9 @@ export function useControl(scope: string) {
     retry() {
       const previous = last.current;
 
-      if (!previous) return Promise.resolve();
+      if (!previous) {
+        return Promise.resolve();
+      }
 
       return send(previous.action, previous.confirmed, previous.requestId);
     },

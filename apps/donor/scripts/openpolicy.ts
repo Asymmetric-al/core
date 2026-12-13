@@ -4,13 +4,15 @@ import { fileURLToPath } from "node:url";
 
 import {
   expandOpenPolicyConfig,
-  type OpenPolicyConfig,
-  type OutputFormat,
-  type PolicyInput,
-  type ValidationIssue,
   validateCookiePolicy,
   validatePrivacyPolicy,
   validateTermsOfService,
+} from "@openpolicy/core";
+import type {
+  OpenPolicyConfig,
+  OutputFormat,
+  PolicyInput,
+  ValidationIssue,
 } from "@openpolicy/core";
 import { compilePolicy } from "@openpolicy/renderers";
 
@@ -79,12 +81,17 @@ const REVIEW_MARKER_PATTERNS: ReviewMarkerPattern[] = [
 
 function validateInput(input: PolicyInput): ValidationIssue[] {
   switch (input.type) {
-    case "privacy":
+    case "privacy": {
       return validatePrivacyPolicy(input);
-    case "terms":
+    }
+
+    case "terms": {
       return validateTermsOfService(input);
-    case "cookie":
+    }
+
+    case "cookie": {
       return validateCookiePolicy(input);
+    }
   }
 }
 
@@ -151,12 +158,17 @@ export function validateOpenPolicyConfig(
 
 function titleForPolicyType(type: PolicyInput["type"]): string {
   switch (type) {
-    case "privacy":
+    case "privacy": {
       return "Privacy Policy";
-    case "terms":
+    }
+
+    case "terms": {
       return "Terms of Service";
-    case "cookie":
+    }
+
+    case "cookie": {
       return "Cookie Policy";
+    }
   }
 }
 
@@ -244,13 +256,13 @@ function normalizeGeneratedPolicyContent(
   content: string,
   format: OutputFormat,
 ): string {
-  let normalized = content.replace(
-    /Placer County, California\.\./g,
+  let normalized = content.replaceAll(
+    "Placer County, California..",
     "Placer County, California.",
   );
 
   if (format === "markdown") {
-    normalized = normalized.replace(/\*\*([^*\r\n]+): \*\*/g, "**$1:** ");
+    normalized = normalized.replaceAll(/\*\*([^*\r\n]+): \*\*/g, "**$1:** ");
   }
 
   return normalized;
@@ -282,16 +294,16 @@ export async function generateOpenPolicyArtifacts({
           await writeFile(
             destinationPath,
             wrapHtmlDocument(titleForPolicyType(input.type), normalizedContent),
-            "utf8",
+            "utf-8",
           );
         } else {
-          await writeFile(destinationPath, normalizedContent, "utf8");
+          await writeFile(destinationPath, normalizedContent, "utf-8");
         }
       } else if (output.format === "html") {
         await writeFile(
           destinationPath,
           wrapHtmlDocument(titleForPolicyType(input.type), ""),
-          "utf8",
+          "utf-8",
         );
       } else {
         await writeFile(destinationPath, output.content);
@@ -311,7 +323,7 @@ export async function generateOpenPolicyArtifacts({
 function readArgValue(args: string[], ...names: string[]): string | undefined {
   const index = args.findIndex((arg) => names.includes(arg));
 
-  return index >= 0 ? args[index + 1] : undefined;
+  return index === -1 ? undefined : args[index + 1];
 }
 
 function parseFormats(args: string[]): OutputFormat[] {

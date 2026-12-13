@@ -17,7 +17,7 @@ const ALLOWLIST = path.join(
   "docs/security/service-role-client-allowlist.json",
 );
 
-const source = () => readFileSync(SCRIPT, "utf8");
+const source = () => readFileSync(SCRIPT, "utf-8");
 
 /**
  * Real key sites, by the gate's documented rule (#2253): every word-bounded
@@ -34,7 +34,7 @@ const keySiteLines = (text: string) =>
 type Entry = { file: string; kind: string; count: number; lines: number[] };
 
 const entry = () => {
-  const doc = JSON.parse(readFileSync(ALLOWLIST, "utf8")) as {
+  const doc = JSON.parse(readFileSync(ALLOWLIST, "utf-8")) as {
     entries: Entry[];
   };
 
@@ -57,6 +57,7 @@ describe("#2419 static contract", () => {
         ),
     ).toEqual([]);
   });
+
   it("C6 self-check: the site rule finds the three base sites in a base-shaped text", () => {
     const base = [
       "const a = process.env.NEXT_PUBLIC_SUPABASE_URL;",
@@ -67,21 +68,25 @@ describe("#2419 static contract", () => {
 
     expect(keySiteLines(base)).toEqual([2, 4, 4]);
   });
+
   it("C6: allowlist count is between 1 and the frozen ceiling 3", () => {
     const { count } = entry();
     expect(count >= 1 && count <= 3, `count ${count}`).toBe(true);
   });
+
   it("C6: allowlist count equals the script's real key-site count", () => {
     expect(entry().count).toBe(keySiteLines(source()).length);
   });
+
   it("C6: allowlist lines are exactly the script's real key-site lines", () => {
     expect(entry().lines).toEqual(keySiteLines(source()));
   });
+
   it("C7: the service-role client gate (verify:service-role-clients) passes", () => {
     const r = spawnSync(
       "node",
       ["scripts/verify/service-role-client-gate.mjs"],
-      { cwd: ROOT, encoding: "utf8", timeout: 120_000 },
+      { cwd: ROOT, encoding: "utf-8", timeout: 120_000 },
     );
 
     expect(r.error).toBeUndefined();

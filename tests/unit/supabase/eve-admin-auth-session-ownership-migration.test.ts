@@ -8,7 +8,7 @@ const migrationPath = resolve(
   "supabase/migrations/20260718032020_eve_admin_auth_session_ownership.sql",
 );
 
-const sql = readFileSync(migrationPath, "utf8");
+const sql = readFileSync(migrationPath, "utf-8");
 
 describe("Eve admin auth and session ownership migration", () => {
   it("stores only the authorization binding while Eve owns durable sessions", () => {

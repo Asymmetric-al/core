@@ -11,15 +11,14 @@ import {
   CI,
   CII,
   requiredCheckProblems,
-  type Workflows,
 } from "../helpers/required-ci-checks";
+import type { Workflows } from "../helpers/required-ci-checks";
 import {
   loadWorkflowDocument,
   loadWorkflowJobs,
   parseWorkflowSource,
-  type WorkflowJob,
-  type WorkflowStep,
 } from "../helpers/workflow-yaml";
+import type { WorkflowJob, WorkflowStep } from "../helpers/workflow-yaml";
 
 const CI_FIXTURE = `
 jobs:
@@ -385,7 +384,7 @@ describe("requiredCheckProblems (fixtures)", () => {
 
     it("a new ci.yml job that ci-gate does not need", () => {
       const problems = problemsAfter((w) => {
-        w[CI]!.jobs!["typecheck"] = { steps: [{ run: "bun run typecheck" }] };
+        w[CI]!.jobs!.typecheck = { steps: [{ run: "bun run typecheck" }] };
       });
 
       expect(problems).toEqual([

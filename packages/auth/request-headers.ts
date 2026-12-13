@@ -20,8 +20,9 @@ export function requestOrigin(request: Request): string | null {
   if (
     !["http:", "https:"].includes(nextUrl.protocol) ||
     !/^(?:[a-z\d.-]+|\[[a-f\d:.]+\])(?::\d+)?$/i.test(authority)
-  )
+  ) {
     return null;
+  }
 
   try {
     return new URL(`${nextUrl.protocol}//${authority}`).origin;
@@ -39,13 +40,22 @@ function originEvidence(request: Request): boolean | null {
   const { headers } = request;
   const expected = requestOrigin(request);
 
-  if (!expected) return false;
+  if (!expected) {
+    return false;
+  }
+
   const origin = headers.get("origin");
 
-  if (origin !== null) return origin === expected;
+  if (origin !== null) {
+    return origin === expected;
+  }
+
   const site = headers.get("sec-fetch-site");
 
-  if (site !== null && site !== "same-origin") return false;
+  if (site !== null && site !== "same-origin") {
+    return false;
+  }
+
   const referer = headers.get("referer");
 
   if (referer !== null) {
@@ -65,7 +75,9 @@ export function trustedMutationSource(
 ): boolean {
   const evidence = originEvidence(request);
 
-  if (evidence !== null) return evidence;
+  if (evidence !== null) {
+    return evidence;
+  }
 
   return (
     !request.headers.has("cookie") &&
@@ -97,7 +109,10 @@ export function mutationMediaType(request: Request): string | undefined {
 export function isSameOriginDownload(request: Request): boolean {
   const site = request.headers.get("sec-fetch-site");
 
-  if (site !== null) return site === "same-origin";
+  if (site !== null) {
+    return site === "same-origin";
+  }
+
   const referer = request.headers.get("referer");
 
   try {
@@ -161,7 +176,10 @@ export function stripTrustedProxyHeaders(
   const keepApi = options.keepApiScopeClaims === true;
 
   for (const header of PAGE_SCOPE_HEADERS) {
-    if (keepApi && API_SCOPE_CLAIM_HEADERS.includes(header)) continue;
+    if (keepApi && API_SCOPE_CLAIM_HEADERS.includes(header)) {
+      continue;
+    }
+
     headers.delete(header);
   }
 }
@@ -177,8 +195,9 @@ export interface VerifiedNameFacts {
 export const CORE_NAME_TENANT = "core";
 
 export function setCoreNameHeader(headers: Headers): void {
-  if (isServeUnderPathsEnabled())
+  if (isServeUnderPathsEnabled()) {
     headers.set(NAME_TENANT_HEADER, CORE_NAME_TENANT);
+  }
 }
 
 export function setVerifiedNameHeaders(
@@ -191,17 +210,26 @@ export function setVerifiedNameHeaders(
     siteChromeStamp,
   }: VerifiedNameFacts,
 ): void {
-  if (releaseId) headers.set(RELEASE_ID_HEADER, releaseId);
+  if (releaseId) {
+    headers.set(RELEASE_ID_HEADER, releaseId);
+  }
 
-  if (siteId) headers.set(SITE_ID_HEADER, siteId);
+  if (siteId) {
+    headers.set(SITE_ID_HEADER, siteId);
+  }
 
   if (nameGeneration !== undefined) {
     headers.set(NAME_GENERATION_HEADER, String(nameGeneration));
   }
 
-  if (siteChromeStamp) headers.set(SITE_CHROME_STAMP_HEADER, siteChromeStamp);
+  if (siteChromeStamp) {
+    headers.set(SITE_CHROME_STAMP_HEADER, siteChromeStamp);
+  }
 
-  if (!nameTenantId) return;
+  if (!nameTenantId) {
+    return;
+  }
+
   headers.set(NAME_TENANT_HEADER, nameTenantId);
 }
 
@@ -217,12 +245,19 @@ const NAME_TENANT_ID =
 export function readNameTenantState(headers: {
   get(name: string): string | null;
 }): NameTenantState {
-  if (!isServeUnderPathsEnabled()) return { kind: "off" };
+  if (!isServeUnderPathsEnabled()) {
+    return { kind: "off" };
+  }
+
   const value = headers.get(NAME_TENANT_HEADER);
 
-  if (value === null) return { kind: "absent" };
+  if (value === null) {
+    return { kind: "absent" };
+  }
 
-  if (value === CORE_NAME_TENANT) return { kind: "off" };
+  if (value === CORE_NAME_TENANT) {
+    return { kind: "off" };
+  }
 
   return NAME_TENANT_ID.test(value)
     ? { kind: "valid", tenantId: value }
@@ -248,12 +283,20 @@ const NAME_GENERATION = /^[1-9][0-9]*$/;
 export function readNameGeneration(headers: {
   get(name: string): string | null;
 }): NameGenerationState {
-  if (!isServeUnderPathsEnabled()) return { kind: "off" };
+  if (!isServeUnderPathsEnabled()) {
+    return { kind: "off" };
+  }
+
   const value = headers.get(NAME_GENERATION_HEADER);
 
-  if (value === null) return { kind: "absent" };
+  if (value === null) {
+    return { kind: "absent" };
+  }
 
-  if (!NAME_GENERATION.test(value)) return { kind: "invalid" };
+  if (!NAME_GENERATION.test(value)) {
+    return { kind: "invalid" };
+  }
+
   const generation = Number(value);
 
   return Number.isSafeInteger(generation)
@@ -265,7 +308,9 @@ export function isNameGenerationRefused(
   name: NameTenantState,
   generation: NameGenerationState,
 ): boolean {
-  if (name.kind !== "valid") return false;
+  if (name.kind !== "valid") {
+    return false;
+  }
 
   return (
     generation.kind === "invalid" ||

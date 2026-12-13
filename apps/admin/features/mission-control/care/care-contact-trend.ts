@@ -28,10 +28,16 @@ export function getWeeklyCareContacts(
   });
 
   for (const activity of activities) {
-    if (!isLoggedContact(activity) || activity.isPrivate) continue;
+    if (!isLoggedContact(activity) || activity.isPrivate) {
+      continue;
+    }
+
     const daysAgo = differenceInCalendarDays(today, parseISO(activity.date));
 
-    if (!Number.isFinite(daysAgo) || daysAgo < 0 || daysAgo > 27) continue;
+    if (!Number.isFinite(daysAgo) || daysAgo < 0 || daysAgo > 27) {
+      continue;
+    }
+
     buckets[3 - Math.floor(daysAgo / 7)]!.contacts += 1;
   }
 

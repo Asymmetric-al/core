@@ -242,7 +242,9 @@ export function ChartTooltip({
   label,
   formatValue = formatDollars,
 }: ChartTooltipProps) {
-  if (!active || !payload?.length) return null;
+  if (!active || !payload?.length) {
+    return null;
+  }
 
   return (
     <div className="bg-popover text-popover-foreground border-border/70 min-w-30 rounded-lg border p-3 shadow-sm animate-in fade-in zoom-in-95 duration-200">
@@ -302,12 +304,18 @@ type KpiDeltaTrend = NonNullable<KpiTileProps["delta"]>["trend"];
 
 function kpiDeltaBadgeClass(trend: KpiDeltaTrend): string {
   switch (trend) {
-    case "up":
+    case "up": {
       return "bg-success/10 text-success";
-    case "down":
+    }
+
+    case "down": {
       return "bg-destructive/10 text-destructive";
-    case "neutral":
+    }
+
+    case "neutral": {
       return "bg-muted text-muted-foreground";
+    }
+
     default: {
       const _exhaustive: never = trend;
 

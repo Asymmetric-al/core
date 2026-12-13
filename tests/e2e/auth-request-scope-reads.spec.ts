@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import { readAuthMailEnv, warmUpRoutes } from "./helpers/auth-mail";
 import {
@@ -21,10 +22,8 @@ import {
   sorted,
   stripScopeHeaders,
   withOwner,
-  type Fixtures,
-  type Person,
-  type PageRead,
 } from "./helpers/request-scope-reads";
+import type { Fixtures, Person, PageRead } from "./helpers/request-scope-reads";
 import { chooseNamedOrganization } from "./helpers/web-studio";
 
 /**
@@ -92,11 +91,17 @@ let fixtures: Fixtures | null = null;
 function surface(): "admin" | "missionary" | "donor" | null {
   const name = test.info().project.name;
 
-  if (name === "auth-mail-admin") return "admin";
+  if (name === "auth-mail-admin") {
+    return "admin";
+  }
 
-  if (name === "auth-mail-missionary") return "missionary";
+  if (name === "auth-mail-missionary") {
+    return "missionary";
+  }
 
-  if (name === "auth-mail-donor") return "donor";
+  if (name === "auth-mail-donor") {
+    return "donor";
+  }
 
   return null;
 }
@@ -104,7 +109,10 @@ function surface(): "admin" | "missionary" | "donor" | null {
 test.beforeAll(async () => {
   const { project } = test.info();
 
-  if (!env?.dbUrl || !surface() || !project.use.baseURL) return;
+  if (!env?.dbUrl || !surface() || !project.use.baseURL) {
+    return;
+  }
+
   staffInBoth = await createPerson(env, "staff", [
     { role: "staff", tenantId: DEMO, staffRole: "development", admin: true },
     { role: "staff", tenantId: SECOND, staffRole: "development", admin: true },
@@ -163,16 +171,20 @@ test.beforeAll(async () => {
   await warmUpRoutes(project.use.baseURL, WARM[surface()!]!);
 
   // The workspace's demo-owner journey also reads Mission Control's CRM.
-  if (surface() === "missionary")
+  if (surface() === "missionary") {
     await warmUpRoutes(ADMIN_ORIGIN, [
       "/login",
       `/${DEMO}/crm`,
       "/api/admin/crm/records",
     ]);
+  }
 });
 
 test.afterAll(async () => {
-  if (!env?.dbUrl) return;
+  if (!env?.dbUrl) {
+    return;
+  }
+
   await removeFixtures(env, fixtures);
 
   for (const person of [
@@ -180,8 +192,9 @@ test.afterAll(async () => {
     missionaryInBoth,
     secondDonor,
     outsiderMissionary,
-  ])
+  ]) {
     await deletePerson(env, person);
+  }
 });
 
 function requireStack() {
@@ -304,8 +317,9 @@ test.describe("Mission Control", () => {
         [other],
       );
 
-      for (const id of (crm.json as { rows: { id: string }[] }).rows)
+      for (const id of (crm.json as { rows: { id: string }[] }).rows) {
         expect(elsewhere).not.toContain(id.id);
+      }
     }
   });
 
@@ -732,7 +746,9 @@ test.describe("the donor portal", () => {
       const theirs = await history(other, SECOND, secondDonor!.userId);
       expect(sorted(theirs)).toEqual(sorted(fixtures!.secondGifts));
 
-      for (const id of theirs) expect(ownerGifts).not.toContain(id);
+      for (const id of theirs) {
+        expect(ownerGifts).not.toContain(id);
+      }
     } finally {
       await context.close();
     }
@@ -784,9 +800,13 @@ test.describe("the donor portal", () => {
 
 /** Every value of a `tenantId` or `tenant_id` key anywhere in a payload. */
 function tenantIdsIn(value: unknown): unknown[] {
-  if (Array.isArray(value)) return value.flatMap(tenantIdsIn);
+  if (Array.isArray(value)) {
+    return value.flatMap(tenantIdsIn);
+  }
 
-  if (!value || typeof value !== "object") return [];
+  if (!value || typeof value !== "object") {
+    return [];
+  }
 
   return Object.entries(value).flatMap(([key, inner]) =>
     key === "tenantId" || key === "tenant_id"
@@ -944,8 +964,10 @@ test.describe("a stale tab sends neither header", () => {
 
       expect(others.length).toBeGreaterThan(0);
 
-      for (const read of reads)
+      for (const read of reads) {
         expect(read.status, JSON.stringify(outcome)).toBe(200);
+      }
+
       const answered = reads.filter((read) => read.json !== null);
       expect(answered.length, JSON.stringify(outcome)).toBeGreaterThan(0);
 
@@ -957,17 +979,22 @@ test.describe("a stale tab sends neither header", () => {
         for (const other of others) {
           expect(text, other.id).not.toContain(other.id);
 
-          if (other.name.trim().length > 3)
+          if (other.name.trim().length > 3) {
             expect(text, other.name).not.toContain(other.name);
+          }
         }
 
-        for (const tenant of tenantIdsIn(read.json)) expect(tenant).toBe(DEMO);
+        for (const tenant of tenantIdsIn(read.json)) {
+          expect(tenant).toBe(DEMO);
+        }
       }
     } else {
       // Rows in both organizations and no proposal: every read is refused,
       // the page says so, and the name read with the headers is gone.
-      for (const read of reads)
+      for (const read of reads) {
         expect(read.status, JSON.stringify(outcome)).toBe(401);
+      }
+
       expect(outcome.refusal.length, JSON.stringify(outcome)).toBeGreaterThan(
         0,
       );

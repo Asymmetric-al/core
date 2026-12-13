@@ -215,7 +215,7 @@ describe("a page with a content policy of its own is loaded as its own document"
     );
     await act(async () => {});
     expect(screen.queryByText("page content")).toBeNull();
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("reloads a page left from a policy page without a load", async () => {
@@ -237,7 +237,7 @@ describe("a page with a content policy of its own is loaded as its own document"
     );
     await act(async () => {});
     expect(screen.queryByText("map")).toBeNull();
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("on an organization's name with routing on, the sub-role address is the same page", async () => {
@@ -254,7 +254,7 @@ describe("a page with a content policy of its own is loaded as its own document"
       replace: false,
     });
     act(() => screen.getByText("Reports").click());
-    expect(loadDocument).toHaveBeenCalledTimes(1);
+    expect(loadDocument).toHaveBeenCalledOnce();
   });
 
   it("the donor app loads checkout as its own document, from the public site and from the portal, and back", async () => {
@@ -270,7 +270,7 @@ describe("a page with a content policy of its own is loaded as its own document"
       replace: false,
     });
     act(() => screen.getByText("Missionaries").click());
-    expect(loadDocument).toHaveBeenCalledTimes(1);
+    expect(loadDocument).toHaveBeenCalledOnce();
     cleanup();
     loadDocument.mockReset();
 
@@ -310,7 +310,7 @@ describe("a page with a content policy of its own is loaded as its own document"
     );
     await act(async () => {});
     expect(screen.queryByText("home")).toBeNull();
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("without a Navigation Timing entry, TenantLink and useTenantRouter still detect policy-page crossings independently of the outer segment (AL-2671 N6 part 3d)", async () => {
@@ -347,7 +347,7 @@ describe("a page with a content policy of its own is loaded as its own document"
       replace: false,
     });
     act(() => screen.getByText("Reports").click());
-    expect(loadDocument).toHaveBeenCalledTimes(1);
+    expect(loadDocument).toHaveBeenCalledOnce();
   });
 
   it("without a Navigation Timing entry, takes the page it was loaded at from its own address, and still reloads checkout reached by a plain link (AL-2671 N6 part 3b, fix round)", async () => {
@@ -368,7 +368,7 @@ describe("a page with a content policy of its own is loaded as its own document"
     );
     await act(async () => {});
     expect(screen.queryByText("home")).toBeNull();
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 });
 
@@ -396,7 +396,7 @@ describe("the policy pages are one list", () => {
   ])(
     "the %s layout wraps every page in the boundary with its list",
     (app, file) => {
-      const source = readFileSync(path.join(ROOT, file), "utf8");
+      const source = readFileSync(path.join(ROOT, file), "utf-8");
 
       const opening = source.match(
         /<DocumentPolicyBoundary\s+pages=\{POLICY_PAGE_PATHS\.(\w+)\}\s*>/g,

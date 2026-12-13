@@ -81,8 +81,9 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
 
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function fixture() {
@@ -162,7 +163,9 @@ function fixture() {
         document.revision += 1;
         document.value = structuredClone(next);
 
-        if (options.lease === "release") document.lease.live = false;
+        if (options.lease === "release") {
+          document.lease.live = false;
+        }
 
         return structuredClone(document);
       },
@@ -231,7 +234,7 @@ it.each(["inline", "reference"])(
       cleanupConfirmed: false,
     };
 
-    const content = Buffer.from(JSON.stringify(receipt, null, 2) + "\n");
+    const content = Buffer.from(`${JSON.stringify(receipt, null, 2)}\n`);
     const file = path.join(current.artifacts, "round", "cleanup-state.json");
     writeFileSync(file, content);
 
@@ -299,7 +302,7 @@ it("keeps cleanup priority over native reconciliation when a removal command fai
     },
   };
   docker([
-    { operation: "ps", stdout: "a".repeat(64) + "\n" },
+    { operation: "ps", stdout: `${"a".repeat(64)}\n` },
     { operation: "rm", code: 1 },
     { operation: "ps" },
   ]);
@@ -402,13 +405,15 @@ it.each(["unavailable", "malformed", "wrong-run", "malformed-outcomes"])(
   async (mode) => {
     const current = fixture();
 
-    if (mode === "unavailable")
+    if (mode === "unavailable") {
       current.raw.mockRejectedValue(new Error("offline transport"));
+    }
 
-    if (mode === "malformed")
+    if (mode === "malformed") {
       current.raw.mockResolvedValue({ code: 0, json: {} });
+    }
 
-    if (mode === "wrong-run")
+    if (mode === "wrong-run") {
       current.raw.mockResolvedValue({
         code: 0,
         json: {
@@ -418,9 +423,11 @@ it.each(["unavailable", "malformed", "wrong-run", "malformed-outcomes"])(
           events: [],
         },
       });
+    }
 
-    if (mode === "malformed-outcomes")
+    if (mode === "malformed-outcomes") {
       writeFileSync(current.outcomesFile, "null");
+    }
 
     await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
 
@@ -473,7 +480,7 @@ it.each([false, true])(
       await runCheck({
         config: {
           root: current.root,
-          executor: { docker: "docker", image: "sha256:" + "a".repeat(64) },
+          executor: { docker: "docker", image: `sha256:${"a".repeat(64)}` },
           limits: { heavyCheckSlots: 2 },
         },
         args: { command: ["test"], reason: "fixture" },
@@ -498,10 +505,12 @@ it.each([false, true])(
       });
     }
 
-    for (const file of readdirSync(path.join(current.artifacts, "round")))
+    for (const file of readdirSync(path.join(current.artifacts, "round"))) {
       current.ledger[file.slice(0, -5)] = JSON.parse(
-        readFileSync(path.join(current.artifacts, "round", file), "utf8"),
+        readFileSync(path.join(current.artifacts, "round", file), "utf-8"),
       );
+    }
+
     docker(confirmed ? [{ operation: "ps" }, { operation: "ps" }] : []);
     await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
 
@@ -675,7 +684,10 @@ it.each([
       route: "oracle",
     };
 
-    if (source === "incoming") current.ledger.freeze = { cleanup: reference };
+    if (source === "incoming") {
+      current.ledger.freeze = { cleanup: reference };
+    }
+
     docker([{ operation: "ps" }, { operation: "ps" }]);
     await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
     expect(state.fire).not.toHaveBeenCalled();

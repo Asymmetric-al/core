@@ -164,9 +164,9 @@ it("keeps the inbox mounted when initially paused setup reads start on reconnect
       expect.anything(),
     ),
   );
-  expect(await screen.findByRole("combobox", { name: "Status filter" })).toBe(
-    statusFilter,
-  );
+  await expect(
+    screen.findByRole("combobox", { name: "Status filter" }),
+  ).resolves.toBe(statusFilter);
 
   await act(async () => {
     agents.resolve(Response.json(inboxResponses.agents));

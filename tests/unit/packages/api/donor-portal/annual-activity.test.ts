@@ -24,8 +24,8 @@ vi.mock("@asym/email", () => ({ sendEmail: h.send }));
 
 import { GET } from "../../../../../packages/api/src/donor-portal/statements";
 
-const tenant = "11111111-1111-4111-8111-111111111111",
-  assignment = "22222222-2222-4222-8222-222222222222";
+const tenant = "11111111-1111-4111-8111-111111111111";
+const assignment = "22222222-2222-4222-8222-222222222222";
 
 const download = () =>
   GET(
@@ -36,7 +36,7 @@ const download = () =>
   );
 
 const gift = (i: number) => ({
-  id: "gift-" + i,
+  id: `gift-${i}`,
   date: "2024-01-04",
   designation: "Water",
   currency: i === 1000 ? "JPY" : "USD",
@@ -94,7 +94,7 @@ describe("annual giving activity download", () => {
     expect(body).toContain("JPY\t¥1,200\t¥50");
     expect(
       body.split("\n").flatMap((line) => line.match(/\bgift-\d+\b/g) ?? []),
-    ).toEqual(Array.from({ length: 1001 }, (_, i) => "gift-" + i));
+    ).toEqual(Array.from({ length: 1001 }, (_, i) => `gift-${i}`));
     expect(
       body.split("\n").find((line) => line.includes("\tgift-1000\t")),
     ).toMatch(/previous system/i);
@@ -105,6 +105,7 @@ describe("annual giving activity download", () => {
     );
     expect(h.send).not.toHaveBeenCalled();
   });
+
   it("downloads an empty year cleanly when zero gifts remain after imported voids", async () => {
     h.order.mockResolvedValue({
       data: [
@@ -128,6 +129,7 @@ describe("annual giving activity download", () => {
     expect(body).toContain("Gift count: 0");
     expect(h.send).not.toHaveBeenCalled();
   });
+
   it.each([
     "failed",
     "missing page",
@@ -138,15 +140,22 @@ describe("annual giving activity download", () => {
   ])("refuses a %s before emitting any download", async (fault) => {
     const rows = pages();
 
-    if (fault === "missing page") rows.pop();
+    if (fault === "missing page") {
+      rows.pop();
+    }
 
-    if (fault === "short page") rows[0]!.gifts.pop();
+    if (fault === "short page") {
+      rows[0]!.gifts.pop();
+    }
 
-    if (fault === "duplicate gift")
+    if (fault === "duplicate gift") {
       rows[2]!.gifts[0]!.id = rows[0]!.gifts[0]!.id;
+    }
 
-    if (fault === "invalid amount")
+    if (fault === "invalid amount") {
       rows[0]!.gifts[0]!.gross = Number.MAX_SAFE_INTEGER + 1;
+    }
+
     h.order.mockResolvedValue({
       data: rows,
       count: fault === "missing count" ? null : 3,
@@ -155,9 +164,10 @@ describe("annual giving activity download", () => {
     const res = await download();
     expect(res.status).toBe(503);
     expect(res.headers.has("content-disposition")).toBe(false);
-    expect(await res.text()).not.toContain("Avery");
+    await expect(res.text()).resolves.not.toContain("Avery");
     expect(h.send).not.toHaveBeenCalled();
   });
+
   it.each([
     "staff",
     "missionary",
@@ -165,22 +175,28 @@ describe("annual giving activity download", () => {
     "signed out",
     "no linked donor",
   ])("conceals the export from %s", async (kind) => {
-    if (kind === "no linked donor")
+    if (kind === "no linked donor") {
       h.order.mockResolvedValue({ data: [], count: 0, error: null });
-    else if (kind === "signed out")
+    } else if (kind === "signed out") {
       h.auth.mockResolvedValue({ userId: null, isAuthenticated: false });
-    else if (kind === "no profile")
+    } else if (kind === "no profile") {
       h.auth.mockResolvedValue({
         ...context("donor"),
         profileId: null,
         isAuthenticated: false,
       });
-    else h.auth.mockResolvedValue(context(kind as "staff" | "missionary"));
+    } else {
+      h.auth.mockResolvedValue(context(kind as "staff" | "missionary"));
+    }
+
     const res = await download();
     expect(res.status).toBe(kind === "signed out" ? 401 : 404);
     expect(res.headers.has("content-disposition")).toBe(false);
 
-    if (kind !== "no linked donor") expect(h.rpc).not.toHaveBeenCalled();
+    if (kind !== "no linked donor") {
+      expect(h.rpc).not.toHaveBeenCalled();
+    }
+
     expect(h.send).not.toHaveBeenCalled();
   });
 

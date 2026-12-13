@@ -24,7 +24,9 @@ function sessionClient() {
       }),
     },
     from: (table: string) => {
-      if (table !== "profiles") throw new Error(table);
+      if (table !== "profiles") {
+        throw new Error(table);
+      }
 
       return {
         select: () => ({
@@ -35,7 +37,9 @@ function sessionClient() {
       };
     },
     rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
 
       return { data: state.rows, error: null };
     },

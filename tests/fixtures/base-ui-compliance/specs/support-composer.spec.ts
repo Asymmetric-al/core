@@ -122,7 +122,7 @@ class ComposerApi {
       });
       await this.held;
 
-      return route.fulfill({
+      return await route.fulfill({
         json: {
           message: {
             id: `sent-${this.sent.length}`,
@@ -134,19 +134,27 @@ class ComposerApi {
 
     // A send invalidates the Support Hub cache, which reads these again.
     if (request.method() === "GET") {
-      if (path.endsWith("/agents"))
-        return route.fulfill({ json: { agents: [AGENT_RECORD] } });
+      if (path.endsWith("/agents")) {
+        return await route.fulfill({ json: { agents: [AGENT_RECORD] } });
+      }
 
-      if (path.endsWith("/canned-responses"))
-        return route.fulfill({ json: { cannedResponses: [] } });
+      if (path.endsWith("/canned-responses")) {
+        return await route.fulfill({ json: { cannedResponses: [] } });
+      }
 
-      if (path.endsWith(`/conversations/${CONVERSATION}`))
-        return route.fulfill({ json: { conversation: CONVERSATION_RECORD } });
+      if (path.endsWith(`/conversations/${CONVERSATION}`)) {
+        return await route.fulfill({
+          json: { conversation: CONVERSATION_RECORD },
+        });
+      }
     }
 
     this.unexpected.push(`${request.method()} ${path}`);
 
-    return route.fulfill({ status: 404, json: { error: "Not in fixture." } });
+    return await route.fulfill({
+      status: 404,
+      json: { error: "Not in fixture." },
+    });
   }
 }
 
@@ -188,11 +196,12 @@ async function watchFocusLoss(page: Page) {
     document.addEventListener(
       "focusout",
       (event) => {
-        if (event.relatedTarget === null)
+        if (event.relatedTarget === null) {
           losses.push({
             pending: pending(),
             what: `focus left ${describe(event.target)} for the page`,
           });
+        }
       },
       true,
     );
@@ -200,11 +209,13 @@ async function watchFocusLoss(page: Page) {
     const frame = () => {
       const active = document.activeElement;
 
-      if (!active || active === document.body)
+      if (!active || active === document.body) {
         losses.push({
           pending: pending(),
           what: "a frame painted with the page focused",
         });
+      }
+
       requestAnimationFrame(frame);
     };
 
@@ -503,8 +514,10 @@ for (const viewport of VIEWPORTS) {
     await expect(addNote).toBeEnabled();
 
     for (let presses = 0; presses < 8; presses += 1) {
-      if (await addNote.evaluate((node) => node === document.activeElement))
+      if (await addNote.evaluate((node) => node === document.activeElement)) {
         break;
+      }
+
       await page.keyboard.press("Tab");
     }
 

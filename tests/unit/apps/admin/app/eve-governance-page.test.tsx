@@ -4,10 +4,10 @@ import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { EveAuditEventRecord } from "@asym/api/eve/audit/types";
-import {
-  createClearedEveKillSwitchState,
-  type EveGovernanceAdminView,
-  type EveKillSwitchKey,
+import { createClearedEveKillSwitchState } from "@asym/api/eve/governance/types";
+import type {
+  EveGovernanceAdminView,
+  EveKillSwitchKey,
 } from "@asym/api/eve/governance/types";
 import type { ComponentType } from "react";
 
@@ -104,8 +104,9 @@ describe("Eve governance admin view", () => {
       view.getByRole("button", { name: "Updating… All automation" }),
     ).toBeTruthy();
 
-    for (const control of view.getAllByRole("button"))
+    for (const control of view.getAllByRole("button")) {
       expect(control).toHaveProperty("disabled", true);
+    }
   });
 
   it("makes disabled, emergency, and policy status visible", () => {

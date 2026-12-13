@@ -16,7 +16,7 @@ const USER = "00000000-0000-4000-8000-0000000000a1";
 const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
 const TC = "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a";
-let nextId = 0x100;
+let nextId = 0x1_00;
 
 function row(
   tenant: string,
@@ -59,7 +59,7 @@ vi.mock("@supabase/ssr", () => ({
     options: {
       cookies: {
         setAll: (
-          cookies: Array<{ name: string; value: string }>,
+          cookies: { name: string; value: string }[],
           headers: Record<string, string>,
         ) => void;
       };
@@ -79,7 +79,9 @@ vi.mock("@supabase/ssr", () => ({
     rpc: async (fn: string) => {
       state.rpcCalls += 1;
 
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
 
       return {
         data: state.rpcError ? null : state.rows,
@@ -141,7 +143,10 @@ function rewriteTarget(response: Response) {
 function location(response: Response) {
   const value = response.headers.get("location");
 
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
+
   const url = new URL(value, "http://localhost:3330");
 
   return url.pathname + url.search;
@@ -529,7 +534,7 @@ describe("the rewrite stays inside the server (record D-19)", () => {
     );
 
     expect(second.status).toBe(500);
-    expect(await second.text()).toMatch(/rewrite left the server/i);
+    await expect(second.text()).resolves.toMatch(/rewrite left the server/i);
     expect(rewriteTarget(second)).toBeNull();
     expect(errors).toHaveBeenCalled();
     errors.mockRestore();
@@ -592,8 +597,11 @@ describe("an E2E bypass identity is judged by the rows its signed cookie names",
   afterEach(() => {
     process.env.E2E_AUTH_BYPASS = originalBypass;
 
-    if (originalSecret === undefined) delete process.env.E2E_AUTH_SECRET;
-    else process.env.E2E_AUTH_SECRET = originalSecret;
+    if (originalSecret === undefined) {
+      delete process.env.E2E_AUTH_SECRET;
+    } else {
+      process.env.E2E_AUTH_SECRET = originalSecret;
+    }
   });
 
   it("admits each organization only under its own address", async () => {

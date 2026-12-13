@@ -13,8 +13,9 @@ const sources = {
 export function suiteEnvironment(profile, status) {
   const bindings = profiles[profile];
 
-  if (!Object.hasOwn(profiles, profile))
+  if (!Object.hasOwn(profiles, profile)) {
     throw new Error(`Unknown local stack profile: ${profile}`);
+  }
 
   return Object.fromEntries(
     Object.entries(bindings).flatMap(([key, names]) =>

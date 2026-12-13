@@ -146,20 +146,22 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
 
-  if (animationDescriptor)
+  if (animationDescriptor) {
     Object.defineProperty(
       Element.prototype,
       "getAnimations",
       animationDescriptor,
     );
-  else Reflect.deleteProperty(Element.prototype, "getAnimations");
+  } else {
+    Reflect.deleteProperty(Element.prototype, "getAnimations");
+  }
 });
 
 async function openHeader(name = "Person name") {
   const trigger = screen.getByRole("button", { name, exact: true });
   fireEvent.click(trigger);
 
-  return screen.findByRole("menu");
+  return await screen.findByRole("menu");
 }
 
 async function clickAction(
@@ -262,9 +264,9 @@ describe("DataGridColumnHeader builder compatibility", () => {
         }}
       />,
     );
-    expect(
-      await screen.findByRole("menuitemcheckbox", { name: "Ascending now" }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("menuitemcheckbox", { name: "Ascending now" }),
+    ).resolves.toBeTruthy();
     expect(
       screen.queryByRole("menuitemcheckbox", { name: "Asc", exact: true }),
     ).toBeNull();

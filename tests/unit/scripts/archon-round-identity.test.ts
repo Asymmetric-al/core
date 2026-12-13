@@ -47,10 +47,11 @@ describe("round native identity inheritance", () => {
     } as any);
 
     const read = vi.fn(({ runId }: any) => {
-      if (runId === round.runId)
+      if (runId === round.runId) {
         throw Object.assign(new Error("missing"), {
           code: "identity-run-binding-missing",
         });
+      }
 
       return { ...binding, v: 1, runId };
     });
@@ -228,6 +229,7 @@ describe("round native identity inheritance", () => {
       }),
     );
   });
+
   it("binds a root only to the explicit assignment digest", async () => {
     const round = fixture(null);
     const read = () => ({ ...binding, runId: round.runId, v: 1 });
@@ -243,6 +245,7 @@ describe("round native identity inheritance", () => {
     );
     expect(bind).toHaveBeenCalledOnce();
   });
+
   it.each([
     {},
     { owner: "other", profileDigest: digest },
@@ -258,6 +261,7 @@ describe("round native identity inheritance", () => {
     ).rejects.toThrow();
     expect(bind).not.toHaveBeenCalled();
   });
+
   it("refuses unavailable metadata without selecting ambient identity", async () => {
     const round = fixture();
     round.archon.raw.mockResolvedValue({ code: 1, json: null } as any);

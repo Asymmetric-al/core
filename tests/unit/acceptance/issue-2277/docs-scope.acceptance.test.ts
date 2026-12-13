@@ -33,7 +33,7 @@ function section(doc: string, heading: string): string {
 const chunks = (text: string) =>
   text
     .split(/\n\s*\n|\n(?=\s*(?:[-*]|\d+\.)\s)/u)
-    .map((c) => c.replace(/\s*\n\s*/gu, " "));
+    .map((c) => c.replaceAll(/\s*\n\s*/gu, " "));
 
 describe("issue #2277 criterion 11: docs/ops/production-release.md", () => {
   const doc = read("docs/ops/production-release.md");
@@ -112,7 +112,7 @@ const SCOPE_ENABLED =
   process.env.ACCEPTANCE_2277_SCOPE?.trim() === "1" || BASE_ENV !== "";
 
 function git(...args: string[]) {
-  const r = spawnSync("git", args, { cwd: REPO_ROOT, encoding: "utf8" });
+  const r = spawnSync("git", args, { cwd: REPO_ROOT, encoding: "utf-8" });
 
   return { status: r.status ?? 1, stdout: r.stdout ?? "" };
 }
@@ -189,7 +189,10 @@ describe("issue #2277 criteria 9, 10, 13: diff against the merge base", () => {
         /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36}\b|\bgithub_pat_[A-Za-z0-9_]{22,}\b/u;
 
       for (const file of changedFiles().files) {
-        if (!existsSync(`${REPO_ROOT}/${file}`)) continue;
+        if (!existsSync(`${REPO_ROOT}/${file}`)) {
+          continue;
+        }
+
         expect(read(file), file).not.toMatch(tokenRe);
       }
     },
@@ -203,7 +206,7 @@ describe("issue #2277 criterion 15: PR body", () => {
     "has Closes #2277, the production-path flag and the label command marked before merge (opt-in: ACCEPTANCE_2277_PR_BODY_FILE=<path>)",
     () => {
       expect(existsSync(BODY_FILE), BODY_FILE).toBe(true);
-      const body = readFileSync(BODY_FILE, "utf8");
+      const body = readFileSync(BODY_FILE, "utf-8");
       expect(body).toMatch(/\bCloses #2277\b/u);
       expect(body).toMatch(/production[- ](?:release )?path/iu);
       expect(body).toMatch(/\bBlake\b/u);

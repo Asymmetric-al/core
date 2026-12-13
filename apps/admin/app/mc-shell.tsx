@@ -9,15 +9,12 @@ import {
   findNavDestination,
   getNavItemsByRole,
   getNavSectionsByRole,
-  type NavItem,
-  type Role,
 } from "@asym/config/navigation";
+import type { NavItem, Role } from "@asym/config/navigation";
 import { MCProvider, useMC } from "@asym/lib/mission-control/context";
 import { ROLE_LABELS } from "@asym/lib/mission-control/roles";
-import {
-  AgentBridge,
-  type AgentPermission,
-} from "@asym/ui/components/primitives/agent-bridge";
+import { AgentBridge } from "@asym/ui/components/primitives/agent-bridge";
+import type { AgentPermission } from "@asym/ui/components/primitives/agent-bridge";
 import {
   ShortcutHelp,
   ShortcutHelpMenuItem,
@@ -71,8 +68,8 @@ import {
 } from "@asym/ui/components/shadcn/sidebar";
 import ProfileDropdown, {
   initialsOf,
-  type ProfileDropdownMenuItem,
 } from "@asym/ui/components/shadcn-studio/blocks/dropdown-profile";
+import type { ProfileDropdownMenuItem } from "@asym/ui/components/shadcn-studio/blocks/dropdown-profile";
 import { RouteMainViewTransitionBoundary } from "@asym/ui/components/view-transitions";
 import { cn } from "@asym/ui/lib/utils";
 import { ChevronRight, Info, Shield, UserRound, Users } from "lucide-react";
@@ -119,7 +116,9 @@ function profileMenuItems(
     (item) => item.id === "admin",
   );
 
-  if (!administration) return [ACCOUNT_MENU_ITEM, ABOUT_MENU_ITEM];
+  if (!administration) {
+    return [ACCOUNT_MENU_ITEM, ABOUT_MENU_ITEM];
+  }
 
   const staffDirectory = administration.items?.find(
     (item) => item.id === "admin-teams",
@@ -149,7 +148,9 @@ function useCloseMobileSidebar() {
   const { isMobile, setOpenMobile } = useSidebar();
 
   return () => {
-    if (isMobile) setOpenMobile(false);
+    if (isMobile) {
+      setOpenMobile(false);
+    }
   };
 }
 
@@ -348,7 +349,7 @@ function AppSidebar() {
   );
 }
 
-const UNLISTED_PAGES: Array<{ href: string; title: string }> = [
+const UNLISTED_PAGES: { href: string; title: string }[] = [
   { href: "/account", title: "Your account" },
   { href: "/help/about", title: "About" },
   { href: "/sign", title: "Sign Studio" },
@@ -364,7 +365,9 @@ function HeaderBreadcrumbs() {
         pathname === entry.href || pathname.startsWith(`${entry.href}/`),
     );
 
-    if (!page) return null;
+    if (!page) {
+      return null;
+    }
 
     return (
       <div className="min-w-0">
@@ -490,12 +493,12 @@ function ApplicationShell({ children }: { children: ReactNode }) {
       >
         Skip to main content
       </a>
-      {!fullscreen ? <AppSidebar /> : null}
+      {fullscreen ? null : <AppSidebar />}
       <div className="flex min-w-0 flex-1 flex-col">
-        {!fullscreen ? (
-          <AppHeader />
-        ) : (
+        {fullscreen ? (
           <div inert aria-hidden="true" className="h-12 border-b" />
+        ) : (
+          <AppHeader />
         )}
         <RouteMainViewTransitionBoundary>
           <main

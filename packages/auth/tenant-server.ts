@@ -13,9 +13,8 @@ import {
   nameTenantIdOf,
   readNameGeneration,
   readNameTenantState,
-  type NameGenerationState,
-  type NameTenantState,
 } from "./request-headers";
+import type { NameGenerationState, NameTenantState } from "./request-headers";
 import {
   parseSubRoleAddress,
   parseTenantAddress,
@@ -89,7 +88,9 @@ export async function readServerSessionSignal(): Promise<
 }
 
 export async function readServerNameTenantState(): Promise<NameTenantState> {
-  if (!isServeUnderPathsEnabled()) return { kind: "off" };
+  if (!isServeUnderPathsEnabled()) {
+    return { kind: "off" };
+  }
 
   try {
     return readNameTenantState(await headers());
@@ -101,7 +102,9 @@ export async function readServerNameTenantState(): Promise<NameTenantState> {
 }
 
 export async function readServerNameGeneration(): Promise<NameGenerationState> {
-  if (!isServeUnderPathsEnabled()) return { kind: "off" };
+  if (!isServeUnderPathsEnabled()) {
+    return { kind: "off" };
+  }
 
   try {
     return readNameGeneration(await headers());
@@ -143,7 +146,10 @@ export async function readDocumentScope(
     };
   }
 
-  if (!addressPrefix) return null;
+  if (!addressPrefix) {
+    return null;
+  }
+
   const { tenantId, subRole } = parseTenantAddress(addressPrefix)!;
   const { assignment } = auth;
   const nameTenantId = nameTenantIdOf(name);

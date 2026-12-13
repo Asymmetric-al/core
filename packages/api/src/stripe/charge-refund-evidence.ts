@@ -18,7 +18,7 @@ export interface ChargeRefundReader {
 
 const pageSize = 100;
 const maxPages = 10;
-const readOptions = { maxNetworkRetries: 0, timeout: 5_000 };
+const readOptions = { maxNetworkRetries: 0, timeout: 5000 };
 
 export function getStripeObjectId(
   value: string | { id?: string | null } | null | undefined,
@@ -51,26 +51,35 @@ function accountedIds(
       refund.currency !== charge.currency ||
       !Number.isSafeInteger(refund.amount) ||
       refund.amount <= 0
-    )
+    ) {
       return null;
+    }
+
     seen.set(refund.id, refund);
 
     switch (refund.status) {
       case "failed":
-      case "canceled":
+      case "canceled": {
         continue;
+      }
+
       case "succeeded":
       case "pending":
-      case "requires_action":
+      case "requires_action": {
         ids.push(refund.id);
         total += refund.amount;
         break;
-      default:
+      }
+
+      default: {
         return null;
+      }
     }
   }
 
-  if (knownIds.some((id) => !seen.has(id))) return null;
+  if (knownIds.some((id) => !seen.has(id))) {
+    return null;
+  }
 
   if (
     charge.refunds?.has_more &&
@@ -85,8 +94,9 @@ function accountedIds(
         getStripeObjectId(embedded.charge) !== charge.id
       );
     })
-  )
+  ) {
     return null;
+  }
 
   return Number.isSafeInteger(total) && total === charge.amount_refunded
     ? ids
@@ -98,7 +108,10 @@ async function readChargeRefunds(
   stripe: ChargeRefundReader,
   knownIds: readonly string[],
 ) {
-  if (!stripe.refunds.list) return undefined;
+  if (!stripe.refunds.list) {
+    return undefined;
+  }
+
   const refunds: Stripe.Refund[] = [];
   const cursors = new Set<string>();
   let cursor: string | undefined;
@@ -113,13 +126,22 @@ async function readChargeRefunds(
       readOptions,
     );
 
-    if (result.data.length > pageSize) return undefined;
+    if (result.data.length > pageSize) {
+      return undefined;
+    }
+
     refunds.push(...result.data);
 
-    if (!result.has_more) return accountedIds(charge, refunds, knownIds);
+    if (!result.has_more) {
+      return accountedIds(charge, refunds, knownIds);
+    }
+
     cursor = result.data.at(-1)?.id;
 
-    if (!cursor || cursors.has(cursor)) return undefined;
+    if (!cursor || cursors.has(cursor)) {
+      return undefined;
+    }
+
     cursors.add(cursor);
   }
 
@@ -138,8 +160,10 @@ export async function chargeRefundEvidence(
       ? accountedIds(original, embedded.data, knownIds)
       : null;
 
-  if (embeddedIds)
+  if (embeddedIds) {
     return { amount: original.amount_refunded, ids: embeddedIds };
+  }
+
   let charge = original;
   let ids: string[] | null | undefined;
 

@@ -11,7 +11,7 @@ import { createSupabaseAuthStrategy } from "../../../../apps/admin/src/cms/auth/
 
 const state = vi.hoisted(() => ({
   headers: new Headers(),
-  rows: [] as Array<Record<string, unknown>>,
+  rows: [] as Record<string, unknown>[],
   userId: "",
   scope: {
     userId: "",
@@ -19,10 +19,10 @@ const state = vi.hoisted(() => ({
     assignmentId: "",
     addressPrefix: "",
   },
-  strategies: [] as Array<{
+  strategies: [] as {
     name: string;
     authenticate: (args: never) => Promise<{ user: unknown }>;
-  }>,
+  }[],
   findByID: vi.fn(),
 }));
 
@@ -43,7 +43,9 @@ async function runStrategies(args: Record<string, unknown>) {
   for (const strategy of state.strategies) {
     const result = await strategy.authenticate(args as never);
 
-    if (result.user) return result;
+    if (result.user) {
+      return result;
+    }
   }
 
   return { user: null };
@@ -58,7 +60,7 @@ vi.mock("../../../../apps/admin/node_modules/payload/dist/index.js", () => ({
     user?: unknown;
   }) => ({ context: {}, ...req, user: user ?? null }),
   executeAuthStrategies: async (args: Record<string, unknown>) =>
-    runStrategies(args),
+    await runStrategies(args),
 }));
 
 const payloadStore = {
@@ -78,7 +80,7 @@ vi.mock("../../../../apps/admin/src/cms/get-payload", () => ({
     ...payloadStore,
     authStrategies: state.strategies,
     auth: async ({ headers, req }: { headers: Headers; req?: object }) =>
-      runStrategies({
+      await runStrategies({
         headers,
         payload: payloadStore,
         req: { context: {}, ...(req ?? { headers }) },
@@ -127,7 +129,7 @@ const R_DEV = row("00000000-0000-4000-8000-000000000b01", R, TB, "development");
 
 async function signedInAs(
   userId: string,
-  rows: Array<ReturnType<typeof row>>,
+  rows: ReturnType<typeof row>[],
   selected: ReturnType<typeof row>,
 ) {
   state.userId = userId;
@@ -167,7 +169,9 @@ beforeEach(() => {
         }),
       },
       rpc: async (fn: string) => {
-        if (fn !== "current_user_assignments") throw new Error(fn);
+        if (fn !== "current_user_assignments") {
+          throw new Error(fn);
+        }
 
         return { data: state.rows, error: null };
       },

@@ -46,7 +46,10 @@ export async function loadCrmMemberLabels(
       p_profile_ids: ids.slice(offset, offset + CRM_LOOKUP_CHUNK_SIZE),
     });
 
-    if (error) throw new ApiHttpError(500, error.message);
+    if (error) {
+      throw new ApiHttpError(500, error.message);
+    }
+
     const parsed = directoryRowsSchema.safeParse(data ?? []);
 
     if (!parsed.success) {
@@ -75,7 +78,10 @@ export async function loadCrmMissionaryLabels(
       p_ids: ids.slice(offset, offset + CRM_LOOKUP_CHUNK_SIZE),
     });
 
-    if (error) throw new ApiHttpError(500, error.message);
+    if (error) {
+      throw new ApiHttpError(500, error.message);
+    }
+
     const parsed = missionaryLabelRowsSchema.safeParse(data ?? []);
 
     if (!parsed.success) {

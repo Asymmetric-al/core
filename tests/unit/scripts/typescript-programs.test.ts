@@ -8,14 +8,16 @@ import {
   checkProgramCoverage,
   classify,
   discoverPrograms,
-  type FileEntry,
   listMembers,
   listRoots,
   noProgramRules,
-  type Program,
   programsScriptConfigs,
   rollUp,
   root,
+} from "../../../scripts/verify/typescript-programs.mts";
+import type {
+  FileEntry,
+  Program,
 } from "../../../scripts/verify/typescript-programs.mts";
 
 const program = (config: string): Program => ({
@@ -126,14 +128,14 @@ describe("root, scripts and tooling programs", () => {
   const tracked = execFileSync(
     "git",
     ["ls-files", "--cached", "--others", "--exclude-standard"],
-    { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+    { cwd: root, encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 },
   )
     .split("\n")
     .filter((file) => /\.(?:ts|tsx|mts|cts)$/.test(file));
 
   it("runs typecheck:programs whenever Turbo selects a workspace typecheck", () => {
     const manifest: unknown = JSON.parse(
-      readFileSync(path.join(root, "package.json"), "utf8"),
+      readFileSync(path.join(root, "package.json"), "utf-8"),
     );
 
     expect(manifest).toMatchObject({
@@ -145,7 +147,7 @@ describe("root, scripts and tooling programs", () => {
     });
 
     const turbo: unknown = JSON.parse(
-      readFileSync(path.join(root, "turbo.json"), "utf8"),
+      readFileSync(path.join(root, "turbo.json"), "utf-8"),
     );
 
     expect(turbo).toMatchObject({
@@ -159,7 +161,7 @@ describe("root, scripts and tooling programs", () => {
 
     const workflow = readFileSync(
       path.join(root, ".github/workflows/ci.yml"),
-      "utf8",
+      "utf-8",
     );
 
     // The same-repository unit matrix also covers changes that select no workspace.
@@ -177,7 +179,7 @@ describe("root, scripts and tooling programs", () => {
         "--",
         "*tsconfig*.json",
       ],
-      { cwd: root, encoding: "utf8" },
+      { cwd: root, encoding: "utf-8" },
     )
       .split("\n")
       .filter((file) => /(?:^|\/)tsconfig[^/]*\.json$/.test(file));

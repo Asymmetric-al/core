@@ -103,7 +103,10 @@ async function focusedEditorWith(name: string, html: string) {
   // Tiptap keeps its editor on the editor element for tests.
   const editor = (textbox as HTMLElement & { editor?: Editor }).editor;
 
-  if (!editor) throw new Error(`No editor behind ${name}`);
+  if (!editor) {
+    throw new Error(`No editor behind ${name}`);
+  }
+
   await act(async () => {
     editor.commands.setContent(html);
     editor.commands.focus("end");
@@ -135,7 +138,7 @@ describe("Support composer send shortcut on a Mac", () => {
         metaKey: true,
       });
 
-      expect(state.send).toHaveBeenCalledTimes(1);
+      expect(state.send).toHaveBeenCalledOnce();
       expect(notTaken).toBe(false);
       expect(JSON.stringify(editor.getJSON())).not.toContain('"hardBreak"');
       expect(editor.getText()).toBe("Ready to send.");

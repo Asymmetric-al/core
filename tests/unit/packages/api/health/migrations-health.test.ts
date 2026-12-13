@@ -94,6 +94,7 @@ describe("migration health route", () => {
       }
     },
   );
+
   it("calls the release health function with the service key and passes an equal database", async () => {
     const { rpc, deps: d } = deps({
       data: { environment: "shared", expected_heads: build },
@@ -290,7 +291,7 @@ describe("migration health route", () => {
   it("reads the build heads through the literal variable Next.js inlines", () => {
     const source = readFileSync(
       "packages/api/src/health/migrations.ts",
-      "utf8",
+      "utf-8",
     );
 
     expect(source).toContain(`process.env.${BUILD_MIGRATION_HEADS_ENV}`);
@@ -340,14 +341,23 @@ describe("migration health route", () => {
       expect(withoutId.status).toBe(200);
       expect(withoutId.body.release.deploymentId).toBeNull();
     } finally {
-      if (prevId === undefined) delete process.env.VERCEL_DEPLOYMENT_ID;
-      else process.env.VERCEL_DEPLOYMENT_ID = prevId;
+      if (prevId === undefined) {
+        delete process.env.VERCEL_DEPLOYMENT_ID;
+      } else {
+        process.env.VERCEL_DEPLOYMENT_ID = prevId;
+      }
 
-      if (prevSha === undefined) delete process.env.VERCEL_GIT_COMMIT_SHA;
-      else process.env.VERCEL_GIT_COMMIT_SHA = prevSha;
+      if (prevSha === undefined) {
+        delete process.env.VERCEL_GIT_COMMIT_SHA;
+      } else {
+        process.env.VERCEL_GIT_COMMIT_SHA = prevSha;
+      }
 
-      if (prevEnv === undefined) delete process.env.VERCEL_ENV;
-      else process.env.VERCEL_ENV = prevEnv;
+      if (prevEnv === undefined) {
+        delete process.env.VERCEL_ENV;
+      } else {
+        process.env.VERCEL_ENV = prevEnv;
+      }
     }
   });
 
@@ -369,7 +379,7 @@ describe("migration health route", () => {
       const authed = await call(handler);
       expect(authed.status).toBe(200);
       expect(authed.body.cmsPool).toBe("runtime");
-      expect(readCmsPool).toHaveBeenCalledTimes(1);
+      expect(readCmsPool).toHaveBeenCalledOnce();
     });
 
     it.each(["runtime", "refused", "unchecked", "unavailable"] as const)(

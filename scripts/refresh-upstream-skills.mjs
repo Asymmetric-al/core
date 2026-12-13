@@ -45,7 +45,7 @@ import {
   assertSecurityAuditSource,
 } from "./lib/security-audit-source.mjs";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const repoRoot = path.resolve(__dirname, "..");
 
 const canonicalRoot = path.join(repoRoot, "docs", "ai", "skills");
@@ -264,11 +264,9 @@ const githubUpstreamGroups = [
       return "skills/security-audit/";
     },
     sourceUrlForSkill() {
-      return (
-        "https://github.com/cloudflare/security-audit-skill/tree/" +
-        SECURITY_AUDIT_REVIEWED_COMMIT +
-        "/skills/security-audit"
-      );
+      return `https://github.com/cloudflare/security-audit-skill/tree/${
+        SECURITY_AUDIT_REVIEWED_COMMIT
+      }/skills/security-audit`;
     },
     skillExtraCopies: {
       "security-audit": [{ from: "LICENSE", to: "references/LICENSE.md" }],
@@ -1502,7 +1500,7 @@ async function readCoreOverlay(targetRoot) {
   const skillPath = path.join(targetRoot, "SKILL.md");
 
   try {
-    const content = await readFile(skillPath, "utf8");
+    const content = await readFile(skillPath, "utf-8");
     const startIndex = content.indexOf(CORE_OVERLAY_START);
     const endMarkerIndex = content.indexOf(CORE_OVERLAY_END);
 
@@ -1578,7 +1576,7 @@ async function restoreAskMattCoreOverlay(skillPath, content, overlay) {
   await writeFile(
     skillPath,
     `${before}\n\n${overlay.trim()}\n${after}`,
-    "utf8",
+    "utf-8",
   );
 }
 
@@ -1588,7 +1586,7 @@ async function restoreCoreOverlay(targetRoot, overlay, skillName) {
   }
 
   const skillPath = path.join(targetRoot, "SKILL.md");
-  const content = await readFile(skillPath, "utf8");
+  const content = await readFile(skillPath, "utf-8");
 
   const startIndex = content.indexOf(CORE_OVERLAY_START);
   const endMarkerIndex = content.indexOf(CORE_OVERLAY_END);
@@ -1628,13 +1626,15 @@ async function restoreCoreOverlay(targetRoot, overlay, skillName) {
     // inside the first example spec's fenced heading.
     const frontmatter = /^---\n[\s\S]*?\n---\n/.exec(content);
 
-    if (!frontmatter)
+    if (!frontmatter) {
       throw new Error(`OpenSpec skill requires frontmatter: ${skillName}`);
+    }
+
     const after = content.slice(frontmatter[0].length).trimStart();
     await writeFile(
       skillPath,
       `${frontmatter[0]}\n${overlay.trim()}\n\n${after}`,
-      "utf8",
+      "utf-8",
     );
 
     return;
@@ -1649,7 +1649,7 @@ async function restoreCoreOverlay(targetRoot, overlay, skillName) {
     await writeFile(
       skillPath,
       `${before}\n\n${overlay.trim()}\n\n${after}`,
-      "utf8",
+      "utf-8",
     );
 
     return;
@@ -1662,7 +1662,7 @@ async function restoreCoreOverlay(targetRoot, overlay, skillName) {
     await writeFile(
       skillPath,
       `${frontmatterMatch[0]}\n${overlay.trim()}\n\n${after}`,
-      "utf8",
+      "utf-8",
     );
 
     return;
@@ -1679,7 +1679,7 @@ async function readPreservedFiles(targetRoot, preserve) {
       try {
         const content = await readFile(
           path.join(targetRoot, relativePath),
-          "utf8",
+          "utf-8",
         );
 
         return [relativePath, content];
@@ -1705,7 +1705,7 @@ async function restorePreservedFiles(targetRoot, preservedFiles) {
   for (const [relativePath, content] of preservedFiles) {
     const targetPath = path.join(targetRoot, relativePath);
     await mkdir(path.dirname(targetPath), { recursive: true });
-    await writeFile(targetPath, content, "utf8");
+    await writeFile(targetPath, content, "utf-8");
   }
 }
 
@@ -1807,7 +1807,7 @@ async function annotateSecretScannerMentionsInTree(targetRoot) {
     let original;
 
     try {
-      original = await readFile(filePath, "utf8");
+      original = await readFile(filePath, "utf-8");
     } catch {
       continue;
     }
@@ -1819,7 +1819,7 @@ async function annotateSecretScannerMentionsInTree(targetRoot) {
     const patched = annotateSecretScannerMentions(original, filePath);
 
     if (patched !== original) {
-      await writeFile(filePath, patched, "utf8");
+      await writeFile(filePath, patched, "utf-8");
     }
   }
 }
@@ -1828,7 +1828,10 @@ function findCompatibilitySearch(content, search, cursor) {
   if (typeof search === "string") {
     const index = content.indexOf(search, cursor);
 
-    if (index !== -1) return { index, length: search.length };
+    if (index !== -1) {
+      return { index, length: search.length };
+    }
+
     // Prettier can realign a table after a reviewed cell changes. Require the
     // same escaped source words while tolerating formatting whitespace.
     const match = whitespaceFlexiblePattern(search).exec(content.slice(cursor));
@@ -1853,7 +1856,7 @@ function whitespaceFlexiblePattern(value) {
     value
       .trim()
       .split(/\s+/u)
-      .map((part) => part.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"))
+      .map((part) => part.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&"))
       .join("\\s+")
       .replaceAll("\\s+>", "\\s*>"),
     "u",
@@ -1910,7 +1913,7 @@ async function rewriteAskSonnerToasterImport(skillName, targetRoot) {
   }
 
   const skillPath = path.join(targetRoot, "SKILL.md");
-  const rawContent = await readFile(skillPath, "utf8");
+  const rawContent = await readFile(skillPath, "utf-8");
   const content = rawContent.replaceAll("\r\n", "\n");
 
   const rewritten = content.replace(
@@ -1919,10 +1922,10 @@ async function rewriteAskSonnerToasterImport(skillName, targetRoot) {
   );
 
   if (rewritten !== content) {
-    await writeFile(skillPath, rewritten, "utf8");
+    await writeFile(skillPath, rewritten, "utf-8");
   }
 
-  const nextContent = rewritten !== content ? rewritten : content;
+  const nextContent = rewritten === content ? content : rewritten;
 
   if (
     nextContent.includes(ASK_SONNER_UPSTREAM_TOASTER_IMPORT) ||
@@ -1946,7 +1949,7 @@ async function ensureEmilDisableModelInvocation(skillName, targetRoot) {
   }
 
   const skillPath = path.join(targetRoot, "SKILL.md");
-  const content = (await readFile(skillPath, "utf8")).replaceAll("\r\n", "\n");
+  const content = (await readFile(skillPath, "utf-8")).replaceAll("\r\n", "\n");
   const lines = content.split("\n");
 
   if (lines[0] !== "---") {
@@ -1979,7 +1982,7 @@ async function ensureEmilDisableModelInvocation(skillName, targetRoot) {
   }
 
   lines.splice(closingDelimiterIndex, 0, "disable-model-invocation: true");
-  await writeFile(skillPath, lines.join("\n"), "utf8");
+  await writeFile(skillPath, lines.join("\n"), "utf-8");
 }
 
 async function ensureGitGuardrailsFailClosed(skillName, targetRoot) {
@@ -2003,7 +2006,7 @@ async function ensureOpenSpecWrapperPermission(skillName, targetRoot) {
   }
 
   const skillPath = path.join(targetRoot, "SKILL.md");
-  const content = (await readFile(skillPath, "utf8")).replaceAll("\r\n", "\n");
+  const content = (await readFile(skillPath, "utf-8")).replaceAll("\r\n", "\n");
   const lines = content.split("\n");
   const end = lines.indexOf("---", 1);
 
@@ -2024,13 +2027,16 @@ async function ensureOpenSpecWrapperPermission(skillName, targetRoot) {
   }
 
   lines[lines.indexOf(permissions[0])] = `${permissions[0]}, Bash(bun:*)`;
-  await writeFile(skillPath, lines.join("\n"), "utf8");
+  await writeFile(skillPath, lines.join("\n"), "utf-8");
 }
 
 async function ensureOpenSpecRepositoryScope(skillName, targetRoot) {
-  if (!openspecSkillNames.includes(skillName)) return;
+  if (!openspecSkillNames.includes(skillName)) {
+    return;
+  }
+
   const skillPath = path.join(targetRoot, "SKILL.md");
-  let content = await readFile(skillPath, "utf8");
+  let content = await readFile(skillPath, "utf-8");
   content = content.replace(
     /\*\*Store selection:\*\*[\s\S]*?do not let a command create it\.\n/,
     "**Project check:** Before writing, run `bun run openspec -- list --json` and confirm the root is the Core checkout containing its local `openspec/` tree. A missing root, Store declaration, or external root is a configuration error: stop before writing and report it. Do not initialize a root or select an external Store.\n",
@@ -2221,7 +2227,7 @@ async function ensureOpenSpecRepositoryScope(skillName, targetRoot) {
   }
 
   if (skillName === "openspec") {
-    content = content.replace(
+    content = content.replaceAll(
       /^\|[^\n]*?`(openspec-[a-z-]+)`\s*\|[^\S\n]*\n/gm,
       (row, destination) =>
         openspecSkillNames.includes(destination) ? row : "",
@@ -2292,17 +2298,19 @@ async function ensureOpenSpecRepositoryScope(skillName, targetRoot) {
     /--store|openspec store list|run that command instead|install it with `openspec config profile`|offer to set it up with `openspec init`/.test(
       content,
     )
-  )
+  ) {
     throw new Error(
       `Unsupported OpenSpec routing in ${skillName}; reconcile Core's local-only workflow before refreshing.`,
     );
+  }
+
   // Make the upstream inline and fenced command examples runnable from Core.
-  content = content.replace(
+  content = content.replaceAll(
     /(^[ \t]*|`)openspec (?=(?:list|show|status|instructions|context|new|lifecycle|validate|schemas|archive|templates)\b)/gm,
     "$1bun run openspec -- ",
   );
   content = await formatSource(skillPath, content, "managed");
-  await writeFile(skillPath, content, "utf8");
+  await writeFile(skillPath, content, "utf-8");
 }
 
 async function reconcileOpenSpecRouterReferences(targetRoot) {
@@ -2314,7 +2322,7 @@ async function reconcileOpenSpecRouterReferences(targetRoot) {
     "where-things-stand.md",
   );
 
-  let answers = (await readFile(answersPath, "utf8")).replaceAll("\r\n", "\n");
+  let answers = (await readFile(answersPath, "utf-8")).replaceAll("\r\n", "\n");
   answers = answers
     .replace(
       "(`openspec <command> --help`)",
@@ -2397,9 +2405,9 @@ async function reconcileOpenSpecRouterReferences(targetRoot) {
     );
   }
 
-  await writeFile(answersPath, answers, "utf8");
+  await writeFile(answersPath, answers, "utf-8");
 
-  let where = (await readFile(wherePath, "utf8")).replaceAll("\r\n", "\n");
+  let where = (await readFile(wherePath, "utf-8")).replaceAll("\r\n", "\n");
   where = where
     .replaceAll("`openspec ", "`bun run openspec -- ")
     .replace(
@@ -2419,7 +2427,7 @@ async function reconcileOpenSpecRouterReferences(targetRoot) {
     );
   }
 
-  await writeFile(wherePath, where, "utf8");
+  await writeFile(wherePath, where, "utf-8");
 }
 
 async function applyPostRefreshReplacements(skillName, targetRoot) {
@@ -2428,13 +2436,13 @@ async function applyPostRefreshReplacements(skillName, targetRoot) {
 
   if (skillName === "emil-design-engineering") {
     const formsControlsPath = path.join(targetRoot, "forms-controls.md");
-    const formsControlsContent = await readFile(formsControlsPath, "utf8");
+    const formsControlsContent = await readFile(formsControlsPath, "utf-8");
 
     const patchedContent =
       annotateEmilDesignEngineeringFormsControls(formsControlsContent);
 
     if (patchedContent !== formsControlsContent) {
-      await writeFile(formsControlsPath, patchedContent, "utf8");
+      await writeFile(formsControlsPath, patchedContent, "utf-8");
     }
   }
 
@@ -2446,18 +2454,18 @@ async function applyPostRefreshReplacements(skillName, targetRoot) {
 
     for (const relativePath of relativePaths) {
       const targetPath = path.join(targetRoot, relativePath);
-      const original = await readFile(targetPath, "utf8");
+      const original = await readFile(targetPath, "utf-8");
       const patched = annotateSecretScannerMentions(original, relativePath);
 
       if (patched !== original) {
-        await writeFile(targetPath, patched, "utf8");
+        await writeFile(targetPath, patched, "utf-8");
       }
     }
   }
 
   if (skillName === "improve-animations") {
     const templatePath = path.join(targetRoot, "PLAN-TEMPLATE.md");
-    const templateContent = await readFile(templatePath, "utf8");
+    const templateContent = await readFile(templatePath, "utf-8");
 
     const normalizedTemplate = normalizeImproveAnimationsPlanTemplate(
       templateContent,
@@ -2465,7 +2473,7 @@ async function applyPostRefreshReplacements(skillName, targetRoot) {
     );
 
     if (normalizedTemplate !== templateContent) {
-      await writeFile(templatePath, normalizedTemplate, "utf8");
+      await writeFile(templatePath, normalizedTemplate, "utf-8");
     }
   }
 
@@ -2478,7 +2486,7 @@ async function applyPostRefreshReplacements(skillName, targetRoot) {
     }
 
     const targetPath = path.join(targetRoot, replacement.relativePath);
-    const rawContent = await readFile(targetPath, "utf8");
+    const rawContent = await readFile(targetPath, "utf-8");
     const content = rawContent.replaceAll("\r\n", "\n");
 
     const applied = applyCompatibilityReplacement(
@@ -2495,14 +2503,14 @@ async function applyPostRefreshReplacements(skillName, targetRoot) {
       }
 
       if (content !== rawContent) {
-        await writeFile(targetPath, content, "utf8");
+        await writeFile(targetPath, content, "utf-8");
       }
 
       continue;
     }
 
     if (applied.changed || applied.content !== rawContent) {
-      await writeFile(targetPath, applied.content, "utf8");
+      await writeFile(targetPath, applied.content, "utf-8");
     }
   }
 
@@ -2512,7 +2520,7 @@ async function applyPostRefreshReplacements(skillName, targetRoot) {
 
   if (skillName === "emil-design-engineering") {
     const targetPath = path.join(targetRoot, "forms-controls.md");
-    const lines = (await readFile(targetPath, "utf8")).split("\n");
+    const lines = (await readFile(targetPath, "utf-8")).split("\n");
 
     const helperHeadingIndex = lines.findIndex(
       (line) => line === "### 1Password Integration", // pragma: allowlist secret
@@ -2560,7 +2568,7 @@ async function applyPostRefreshReplacements(skillName, targetRoot) {
       }
     }
 
-    await writeFile(targetPath, lines.join("\n"), "utf8");
+    await writeFile(targetPath, lines.join("\n"), "utf-8");
   }
 
   await annotateSecretScannerMentionsInTree(targetRoot);
@@ -2608,7 +2616,7 @@ async function assertRefreshSourceCompatibility(skillName, sourceRoot) {
   const skillPath = path.join(sourceRoot, "SKILL.md");
 
   const frontmatter = readFrontmatter(
-    await readFile(skillPath, "utf8"),
+    await readFile(skillPath, "utf-8"),
     skillPath,
   );
 
@@ -2677,7 +2685,7 @@ async function assertPostRefreshCompatibility(skillName, targetRoot) {
   }
 
   const skillPath = path.join(targetRoot, "SKILL.md");
-  const skillContent = await readFile(skillPath, "utf8");
+  const skillContent = await readFile(skillPath, "utf-8");
 
   if (skillName === "ask-matt") {
     if (!assertAskMattOverlayOnMainFlow(skillContent)) {
@@ -2780,7 +2788,7 @@ function runGit(args, context, { capture = false } = {}) {
     ["-c", "core.autocrlf=false", "-c", "core.eol=lf", ...args],
     {
       cwd: repoRoot,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: gitEnv,
       stdio: capture ? ["ignore", "pipe", "pipe"] : "inherit",
     },
@@ -2876,10 +2884,11 @@ async function listFilesRecursively(rootDir, currentDir = rootDir) {
       files.push(...(await listFilesRecursively(rootDir, absolutePath)));
     } else if (entry.isFile()) {
       files.push(absolutePath);
-    } else
+    } else {
       throw new UnsafeSkillSourceError(
         `Refusing non-regular skill entry: ${absolutePath}`,
       );
+    }
   }
 
   return files;
@@ -2917,15 +2926,17 @@ async function computeVendoredTreeHash(targetRoot) {
 
 async function formatSkillTarget(targetRoot) {
   for (const file of (await listFilesRecursively(targetRoot)).sort()) {
-    const content = await readFile(file, "utf8");
+    const content = await readFile(file, "utf-8");
     const formatted = await formatSource(file, content, "managed");
 
-    if (formatted !== content) await writeFile(file, formatted, "utf8");
+    if (formatted !== content) {
+      await writeFile(file, formatted, "utf-8");
+    }
   }
 }
 
 async function readSkillsLock() {
-  const raw = await readFile(skillsLockPath, "utf8");
+  const raw = await readFile(skillsLockPath, "utf-8");
   const parsed = JSON.parse(raw);
 
   if (typeof parsed !== "object" || parsed === null) {
@@ -2957,7 +2968,7 @@ async function writeSkillsLock(lockfile) {
 
   const payload = `${JSON.stringify(sortedLockfile, null, 2)}\n`;
   const temporaryPath = `${skillsLockPath}.${process.pid}.tmp`;
-  await writeFile(temporaryPath, payload, "utf8");
+  await writeFile(temporaryPath, payload, "utf-8");
 
   try {
     await rename(temporaryPath, skillsLockPath);
@@ -2973,13 +2984,13 @@ function buildUpstreamMetadata({ group, skillName, hash, commitSha }) {
   const lockSkillPath = group.lockSkillPath(skillName);
 
   const reviewedFiles = group.reviewedSourceFiles
-    ? "\n## Reviewed source inventory\n\n" +
-      group.reviewedSourceFiles.map((file) => "- " + file).join("\n") +
-      "\n\nLicense: " +
-      group.license +
-      ". The notice is preserved in references/LICENSE.md.\n" +
-      "The marked Core overlay is the only semantic adaptation. Validators and schema retain their upstream contracts.\n" +
-      "Refresh never executes imported code; reviewed validator tests run explicitly under WSL Node.\n"
+    ? `\n## Reviewed source inventory\n\n${group.reviewedSourceFiles
+        .map((file) => `- ${file}`)
+        .join("\n")}\n\nLicense: ${
+        group.license
+      }. The notice is preserved in references/LICENSE.md.\n` +
+      `The marked Core overlay is the only semantic adaptation. Validators and schema retain their upstream contracts.\n` +
+      `Refresh never executes imported code; reviewed validator tests run explicitly under WSL Node.\n`
     : "";
 
   return `---
@@ -3028,7 +3039,7 @@ async function writeUpstreamMetadata({
   await writeFile(
     metadataPath,
     buildUpstreamMetadata({ group, skillName, hash, commitSha }),
-    "utf8",
+    "utf-8",
   );
 }
 
@@ -3117,26 +3128,28 @@ async function prepareGithubSkillRefresh({
   assertPathInside(canonicalRoot, to, `${group.name} target`);
 
   if (!(await fileExists(upstreamSkillFile))) {
-    if (group.reviewedCommit)
+    if (group.reviewedCommit) {
       throw new Error(
-        "Missing required reviewed upstream skill: " + upstreamSkillFile,
+        `Missing required reviewed upstream skill: ${upstreamSkillFile}`,
       );
+    }
 
     return null;
   }
 
   // `cp` copies a link as a link. A linked skill directory would make the
   // staging path a link, and every later write would follow it out of the tree.
-  if (!(await lstat(upstreamSkillDir)).isDirectory())
+  if (!(await lstat(upstreamSkillDir)).isDirectory()) {
     throw new Error(
-      "Upstream skill source must be a real directory: " + upstreamSkillDir,
+      `Upstream skill source must be a real directory: ${upstreamSkillDir}`,
     );
+  }
 
   if (group.source === "cloudflare/security-audit-skill") {
     try {
       await assertSecurityAuditSource(upstreamSkillDir, cloneDir);
-    } catch (cause) {
-      throw new UnsafeSkillSourceError(cause.message, { cause });
+    } catch (error) {
+      throw new UnsafeSkillSourceError(error.message, { cause: error });
     }
   }
 
@@ -3161,8 +3174,10 @@ async function prepareGithubSkillRefresh({
       group.defaultCoreOverlay &&
       (await fileExists(path.join(to, "SKILL.md"))) &&
       !existingOverlay
-    )
-      throw new Error("Missing required Core overlay for " + skillName);
+    ) {
+      throw new Error(`Missing required Core overlay for ${skillName}`);
+    }
+
     const preservedCoreOverlay = existingOverlay ?? group.defaultCoreOverlay;
     await formatSkillTarget(staging);
     await restoreCoreOverlay(staging, preservedCoreOverlay, skillName);
@@ -3210,10 +3225,11 @@ async function assertRegularGitSources(cloneDir, commit, group) {
   for (const name of group.skillNames) {
     const skillPath = path.posix.join(group.sourceRoot, name);
 
-    if ((await pathEntry(path.join(cloneDir, skillPath)))?.isSymbolicLink())
+    if ((await pathEntry(path.join(cloneDir, skillPath)))?.isSymbolicLink()) {
       throw new UnsafeSkillSourceError(
-        "Upstream skill source must be a real directory: " + skillPath,
+        `Upstream skill source must be a real directory: ${skillPath}`,
       );
+    }
   }
 
   const parents = new Set();
@@ -3221,17 +3237,19 @@ async function assertRegularGitSources(cloneDir, commit, group) {
   for (const file of importedPaths) {
     const parts = file.split("/");
 
-    for (let length = 1; length < parts.length; length++)
+    for (let length = 1; length < parts.length; length++) {
       parents.add(parts.slice(0, length).join("/"));
+    }
   }
 
   for (const parent of parents) {
     const entry = await pathEntry(path.join(cloneDir, parent));
 
-    if (entry && !entry.isDirectory())
+    if (entry && !entry.isDirectory()) {
       throw new UnsafeSkillSourceError(
         `Upstream skill source must use regular directories: ${parent}`,
       );
+    }
   }
 
   const modes = runGit(
@@ -3253,10 +3271,11 @@ async function assertRegularGitSources(cloneDir, commit, group) {
     modes
       .split("\0")
       .some((mode) => mode && mode !== "100644" && mode !== "100755")
-  )
+  ) {
     throw new UnsafeSkillSourceError(
       "Upstream skill sources must contain only regular files",
     );
+  }
 }
 
 /**
@@ -3275,16 +3294,21 @@ async function refreshGithubGroup(group, lockfile) {
     path.join(os.tmpdir(), "core-skill-upstream-"),
   );
 
-  const cloneDir = path.join(tempRoot, group.source.replace(/[^\w.-]+/g, "-"));
+  const cloneDir = path.join(
+    tempRoot,
+    group.source.replaceAll(/[^\w.-]+/g, "-"),
+  );
 
   try {
     // Maintainers can rerun this command to pull newer upstream content without
     // manually copy-pasting skill files from GitHub.
     if (group.reviewedCommit) {
-      if (!/^[a-f0-9]{40}$/u.test(group.reviewedCommit))
+      if (!/^[a-f0-9]{40}$/u.test(group.reviewedCommit)) {
         throw new Error(
           "Reviewed source commit must be a complete immutable SHA",
         );
+      }
+
       const hooks = path.join(tempRoot, "disabled-hooks");
       runGit(["init", "--quiet", cloneDir], "initialize reviewed source");
       runGit(
@@ -3292,26 +3316,26 @@ async function refreshGithubGroup(group, lockfile) {
           "-C",
           cloneDir,
           "-c",
-          "core.hooksPath=" + hooks,
+          `core.hooksPath=${hooks}`,
           "fetch",
           "--depth",
           "1",
           group.repo,
           group.reviewedCommit,
         ],
-        "fetch reviewed " + group.name,
+        `fetch reviewed ${group.name}`,
       );
       runGit(
         [
           "-C",
           cloneDir,
           "-c",
-          "core.hooksPath=" + hooks,
+          `core.hooksPath=${hooks}`,
           "checkout",
           "--detach",
           "FETCH_HEAD",
         ],
-        "checkout reviewed " + group.name,
+        `checkout reviewed ${group.name}`,
       );
     } else {
       runGit(
@@ -3326,8 +3350,10 @@ async function refreshGithubGroup(group, lockfile) {
       { capture: true },
     );
 
-    if (group.reviewedCommit && commitSha !== group.reviewedCommit)
-      throw new Error("Reviewed source commit mismatch for " + group.name);
+    if (group.reviewedCommit && commitSha !== group.reviewedCommit) {
+      throw new Error(`Reviewed source commit mismatch for ${group.name}`);
+    }
+
     await assertRegularGitSources(cloneDir, commitSha, group);
     const preparedRefreshes = [];
     const lockEntries = new Map();
@@ -3448,8 +3474,10 @@ async function refreshGithubGroups(groups, { focused }) {
         isIncompleteSkillRefreshRollbackError(error) ||
         error instanceof SourceFormatError ||
         error instanceof UnsafeSkillSourceError
-      )
+      ) {
         throw error;
+      }
+
       console.warn(
         `[warn] skipping ${group.name} (${group.skillNames.join(", ")}): ${error instanceof Error ? error.message : String(error)}`,
       );
@@ -3569,10 +3597,12 @@ async function prepareSkillRefresh({ skillName, from, preserve = [] }) {
     );
   }
 
-  if (!(await lstat(from)).isDirectory())
+  if (!(await lstat(from)).isDirectory()) {
     throw new UnsafeSkillSourceError(
       `Refusing non-directory skill source: ${from}`,
     );
+  }
+
   await listFilesRecursively(from);
   await assertRefreshSourceCompatibility(skillName, from);
 
@@ -3677,7 +3707,10 @@ async function commitFileUpdates(updates) {
       try {
         original = await readFile(targetPath);
       } catch (error) {
-        if (getErrorCode(error) !== "ENOENT") throw error;
+        if (getErrorCode(error) !== "ENOENT") {
+          throw error;
+        }
+
         originals.set(targetPath, null);
         continue;
       }
@@ -3698,8 +3731,11 @@ async function commitFileUpdates(updates) {
       const backup = originals.get(targetPath);
 
       try {
-        if (backup === null) await rm(targetPath, { force: true });
-        else await writeFileAtomically(targetPath, await readFile(backup));
+        if (backup === null) {
+          await rm(targetPath, { force: true });
+        } else {
+          await writeFileAtomically(targetPath, await readFile(backup));
+        }
       } catch (rollbackError) {
         rollbackErrors.push(
           new Error(
@@ -3722,7 +3758,9 @@ async function commitFileUpdates(updates) {
   } finally {
     if (!preserveBackups) {
       for (const backup of originals.values()) {
-        if (backup === null) continue;
+        if (backup === null) {
+          continue;
+        }
 
         try {
           await rm(backup, { force: true });
@@ -3741,7 +3779,10 @@ async function pathEntry(targetPath) {
   try {
     return await lstat(targetPath);
   } catch (error) {
-    if (getErrorCode(error) === "ENOENT") return null;
+    if (getErrorCode(error) === "ENOENT") {
+      return null;
+    }
+
     throw error;
   }
 }
@@ -3809,7 +3850,10 @@ async function swapPreparedRefresh(preparedRefresh) {
   const swappedRefresh = { ...preparedRefresh, backup, hasBackup };
 
   try {
-    if (hasBackup) await rm(to, { recursive: true, force: true });
+    if (hasBackup) {
+      await rm(to, { recursive: true, force: true });
+    }
+
     await moveDirectory(staging, to);
   } catch (error) {
     const destination = await pathEntry(to);

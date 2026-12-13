@@ -460,7 +460,7 @@ describe("PR #2169 MAJOR-1 (c) — session_user AND current_user must be the rea
 
 describe("PR #2169 MAJOR-1 (d) — 'PG* variables are never used' stays true", () => {
   const gateSource = () =>
-    readFileSync(path.join(REPO_ROOT, GATE_SOURCE), "utf8");
+    readFileSync(path.join(REPO_ROOT, GATE_SOURCE), "utf-8");
 
   it("every gate message or doc line that mentions PG* variables says they are never used / read (no message suggests setting them)", () => {
     const lines = gateSource()
@@ -469,7 +469,7 @@ describe("PR #2169 MAJOR-1 (d) — 'PG* variables are never used' stays true", (
 
     expect(lines.length).toBeGreaterThan(0);
     // A statement may wrap over lines; check the sentence around each hit.
-    const text = gateSource().replace(/\s*\n\s*(\*\s*)?/g, " ");
+    const text = gateSource().replaceAll(/\s*\n\s*(\*\s*)?/g, " ");
 
     const sentences = text
       .split(/(?<=[.;])\s/)
@@ -533,7 +533,7 @@ describe("PR #2169 MINOR-4 (f) — PRIVILEGED_ROLES", () => {
   it.each(REQUIRED_PRIVILEGED_ROLES)(
     "static: PRIVILEGED_ROLES in the gate lists %s",
     (role) => {
-      const source = readFileSync(path.join(REPO_ROOT, GATE_SOURCE), "utf8");
+      const source = readFileSync(path.join(REPO_ROOT, GATE_SOURCE), "utf-8");
 
       const list = /\bPRIVILEGED_ROLES\b[^=]*=\s*\[([\s\S]*?)\]/.exec(
         source,
@@ -567,7 +567,9 @@ describe("PR #2169 MINOR-4 (f) — PRIVILEGED_ROLES", () => {
 
           const reader = fakePg.roles.get(READER_ROLE);
 
-          if (reader) reader.memberOf = [...reader.memberOf, role];
+          if (reader) {
+            reader.memberOf = [...reader.memberOf, role];
+          }
         },
       );
 
@@ -720,7 +722,7 @@ describe("PR #2169 round 3 ruling 3 — [::1], empty host and multi-host URLs", 
     `postgresql://${READER_ROLE}:${PASSWORD}@[::1]:${port}/postgres`;
 
   it("[::1] is either loopback (pg is handed the address ::1, never the bracketed text it would DNS-resolve) or rejected with a clear message before connecting", async () => {
-    const run = await go(loopbackEnv(IPV6_LOOPBACK_URL(54322)));
+    const run = await go(loopbackEnv(IPV6_LOOPBACK_URL(54_322)));
     expect(run.output).not.toMatch(/ENOTFOUND/);
 
     if (fakePg.connectAttempts.length === 0) {
@@ -764,7 +766,9 @@ describe("PR #2169 round 3 ruling 3 — [::1], empty host and multi-host URLs", 
       await new Promise<number | null>((resolve) => child.on("close", resolve));
       expect(output).not.toMatch(/ENOTFOUND/);
 
-      if (accepted === 0) expect(output).toMatch(/::1|IPv6/i);
+      if (accepted === 0) {
+        expect(output).toMatch(/::1|IPv6/i);
+      }
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }

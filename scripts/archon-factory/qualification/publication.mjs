@@ -30,8 +30,9 @@ import { ensureInstall, runInIssueRepo } from "../pack/.shared/round.mjs";
 const posix = path.posix;
 const number = Number(process.argv[2]);
 
-if (!Number.isSafeInteger(number) || number < 900000)
+if (!Number.isSafeInteger(number) || number < 900_000) {
   throw new Error("Use a synthetic workspace number >= 900000");
+}
 
 const config = loadConfig();
 const paths = factoryPaths(config);
@@ -48,7 +49,7 @@ mkdirSync(evidence, { recursive: true });
 
 const log = (entry) => {
   const line = JSON.stringify({ at: new Date().toISOString(), ...entry });
-  appendFileSync(posix.join(evidence, "steps.jsonl"), line + "\n");
+  appendFileSync(posix.join(evidence, "steps.jsonl"), `${line}\n`);
   console.log(line.slice(0, 600));
 };
 
@@ -57,7 +58,7 @@ const step = async (name, work) => {
 
   try {
     const result = await work();
-    log({ step: name, ok: true, ms: Date.now() - started, ...(result ?? {}) });
+    log({ step: name, ok: true, ms: Date.now() - started, ...result });
 
     return result;
   } catch (error) {
@@ -212,7 +213,7 @@ const push = await step("pre-push-preflight", async () =>
         outbox: true,
         env: { ...FULL_PREFLIGHT_ENV },
         timeoutMs: 110 * 60_000,
-        memoryMb: 32768,
+        memoryMb: 32_768,
         cpus: 16,
       },
     ),

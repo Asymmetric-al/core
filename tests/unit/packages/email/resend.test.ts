@@ -27,7 +27,7 @@ function jsonResponse(body: unknown, status = 200) {
 
 function mockForeverTruncatedDomainListing(
   fetchSpy: ReturnType<typeof vi.spyOn>,
-  seededPages: Array<{ id: string; name: string; status: string }> = [],
+  seededPages: { id: string; name: string; status: string }[] = [],
 ) {
   fetchSpy.mockImplementation(async (input) => {
     const url = String(input);
@@ -98,7 +98,7 @@ describe("@asym/email resend service", () => {
       idempotencyKey: "tenant-1/test-1",
     });
 
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).toHaveBeenCalledOnce();
     expect(result.success).toBe(true);
     expect(result.messageId).toBe("msg_123");
     const fetchOptions = fetchSpy.mock.calls[0]?.[1];
@@ -135,7 +135,7 @@ describe("@asym/email resend service", () => {
       idempotencyKey: "tenant-1/invalid-recipient",
     });
 
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).toHaveBeenCalledOnce();
     expect(result.success).toBe(false);
     expect(result.errors?.[0]?.code).toBe("validation_error");
   });
@@ -287,7 +287,7 @@ describe("@asym/email resend service", () => {
     expect(headers.get("idempotency-key")).toMatch(/^test-connection\//);
 
     const requestBody = JSON.parse(String(fetchOptions?.body)) as {
-      tags?: Array<{ name: string; value: string }>;
+      tags?: { name: string; value: string }[];
     };
 
     expect(requestBody.tags).toEqual([
@@ -835,7 +835,7 @@ describe("@asym/email resend service", () => {
 
     expect(oversized.success).toBe(false);
     expect(oversized.errors?.[0]?.message).toContain("256 characters or fewer");
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).toHaveBeenCalledOnce();
   });
 
   it("escapes HTML in sendTestEmail body values", async () => {
@@ -1024,7 +1024,7 @@ describe("@asym/email resend service", () => {
     const result = await validateResendApiKey("re_test_key");
 
     expect(result.valid).toBe(false);
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).toHaveBeenCalledOnce();
   });
 
   it("follows domain list pagination using has_more and after", async () => {
@@ -1183,7 +1183,7 @@ describe("@asym/email resend service", () => {
     });
 
     const domainListCalls = fetchSpy.mock.calls.filter(([url]) =>
-      /\/domains\?/.test(String(url)),
+      String(url).includes("/domains?"),
     );
 
     expect(domainListCalls).toHaveLength(RESEND_LIMITS.maxDomainListPages);

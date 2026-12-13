@@ -79,9 +79,9 @@ describe("N5 part 2 invariant 4 (AL-2671): the website's Donor Portal links hand
 
     it(`${name} is not rendered at all with no usable Core origin`, async () => {
       vi.stubEnv("NEXT_PUBLIC_DONOR_URL", "");
-      expect(await markup(component)).toBe("");
+      await expect(markup(component)).resolves.toBe("");
       vi.stubEnv("NEXT_PUBLIC_DONOR_URL", `https://${ORGANIZATION_NAME}`);
-      expect(await markup(component)).toBe("");
+      await expect(markup(component)).resolves.toBe("");
     });
 
     it(`${name} is not rendered on a name with no active website Site`, async () => {
@@ -92,7 +92,7 @@ describe("N5 part 2 invariant 4 (AL-2671): the website's Donor Portal links hand
         [{ ...activeWebsite, site_id: null }],
       ]) {
         request.rows = rows;
-        expect(await markup(component), JSON.stringify(rows)).toBe("");
+        await expect(markup(component)).resolves.toBe("");
       }
     });
 

@@ -41,9 +41,8 @@ import {
   MEDIA_UPLOAD_TYPES,
   registerUploadedMedia,
   uploadMediaFile,
-  type MediaDetails,
-  type MediaUploadOutcome,
 } from "./media-upload";
+import type { MediaDetails, MediaUploadOutcome } from "./media-upload";
 
 import type { FormEvent } from "react";
 
@@ -167,7 +166,9 @@ export function MediaUploadButton({
     const firstInvalid = FIELDS.find((field) => errors[field]);
 
     if (!file || firstInvalid) {
-      if (firstInvalid) document.getElementById(ids[firstInvalid])?.focus();
+      if (firstInvalid) {
+        document.getElementById(ids[firstInvalid])?.focus();
+      }
 
       return;
     }
@@ -177,7 +178,10 @@ export function MediaUploadButton({
   };
 
   const retry = async () => {
-    if (!pending) return;
+    if (!pending) {
+      return;
+    }
+
     setBusy(true);
     finish(
       await settled(
@@ -207,9 +211,14 @@ export function MediaUploadButton({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (busy) return;
+        if (busy) {
+          return;
+        }
 
-        if (!next) reset();
+        if (!next) {
+          reset();
+        }
+
         setOpen(next);
       }}
     >
@@ -343,9 +352,14 @@ export function MediaDeleteButton({
     <AlertDialog
       open={open}
       onOpenChange={(next) => {
-        if (busy) return;
+        if (busy) {
+          return;
+        }
 
-        if (!next) setFailure(null);
+        if (!next) {
+          setFailure(null);
+        }
+
         setOpen(next);
       }}
     >
@@ -409,7 +423,10 @@ export function MediaContainButton({
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (busy) return;
+    if (busy) {
+      return;
+    }
+
     const trimmed = reason.trim();
 
     if (!trimmed) {
@@ -444,9 +461,14 @@ export function MediaContainButton({
     <AlertDialog
       open={open}
       onOpenChange={(next) => {
-        if (busy) return;
+        if (busy) {
+          return;
+        }
 
-        if (!next) reset();
+        if (!next) {
+          reset();
+        }
+
         setOpen(next);
       }}
     >
@@ -480,7 +502,9 @@ export function MediaContainButton({
               onChange={(event) => {
                 setReason(event.target.value);
 
-                if (reasonError) setReasonError(null);
+                if (reasonError) {
+                  setReasonError(null);
+                }
               }}
             />
             {reasonError ? (

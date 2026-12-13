@@ -3,10 +3,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 
 const SCAN_ROOTS = ["apps", "packages"];
 const SCAN_EXTENSIONS = new Set([".tsx", ".css"]);
@@ -118,7 +115,7 @@ function allowlistLabel(finding) {
 
 function scanFile(absolutePath) {
   const relativePath = toPosix(path.relative(REPO_ROOT, absolutePath));
-  const text = readFileSync(absolutePath, "utf8");
+  const text = readFileSync(absolutePath, "utf-8");
   const findings = [];
 
   text.split(/\r?\n/).forEach((line, index) => {

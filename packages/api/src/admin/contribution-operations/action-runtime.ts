@@ -384,10 +384,10 @@ export async function loadCanonicalContribution<TContribution>(
     "loadContributionDetail",
   );
 
-  return loadContributionDetail({
+  return await (loadContributionDetail({
     tenantId: input.tenantId,
     contributionId: input.contributionId,
-  }) as Promise<TContribution>;
+  }) as Promise<TContribution>);
 }
 
 function getCanonicalStagedGiftId(contribution: unknown): string | null {
@@ -482,7 +482,7 @@ export async function appendAuditEvent(
 ): Promise<string> {
   const append = requireDependency(input.dependencies, "appendAuditEvent");
 
-  return append(event);
+  return await append(event);
 }
 
 export async function createCorrectionRecord(
@@ -494,7 +494,7 @@ export async function createCorrectionRecord(
     "createCorrectionRecord",
   );
 
-  return create(correction);
+  return await create(correction);
 }
 
 export function correctionInput(
@@ -769,10 +769,9 @@ export async function createPendingCorrectionRequest<TContribution>(
   );
 
   const legacyIdempotencyKey =
-    explicitLegacyKey !== undefined
-      ? explicitLegacyKey
-      : !normalizedToken(input.idempotencyKey) &&
-          ignoredReceiptDelivery !== undefined
+    explicitLegacyKey === undefined
+      ? !normalizedToken(input.idempotencyKey) &&
+        ignoredReceiptDelivery !== undefined
         ? correctionRequestIdempotencyKey(
             {
               ...input,
@@ -780,7 +779,8 @@ export async function createPendingCorrectionRequest<TContribution>(
             },
             { receiptDeliveryProposal: null },
           )
-        : null;
+        : null
+      : explicitLegacyKey;
 
   const correctionRequestId = await createCorrectionRequest({
     tenantId: input.tenantId,
@@ -907,7 +907,7 @@ export async function sendCorrectionNotification(
     return { decision: "not_required" as const, taskIds: [] };
   }
 
-  return sendNotification({
+  return await sendNotification({
     tenantId: input.tenantId,
     actionType: commandActionType(input),
     contributionId: input.contributionId,

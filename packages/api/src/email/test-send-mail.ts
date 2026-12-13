@@ -2,47 +2,64 @@ import { RESEND_ERROR_CODES } from "@asym/email";
 import { NextResponse } from "next/server";
 
 import { isBareMailbox } from "./address";
-import {
-  consentDecisionOf,
-  type EmailConsentDecision,
-  type EvaluateEmailConsentInput,
+import { consentDecisionOf } from "./consent";
+import type {
+  EmailConsentDecision,
+  EvaluateEmailConsentInput,
 } from "./consent";
 import {
   defaultMailDependencies,
   deliverMail,
   mailClient,
   unaddressableMail,
-  type MailContent,
-  type MailOutcome,
-  type MailSender,
-  type MailSubmission,
 } from "./gateway";
-import { type ResendTestSendAnswer } from "./resend-answers";
+import type {
+  MailContent,
+  MailOutcome,
+  MailSender,
+  MailSubmission,
+} from "./gateway";
+import type { ResendTestSendAnswer } from "./resend-answers";
 import { reportOperationFailure } from "../shared/http-errors";
 import { isRecord } from "../shared/json-coerce";
 import { listTenantMembers } from "../shared/tenant-members";
 
 export function statusFromErrorCode(errorCode?: string | null): number {
   switch (errorCode) {
-    case RESEND_ERROR_CODES.UNAUTHORIZED:
+    case RESEND_ERROR_CODES.UNAUTHORIZED: {
       return 401;
-    case RESEND_ERROR_CODES.FORBIDDEN:
+    }
+
+    case RESEND_ERROR_CODES.FORBIDDEN: {
       return 403;
-    case RESEND_ERROR_CODES.RATE_LIMITED:
+    }
+
+    case RESEND_ERROR_CODES.RATE_LIMITED: {
       return 429;
-    case RESEND_ERROR_CODES.CONFLICT:
+    }
+
+    case RESEND_ERROR_CODES.CONFLICT: {
       return 409;
+    }
+
     case RESEND_ERROR_CODES.INVALID_EMAIL:
     case RESEND_ERROR_CODES.VALIDATION_ERROR:
-    case RESEND_ERROR_CODES.INVALID_API_KEY:
+    case RESEND_ERROR_CODES.INVALID_API_KEY: {
       return 400;
+    }
+
     case RESEND_ERROR_CODES.DOMAIN_NOT_AUTHENTICATED:
-    case RESEND_ERROR_CODES.SENDER_NOT_VERIFIED:
+    case RESEND_ERROR_CODES.SENDER_NOT_VERIFIED: {
       return 422;
-    case RESEND_ERROR_CODES.SERVER_ERROR:
+    }
+
+    case RESEND_ERROR_CODES.SERVER_ERROR: {
       return 502;
-    default:
+    }
+
+    default: {
       return 500;
+    }
   }
 }
 
@@ -50,14 +67,19 @@ export function testSendConsentMessage(
   decision: Extract<EmailConsentDecision, { allowed: false }>,
 ): string {
   switch (decision.reason) {
-    case "do_not_contact":
+    case "do_not_contact": {
       return "This recipient has opted out of all contact and cannot be emailed.";
-    case "do_not_email":
+    }
+
+    case "do_not_email": {
       return "This recipient has opted out of marketing email, so this campaign-type test cannot be sent to them.";
-    case "suppressed":
+    }
+
+    case "suppressed": {
       return `This address is on the suppression list (${
         decision.suppressionType ?? "suppressed"
       }) and cannot be emailed.`;
+    }
   }
 }
 
@@ -93,7 +115,7 @@ function mayStillArrive() {
 
 function answerOf(outcome: MailOutcome, warnings?: unknown) {
   switch (outcome.status) {
-    case "sent":
+    case "sent": {
       return NextResponse.json(
         {
           success: true,
@@ -103,6 +125,8 @@ function answerOf(outcome: MailOutcome, warnings?: unknown) {
         } satisfies ResendTestSendAnswer,
         { status: 200 },
       );
+    }
+
     case "suppressed": {
       const decision = consentDecisionOf(outcome.consent);
 
@@ -121,7 +145,7 @@ function answerOf(outcome: MailOutcome, warnings?: unknown) {
       break;
     }
 
-    case "failed":
+    case "failed": {
       return answer(
         {
           success: false,
@@ -131,10 +155,13 @@ function answerOf(outcome: MailOutcome, warnings?: unknown) {
         },
         statusFromErrorCode(outcome.errorCode),
       );
+    }
+
     case "pending":
     case "submitting":
-    case "unknown":
+    case "unknown": {
       return mayStillArrive();
+    }
   }
 
   return answer(
@@ -164,10 +191,14 @@ export async function deliverTestSend(input: {
 }) {
   const client = input.supabaseAdmin;
 
-  if (!client) return recordsUnavailable();
+  if (!client) {
+    return recordsUnavailable();
+  }
 
-  if (!isBareMailbox(input.toEmail))
+  if (!isBareMailbox(input.toEmail)) {
     return answerOf(unaddressableMail(), input.warnings);
+  }
+
   const request = crypto.randomUUID();
   const dependencies = defaultMailDependencies(client);
   let called = false;
@@ -180,7 +211,10 @@ export async function deliverTestSend(input: {
       tenantAdmin: true,
     });
 
-    if (!admin) return recordsUnavailable();
+    if (!admin) {
+      return recordsUnavailable();
+    }
+
     let settingsId = input.settingsId;
 
     if (settingsId === undefined) {
@@ -190,7 +224,10 @@ export async function deliverTestSend(input: {
         .eq("tenant_id", input.tenantId)
         .single();
 
-      if (error || typeof data?.id !== "string") return recordsUnavailable();
+      if (error || typeof data?.id !== "string") {
+        return recordsUnavailable();
+      }
+
       settingsId = data.id;
     }
 
@@ -201,10 +238,14 @@ export async function deliverTestSend(input: {
       p_request_id: request,
     });
 
-    if (prepared.error) throw new Error(prepared.error.message);
+    if (prepared.error) {
+      throw new Error(prepared.error.message);
+    }
 
-    if (!isRecord(prepared.data) || prepared.data.id !== request)
+    if (!isRecord(prepared.data) || prepared.data.id !== request) {
       return recordsUnavailable();
+    }
+
     outcome = await deliverMail(
       mailClient(client),
       {

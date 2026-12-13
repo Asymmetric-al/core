@@ -73,7 +73,10 @@ const ROW_INTERACTIVE_SELECTOR = [
 function startsOnRowControl(target: EventTarget | null) {
   const element = target as Element | null;
 
-  if (typeof element?.closest !== "function") return false;
+  if (typeof element?.closest !== "function") {
+    return false;
+  }
+
   const control = element.closest(ROW_INTERACTIVE_SELECTOR);
 
   return Boolean(control && control.closest("tr, li"));
@@ -157,20 +160,28 @@ function usePanelWidth<T extends HTMLElement>(
   useIsomorphicLayoutEffect(() => {
     const element = ref.current;
 
-    if (!enabled || !element) return;
+    if (!enabled || !element) {
+      return;
+    }
 
     const update = (next: number) => {
-      if (next > 0) setWidth(Math.round(next));
+      if (next > 0) {
+        setWidth(Math.round(next));
+      }
     };
 
     update(element.getBoundingClientRect().width);
 
-    if (typeof ResizeObserver === "undefined") return;
+    if (typeof ResizeObserver === "undefined") {
+      return;
+    }
 
     const observer = new ResizeObserver((entries) => {
       const entry = entries.find((candidate) => candidate.target === element);
 
-      if (entry) update(entry.contentRect.width);
+      if (entry) {
+        update(entry.contentRect.width);
+      }
     });
 
     observer.observe(element);
@@ -361,7 +372,10 @@ export function DataGridPanel<TData extends object>({
 
   const handleRowClick = onRowClick
     ? (row: TData) => {
-        if (clickStartedOnRowControl.current) return;
+        if (clickStartedOnRowControl.current) {
+          return;
+        }
+
         onRowClick(row);
       }
     : undefined;

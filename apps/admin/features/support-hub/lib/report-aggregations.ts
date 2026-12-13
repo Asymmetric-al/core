@@ -60,9 +60,11 @@ export function buildReportSeries(
   const now = input.now ?? new Date();
 
   switch (slice) {
-    case "volume":
+    case "volume": {
       return buildVolumeSeries(request, inRangeConversations, groupBy, now);
-    case "messages-received":
+    }
+
+    case "messages-received": {
       return buildMessageDirectionSeries(
         request,
         inRangeMessages,
@@ -70,7 +72,9 @@ export function buildReportSeries(
         groupBy,
         now,
       );
-    case "messages-sent":
+    }
+
+    case "messages-sent": {
       return buildMessageDirectionSeries(
         request,
         inRangeMessages,
@@ -78,7 +82,9 @@ export function buildReportSeries(
         groupBy,
         now,
       );
-    case "customer-waiting":
+    }
+
+    case "customer-waiting": {
       return buildCustomerWaitingSeries(
         request,
         scopedConversations,
@@ -86,7 +92,9 @@ export function buildReportSeries(
         businessHours,
         now,
       );
-    case "resolution-count":
+    }
+
+    case "resolution-count": {
       return buildResolutionCountSeries(
         request,
         scopedConversations,
@@ -94,35 +102,51 @@ export function buildReportSeries(
         groupBy,
         now,
       );
-    case "open-count":
+    }
+
+    case "open-count": {
       return buildOpenCountSeries(request, scopedConversations, now);
-    case "snoozed-count":
+    }
+
+    case "snoozed-count": {
       return buildSnoozedCountSeries(request, scopedConversations, now);
-    case "first-response":
+    }
+
+    case "first-response": {
       return buildFirstResponseSeries(
         request,
         inRangeConversations,
         businessHours,
         now,
       );
-    case "resolution":
+    }
+
+    case "resolution": {
       return buildResolutionSeries(
         request,
         inRangeConversations,
         businessHours,
         now,
       );
-    case "label-mix":
+    }
+
+    case "label-mix": {
       return buildLabelMixSeries(
         request,
         inRangeConversations,
         input.labels,
         now,
       );
-    case "agent-mix":
+    }
+
+    case "agent-mix": {
       return buildAgentMixSeries(request, inRangeConversations, now);
-    case "team-mix":
+    }
+
+    case "team-mix": {
       return buildOwnerMixSeries(request, inRangeConversations, now, "team");
+    }
+
     default: {
       const _exhaustive: never = slice;
 
@@ -135,21 +159,32 @@ export function filterConversationsByScope(
   conversations: SupportConversation[],
   scope: SupportReportScope,
 ): SupportConversation[] {
-  if (scope.kind === "all" || !scope.id) return conversations;
+  if (scope.kind === "all" || !scope.id) {
+    return conversations;
+  }
 
   switch (scope.kind) {
-    case "inbox":
+    case "inbox": {
       return conversations.filter((c) => c.inboxId === scope.id);
-    case "agent":
+    }
+
+    case "agent": {
       return conversations.filter((c) => c.assignee?.id === scope.id);
-    case "team":
+    }
+
+    case "team": {
       return conversations.filter((c) => c.team?.id === scope.id);
-    case "label":
+    }
+
+    case "label": {
       return conversations.filter((c) =>
         c.labels.some((label) => label.id === scope.id),
       );
-    default:
+    }
+
+    default: {
       return conversations;
+    }
   }
 }
 
@@ -157,10 +192,16 @@ export function isIsoWithinRange(
   iso: string | null | undefined,
   range: SupportReportRange,
 ): boolean {
-  if (!iso) return false;
+  if (!iso) {
+    return false;
+  }
+
   const value = new Date(iso).getTime();
 
-  if (Number.isNaN(value)) return false;
+  if (Number.isNaN(value)) {
+    return false;
+  }
+
   const from = new Date(range.from).getTime();
   const to = new Date(range.to).getTime();
 
@@ -180,7 +221,9 @@ export function localDateKey(date: Date): string {
 function startOfLocalDay(key: string, addDays = 0): Date | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
 
-  if (!match) return null;
+  if (!match) {
+    return null;
+  }
 
   const date = new Date(
     Number(match[1]),
@@ -198,7 +241,9 @@ function startOfLocalDay(key: string, addDays = 0): Date | null {
 function groupKey(iso: string, groupBy: SupportReportGroupBy): string {
   const date = new Date(iso);
 
-  if (Number.isNaN(date.getTime())) return "unknown";
+  if (Number.isNaN(date.getTime())) {
+    return "unknown";
+  }
 
   switch (groupBy) {
     case "week": {
@@ -209,24 +254,34 @@ function groupKey(iso: string, groupBy: SupportReportGroupBy): string {
       return localDateKey(monday);
     }
 
-    case "month":
+    case "month": {
       return localDateKey(date).slice(0, 7);
+    }
+
     case "day":
-    default:
+    default: {
       return localDateKey(date);
+    }
   }
 }
 
 function groupLabel(key: string, groupBy: SupportReportGroupBy): string {
   switch (groupBy) {
-    case "day":
+    case "day": {
       return key;
-    case "week":
+    }
+
+    case "week": {
       return `Week of ${key}`;
-    case "month":
+    }
+
+    case "month": {
       return key;
-    default:
+    }
+
+    default: {
       return key;
+    }
   }
 }
 
@@ -272,7 +327,10 @@ function periodSpan(
   const keys: string[] = [];
 
   for (let key = first; key <= last; key = nextPeriodKey(key, groupBy)) {
-    if (keys.length === MAX_PERIODS) return null;
+    if (keys.length === MAX_PERIODS) {
+      return null;
+    }
+
     keys.push(key);
   }
 
@@ -455,9 +513,14 @@ function buildResolutionCountSeries(
   let total = 0;
 
   for (const conversation of conversations) {
-    if (!conversation.resolvedAt) continue;
+    if (!conversation.resolvedAt) {
+      continue;
+    }
 
-    if (!isIsoWithinRange(conversation.resolvedAt, range)) continue;
+    if (!isIsoWithinRange(conversation.resolvedAt, range)) {
+      continue;
+    }
+
     total += 1;
     const key = groupKey(conversation.resolvedAt, groupBy);
     counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -560,7 +623,9 @@ function buildFirstResponseSeries(
 
   const minutes = responded
     .map((c) => {
-      if (!c.firstRespondedAt) return null;
+      if (!c.firstRespondedAt) {
+        return null;
+      }
 
       if (businessHours) {
         return minutesBetween(c.firstMessageAt, c.firstRespondedAt);
@@ -749,7 +814,10 @@ function emptySeries(
 }
 
 function median(values: number[]): number {
-  if (values.length === 0) return 0;
+  if (values.length === 0) {
+    return 0;
+  }
+
   const sorted = Array.from(values).sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
 

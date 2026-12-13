@@ -25,7 +25,7 @@ const migrationsDirectory = path.resolve(
 
 describe("Eve dynamic workflow policy migration", () => {
   it("registers dynamic workflow actions and a separate bounded budget", async () => {
-    const sql = await readFile(migrationPath, "utf8");
+    const sql = await readFile(migrationPath, "utf-8");
 
     expect(sql).toContain("'engineering.dynamic_workflow.execute'");
     expect(sql).toContain("'engineering.subagent.delegate'");
@@ -34,7 +34,7 @@ describe("Eve dynamic workflow policy migration", () => {
   });
 
   it("binds service consultations to durable session ownership", async () => {
-    const sql = await readFile(migrationPath, "utf8");
+    const sql = await readFile(migrationPath, "utf-8");
 
     expect(sql).toContain("consult_eve_runtime_budget_policy");
     expect(sql).toContain("FROM public.eve_session_ownership");
@@ -48,7 +48,7 @@ describe("Eve dynamic workflow policy migration", () => {
   });
 
   it("checks the catalog-owned domain and consumes budget atomically", async () => {
-    const sql = await readFile(migrationPath, "utf8");
+    const sql = await readFile(migrationPath, "utf-8");
 
     expect(sql).toContain(
       "governance.kill_switch_state ->> action_row.governance_domain",
@@ -63,7 +63,7 @@ describe("Eve dynamic workflow policy migration", () => {
   });
 
   it("checks active_runs independently before runtime budget consumption", async () => {
-    const sql = await readFile(activeRunsGuardPath, "utf8");
+    const sql = await readFile(activeRunsGuardPath, "utf-8");
 
     expect(sql).toContain(
       "CREATE OR REPLACE FUNCTION public.consult_eve_runtime_budget_policy",
@@ -98,8 +98,8 @@ describe("Eve dynamic workflow policy migration", () => {
   });
 
   it("records unclassified actions and missing budgets truthfully", async () => {
-    const sql = await readFile(activeRunsGuardPath, "utf8");
-    const constraintSql = await readFile(unclassifiedConstraintsPath, "utf8");
+    const sql = await readFile(activeRunsGuardPath, "utf-8");
+    const constraintSql = await readFile(unclassifiedConstraintsPath, "utf-8");
 
     expect(sql).toContain("reason := 'unknown_action'");
     expect(sql).toContain("reason := 'budget_not_configured'");
@@ -141,17 +141,17 @@ describe("Eve dynamic workflow policy migration", () => {
 
     const constraintSql = await readFile(
       path.join(migrationsDirectory, constraintMigration!),
-      "utf8",
+      "utf-8",
     );
 
     const rpcSql = await readFile(
       path.join(migrationsDirectory, rpcMigration!),
-      "utf8",
+      "utf-8",
     );
 
     const validationSql = await readFile(
       path.join(migrationsDirectory, validationMigration!),
-      "utf8",
+      "utf-8",
     );
 
     expect(constraintSql.match(/NOT VALID/gu)).toHaveLength(2);
@@ -165,7 +165,7 @@ describe("Eve dynamic workflow policy migration", () => {
   });
 
   it("persists a service-safe decision and redacted audit in one function", async () => {
-    const sql = await readFile(migrationPath, "utf8");
+    const sql = await readFile(migrationPath, "utf-8");
 
     expect(sql).toContain("INSERT INTO public.eve_policy_decisions");
     expect(sql).toContain("INSERT INTO public.eve_audit_events");

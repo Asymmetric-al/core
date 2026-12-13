@@ -92,7 +92,10 @@ function startSave() {
   const save = within(composer).getByRole("button", { name: "Save note" });
   const form = save.closest("form");
 
-  if (!form) throw new Error("composer form not found");
+  if (!form) {
+    throw new Error("composer form not found");
+  }
+
   save.focus();
   fireEvent.click(save);
   expect(notes.createNote).toHaveBeenCalled();

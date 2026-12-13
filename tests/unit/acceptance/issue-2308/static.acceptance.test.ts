@@ -24,7 +24,7 @@ const read = (file: string) => {
   const path = new URL(file, ROOT);
   expect(existsSync(path), `${file} must exist (#2308)`).toBe(true);
 
-  return readFileSync(path, "utf8");
+  return readFileSync(path, "utf-8");
 };
 
 /** An allowlist row: a whole `count` and exactly that many line numbers. */
@@ -53,11 +53,13 @@ describe("#2308 static contracts (A)", () => {
       );
     },
   );
+
   it("C11: API package exports the shared handler", () => {
     expect(
       JSON.parse(read("packages/api/package.json")).exports["./upload/image"],
     ).toBe("./src/upload/image.ts");
   });
+
   it.each(["donor"])("C11: runtime map has the %s upload row", (app) => {
     const rows = read("docs/guides/architecture/runtime-map.md")
       .split("\n")
@@ -69,26 +71,30 @@ describe("#2308 static contracts (A)", () => {
 
     expect(rows).toHaveLength(1);
 
-    if (app === "donor")
+    if (app === "donor") {
       expect(rows[0]).toContain(
         "Shared profile-photo upload, request-scoped client",
       );
+    }
   });
+
   it("C11: handler imports nothing from the service-role admin module", () => {
     expect(read("packages/api/src/upload/image.ts")).not.toContain(
       "@asym/database/supabase/admin",
     );
   });
+
   it("C12: bun run verify:service-role-clients passes", () => {
     const result = spawnSync("bun", ["run", "verify:service-role-clients"], {
       cwd: ROOT,
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 30_000,
     });
 
     expect(result.error).toBeUndefined();
     expect(result.status, `${result.stdout}${result.stderr}`).toBe(0);
   });
+
   it("C12: the service-role allowlist stays within the reviewed ceilings and does not restore retired allowances", () => {
     const doc: unknown = JSON.parse(
       read("docs/security/service-role-client-allowlist.json"),
@@ -134,8 +140,9 @@ describe("#2308 static contracts (A)", () => {
       originals.reduce((sites, entry) => sites + entry.count, 0),
     ).toBeLessThanOrEqual(65);
 
-    for (const entry of originals)
+    for (const entry of originals) {
       expect(entry.reason).toContain("withPlatformOperation");
+    }
 
     const nonW8R10 = rows.filter(
       (entry) => entry.file !== "packages/api/src/stripe/connect-webhook.ts",

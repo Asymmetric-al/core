@@ -2,16 +2,16 @@ import { createHash } from "node:crypto";
 
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { serverEnv } from "@asym/env";
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 
 import { createStripeClient } from "./client";
 import {
   StripeLiveModeRefusedError,
   assertStripeTestModeKey,
   fetchConnectedAccountSnapshot,
-  type ConnectedAccountSnapshot,
-  type StripeConnectClient,
 } from "./connect";
+import type { ConnectedAccountSnapshot, StripeConnectClient } from "./connect";
 
 type AdminClientResult = ReturnType<typeof getAdminClient>;
 
@@ -217,7 +217,9 @@ export function createStripeConnectWebhookHandler(
     let providerStripe: StripeConnectClient | null = null;
 
     const provider = (): StripeConnectClient => {
-      if (providerStripe) return providerStripe;
+      if (providerStripe) {
+        return providerStripe;
+      }
 
       try {
         providerStripe = createProviderStripe(
@@ -235,7 +237,9 @@ export function createStripeConnectWebhookHandler(
     const accountId = accountOf(notification);
 
     const resolveTenant = async (): Promise<string | null | "error"> => {
-      if (!accountId) return null;
+      if (!accountId) {
+        return null;
+      }
 
       const res = await db
         .from("payment_provider_accounts")
@@ -244,7 +248,9 @@ export function createStripeConnectWebhookHandler(
         .eq("livemode", notification.livemode)
         .maybeSingle();
 
-      if (res.error) return "error";
+      if (res.error) {
+        return "error";
+      }
 
       return res.data?.tenant_id ?? null;
     };
@@ -267,12 +273,14 @@ export function createStripeConnectWebhookHandler(
         storedRes.data &&
         !storedRes.data.tenant_id &&
         storedRes.data.processing_status === "ignored"
-      )
+      ) {
         return NextResponse.json({
           received: true,
           eventId: notification.id,
           outcome: "ignored_unknown_account",
         });
+      }
+
       let snapshot: ConnectedAccountSnapshot;
 
       try {
@@ -353,20 +361,22 @@ export function createStripeConnectWebhookHandler(
       });
     }
 
-    if (FINAL_STATUSES.has(String(storedStatus ?? "")))
+    if (FINAL_STATUSES.has(String(storedStatus ?? ""))) {
       return NextResponse.json({
         received: true,
         eventId: notification.id,
         outcome: String(storedStatus),
       });
+    }
 
     let reader: StripeConnectClient | null = null;
 
     try {
       reader = provider();
     } catch {
-      if (notification.type !== CONNECT_ACCOUNT_CLOSED_EVENT)
+      if (notification.type !== CONNECT_ACCOUNT_CLOSED_EVENT) {
         return retryLater(notification.id, "stripe_unavailable");
+      }
     }
 
     const claimRes = await db.rpc("claim_provider_event", {

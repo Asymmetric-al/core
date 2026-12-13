@@ -23,7 +23,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
+  import.meta.dirname,
   "..",
   "..",
   "..",
@@ -157,7 +157,10 @@ function localeEnv(
   const env: NodeJS.ProcessEnv = {};
 
   for (const [key, value] of Object.entries(process.env)) {
-    if (/^(VITEST|TINYPOOL|LC_|LANG)/.test(key)) continue;
+    if (/^(VITEST|TINYPOOL|LC_|LANG)/.test(key)) {
+      continue;
+    }
+
     env[key] = value;
   }
 
@@ -204,7 +207,7 @@ export async function probeLocale(
     let report: LocaleProbeReport | null = null;
 
     try {
-      report = JSON.parse(readFileSync(outFile, "utf8")) as LocaleProbeReport;
+      report = JSON.parse(readFileSync(outFile, "utf-8")) as LocaleProbeReport;
     } catch {
       report = null;
     }
@@ -224,5 +227,5 @@ export function runDigestUnitTestUnder(lang: string): Promise<ChildRun> {
 }
 
 export function readRepoFile(relativePath: string): string {
-  return readFileSync(path.join(REPO_ROOT, relativePath), "utf8");
+  return readFileSync(path.join(REPO_ROOT, relativePath), "utf-8");
 }

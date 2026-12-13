@@ -59,7 +59,10 @@ function unscopedWholeSuiteRuns(contents: string) {
     ) {
       fenced = fenced ? "" : marker;
 
-      if (!fenced) introduction = "";
+      if (!fenced) {
+        introduction = "";
+      }
+
       comment = "";
     } else if (fenced && (!line || line.startsWith("#"))) {
       comment = line && `${comment} ${line}`;
@@ -69,8 +72,10 @@ function unscopedWholeSuiteRuns(contents: string) {
       if (
         wholeRunCommand.test(line) &&
         !leftToCiOrAnUnsharedMachine.test(context)
-      )
+      ) {
         hits.push(index + 1);
+      }
+
       comment = "";
     } else if (line) {
       introduction = line;
@@ -79,7 +84,7 @@ function unscopedWholeSuiteRuns(contents: string) {
 
       const directed = [...line.matchAll(/`([^`]+)`/g)].some((span) => {
         const before =
-          line.slice(0, span.index).replace(/`[^`]*`/g, "") || prior;
+          line.slice(0, span.index).replaceAll(/`[^`]*`/g, "") || prior;
 
         const toolName = /^(?:bunx )?vitest$/.test(span[1] ?? "");
 
@@ -93,8 +98,9 @@ function unscopedWholeSuiteRuns(contents: string) {
       if (
         (directed || fullProfileDirective.test(line)) &&
         !leftToCiOrAnUnsharedMachine.test(nearby)
-      )
+      ) {
         hits.push(index + 1);
+      }
     }
   }
 
@@ -112,7 +118,9 @@ function violations(contents: string) {
       preceding = "";
     }
 
-    if (!line.trim() || /^\s*```/.test(line)) continue;
+    if (!line.trim() || /^\s*```/.test(line)) {
+      continue;
+    }
 
     const directs =
       beforePr.test(line) || beforePr.test(heading) || beforePr.test(preceding);
@@ -122,7 +130,10 @@ function violations(contents: string) {
         line,
       );
 
-    if (directs && whole.test(line) && !exempt) hits.push(index + 1);
+    if (directs && whole.test(line) && !exempt) {
+      hits.push(index + 1);
+    }
+
     preceding = line;
   }
 
@@ -152,7 +163,7 @@ describe("local checks before a pull request", () => {
     const grep = spawnSync(
       "git",
       ["grep", "-lziEw", "--untracked", "-e", beforePrPrefilter],
-      { encoding: "utf8" },
+      { encoding: "utf-8" },
     );
 
     expect([0, 1], grep.stderr).toContain(grep.status);
@@ -166,7 +177,9 @@ describe("local checks before a pull request", () => {
           !historical.test(file),
       )
       .flatMap((file) =>
-        violations(readFileSync(file, "utf8")).map((line) => `${file}:${line}`),
+        violations(readFileSync(file, "utf-8")).map(
+          (line) => `${file}:${line}`,
+        ),
       );
 
     expect(failures).toEqual([]);
@@ -237,7 +250,7 @@ describe("local checks before a pull request", () => {
     ];
 
     const failures = files.flatMap((file) =>
-      unscopedWholeSuiteRuns(readFileSync(file, "utf8")).map(
+      unscopedWholeSuiteRuns(readFileSync(file, "utf-8")).map(
         (line) => `${file}:${line}`,
       ),
     );
@@ -248,7 +261,7 @@ describe("local checks before a pull request", () => {
   it("keeps the shipping command consistent from local validation through publication", () => {
     const ship = readFileSync(
       ".cursor/commands/5-ship-working-tree.md",
-      "utf8",
+      "utf-8",
     );
 
     expect(ship).not.toMatch(
@@ -259,7 +272,7 @@ describe("local checks before a pull request", () => {
   });
 
   it("routes both factory builder roles and the browser example to their owning checks", () => {
-    expect(readFileSync(".codex/agents/bezalel.toml", "utf8")).toContain(
+    expect(readFileSync(".codex/agents/bezalel.toml", "utf-8")).toContain(
       "docs/ci.md",
     );
 
@@ -267,7 +280,7 @@ describe("local checks before a pull request", () => {
       "docs/ci.md",
       "docs/guides/development/contributing.md",
     ]) {
-      expect(readFileSync(file, "utf8")).toContain(
+      expect(readFileSync(file, "utf-8")).toContain(
         "tests/e2e/support-hub.smoke.spec.ts --project=chromium --workers=1",
       );
     }
@@ -279,14 +292,14 @@ describe("local checks before a pull request", () => {
       existsSync(active)
         ? active
         : "openspec/specs/change-verification-workflow/spec.md",
-      "utf8",
+      "utf-8",
     );
 
     expect(spec).not.toContain("the only file changed is");
   });
 
   it("collects actual local checks and review class in every PR", () => {
-    const template = readFileSync(".github/pull_request_template.md", "utf8");
+    const template = readFileSync(".github/pull_request_template.md", "utf-8");
     expect(template).toContain("Local checks run");
     expect(template).toContain("Review class and reason");
   });

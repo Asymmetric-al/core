@@ -11,10 +11,8 @@ import { CircleCheck, CircleX, FlaskConical } from "lucide-react";
 import * as React from "react";
 
 import { useSupportConversations } from "../../../hooks/use-support-conversations";
-import {
-  evaluateSupportAutomationRule,
-  type AutomationEvaluationResult,
-} from "../../../lib/automation-engine";
+import { evaluateSupportAutomationRule } from "../../../lib/automation-engine";
+import type { AutomationEvaluationResult } from "../../../lib/automation-engine";
 import { MacroPreviewLine } from "../../macros/MacroPreviewLine";
 import { SettingsListState } from "../SettingsListState";
 import { labelForKind } from "./AutomationActionRow";
@@ -104,7 +102,9 @@ export function AutomationDryRunPreview({
   const target = rows.find((row) => row.id === conversationId);
 
   const result = React.useMemo(() => {
-    if (!target) return null;
+    if (!target) {
+      return null;
+    }
 
     return evaluateSupportAutomationRule(rule, { conversation: target });
   }, [rule, target]);
@@ -124,7 +124,9 @@ export function AutomationDryRunPreview({
         items={rows.map((row) => ({ value: row.id, label: row.subject }))}
         value={conversationId}
         onValueChange={(value) => {
-          if (value !== null) setSelectedConversationId(value);
+          if (value !== null) {
+            setSelectedConversationId(value);
+          }
         }}
         disabled={rows.length === 0}
         aria-label="Conversation to test"

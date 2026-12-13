@@ -65,7 +65,7 @@ describe("prebuilt preview delivery", () => {
       deployPrebuiltPreview({ app: "admin", env, run, remove }),
     ).toThrow("Preview pull failed for admin");
     expect(remove).toHaveBeenCalledTimes(2);
-    expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledOnce();
   });
 
   it.each([

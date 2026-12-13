@@ -11,7 +11,7 @@ vi.mock("@asym/database/supabase/server", () => ({
 import { createAppHealthHandler } from "../../../../../packages/api/src/health/app";
 
 type QueryResult = {
-  data: Array<{ id: string }> | null;
+  data: { id: string }[] | null;
   error: { code?: string; message: string } | null;
 };
 
@@ -77,7 +77,7 @@ describe("app health handler", () => {
       environment: "production",
       runtime: "nodejs",
     });
-    expect(typeof body.observability.supabaseLatencyMs).toBe("number");
+    expect(body.observability.supabaseLatencyMs).toBeTypeOf("number");
     expect(from).toHaveBeenCalledWith("profiles");
     expect(query.select).toHaveBeenCalledWith("id");
     expect(query.limit).toHaveBeenCalledWith(1);
@@ -92,7 +92,7 @@ describe("app health handler", () => {
     const response = await createAppHealthHandler("donor")();
     expect(createClientMock).toHaveBeenCalledWith(null);
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       status: "ok",
       checks: { supabase: "ok" },
     });
@@ -106,7 +106,7 @@ describe("app health handler", () => {
 
       const response = await createAppHealthHandler("donor")();
       expect(response.status).toBe(503);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         status: "degraded",
         checks: { supabase: `error: ${message}` },
       });
@@ -118,7 +118,7 @@ describe("app health handler", () => {
 
     const response = await createAppHealthHandler("donor")();
     expect(response.status).toBe(503);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       status: "degraded",
       checks: { supabase: "error: connection failed" },
     });

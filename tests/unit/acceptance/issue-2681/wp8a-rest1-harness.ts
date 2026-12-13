@@ -10,12 +10,8 @@ import {
   role,
   storeEvent,
   work,
-  type Attempt,
-  type Line,
-  type Outcome,
-  type Row,
-  type Side,
 } from "./wp8a-p2r2a-harness";
+import type { Attempt, Line, Outcome, Row, Side } from "./wp8a-p2r2a-harness";
 import { fixtureSessionId } from "../shared/provider-session";
 
 import type pg from "pg";
@@ -47,7 +43,7 @@ export async function giftIntake(
   side: Side,
   options: GiftOptions = {},
 ) {
-  const lines = options.lines ?? [{ amount: 10300 }];
+  const lines = options.lines ?? [{ amount: 10_300 }];
   const amount = lines.reduce((sum, l) => sum + l.amount, 0);
   const donationId = randomUUID();
   await enterAs(db, "tenant_guard", side.tenant);
@@ -89,12 +85,14 @@ export async function giftIntake(
       contact?.address ? JSON.stringify(contact.address) : null,
     ];
 
-    if (options.actor)
+    if (options.actor) {
       values.push(
         options.actor.user,
         options.actor.email ?? null,
         options.actor.confirmed,
       );
+    }
+
     await db.query(
       options.actor
         ? `INSERT INTO public.donation_intake_contacts
@@ -110,11 +108,12 @@ export async function giftIntake(
 
   await role(db, null);
 
-  if (options.status && options.status !== "pending")
+  if (options.status && options.status !== "pending") {
     await db.query(
       "UPDATE public.donations SET status = $3 WHERE tenant_id = $1 AND id = $2",
       [side.tenant, donationId, options.status],
     );
+  }
 
   return { side, donationId, amount, lines, contact };
 }
@@ -177,14 +176,15 @@ export async function person(
     );
   }
 
-  if (options.link)
+  if (options.link) {
     await db.query(
       `INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via)
        VALUES ($1, $2, $3, 'account_claim')`,
       [side.tenant, user, p.party],
     );
+  }
 
-  if (options.worker)
+  if (options.worker) {
     p.worker = (
       await db.query(
         `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id, profile_id)
@@ -192,8 +192,9 @@ export async function person(
         [side.tenant, side.entity, p.party, user],
       )
     ).rows[0].id as string;
+  }
 
-  if (options.donor || options.donorProfile)
+  if (options.donor || options.donorProfile) {
     p.donor = (
       await db.query(
         `INSERT INTO public.donors (tenant_id, party_id, profile_id, name, email)
@@ -207,6 +208,7 @@ export async function person(
         ],
       )
     ).rows[0].id as string;
+  }
 
   return p;
 }
@@ -424,7 +426,9 @@ export async function asCaller(
 }
 
 export const outcomeOf = (a: Attempt) => {
-  if (!a.ok) throw new Error(`refused: ${a.code} ${a.message}`);
+  if (!a.ok) {
+    throw new Error(`refused: ${a.code} ${a.message}`);
+  }
 
   return a.rows[0]!.r as Outcome;
 };
@@ -469,8 +473,9 @@ export async function accountClosedEvent(db: pg.Client, side: Side) {
   await role(db, null);
   const claimed = await claimEvent(db, eventId);
 
-  if (claimed.outcome !== "claimed")
+  if (claimed.outcome !== "claimed") {
     throw new Error(`account event not claimed: ${JSON.stringify(claimed)}`);
+  }
 
   return eventId;
 }

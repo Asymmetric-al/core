@@ -116,7 +116,9 @@ function countLabel(
   plural: string,
   none = "No",
 ) {
-  if (count === 0) return `${none} ${plural}`;
+  if (count === 0) {
+    return `${none} ${plural}`;
+  }
 
   return count === 1 ? `1 ${singular}` : `${count} ${plural}`;
 }

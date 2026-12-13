@@ -159,7 +159,9 @@ describe("Eve governance admin route", () => {
           };
         }
 
-        if (fn === "platform_operator_session") return operatorSession;
+        if (fn === "platform_operator_session") {
+          return operatorSession;
+        }
 
         return NOT_AN_OPERATOR;
       },
@@ -221,7 +223,7 @@ describe("Eve governance admin route", () => {
 
     expect(response.status).toBe(200);
     expect(operatorRpcMock).toHaveBeenCalledWith("platform_operator_session");
-    expect(requireRoleMock).toHaveBeenCalledTimes(1);
+    expect(requireRoleMock).toHaveBeenCalledOnce();
     expect(loadEveGovernanceAdminViewMock).toHaveBeenCalledWith({
       sessionClient: expect.objectContaining({ from: expect.any(Function) }),
       tenantId: "tenant_1",
@@ -237,7 +239,7 @@ describe("Eve governance admin route", () => {
     });
     expect(getAdminClientMock).not.toHaveBeenCalled();
     expect(traceEveAuditEventMock).not.toHaveBeenCalled();
-    expect(await response.json()).toEqual(
+    await expect(response.json()).resolves.toEqual(
       expect.objectContaining({
         auditHistory: [],
         system: expect.objectContaining({ releaseEnabled: false }),
@@ -309,7 +311,7 @@ describe("Eve governance admin route", () => {
       return {
         from: vi.fn((table: string) => {
           expect(table).toBe("eve_audit_events");
-          let rows: Array<Record<string, unknown>> = [...ROWS];
+          let rows: Record<string, unknown>[] = [...ROWS];
 
           const builder = {
             select: () => builder,
@@ -404,7 +406,7 @@ describe("Eve governance admin route", () => {
       expect(response.status).toBe(200);
 
       const body = (await response.json()) as {
-        auditHistory: Array<{ id: string; tenantId?: string }>;
+        auditHistory: { id: string; tenantId?: string }[];
       };
 
       expect(
@@ -433,10 +435,10 @@ describe("Eve governance admin route", () => {
         "read_eve_governance_view_for_operator",
         { p_tenant_id: TENANT_A },
       );
-      expect(setEveKillSwitchMock).toHaveBeenCalledTimes(1);
+      expect(setEveKillSwitchMock).toHaveBeenCalledOnce();
 
       const body = (await response.json()) as {
-        auditHistory: Array<{ id: string; tenantId?: string }>;
+        auditHistory: { id: string; tenantId?: string }[];
       };
 
       expect(
@@ -513,7 +515,7 @@ describe("Eve governance admin route", () => {
         }),
       }),
     );
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       auditEvent: {},
       requestId: expect.any(String),
     });
@@ -581,7 +583,7 @@ describe("Eve governance admin route", () => {
         identity: { verified: true, tenantId: "tenant_1" },
       }),
     );
-    expect(await response.json()).toEqual(
+    await expect(response.json()).resolves.toEqual(
       expect.objectContaining({
         mutation: expect.objectContaining({
           switchKey: "github_actions",

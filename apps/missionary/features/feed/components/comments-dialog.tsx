@@ -84,12 +84,14 @@ export function CommentsDialog({
     queryFn: async () => {
       const res = await ownApiFetch(`/api/posts/${postId}/comments`);
 
-      if (!res.ok) throw new Error("Failed to fetch comments");
+      if (!res.ok) {
+        throw new Error("Failed to fetch comments");
+      }
 
-      return res.json();
+      return await res.json();
     },
     enabled: open,
-    staleTime: 30000,
+    staleTime: 30_000,
   });
 
   const addComment = useMutation({
@@ -100,9 +102,11 @@ export function CommentsDialog({
         body: JSON.stringify({ content }),
       });
 
-      if (!res.ok) throw new Error("Failed to add comment");
+      if (!res.ok) {
+        throw new Error("Failed to add comment");
+      }
 
-      return res.json();
+      return await res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["comments", postId] });

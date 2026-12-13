@@ -80,11 +80,11 @@ function assignment(
   };
 }
 
-const P_DEV_A = assignment(0x901, TA);
-const P_FIN_A = assignment(0x902, TA, "staff", "finance");
-const P_DEV_B = assignment(0x903, TB);
+const P_DEV_A = assignment(0x9_01, TA);
+const P_FIN_A = assignment(0x9_02, TA, "staff", "finance");
+const P_DEV_B = assignment(0x9_03, TB);
 const P = [P_DEV_A, P_FIN_A, P_DEV_B];
-const Q = [assignment(0x911, TA, "staff", "member_care")];
+const Q = [assignment(0x9_11, TA, "staff", "member_care")];
 
 function signedIn(assignments: unknown[]) {
   state.signedIn = {
@@ -178,7 +178,7 @@ describe("on: the chooser page reads no from", () => {
       type: (props: object) => Promise<ReactElement>;
     };
 
-    return choices.type(choices.props);
+    return await choices.type(choices.props);
   }
 
   it("shows the same chooser with ?from=<A> as without it (base: a notice naming A)", async () => {

@@ -108,13 +108,15 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 
-  if (scrollDescriptor)
+  if (scrollDescriptor) {
     Object.defineProperty(
       HTMLElement.prototype,
       "scrollIntoView",
       scrollDescriptor,
     );
-  else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  } else {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  }
 });
 
 it("mounts one missionary palette with the existing sidebar destinations", async () => {

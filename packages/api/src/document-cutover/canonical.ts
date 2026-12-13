@@ -13,9 +13,13 @@ export const DOCUMENT_CUTOVER_SERIALIZER_VERSION = "1";
 
 /** Locale-independent ordinal comparison; digests must never depend on ICU. */
 export function compareOrdinal(left: string, right: string): number {
-  if (left < right) return -1;
+  if (left < right) {
+    return -1;
+  }
 
-  if (left > right) return 1;
+  if (left > right) {
+    return 1;
+  }
 
   return 0;
 }
@@ -57,9 +61,9 @@ export function canonicalStringify(value: unknown): string {
  * read times out, the rest of the run settles without extra I/O turns.
  */
 export async function sha256HexOfText(text: string): Promise<string> {
-  return createHash("sha256").update(text, "utf8").digest("hex");
+  return createHash("sha256").update(text, "utf-8").digest("hex");
 }
 
 export async function digestCanonicalValue(value: unknown): Promise<string> {
-  return sha256HexOfText(canonicalStringify(value));
+  return await sha256HexOfText(canonicalStringify(value));
 }

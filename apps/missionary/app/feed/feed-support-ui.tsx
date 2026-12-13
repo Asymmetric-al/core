@@ -15,7 +15,8 @@ import {
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { pageHeading, useLoadRetry } from "@asym/ui/hooks";
 import { Clock, Globe, TriangleAlert } from "lucide-react";
-import { type ElementType, type ReactNode, type Ref, useRef } from "react";
+import { useRef } from "react";
+import type { ElementType, ReactNode, Ref } from "react";
 
 export function LastSyncedDisplay() {
   const lastSynced = useLastSynced();

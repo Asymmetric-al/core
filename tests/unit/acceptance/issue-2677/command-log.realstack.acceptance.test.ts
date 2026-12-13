@@ -79,7 +79,7 @@ it.skipIf(!ADMIN_URL)(
 
       expect(counted.rows).toEqual([{ n: 1 }]);
       await db.query(
-        readFileSync(migration("scrub_crm_command_payloads"), "utf8"),
+        readFileSync(migration("scrub_crm_command_payloads"), "utf-8"),
       );
       expect(
         (

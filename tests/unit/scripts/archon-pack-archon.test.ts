@@ -23,9 +23,13 @@ function cli(...replies: Reply[]) {
       calls.push({ argv, options });
       const reply = replies.shift();
 
-      if (!reply) throw new Error("unexpected Archon CLI call");
+      if (!reply) {
+        throw new Error("unexpected Archon CLI call");
+      }
 
-      if (reply instanceof Error) throw reply;
+      if (reply instanceof Error) {
+        throw reply;
+      }
 
       return {
         code: reply.code,
@@ -224,7 +228,7 @@ describe("get", () => {
 
     const error = await archonWith(fake)
       .get("core/factory")
-      .catch((caught: unknown) => caught);
+      .catch((error_: unknown) => error_);
 
     expect((error as ProcessError & { stderr: string }).stderr).toBe(
       "t".repeat(2000),
@@ -656,7 +660,7 @@ describe("conditionalWrite", () => {
 
   it("gives up after four contended attempts", async () => {
     const archon = store([1, 2, 3, 4, 5]);
-    expect(await conditionalWrite(archon, "core/x", plan)).toEqual({
+    await expect(conditionalWrite(archon, "core/x", plan)).resolves.toEqual({
       conflict: true,
     });
   });

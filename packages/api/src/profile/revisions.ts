@@ -1,4 +1,5 @@
-import { requestScopeOf, type AuthenticatedContext } from "@asym/auth/context";
+import { requestScopeOf } from "@asym/auth/context";
+import type { AuthenticatedContext } from "@asym/auth/context";
 import { custodyImagePath } from "@asym/database/media-address";
 
 import { commandClient } from "../posts/command-client";
@@ -53,8 +54,9 @@ export async function readOwnProfileRevision(
     .limit(1)
     .maybeSingle();
 
-  if (error)
+  if (error) {
     throw toApiHttpError(error, "Couldn’t load this profile revision.");
+  }
 
   return data as ProfileRevision | null;
 }
@@ -93,8 +95,9 @@ export async function submitProfileChanges(
         ? null
         : custodyImagePath(patch.avatarUrl)?.split("/").pop();
 
-  if (assetId === undefined || assetId?.includes("?"))
+  if (assetId === undefined || assetId?.includes("?")) {
     throw new ApiHttpError(400, "Choose a profile photo from your uploads.");
+  }
 
   const story =
     patch.bio === undefined ? baselineStory : patch.bio?.trim() || null;
@@ -121,8 +124,9 @@ export async function submitProfileChanges(
     name !== baselineName ||
     assetId !== previousPhoto;
 
-  if (!patch.submitPublicProfile && (!hasPublicPatch || !publicChanged))
+  if (!patch.submitPublicProfile && (!hasPublicPatch || !publicChanged)) {
     return previous;
+  }
 
   const session = await createRequestSessionClient(
     request,
@@ -141,51 +145,58 @@ export async function submitProfileChanges(
   );
 
   if (error) {
-    if (error.code === "22023")
+    if (error.code === "22023") {
       throw new ApiHttpError(
         400,
         error.message || "Check your profile details and try again.",
       );
+    }
 
     if (
       error.code === "42501" &&
       (error.hint === "profile_restricted" ||
         error.message === "This public profile is restricted")
-    )
+    ) {
       throw new ApiHttpError(
         409,
         PROFILE_RESTRICTED_MESSAGE,
         undefined,
         PROFILE_RESTRICTED,
       );
+    }
 
     if (
       error.code === "42501" &&
       (error.hint === "profile_revision_pending_other_author" ||
         error.message ===
           "Another sign-in has a profile revision waiting for review")
-    )
+    ) {
       throw new ApiHttpError(
         409,
         PROFILE_REVISION_PENDING_OTHER_AUTHOR_MESSAGE,
         undefined,
         PROFILE_REVISION_PENDING_OTHER_AUTHOR,
       );
+    }
+
     throw toApiHttpError(error, "Couldn’t submit this profile for review.");
   }
 
-  if (typeof data !== "string")
+  if (typeof data !== "string") {
     throw new ApiHttpError(
       503,
       "Reload your profile to check whether the revision was saved.",
     );
+  }
+
   const revision = await readOwnProfileRevision(request, auth, ministryId);
 
-  if (revision?.id !== data)
+  if (revision?.id !== data) {
     throw new ApiHttpError(
       409,
       "The public profile changed. Reload it to see the current revision.",
     );
+  }
 
   return revision;
 }

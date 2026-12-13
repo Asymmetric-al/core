@@ -5,9 +5,8 @@ import {
   domAnimation,
   motion as m,
   useReducedMotion,
-  type HTMLMotionProps,
-  type Transition,
 } from "@asym/lib/motion";
+import type { HTMLMotionProps, Transition } from "@asym/lib/motion";
 import { EASE_OUT_SOFT } from "@asym/lib/motion-presets";
 import * as React from "react";
 
@@ -70,10 +69,15 @@ function RippleButton({
 
   const createRipple = React.useCallback(
     (event: React.MouseEvent<HTMLButtonElement>) => {
-      if (reduceMotion) return;
+      if (reduceMotion) {
+        return;
+      }
+
       const button = buttonRef.current;
 
-      if (!button) return;
+      if (!button) {
+        return;
+      }
 
       const rect = button.getBoundingClientRect();
       const x = event.clientX - rect.left;

@@ -183,9 +183,11 @@ describe("WP4 command boundaries", () => {
       "AL-2676 WP3c R1/R14/R15: invitation acceptance admits a non-operator caller who holds no membership yet after refusing platform operators and issuer self-acceptance and verifying selector, constant-time verifier digest, live status, expiry, and confirmed non-deleted email via private.resolve_invitation_for_caller before tenant_guard.enter or any lock; AL-2678 WP5 rest part B (invariant 11): an invitation naming a worker's Party is accepted only at READ COMMITTED (25001), under the donor writer's lock taken after the organization's row and before the caller's memberships, and ties the login to that worker through private.accept_worker_invitation, refusing a worker with a login (55006) and a login tied to another Party there (21000); AL-2671 N4 1b (issue 2877 item 1, issue 2835 items 3, 6 and 11): when the request's x-asym-tenant names an organization (the verified name's, with the switch on), another organization's invitation is refused (42501) before tenant_guard.enter; a retry by the login that accepted, also one that overlapped the first (after the invitation's locked read, an invitation no longer issued asks the reader before it refuses), is answered as the first through private.accepted_invitation_answer while the membership it names is active, the organization is active and a worker invitation's login is still tied to that worker (fix round R4 and R5); a Party invitation's READ COMMITTED check precedes the organization's lock; and an active same-role membership is kept when the worker is tied",
     );
 
-    for (const entry of preMembershipEntries)
+    for (const entry of preMembershipEntries) {
       expect(reviewedPreMembership[entry.function]?.reason).toBe(entry.reason);
+    }
   });
+
   it("fails the gate when an unreviewed pre-membership entry is planted", () => {
     const plantedName = "tenant_guard.unreviewed_pre_member(p_token text)";
 
@@ -234,8 +236,10 @@ describe("WP4 command boundaries", () => {
       ),
     ).toContain(`COMMAND_HUMAN_NO_PREAMBLE ${plantedName}`);
   });
+
   it("uses exactly the capability registry's sorted keys", () =>
     expect(keys).toEqual(Object.keys(CAPABILITY_REGISTRY).sort()));
+
   it("admits only reviewed exceptions with matching names, reasons, bodies and lane", () => {
     const name = "tenant_guard.example(p_tenant_id uuid)";
     const row = human(name);
@@ -271,9 +275,11 @@ describe("WP4 command boundaries", () => {
         reviewed,
       ),
       preMembershipExceptions([row], [entry, entry], reviewed),
-    ])
+    ]) {
       expect(invalid.failures).toHaveLength(1);
+    }
   });
+
   it("does not exempt a changed assignment reader by name alone", () => {
     const name = "tenant_guard.resolve_command_assignment(p_tenant_id uuid)";
     expect(
@@ -291,6 +297,7 @@ describe("WP4 command boundaries", () => {
       ),
     ).toContain(`COMMAND_CAPABILITY ${name}`);
   });
+
   it.each([
     "p_tenant_id",
     "p_tenant_id, 'missing.key'",
@@ -308,6 +315,7 @@ describe("WP4 command boundaries", () => {
       ),
     ).toContain("COMMAND_CAPABILITY tenant_guard.edit(uuid)");
   });
+
   it.each([
     { owner: "postgres" },
     { definer: false },
@@ -327,6 +335,7 @@ describe("WP4 command boundaries", () => {
       ),
     ).toContain("COMMAND_HELPER_EXPOSED tenant_guard.helper(uuid)");
   });
+
   it("rejects service EXECUTE on a wrapper of human commands alone", () => {
     expect(
       codes(
@@ -347,6 +356,7 @@ describe("WP4 command boundaries", () => {
       ),
     ).toContain("WRAPPER_GRANTS_HUMAN public.edit(uuid)");
   });
+
   // Fix check G5: every signed-in command is a human target, a platform
   // command as much as a tenant_guard one, alone or beside a worker.
   it.each([
@@ -379,6 +389,7 @@ describe("WP4 command boundaries", () => {
       ).toContain("WRAPPER_GRANTS_HUMAN public.block(uuid)");
     },
   );
+
   it("judges the repository's reviewed pre-membership list unless told otherwise (D-18, AL-2678: the list is no longer empty, so the synthetic catalogs of this file judge an empty one, and this case judges the real one; AL-2680 fix round C3: with the own-ministry lane's two pinned helpers)", () => {
     const empty = {
       tables: [],
@@ -535,7 +546,10 @@ describe("evaluateTenantRlsCatalog", () => {
 
   it("names a forced zero-policy tenant table whose entry is removed from the real exceptions file (D-18: AL-2671 ruling-pin-tax Q2: the unlisted check replaces the list's floor)", () => {
     const real = JSON.parse(
-      readFileSync("docs/security/rls-deny-by-default-exceptions.json", "utf8"),
+      readFileSync(
+        "docs/security/rls-deny-by-default-exceptions.json",
+        "utf-8",
+      ),
     ) as { entries: { table: string }[] };
 
     const removed = real.entries[0]!.table;
@@ -699,7 +713,7 @@ describe("evaluateTenantRlsCatalog: SECURITY DEFINER hygiene (AL-2674, plan 5.4)
       "search_path public, not empty: use SET search_path = '' (required in tenant_guard and platform)",
     );
 
-    for (const appliedThrough of [since, "20270199000000", undefined])
+    for (const appliedThrough of [since, "20270199000000", undefined]) {
       expect(codes(through(appliedThrough)), String(appliedThrough)).toEqual([
         "DEFINER_SEARCH_PATH_UNSAFE tenant_guard.b()",
         "DEFINER_SEARCH_PATH_UNSAFE platform.d()",
@@ -710,11 +724,14 @@ describe("evaluateTenantRlsCatalog: SECURITY DEFINER hygiene (AL-2674, plan 5.4)
         "DEFINER_SEARCH_PATH_UNSAFE public.i()",
         "DEFINER_SEARCH_PATH_UNSAFE private.j()",
       ]);
+    }
 
-    for (const bad of ["2027014201", "latest", "", 20270142010000])
+    for (const bad of ["2027014201", "latest", "", 20_270_142_010_000]) {
       expect(() => through(bad as string), String(bad)).toThrow(
         /14-digit migration version/,
       );
+    }
+
     expect(() =>
       tenantRlsCatalog.catalogRuleHolds("NO_SUCH_RULE", undefined),
     ).toThrow(/unknown catalog rule/);
@@ -914,12 +931,12 @@ describe("evaluateTenantRlsCatalog: definers authenticated may execute outside t
       "authenticatedDefiners = undefined",
     );
     expect(
-      readFileSync("scripts/verify/supabase-migrations.mjs", "utf8"),
+      readFileSync("scripts/verify/supabase-migrations.mjs", "utf-8"),
     ).toContain("authenticatedDefiners: AUTHENTICATED_DEFINERS");
     const inventory: string[] = [...tenantRlsCatalog.AUTHENTICATED_DEFINERS];
 
     const anon = JSON.parse(
-      readFileSync("docs/security/anon-definer-allowlist.json", "utf8"),
+      readFileSync("docs/security/anon-definer-allowlist.json", "utf-8"),
     ).entries.map((e: { function: string }) => e.function);
 
     expect(new Set(inventory).size).toBe(inventory.length);
@@ -2046,7 +2063,7 @@ describe("evaluateTenantRlsCatalog: the request's tenant on every signed-in poli
       "POLICY_SUPER_ADMIN_BRANCH donors",
     ]);
 
-    for (const alone of [SUPER, `(${SUPER})`])
+    for (const alone of [SUPER, `(${SUPER})`]) {
       expect(
         codes(run([policy("donors", alone, { policy: "super" })])),
         alone,
@@ -2054,6 +2071,7 @@ describe("evaluateTenantRlsCatalog: the request's tenant on every signed-in poli
         "TENANT_CONDITION_MISSING donors",
         "POLICY_SUPER_ADMIN_BRANCH donors",
       ]);
+    }
   });
 
   // Council R2: Postgres reads a missing USING as true for every row, and a
@@ -2081,12 +2099,13 @@ describe("evaluateTenantRlsCatalog: the request's tenant on every signed-in poli
       ["ALL", T_STAFF, null],
       ["INSERT", null, T_STAFF],
       ["SELECT", `(${T} AND ${HELPER})`, null],
-    ] as const)
+    ] as const) {
       expect(
         run([policy("donors", using, { policy: "bound", cmd, check })])
           .failures,
         `${cmd} ${using} ${check}`,
       ).toEqual([]);
+    }
   });
 
   it("fails a policy that admits a row without the tenant condition, naming it", () => {
@@ -2198,10 +2217,11 @@ describe("evaluateTenantRlsCatalog: the request's tenant on every signed-in poli
     for (const order of [
       [...HELPERS, overload],
       [overload, ...HELPERS],
-    ])
+    ]) {
       expect(codes(run([], { tenant_helpers: order }))).toEqual([
         "TENANT_HELPER_READS_CLAIM authz.current_tenant_id(uuid)",
       ]);
+    }
 
     for (const body of [
       "SELECT ((auth.jwt() -> 'app_metadata') ->> 'tenant_id')::uuid",
@@ -2310,11 +2330,12 @@ describe("evaluateTenantRlsCatalog: the request's tenant on every signed-in poli
       { ...posts, roles: ["public"] },
       { ...posts, roles: ["authenticated"] },
       { ...posts, permissive: false },
-    ])
+    ]) {
       expect(
         codes(run([changed], { policyExceptions: pinned })),
         JSON.stringify(changed),
       ).toEqual(["POLICY_EXCEPTION_CHANGED posts"]);
+    }
 
     for (const field of ["cmd", "roles", "permissive"]) {
       const entry: Record<string, unknown> = { ...pinned.entries[0] };
@@ -2375,11 +2396,12 @@ describe("evaluateTenantRlsCatalog: the request's tenant on every signed-in poli
     ]);
     expect(run([all({ check: T_STAFF, writable: true })]).failures).toEqual([]);
 
-    for (const check of ["false", null])
+    for (const check of ["false", null]) {
       expect(
         run([all({ using: "false", check, writable: false })]).failures,
         String(check),
       ).toEqual([]);
+    }
   });
 
   // The coordinator's follow-up on activation review Q7: no signed-in write
@@ -2433,7 +2455,7 @@ describe("evaluateTenantRlsCatalog: the request's tenant on every signed-in poli
   // it makes without a schema resolves in pg_catalog only; a function it calls
   // is read for what it reads, as before.
   it("fails a request-tenant helper without an empty search path, and passes a function it calls without one", () => {
-    for (const search_path of [null, "public", '"$user", public'])
+    for (const search_path of [null, "public", '"$user", public']) {
       expect(
         codes(
           run([], {
@@ -2445,6 +2467,8 @@ describe("evaluateTenantRlsCatalog: the request's tenant on every signed-in poli
         ),
         String(search_path),
       ).toEqual(["TENANT_HELPER_SEARCH_PATH authz.current_tenant_id()"]);
+    }
+
     expect(
       run([], { tenant_helpers: [...HELPERS, { ...UID, search_path: null }] })
         .failures,
@@ -2613,17 +2637,18 @@ describe("WP8a worker wrapper rules (TP2 section 11)", () => {
       "e.tenant_id = p_expected_tenant_id AND true",
       "e.tenant_id = p_expected_tenant_id AND e.id = e.id",
       "e.tenant_id = p_expected_tenant_id AND e.tenant_id = p_event_id",
-      expected + " OR e.id = p_event_id",
+      `${expected} OR e.id = p_event_id`,
     ]) {
       expect(codes(evaluate(predicate))).toContain(
-        "WORKER_WRAPPER_TENANT_ARGUMENT " + fn,
+        `WORKER_WRAPPER_TENANT_ARGUMENT ${fn}`,
       );
     }
 
     expect(codes(evaluate(expected, "p_expected_tenant_id"))).toContain(
-      "WORKER_WRAPPER_TENANT_ARGUMENT " + fn,
+      `WORKER_WRAPPER_TENANT_ARGUMENT ${fn}`,
     );
   });
+
   it.each<[string, (body: string) => string]>([
     [
       "a positional argument",
@@ -2682,7 +2707,7 @@ describe("WP8a worker wrapper rules (TP2 section 11)", () => {
 
     expect(evaluate(body).failures).toEqual([]);
     expect(codes(evaluate(change(body)))).toContain(
-      "WORKER_WRAPPER_TENANT_ARGUMENT " + fn,
+      `WORKER_WRAPPER_TENANT_ARGUMENT ${fn}`,
     );
   });
 
@@ -2785,6 +2810,7 @@ describe("WP8a worker wrapper rules (TP2 section 11)", () => {
     const result = judge([wrapper(fn, body, { service_role: true })]);
     expect(result.failures).toEqual([]);
   });
+
   it.each<[string, string, string]>([
     [
       "passes a caller value through a SELECT that reads no stored row",
@@ -2982,7 +3008,9 @@ describe("WP8a worker wrapper rules (TP2 section 11)", () => {
       ),
     );
 
-    if (at < 0) throw new Error(`no definition of ${name}`);
+    if (at < 0) {
+      throw new Error(`no definition of ${name}`);
+    }
 
     const next = text
       .slice(at + 1)
@@ -2993,12 +3021,17 @@ describe("WP8a worker wrapper rules (TP2 section 11)", () => {
 
     const opening = /\bAS\s+(\$[A-Za-z_]*\$)/.exec(definition);
 
-    if (!opening) throw new Error(`no opening delimiter in ${name}`);
+    if (!opening) {
+      throw new Error(`no opening delimiter in ${name}`);
+    }
+
     const tag = opening[1]!;
     const start = opening.index + opening[0].length;
     const end = definition.indexOf(tag, start);
 
-    if (end < 0) throw new Error(`no closing ${tag} in ${name}`);
+    if (end === -1) {
+      throw new Error(`no closing ${tag} in ${name}`);
+    }
 
     return definition.slice(start, end);
   };
@@ -3007,7 +3040,7 @@ describe("WP8a worker wrapper rules (TP2 section 11)", () => {
     definitionBody(
       readFileSync(
         new URL(`../../../supabase/migrations/${file}`, import.meta.url),
-        "utf8",
+        "utf-8",
       ),
       name,
     );
@@ -3459,8 +3492,9 @@ END;
       Object.keys(reviewedOwnMinistry).sort(),
     );
 
-    for (const e of ownMinistryEntries)
+    for (const e of ownMinistryEntries) {
       expect(reviewedOwnMinistry[e.function]?.reason).toBe(e.reason);
+    }
 
     const res = ownMinistryExceptions(
       [human(name, { body: OWN_BODY })],
@@ -3615,7 +3649,7 @@ describe("W8-R41: one reviewed lookup may anchor a worker wrapper's tenant (AL-2
       "public.resolve_verified_host(p_host character varying)",
       "public.resolve_verified_host(p_host text, p_surface text DEFAULT 'website'::text)",
       "public.resolve_verified_host(VARIADIC p_hosts text[])",
-    ])
+    ]) {
       expect(
         codes(
           evaluate([], listed(), [lookupDefiner], lanes, allow(lookup), {
@@ -3630,6 +3664,7 @@ describe("W8-R41: one reviewed lookup may anchor a worker wrapper's tenant (AL-2
         ),
         other,
       ).toContain(`WORKER_WRAPPER_ANCHOR_LOOKUP_OVERLOADED ${sig}`);
+    }
   });
 
   it("AL-2681 part C item 58: the reviewed lookup alone in the catalog is admitted", () => {
@@ -3865,7 +3900,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
       ]),
     ).toEqual([]);
 
-    const probes: Array<[string, string, string]> = [
+    const probes: [string, string, string][] = [
       [
         "ALTER TABLE IF EXISTS ... DISABLE TRIGGER",
         "20261201000002_if_exists_disable.sql",
@@ -3978,7 +4013,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
     const buildProbe = (tenantRlsCatalog as Record<string, unknown>)
       .buildPostedImmutabilityProbe as (() => string) | undefined;
 
-    expect(typeof buildProbe).toBe("function");
+    expect(buildProbe).toBeTypeOf("function");
     const sql = buildProbe!();
 
     for (const t of POSTED_IMMUTABLE_TABLES) {
@@ -3994,7 +4029,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
 
     const migrateScript = readFileSync(
       "scripts/verify/supabase-migrations.mjs",
-      "utf8",
+      "utf-8",
     );
 
     expect(migrateScript).toContain("buildPostedImmutabilityProbe");
@@ -4003,7 +4038,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
     const scanLimit = (tenantRlsCatalog as Record<string, unknown>)
       .POSTED_IMMUTABILITY_SCAN_LIMIT as string | undefined;
 
-    expect(typeof scanLimit).toBe("string");
+    expect(scanLimit).toBeTypeOf("string");
     expect(scanLimit).toMatch(/dynamic SQL|EXECUTE/i);
     expect(scanLimit).toMatch(/reviewer/i);
 
@@ -4016,7 +4051,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
 
     expect(failureDetail).toMatch(/dynamic SQL|EXECUTE/i);
 
-    const doc = readFileSync("docs/security/tenant-guard.md", "utf8");
+    const doc = readFileSync("docs/security/tenant-guard.md", "utf-8");
     expect(doc).toMatch(/dynamic SQL[\s\S]{0,160}posted/i);
   });
 
@@ -4166,7 +4201,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
   });
 
   it("A2 Part 2: scan decodes E-strings and U& identifiers and refuses DROP TABLE, RENAME, SET SCHEMA and DROP COLUMN on posted tables", () => {
-    const bypasses: Array<[string, string, string]> = [
+    const bypasses: [string, string, string][] = [
       [
         "E-string with escaped quote before DISABLE TRIGGER",
         "20261201000020_estring_disable.sql",
@@ -4241,7 +4276,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
     expect(scanLimit).toMatch(/by any spelling/i);
     expect(scanLimit).toMatch(/reviewer/i);
 
-    const doc = readFileSync("docs/security/tenant-guard.md", "utf8");
+    const doc = readFileSync("docs/security/tenant-guard.md", "utf-8");
     expect(doc).toMatch(
       /changes posted rows and leaves the catalog as it found it/i,
     );
@@ -4324,11 +4359,11 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
     ];
 
     const entries = (
-      tenantRlsCatalog.RETIRED_RLS_EXCEPTIONS as ReadonlyArray<{
+      tenantRlsCatalog.RETIRED_RLS_EXCEPTIONS as readonly {
         table: string;
         closedByMigration: string;
         closedMarkerSql: string;
-      }>
+      }[]
     ).filter((e) => lane.includes(e.table));
 
     expect(entries.map((e) => e.table).sort()).toEqual(lane);
@@ -4401,11 +4436,11 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
       },
     ];
 
-    const retired = tenantRlsCatalog.RETIRED_RLS_EXCEPTIONS as ReadonlyArray<{
+    const retired = tenantRlsCatalog.RETIRED_RLS_EXCEPTIONS as readonly {
       table: string;
       closedByMigration: string;
       closedMarkerSql: string;
-    }>;
+    }[];
 
     for (const group of groups) {
       const entries = retired.filter((e) => group.tables.includes(e.table));
@@ -4478,7 +4513,7 @@ describe("AL-2910 under ADR-0241:23-24: an Eve human command opens with tenant_g
       "../../../supabase/migrations/20270147010000_al2910_eve_operator_assignment_lock.sql",
       import.meta.url,
     ),
-    "utf8",
+    "utf-8",
   );
 
   const OPENING_BODY =

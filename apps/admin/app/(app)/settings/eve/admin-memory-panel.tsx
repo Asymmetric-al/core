@@ -5,14 +5,14 @@ import {
   eveAdminMemoryAnswerSchema,
   eveAdminMemoryReceiptSchema,
   eveAdminMemoryRefusalSchema,
-  type EveAdminMemoryWrite,
-  type EveAdminMemoryAnswer,
+} from "@asym/api/eve/admin-memory/answer";
+import type {
+  EveAdminMemoryWrite,
+  EveAdminMemoryAnswer,
 } from "@asym/api/eve/admin-memory/answer";
 import { ownApiFetch } from "@asym/database/own-api";
-import {
-  useLocaleFormat,
-  type DateInput,
-} from "@asym/lib/hooks/use-locale-format";
+import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
+import type { DateInput } from "@asym/lib/hooks/use-locale-format";
 import {
   Alert,
   AlertDescription,
@@ -56,21 +56,11 @@ import {
 } from "@asym/ui/components/shadcn/select";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
-import {
-  useMutation,
-  useQuery,
-  useQueryClient,
-  type UseMutationResult,
-  type UseQueryResult,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { UseMutationResult, UseQueryResult } from "@tanstack/react-query";
 import { Brain, History, Search, ShieldBan } from "lucide-react";
-import {
-  useEffect,
-  useRef,
-  useState,
-  type Dispatch,
-  type SetStateAction,
-} from "react";
+import { useEffect, useRef, useState } from "react";
+import type { Dispatch, SetStateAction } from "react";
 
 import { EveSectionEmpty } from "./section-states";
 
@@ -89,8 +79,8 @@ import { UnconfirmedWriteAlert } from "@/features/mission-control/unconfirmed-wr
 import {
   isUnconfirmedWrite,
   useRereadAfterUnknown,
-  type UnconfirmedWrite,
 } from "@/features/mission-control/use-reread-after-unknown";
+import type { UnconfirmedWrite } from "@/features/mission-control/use-reread-after-unknown";
 
 type ResponseBody = EveAdminMemoryAnswer;
 
@@ -173,9 +163,13 @@ function changeMemory(input: Mutation): Promise<ResponseBody> {
 }
 
 function memoryWrite(input: Mutation): EveAdminMemoryWrite {
-  if (input.method === "POST") return { action: "add" };
+  if (input.method === "POST") {
+    return { action: "add" };
+  }
 
-  if (input.method === "DELETE") return { action: "delete" };
+  if (input.method === "DELETE") {
+    return { action: "delete" };
+  }
 
   return input.body.action === "edit"
     ? { action: "edit", entryId: input.body.entryId }
@@ -255,7 +249,10 @@ function EntryEditor({
       onSubmit={(event) => {
         event.preventDefault();
 
-        if (pending) return;
+        if (pending) {
+          return;
+        }
+
         const missing = memoryFieldErrors(title, content);
 
         if (missing.title || missing.content) {
@@ -291,7 +288,9 @@ function EntryEditor({
             items={LABELS}
             value={category}
             onValueChange={(value) => {
-              if (value !== null) setCategory(value);
+              if (value !== null) {
+                setCategory(value);
+              }
             }}
           >
             <SelectControlLabel>Category</SelectControlLabel>
@@ -487,7 +486,7 @@ function MemoryProfileSection({
   content,
   setContent,
 }: {
-  mutation: UseMutationResult<ResponseBody, Error, Mutation, unknown>;
+  mutation: UseMutationResult<ResponseBody, Error, Mutation>;
   refused: Error | null;
   unconfirmed: {
     write: UnconfirmedWrite | undefined;
@@ -557,7 +556,10 @@ function MemoryProfileSection({
           onSubmit={(event) => {
             event.preventDefault();
 
-            if (busy) return;
+            if (busy) {
+              return;
+            }
+
             const missing = memoryFieldErrors(title, content);
 
             if (missing.title || missing.content) {
@@ -599,7 +601,9 @@ function MemoryProfileSection({
                 items={LABELS}
                 value={category}
                 onValueChange={(value) => {
-                  if (value !== null) setCategory(value);
+                  if (value !== null) {
+                    setCategory(value);
+                  }
                 }}
               >
                 <SelectControlLabel>Category</SelectControlLabel>
@@ -656,8 +660,8 @@ function MemoryCategorySettings({
   mutation,
   busy,
 }: {
-  query: UseQueryResult<ResponseBody, Error>;
-  mutation: UseMutationResult<ResponseBody, Error, Mutation, unknown>;
+  query: UseQueryResult<ResponseBody>;
+  mutation: UseMutationResult<ResponseBody, Error, Mutation>;
   busy: boolean;
 }) {
   return (
@@ -736,10 +740,10 @@ function MemoryEntriesSection({
   setQueryText: Dispatch<SetStateAction<string>>;
   setShowDeleted: Dispatch<SetStateAction<boolean>>;
   showDeleted: boolean;
-  query: UseQueryResult<ResponseBody, Error>;
+  query: UseQueryResult<ResponseBody>;
   entries: EveAdminMemoryEntry[];
   editingIntent: EntryMutationIntent | undefined;
-  mutation: UseMutationResult<ResponseBody, Error, Mutation, unknown>;
+  mutation: UseMutationResult<ResponseBody, Error, Mutation>;
   busy: boolean;
   setEditingIntent: Dispatch<SetStateAction<EntryMutationIntent | undefined>>;
   formatDateTime: (
@@ -769,16 +773,23 @@ function MemoryEntriesSection({
 
     const deleteEntryId = deleteFocusRef.current;
 
-    if (!deleteEntryId) return;
+    if (!deleteEntryId) {
+      return;
+    }
 
     const deleted = query.data?.entries.find(
       (entry) => entry.id === deleteEntryId,
     );
 
-    if (deleted && !deleted.isDeleted) return;
+    if (deleted && !deleted.isDeleted) {
+      return;
+    }
+
     deleteFocusRef.current = undefined;
 
-    if (focusIsLost) deletedEntryFocusTarget(deleteEntryId)?.focus();
+    if (focusIsLost) {
+      deletedEntryFocusTarget(deleteEntryId)?.focus();
+    }
   }, [editingIntent, query.data]);
 
   return (
@@ -897,7 +908,7 @@ function MemoryEntriesSection({
                       · {formatDateTime(entry.updatedAt, TIMESTAMP_FORMAT)}
                     </p>
                   </div>
-                  {!entry.isDeleted ? (
+                  {entry.isDeleted ? null : (
                     <div className="flex gap-2">
                       <Button
                         id={`memory-entry-${entry.id}-edit`}
@@ -999,7 +1010,7 @@ function MemoryEntriesSection({
                         </AlertDialogContent>
                       </AlertDialog>
                     </div>
-                  ) : null}
+                  )}
                 </div>
               )}
             </li>
@@ -1014,7 +1025,7 @@ function MemoryControlsSection({
   query,
   formatDateTime,
 }: {
-  query: UseQueryResult<ResponseBody, Error>;
+  query: UseQueryResult<ResponseBody>;
   formatDateTime: (
     value: DateInput,
     options?: Intl.DateTimeFormatOptions,

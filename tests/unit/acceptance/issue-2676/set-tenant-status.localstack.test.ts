@@ -33,7 +33,10 @@ function base32(secret: string): Buffer {
   for (const char of secret.replace(/=+$/, "").toUpperCase()) {
     const index = alphabet.indexOf(char);
 
-    if (index < 0) throw new Error("the TOTP secret is not base32");
+    if (index === -1) {
+      throw new Error("the TOTP secret is not base32");
+    }
+
     value = (value << 5) | index;
     bits += 5;
 
@@ -64,7 +67,7 @@ function totp(secret: string, at = Date.now()): string {
 
 function claims(token: string): Record<string, unknown> {
   return JSON.parse(
-    Buffer.from(token.split(".")[1]!, "base64url").toString("utf8"),
+    Buffer.from(token.split(".")[1]!, "base64url").toString("utf-8"),
   ) as Record<string, unknown>;
 }
 
@@ -225,12 +228,15 @@ describe.skipIf(!READY)(
       for (const url of [API]) {
         const host = new URL(url).hostname;
 
-        if (!["localhost", "127.0.0.1", "::1", "[::1]"].includes(host))
+        if (!["localhost", "127.0.0.1", "::1", "[::1]"].includes(host)) {
           throw new Error(`Expected loopback URL, got ${host}`);
+        }
       }
 
-      if (!isLoopbackDatabaseUrl(DB_URL))
+      if (!isLoopbackDatabaseUrl(DB_URL)) {
         throw new Error("DB_URL must point to a local database");
+      }
+
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", API);
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", ANON);
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", ANON);
@@ -262,7 +268,7 @@ describe.skipIf(!READY)(
           "Operator status route TOTP proof on local stack",
         ],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
           timeout: 60_000,
           env: { ...process.env, OPERATORS_DATABASE_URL: DB_URL },
         },
@@ -280,12 +286,12 @@ describe.skipIf(!READY)(
       async function attempt(fn: () => Promise<void>) {
         try {
           await fn();
-        } catch (err) {
-          errors.push(err);
+        } catch (error) {
+          errors.push(error);
         }
       }
 
-      if (connected)
+      if (connected) {
         await attempt(async () => {
           await db.query(
             "delete from public.audit_logs where tenant_id = $1 or (resource_type = 'platform_operator' and resource_id = any($2::text[]))",
@@ -306,6 +312,7 @@ describe.skipIf(!READY)(
             );
           }
         });
+      }
 
       for (const id of ids) {
         await attempt(async () => {
@@ -314,30 +321,34 @@ describe.skipIf(!READY)(
             headers: { apikey: SERVICE, authorization: `Bearer ${SERVICE}` },
           });
 
-          if (removed.status !== 200)
+          if (removed.status !== 200) {
             throw new Error(
               `deleting proof login ${id} returned ${removed.status}`,
             );
+          }
         });
       }
 
-      if (connected) await attempt(() => db.end());
+      if (connected) {
+        await attempt(() => db.end());
+      }
 
-      if (errors.length > 0)
+      if (errors.length > 0) {
         throw new AggregateError(errors, "status route proof cleanup failed");
+      }
     });
 
     it("refuses no session, the operator at aal1, and a non-operator at aal1 and aal2, changing nothing", async () => {
       const unchanged = { status: "active", changes: 0 };
 
       expect((await post(null)).status).toBe(401);
-      expect(await stored()).toEqual(unchanged);
+      await expect(stored()).resolves.toEqual(unchanged);
 
       expect(claims(operatorAal1).aal).toBe("aal1");
       const aal1 = await post(operatorAal1);
       expect(aal1.status, JSON.stringify(aal1.json)).toBe(403);
       expect(aal1.json).toMatchObject({ code: "FORBIDDEN" });
-      expect(await stored()).toEqual(unchanged);
+      await expect(stored()).resolves.toEqual(unchanged);
 
       const outsiderAal1 = await signIn(outsider.email);
       const outsiderAal2 = await secondFactor(outsiderAal1);
@@ -347,7 +358,7 @@ describe.skipIf(!READY)(
         const refused = await post(token);
         expect(refused.status, JSON.stringify(refused.json)).toBe(403);
         expect(refused.json).toMatchObject({ code: "FORBIDDEN" });
-        expect(await stored()).toEqual(unchanged);
+        await expect(stored()).resolves.toEqual(unchanged);
       }
     });
 
@@ -358,7 +369,7 @@ describe.skipIf(!READY)(
       expect((await post(operatorAal2, "admin.asymmetric.al")).status).toBe(
         404,
       );
-      expect(await stored()).toEqual({ status: "active", changes: 0 });
+      await expect(stored()).resolves.toEqual({ status: "active", changes: 0 });
 
       const changed = await post(operatorAal2);
       expect(changed.status, JSON.stringify(changed.json)).toBe(200);
@@ -368,7 +379,10 @@ describe.skipIf(!READY)(
         status: "suspended",
         changed: true,
       });
-      expect(await stored()).toEqual({ status: "suspended", changes: 1 });
+      await expect(stored()).resolves.toEqual({
+        status: "suspended",
+        changes: 1,
+      });
     });
   },
 );

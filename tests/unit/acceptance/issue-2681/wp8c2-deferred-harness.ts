@@ -14,8 +14,8 @@ import {
   staff,
   storeEvent,
   work,
-  type Side,
 } from "./wp8a-rest2a-harness";
+import type { Side } from "./wp8a-rest2a-harness";
 
 import type pg from "pg";
 
@@ -78,8 +78,9 @@ export function deferredFixtures(db: pg.Client) {
 
     expect(result.outcome).toBe("deferred");
 
-    if (typeof result.task_id !== "string" || !result.task_id)
+    if (typeof result.task_id !== "string" || !result.task_id) {
       throw new Error("Missing task ID after payment deferral");
+    }
 
     return { id, kind, objectId, task: result.task_id };
   }
@@ -97,7 +98,9 @@ export function deferredFixtures(db: pg.Client) {
   ): Promise<Delivery> {
     const [primary] = members;
 
-    if (!primary) throw new Error("A charge fixture requires a refund");
+    if (!primary) {
+      throw new Error("A charge fixture requires a refund");
+    }
 
     const { id } = await storeEvent(db, side, {
       type: "charge.refunded",
@@ -107,7 +110,7 @@ export function deferredFixtures(db: pg.Client) {
         data: {
           object: {
             object: "charge",
-            id: options.chargeId ?? "ch_" + randomUUID().replaceAll("-", ""),
+            id: options.chargeId ?? `ch_${randomUUID().replaceAll("-", "")}`,
             payment_intent: pi,
             currency: "usd",
             amount_refunded: options.total ?? 4000,
@@ -136,8 +139,9 @@ export function deferredFixtures(db: pg.Client) {
 
     expect(result.outcome).toBe("deferred");
 
-    if (typeof result.task_id !== "string" || !result.task_id)
+    if (typeof result.task_id !== "string" || !result.task_id) {
       throw new Error("Missing task ID after charge deferral");
+    }
 
     return {
       id,
@@ -157,7 +161,7 @@ export function deferredFixtures(db: pg.Client) {
     const got = await claim(e);
     expect(got.claimed).toBe(true);
 
-    return reduce(e, got.attempt);
+    return await reduce(e, got.attempt);
   }
 
   async function due(ids: string[]) {
@@ -227,11 +231,11 @@ from public.stripe_connect_events s left join public.mission_control_tasks t on 
         [side.tenant, auto, "Review test gifts"],
       ),
     );
-    const email = randomUUID() + "@example.test";
+    const email = `${randomUUID()}@example.test`;
     await existingDonor(db, side, { name: "Ada Giver", email });
 
-    return giftIntake(db, side, {
-      lines: [{ amount: 10000 }],
+    return await giftIntake(db, side, {
+      lines: [{ amount: 10_000 }],
       contact: { email, first: "Ada", last: "Giver" },
     });
   }
@@ -250,7 +254,7 @@ from public.stripe_connect_events s left join public.mission_control_tasks t on 
   }
 
   async function stageLinkedGift(side: Side, pi: string, donation: string) {
-    const success = await storeEvent(db, side, { pi, amount: 10000 });
+    const success = await storeEvent(db, side, { pi, amount: 10_000 });
     expect((await work(db, success.id)).outcome).toBe("applied");
 
     return (await giftOf(db, donation))!.id;

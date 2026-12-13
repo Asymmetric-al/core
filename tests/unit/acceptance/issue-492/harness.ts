@@ -26,7 +26,7 @@ export const MODULES = words(
 export const sorted = (xs: Iterable<string>) => [...xs].sort();
 
 export const read = (f: string) =>
-  existsSync(f) ? readFileSync(f, "utf8") : "";
+  existsSync(f) ? readFileSync(f, "utf-8") : "";
 
 /** The 11 ContributionCapability keys, in incumbent tier order (3 / 6 / 9 / 11). */
 export const CONTRIB = words(`contributions.view_detail
@@ -139,9 +139,13 @@ export const named = (subject: string, o = {}) => ({
 export const sourceFor = (subject: string) => {
   const [head, tail] = subject.split(":");
 
-  if (head === "member") return assignment(tail!, null);
+  if (head === "member") {
+    return assignment(tail!, null);
+  }
 
-  if (head === "staff") return assignment("staff", tail!);
+  if (head === "staff") {
+    return assignment("staff", tail!);
+  }
 
   return named(subject);
 };
@@ -209,11 +213,14 @@ export function typecheck(
   const options = { ...base, ...off, noEmit: true, incremental: false };
   const files = new Map<string, string>();
 
-  for (const [f, src] of Object.entries(virtual))
+  for (const [f, src] of Object.entries(virtual)) {
     files.set(resolve(CAP_DIR, f), src);
+  }
 
-  for (const [f, edit] of Object.entries(rewrite))
+  for (const [f, edit] of Object.entries(rewrite)) {
     files.set(resolve(f), edit(read(f)));
+  }
+
   const get = (f: string) => files.get(resolve(f));
   const host = ts.createCompilerHost(options);
   const { getSourceFile, fileExists, readFile } = host;
@@ -222,7 +229,9 @@ export function typecheck(
   host.getSourceFile = (f, lang, ...rest) => {
     const text = get(f);
 
-    if (text === undefined) return getSourceFile(f, lang, ...rest);
+    if (text === undefined) {
+      return getSourceFile(f, lang, ...rest);
+    }
 
     return ts.createSourceFile(f, text, lang);
   };

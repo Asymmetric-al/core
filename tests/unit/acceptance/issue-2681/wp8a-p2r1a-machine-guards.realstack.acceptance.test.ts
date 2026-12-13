@@ -61,6 +61,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     const intakeRow = async (donationId: string) => {
@@ -104,11 +105,13 @@ describe.skipIf(!ADMIN_URL)(
         const other = await guardIntake(db, fx.A);
         const same = await guardIntake(db, fx.A);
 
-        for (const i of [other, same])
-          expect(await claim(db, i.operationId)).toMatchObject({
+        for (const i of [other, same]) {
+          await expect(claim(db, i.operationId)).resolves.toMatchObject({
             outcome: "claimed",
             attempt: 1,
           });
+        }
+
         const existing = paymentIntent();
         const sameObject = paymentIntent();
         await role(db, null);
@@ -138,16 +141,18 @@ describe.skipIf(!ADMIN_URL)(
           "sending",
           requestBefore.lease_expires_at,
         ]);
-        expect(await intakeRow(other.donationId)).toEqual(intakeBefore);
+        await expect(intakeRow(other.donationId)).resolves.toEqual(
+          intakeBefore,
+        );
         expect(
           (await intakeRow(other.donationId)).stripe_payment_intent_id,
         ).toBe(existing);
-        expect(await auditCount(fx.A.tenant)).toBe(auditsBefore);
+        await expect(auditCount(fx.A.tenant)).resolves.toBe(auditsBefore);
 
         const sameBefore = await intakeRow(same.donationId);
-        expect(
-          await report(db, same.operationId, 1, succeeded(sameObject)),
-        ).toEqual({
+        await expect(
+          report(db, same.operationId, 1, succeeded(sameObject)),
+        ).resolves.toEqual({
           outcome: "linked",
           operation_id: same.operationId,
           tenant_id: fx.A.tenant,
@@ -155,7 +160,7 @@ describe.skipIf(!ADMIN_URL)(
           provider_object_id: sameObject,
           donation_id: same.donationId,
         });
-        expect(await intakeRow(same.donationId)).toEqual(sameBefore);
+        await expect(intakeRow(same.donationId)).resolves.toEqual(sameBefore);
         expect((await rowOf(db, same.operationId)).status).toBe("linked");
       }));
 
@@ -165,16 +170,16 @@ describe.skipIf(!ADMIN_URL)(
         const queued = await guardIntake(db, fx.A);
         const parked = await guardIntake(db, fx.A, { maxAttempts: 1 });
         await claim(db, parked.operationId);
-        expect(
-          await report(db, parked.operationId, 1, unknown()),
-        ).toMatchObject({
+        await expect(
+          report(db, parked.operationId, 1, unknown()),
+        ).resolves.toMatchObject({
           outcome: "parked",
         });
         const linked = await guardIntake(db, fx.A);
         await claim(db, linked.operationId);
-        expect(
-          await report(db, linked.operationId, 1, succeeded()),
-        ).toMatchObject({
+        await expect(
+          report(db, linked.operationId, 1, succeeded()),
+        ).resolves.toMatchObject({
           outcome: "linked",
         });
         const got: string[] = [];
@@ -203,14 +208,14 @@ describe.skipIf(!ADMIN_URL)(
           "linked: 55000 not_parkable",
           "missing: 55000 not_parkable",
         ]);
-        expect((await casesOf(db, parked.operationId)).length).toBe(1);
+        await expect(casesOf(db, parked.operationId)).resolves.toHaveLength(1);
       }));
 
     it("F1.3 (guard): parked, retried inside the window (row 19) and parked again holds two cases (one resolved, one open), two tasks and two links; a duplicate parked link and a duplicate dead-letter link are 23505 on mission_control_task_links_provider_request_key (the links are inserted as the owner, which needs no grant)", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const intake = await guardIntake(db, fx.A, { maxAttempts: 2 });
-        expect(await claim(db, intake.operationId, 60)).toMatchObject({
+        await expect(claim(db, intake.operationId, 60)).resolves.toMatchObject({
           outcome: "claimed",
           attempt: 1,
         });
@@ -227,7 +232,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(back.ok, refusal(back)).toBe(true);
-        expect(await claim(db, intake.operationId, 60)).toMatchObject({
+        await expect(claim(db, intake.operationId, 60)).resolves.toMatchObject({
           outcome: "claimed",
           attempt: 2,
         });
@@ -266,9 +271,9 @@ describe.skipIf(!ADMIN_URL)(
 
         const dead = await guardIntake(db, fx.A, { maxAttempts: 1 });
         await claim(db, dead.operationId);
-        expect(
-          await report(db, dead.operationId, 1, notPerformed()),
-        ).toMatchObject({
+        await expect(
+          report(db, dead.operationId, 1, notPerformed()),
+        ).resolves.toMatchObject({
           outcome: "dead_letter",
         });
         await role(db, null);
@@ -286,7 +291,7 @@ describe.skipIf(!ADMIN_URL)(
           recordId: string,
           relationship: string,
         ) =>
-          attempt(
+          await attempt(
             db,
             `INSERT INTO public.mission_control_task_links (tenant_id, task_id, record_type, record_id, relationship, metadata)
              SELECT tenant_id, task_id, record_type, record_id, relationship, metadata FROM public.mission_control_task_links
@@ -347,7 +352,7 @@ describe.skipIf(!ADMIN_URL)(
           const before = await rowOf(db, operationId);
           const r = await tryReport(db, operationId, attemptNumber, result);
           got.push(`${label}: ${refusal(r)}`);
-          expect(await rowOf(db, operationId), label).toEqual(before);
+          await expect(rowOf(db, operationId)).resolves.toEqual(before);
         };
 
         const linked = await guardIntake(db, fx.A);
@@ -364,14 +369,14 @@ describe.skipIf(!ADMIN_URL)(
         const late = await guardIntake(db, fx.A);
         await claim(db, late.operationId);
         await expireLease(db, late.operationId);
-        expect(await claim(db, late.operationId)).toMatchObject({
+        await expect(claim(db, late.operationId)).resolves.toMatchObject({
           outcome: "claimed",
           attempt: 2,
         });
         const winner = paymentIntent();
-        expect(
-          await report(db, late.operationId, 2, succeeded(winner)),
-        ).toMatchObject({
+        await expect(
+          report(db, late.operationId, 2, succeeded(winner)),
+        ).resolves.toMatchObject({
           outcome: "linked",
         });
         await unchanged(
@@ -410,7 +415,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const intake = await guardIntake(db, fx.A);
-        expect(await claim(db, intake.operationId)).toMatchObject({
+        await expect(claim(db, intake.operationId)).resolves.toMatchObject({
           outcome: "claimed",
           attempt: 1,
         });

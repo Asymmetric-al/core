@@ -177,7 +177,7 @@ describe("sealCandidateSubmission", () => {
     expect(submission.manifest_digest).toBe(charter.manifest_digest);
     expect(submission.candidate_lock_digest).toMatch(/^[0-9a-f]{64}$/);
     expect(submission.remediation_cycle_ordinal).toBe(0);
-    expect(await store.listSubmissions()).toEqual([submission]);
+    await expect(store.listSubmissions()).resolves.toEqual([submission]);
   });
 
   it("rejects sealing against the wrong charter digest, wrong actor, or invalid charter", async () => {
@@ -223,7 +223,7 @@ describe("sealCandidateSubmission", () => {
       }),
     ).rejects.toMatchObject({ code: "charter_invalid" });
 
-    expect(await store.listSubmissions()).toHaveLength(0);
+    await expect(store.listSubmissions()).resolves.toHaveLength(0);
   });
 
   it("invalidates prior candidate work when any frozen field changes the charter digest", async () => {
@@ -286,7 +286,7 @@ describe("sealCandidateSubmission clock ordering", () => {
       }),
     ).rejects.toMatchObject({ code: "submission_invalid" });
 
-    expect(await store.listSubmissions()).toHaveLength(0);
+    await expect(store.listSubmissions()).resolves.toHaveLength(0);
   });
 
   it("refuses to record a remediation cycle dated before the charter froze", async () => {
@@ -307,7 +307,7 @@ describe("sealCandidateSubmission clock ordering", () => {
       }),
     ).rejects.toMatchObject({ code: "remediation_incomplete" });
 
-    expect(await store.listRemediationCycles()).toHaveLength(0);
+    await expect(store.listRemediationCycles()).resolves.toHaveLength(0);
   });
 });
 
@@ -396,7 +396,7 @@ describe("evidence record identity", () => {
       }),
     ).rejects.toMatchObject({ code: "submission_invalid" });
 
-    expect(await store.listSubmissions()).toHaveLength(0);
+    await expect(store.listSubmissions()).resolves.toHaveLength(0);
   });
 });
 
@@ -429,11 +429,11 @@ describe("recordRemediationCycle", () => {
     };
 
     const baseline = await digestFor({});
-    expect(await digestFor({})).toBe(baseline);
-    expect(await digestFor({ hours_spent: 13 })).not.toBe(baseline);
-    expect(
-      await digestFor({ recordedAt: "2026-07-22T14:00:00.000Z" }),
-    ).not.toBe(baseline);
+    await expect(digestFor({})).resolves.toBe(baseline);
+    await expect(digestFor({ hours_spent: 13 })).resolves.not.toBe(baseline);
+    await expect(
+      digestFor({ recordedAt: "2026-07-22T14:00:00.000Z" }),
+    ).resolves.not.toBe(baseline);
   });
 
   it("meters both finalists equally: one initial attempt, two cycles, a third rejected", async () => {
@@ -583,7 +583,7 @@ describe("recordRemediationCycle", () => {
       }),
     ).rejects.toMatchObject({ code: "role_forbidden" });
 
-    expect(await store.listRemediationCycles()).toHaveLength(0);
+    await expect(store.listRemediationCycles()).resolves.toHaveLength(0);
   });
 
   it("requires the prior submission before each remediation cycle can be recorded", async () => {
@@ -646,7 +646,7 @@ describe("submission metering and integrity hardening", () => {
       ).rejects.toMatchObject({ code: "submission_invalid" });
     }
 
-    expect(await store.listSubmissions()).toHaveLength(0);
+    await expect(store.listSubmissions()).resolves.toHaveLength(0);
   });
 
   it("permits exactly one initial submission per candidate per charter", async () => {
@@ -695,7 +695,7 @@ describe("submission metering and integrity hardening", () => {
       ).rejects.toMatchObject({ code: "submission_invalid" });
     }
 
-    expect(await store.listSubmissions()).toHaveLength(0);
+    await expect(store.listSubmissions()).resolves.toHaveLength(0);
   });
 
   it("keeps concurrent seal attempts in one meter slot", async () => {
@@ -731,7 +731,7 @@ describe("submission metering and integrity hardening", () => {
     expect(
       results.filter((result) => result.status === "rejected"),
     ).toHaveLength(1);
-    expect(await store.listSubmissions()).toHaveLength(1);
+    await expect(store.listSubmissions()).resolves.toHaveLength(1);
   });
 
   it("requires a recorded remediation cycle before sealing its submission", async () => {
@@ -902,6 +902,6 @@ describe("remediation accounting hardening", () => {
         code: "evidence_append_conflict",
       },
     });
-    expect(await store.listRemediationCycles()).toHaveLength(1);
+    await expect(store.listRemediationCycles()).resolves.toHaveLength(1);
   });
 });

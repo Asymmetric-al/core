@@ -200,12 +200,12 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(`RELEASE SAVEPOINT ${sp}`);
 
         return { ok: true, rows: res.rows };
-      } catch (err) {
+      } catch (error) {
         await db.query(`ROLLBACK TO SAVEPOINT ${sp}`);
         await db.query(`RELEASE SAVEPOINT ${sp}`);
-        const e = err as { code?: string; message?: string };
+        const e = error as { code?: string; message?: string };
 
-        return { ok: false, code: e.code, message: e.message ?? String(err) };
+        return { ok: false, code: e.code, message: e.message ?? String(error) };
       }
     }
 
@@ -335,7 +335,7 @@ describe.skipIf(!ADMIN_URL)(
       tables: Record<string, Record<string, unknown>[]>,
     ) {
       const builder = (source: Record<string, unknown>[]) => {
-        const filters: Array<(row: Record<string, unknown>) => boolean> = [];
+        const filters: ((row: Record<string, unknown>) => boolean)[] = [];
         const orders: string[] = [];
         let window: [number, number] | null = null;
         let selection = "";
@@ -419,13 +419,17 @@ describe.skipIf(!ADMIN_URL)(
                   String(right[column]),
                 );
 
-                if (compared !== 0) return compared;
+                if (compared !== 0) {
+                  return compared;
+                }
               }
 
               return 0;
             });
 
-            if (window) rows = rows.slice(window[0], window[1] + 1);
+            if (window) {
+              rows = rows.slice(window[0], window[1] + 1);
+            }
 
             if (source === tables.donations) {
               rows = rows.map(({ is_anonymous, donor_worker_id, ...gift }) => ({
@@ -768,7 +772,7 @@ describe.skipIf(!ADMIN_URL)(
       let seed = 2671;
 
       const next = (bound: number) => {
-        seed = (seed * 1103515245 + 12345) % 2147483648;
+        seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
 
         return seed % bound;
       };
@@ -781,9 +785,13 @@ describe.skipIf(!ADMIN_URL)(
         const weights = Array.from({ length: lines }, () => {
           const pick = next(6);
 
-          if (pick === 0) return 0;
+          if (pick === 0) {
+            return 0;
+          }
 
-          if (pick === 1) return 2500;
+          if (pick === 1) {
+            return 2500;
+          }
 
           return next(20_000);
         });
@@ -831,7 +839,7 @@ describe.skipIf(!ADMIN_URL)(
         (await adjustmentsFor(ctx)).find((row) => row.id === id.adjSplit)
           ?.effective_values;
 
-      expect(await splitFor(ctxB)).toEqual({
+      await expect(splitFor(ctxB)).resolves.toEqual({
         designationLines: [
           {
             id: "line-b",
@@ -841,7 +849,7 @@ describe.skipIf(!ADMIN_URL)(
           },
         ],
       });
-      expect(await splitFor(ctxA)).toEqual({
+      await expect(splitFor(ctxA)).resolves.toEqual({
         designationLines: [
           {
             id: "line-a",
@@ -910,12 +918,12 @@ describe.skipIf(!ADMIN_URL)(
         expect(response.status).toBe(200);
 
         const staff: {
-          donations: Array<{
+          donations: {
             id: string;
             amount: number;
             status: string;
             donor_id: string | null;
-          }>;
+          }[];
         } = await response.json();
 
         const home = projectMetricsMoney(
@@ -1053,7 +1061,9 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(refused.ok).toBe(false);
 
-      if (!refused.ok) expect(refused.code).toBe("42501");
+      if (!refused.ok) {
+        expect(refused.code).toBe("42501");
+      }
     });
 
     it("is a definer reader owned by postgres that only authenticated may execute", async () => {

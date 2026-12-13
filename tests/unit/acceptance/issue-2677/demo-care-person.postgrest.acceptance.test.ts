@@ -39,12 +39,17 @@ function grantBlock() {
     (f) => /^\d{14}_/.test(f) && f.endsWith("_demo_member_care_assignment.sql"),
   );
 
-  if (!name) throw new Error("no demonstration Member Care grant migration");
-  const sql = readFileSync(`supabase/migrations/${name}`, "utf8");
+  if (!name) {
+    throw new Error("no demonstration Member Care grant migration");
+  }
+
+  const sql = readFileSync(`supabase/migrations/${name}`, "utf-8");
   const start = sql.indexOf("DO $$");
   const end = sql.indexOf("END $$;", start) + "END $$;".length;
 
-  if (start < 0 || end <= start) throw new Error("no DO block in the grant");
+  if (start === -1 || end <= start) {
+    throw new Error("no DO block in the grant");
+  }
 
   return sql.slice(start, end);
 }
@@ -179,7 +184,7 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
     });
 
     it("the seed's care person holds one live staff row in the demonstration organization: member_care, not an administrator", async () => {
-      expect(await liveStaffRows(CARE.userId)).toEqual([
+      await expect(liveStaffRows(CARE.userId)).resolves.toEqual([
         {
           id: expect.any(String),
           staff_role: "member_care",
@@ -215,7 +220,7 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
         },
       ]);
       const token = await signIn(OWNER.email, SEEDED_PASSWORD);
-      expect(await opens(token, rows[0]!.id)).toEqual({
+      await expect(opens(token, rows[0]!.id)).resolves.toEqual({
         dashboard: 403,
         directory: 403,
         total: 0,
@@ -255,8 +260,10 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
       if (
         typeof createdId !== "string" ||
         !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(createdId)
-      )
+      ) {
         throw new Error("the Auth admin API returned no user id");
+      }
+
       dualUserId = createdId;
       await db.query("delete from authz.memberships where user_id = $1", [
         dualUserId,
@@ -287,7 +294,7 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
       expect(atCare.dashboard).toBe(200);
       expect(atCare.directory).toBe(200);
       expect(atCare.total).toBeGreaterThan(0);
-      expect(await opens(token, development)).toEqual({
+      await expect(opens(token, development)).resolves.toEqual({
         dashboard: 403,
         directory: 403,
         total: 0,

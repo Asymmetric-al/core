@@ -28,7 +28,7 @@ export const MANIFEST = "docs/security/field-policies/manifest.json";
 
 /** The manifest's classified columns, and five field_policies rows for each. */
 export function manifestTotals() {
-  const m = JSON.parse(readFileSync(path.join(ROOT, MANIFEST), "utf8")) as {
+  const m = JSON.parse(readFileSync(path.join(ROOT, MANIFEST), "utf-8")) as {
     surfaces: string[];
     record_types: Record<string, object>;
     derived_record_types?: Record<string, object>;
@@ -61,8 +61,9 @@ export function migrationFile(name: string): string {
     new RegExp(`^\\d{14}_${name}\\.sql$`).test(f),
   );
 
-  if (found.length !== 1)
+  if (found.length !== 1) {
     throw new Error(`expected one ${name} migration, found ${found.length}`);
+  }
 
   return `${MIG}/${found[0]}`;
 }
@@ -214,7 +215,7 @@ export const IMAGE_TYPES = [
 export const IMAGE_LIMIT = "5242880";
 
 export const read = (file: string) =>
-  readFileSync(path.join(ROOT, file), "utf8");
+  readFileSync(path.join(ROOT, file), "utf-8");
 
 type Row = Record<string, unknown>;
 
@@ -227,7 +228,7 @@ function psql(url: string, args: string[]): Promise<number | null> {
       [connection, "-X", "-q", "-v", "ON_ERROR_STOP=1", ...args],
       {
         stdio: ["ignore", "ignore", "pipe"],
-        env: { ...env, PGCLIENTENCODING: "UTF8" },
+        env: { ...env, PGCLIENTENCODING: "utf-8" },
       },
     );
 
@@ -238,16 +239,18 @@ function psql(url: string, args: string[]): Promise<number | null> {
     child.on("error", reject);
     child.on("close", (code) => {
       // Never echo the URL; psql errors name the file and line only.
-      if (code !== 0)
+      if (code === 0) {
+        resolve(code);
+      } else {
         reject(
           new Error(
             `psql ${args.at(-1)} failed: ${stderr
               .split("\n")
-              .filter((l) => /ERROR/.test(l))
+              .filter((l) => l.includes("ERROR"))
               .join(" ")}`,
           ),
         );
-      else resolve(code);
+      }
     });
   });
 }
@@ -281,15 +284,19 @@ export class Replay {
     this.created = true;
     await psql(this.url, ["-f", path.join(ROOT, BOOTSTRAP)]);
 
-    if (this.hosted)
+    if (this.hosted) {
       await psql(this.url, ["-f", path.join(ROOT, HOSTED_DEFAULTS)]);
+    }
 
     const files = readdirSync(path.join(ROOT, MIG))
       .filter((f) => /^\d{14}_.+\.sql$/.test(f))
       .sort();
 
     for (const file of files) {
-      if (skip(file)) continue;
+      if (skip(file)) {
+        continue;
+      }
+
       await beforeMigration?.(file);
       await psql(this.url, [
         ...(file === "20260214090000_foundation_1_schema.sql"
@@ -336,7 +343,9 @@ export class Replay {
     const client = this.client;
     this.client = null;
 
-    if (client) await client.end();
+    if (client) {
+      await client.end();
+    }
   }
 
   async close() {
@@ -344,10 +353,11 @@ export class Replay {
       await this.disconnect();
     } finally {
       try {
-        if (this.created)
+        if (this.created) {
           await this.admin.query(
             `drop database if exists ${this.database} with (force)`,
           );
+        }
       } finally {
         await this.admin.end().catch(() => undefined);
       }

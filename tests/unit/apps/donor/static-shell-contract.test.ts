@@ -18,7 +18,7 @@ import { describe, expect, it } from "vitest";
 const readRaw = (relativePath: string) =>
   readFileSync(
     fileURLToPath(new URL(`../../../../${relativePath}`, import.meta.url)),
-    "utf8",
+    "utf-8",
   );
 
 /**
@@ -26,7 +26,9 @@ const readRaw = (relativePath: string) =>
  * match would trip on its own explanation. Assert against code only.
  */
 const stripComments = (source: string) =>
-  source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+  source
+    .replaceAll(/\/\*[\s\S]*?\*\//g, "")
+    .replaceAll(/(^|[^:])\/\/.*$/gm, "$1");
 
 const read = (relativePath: string) => stripComments(readRaw(relativePath));
 
@@ -141,7 +143,7 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
 
     const pages = readdirSync(publicRoot, {
       recursive: true,
-      encoding: "utf8",
+      encoding: "utf-8",
     })
       // readdirSync returns backslash-separated paths on Windows.
       .map((entry) => entry.replaceAll("\\", "/"))

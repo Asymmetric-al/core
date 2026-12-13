@@ -38,8 +38,8 @@ const view: EveApprovalBudgetAdminView & { requestId: string } = {
       additionalUsdMicros: 0,
       id: "budget-1",
       overrideIds: [],
-      maxInputTokens: 1_000,
-      maxOutputTokens: 1_000,
+      maxInputTokens: 1000,
+      maxOutputTokens: 1000,
       maxRequests: 10,
       maxUsdMicros: 10_000,
       scopeId: "review",
@@ -48,7 +48,7 @@ const view: EveApprovalBudgetAdminView & { requestId: string } = {
       usedOutputTokens: 0,
       usedRequests: 0,
       usedUsdMicros: 0,
-      windowSeconds: 3_600,
+      windowSeconds: 3600,
     },
   ],
   catalog: [],
@@ -138,7 +138,7 @@ describe("Eve approval budget overrides", () => {
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
       await screen.findByText("No approval requests.");
       expect(fetchMock).toHaveBeenCalledTimes(2);
-      expect(refetch).toHaveBeenCalledTimes(1);
+      expect(refetch).toHaveBeenCalledOnce();
     } finally {
       refetch.mockRestore();
     }
@@ -162,10 +162,13 @@ describe("Eve approval budget overrides", () => {
     await screen.findByText(/lists below may be out of date/i);
     expect(screen.queryByText("No approval requests.")).toBeNull();
   });
+
   it("keeps the initiating allowance button focusable while its disabled peer cannot activate", async () => {
     const firstBudget = view.budgets[0];
 
-    if (!firstBudget) throw new Error("The test requires one budget");
+    if (!firstBudget) {
+      throw new Error("The test requires one budget");
+    }
 
     const twoBudgets = {
       ...view,
@@ -187,7 +190,7 @@ describe("Eve approval budget overrides", () => {
 
     const fetchMock = vi.fn(
       async (_input: RequestInfo | URL, init?: RequestInit) =>
-        init?.method === "POST" ? pendingResponse : response(twoBudgets),
+        init?.method === "POST" ? await pendingResponse : response(twoBudgets),
     );
 
     vi.stubGlobal("fetch", fetchMock);
@@ -197,8 +200,10 @@ describe("Eve approval budget overrides", () => {
       name: /^Add one request for 1 hour to /,
     });
 
-    if (!initiator || !peer)
+    if (!initiator || !peer) {
       throw new Error("The test requires two allowance buttons");
+    }
+
     initiator.focus();
     fireEvent.click(initiator);
     await waitFor(() =>
@@ -217,6 +222,7 @@ describe("Eve approval budget overrides", () => {
       expect(initiator.hasAttribute("aria-disabled")).toBe(false),
     );
   });
+
   it("submits the rendered budget's scope type and ID", async () => {
     const fetchMock = vi.fn(
       async (_input: RequestInfo | URL, _init?: RequestInit) => response(view),

@@ -132,13 +132,15 @@ describe("Audit 3 H3 + M5: donor structured name separation and atomic settings 
     };
     seams.sessionRpc.mockReset();
     seams.sessionRpc.mockImplementation(async (fn: string) => {
-      if (fn === "admit_donor_avatar_finalize")
+      if (fn === "admit_donor_avatar_finalize") {
         return { data: null, error: null };
+      }
 
-      if (fn === "resolve_signed_in_media_access")
+      if (fn === "resolve_signed_in_media_access") {
         return { data: true, error: null };
+      }
 
-      if (fn === "update_donor_portal_profile")
+      if (fn === "update_donor_portal_profile") {
         return {
           data: {
             tenant_id: TENANT,
@@ -147,6 +149,7 @@ describe("Audit 3 H3 + M5: donor structured name separation and atomic settings 
           },
           error: null,
         };
+      }
 
       return { data: null, error: null };
     });
@@ -253,13 +256,15 @@ describe("Audit 3 H3 + M5: donor structured name separation and atomic settings 
 
     seams.sessionRpc.mockReset();
     seams.sessionRpc.mockImplementation(async (fn: string) => {
-      if (fn === "admit_donor_avatar_finalize")
+      if (fn === "admit_donor_avatar_finalize") {
         return { data: null, error: null };
+      }
 
-      if (fn === "resolve_signed_in_media_access")
+      if (fn === "resolve_signed_in_media_access") {
         return { data: true, error: null };
+      }
 
-      if (fn === "update_donor_portal_profile")
+      if (fn === "update_donor_portal_profile") {
         return {
           data: null,
           error: {
@@ -268,6 +273,7 @@ describe("Audit 3 H3 + M5: donor structured name separation and atomic settings 
             message: "avatar asset is not a ready upload",
           },
         };
+      }
 
       return { data: null, error: null };
     });
@@ -291,13 +297,15 @@ describe("Audit 3 H3 + M5: donor structured name separation and atomic settings 
 
   it("Audit C1 F7: answers 400 when the one save carrying a profile field, a donor field and an owned photo is refused after its writes", async () => {
     seams.sessionRpc.mockImplementation(async (fn: string) => {
-      if (fn === "admit_donor_avatar_finalize")
+      if (fn === "admit_donor_avatar_finalize") {
         return { data: null, error: null };
+      }
 
-      if (fn === "resolve_signed_in_media_access")
+      if (fn === "resolve_signed_in_media_access") {
         return { data: true, error: null };
+      }
 
-      if (fn === "update_donor_portal_profile")
+      if (fn === "update_donor_portal_profile") {
         return {
           data: null,
           error: {
@@ -307,6 +315,7 @@ describe("Audit 3 H3 + M5: donor structured name separation and atomic settings 
               "update_donor_portal_profile: the photo is not a finished upload of yours",
           },
         };
+      }
 
       return { data: null, error: null };
     });
@@ -327,7 +336,7 @@ describe("Audit 3 H3 + M5: donor structured name separation and atomic settings 
     );
 
     expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({
+    await expect(res.json()).resolves.toMatchObject({
       error: "Choose a profile photo from your uploads.",
     });
 
@@ -510,7 +519,9 @@ describe("Audit C1 G3: a display label is never written to the personal full nam
       });
 
       try {
-        expect(await save({ displayName: "The Lee Household" })).toEqual([
+        await expect(
+          save({ displayName: "The Lee Household" }),
+        ).resolves.toEqual([
           [
             "update_donor_portal_profile",
             {
@@ -527,9 +538,9 @@ describe("Audit C1 G3: a display label is never written to the personal full nam
   );
 
   it("a patch with a label and a personal name part sends the part and the label, never full_name", async () => {
-    expect(
-      await save({ displayName: "The Lee Household", firstName: "Ada" }),
-    ).toEqual([
+    await expect(
+      save({ displayName: "The Lee Household", firstName: "Ada" }),
+    ).resolves.toEqual([
       [
         "update_donor_portal_profile",
         {

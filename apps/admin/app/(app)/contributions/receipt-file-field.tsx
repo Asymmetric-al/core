@@ -5,10 +5,10 @@ import {
   contributionOperatorRefusalSchema,
 } from "@asym/api/admin/contribution-operations/answers";
 import { isStaleContributionErrorMessage } from "@asym/api/admin/contribution-operations/catalog";
-import {
-  receiptFileStateSchema,
-  type ReceiptFilePendingReason,
-  type ReceiptFileState,
+import { receiptFileStateSchema } from "@asym/api/receipt-files/staff-state";
+import type {
+  ReceiptFilePendingReason,
+  ReceiptFileState,
 } from "@asym/api/receipt-files/staff-state";
 import { ownApiFetch } from "@asym/database/own-api";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -79,24 +79,39 @@ async function fetchReceiptFileState(
     headers: { accept: "application/json" },
   });
 
-  if (response.status === 404) return { state: "none" };
+  if (response.status === 404) {
+    return { state: "none" };
+  }
 
-  if (response.status === 403) return { state: "forbidden" };
+  if (response.status === 403) {
+    return { state: "forbidden" };
+  }
 
-  if (!response.ok) throw new Error(READ_FAILED_LINE);
+  if (!response.ok) {
+    throw new Error(READ_FAILED_LINE);
+  }
+
   const parsed = receiptFileStateSchema.safeParse(await response.json());
 
-  if (!parsed.success) throw new Error(READ_FAILED_LINE);
+  if (!parsed.success) {
+    throw new Error(READ_FAILED_LINE);
+  }
 
   return parsed.data;
 }
 
 function pendingLine(state: ReceiptFileFieldState): string {
-  if (state.state === "none") return NO_RECEIPT_LINE;
+  if (state.state === "none") {
+    return NO_RECEIPT_LINE;
+  }
 
-  if (state.state === "forbidden") return FORBIDDEN_LINE;
+  if (state.state === "forbidden") {
+    return FORBIDDEN_LINE;
+  }
 
-  if (state.state === "pending") return PENDING_LINES[state.reason];
+  if (state.state === "pending") {
+    return PENDING_LINES[state.reason];
+  }
 
   return READ_FAILED_LINE;
 }
@@ -156,7 +171,7 @@ export function ReceiptFileField({
   if (
     query.data.state === "pending" &&
     query.data.reason === "awaiting_safe_reissue"
-  )
+  ) {
     return (
       <div role="status" className="grid gap-1">
         <span className="inline-flex items-center gap-1">
@@ -168,6 +183,7 @@ export function ReceiptFileField({
         </span>
       </div>
     );
+  }
 
   return (
     <span
@@ -282,7 +298,9 @@ export function LinkedReceiptResendForm({
       <Dialog
         open={open}
         onOpenChange={(value) => {
-          if (!mutation.isPending) setOpen(value);
+          if (!mutation.isPending) {
+            setOpen(value);
+          }
         }}
       >
         <DialogContent scrollable>
@@ -298,15 +316,17 @@ export function LinkedReceiptResendForm({
             onSubmit={(event) => {
               event.preventDefault();
 
-              if (!mutation.isPending) mutation.mutate();
+              if (!mutation.isPending) {
+                mutation.mutate();
+              }
             }}
           >
             <div className="grid gap-2">
-              <Label htmlFor={prefix + "-identifier"}>
+              <Label htmlFor={`${prefix}-identifier`}>
                 Provider message ID or submission key
               </Label>
               <Input
-                id={prefix + "-identifier"}
+                id={`${prefix}-identifier`}
                 value={identifier}
                 required
                 maxLength={256}
@@ -336,9 +356,9 @@ export function LinkedReceiptResendForm({
               </RadioGroup>
             </fieldset>
             <div className="grid gap-2">
-              <Label htmlFor={prefix + "-ref"}>Evidence reference</Label>
+              <Label htmlFor={`${prefix}-ref`}>Evidence reference</Label>
               <Input
-                id={prefix + "-ref"}
+                id={`${prefix}-ref`}
                 value={reference}
                 required
                 maxLength={160}

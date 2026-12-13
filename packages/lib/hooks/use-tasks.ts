@@ -120,15 +120,25 @@ function taskPayloadFromFormData(
 ): Record<string, unknown> {
   const payload: Record<string, unknown> = {};
 
-  if ("title" in data) payload.title = data.title;
+  if ("title" in data) {
+    payload.title = data.title;
+  }
 
-  if ("description" in data) payload.description = data.description || null;
+  if ("description" in data) {
+    payload.description = data.description || null;
+  }
 
-  if ("task_type" in data) payload.task_type = data.task_type;
+  if ("task_type" in data) {
+    payload.task_type = data.task_type;
+  }
 
-  if ("status" in data) payload.status = data.status;
+  if ("status" in data) {
+    payload.status = data.status;
+  }
 
-  if ("priority" in data) payload.priority = data.priority;
+  if ("priority" in data) {
+    payload.priority = data.priority;
+  }
 
   if ("due_date" in data && data.due_date instanceof Date) {
     payload.due_date = data.due_date.toISOString();
@@ -136,9 +146,13 @@ function taskPayloadFromFormData(
     payload.due_date = data.due_date ?? null;
   }
 
-  if ("donor_id" in data) payload.donor_id = data.donor_id || null;
+  if ("donor_id" in data) {
+    payload.donor_id = data.donor_id || null;
+  }
 
-  if ("sort_key" in data) payload.sort_key = data.sort_key;
+  if ("sort_key" in data) {
+    payload.sort_key = data.sort_key;
+  }
 
   return payload;
 }
@@ -193,7 +207,9 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
 
     const params = new URLSearchParams();
 
-    if (donorId) params.set("donorId", donorId);
+    if (donorId) {
+      params.set("donorId", donorId);
+    }
 
     const result = await fetchJsonResult<{ tasks: Task[] }>(
       `/api/missionary/tasks?${params}`,
@@ -210,15 +226,15 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
       return;
     }
 
-    if (!result.ok) {
+    if (result.ok) {
+      setNotSetUp(false);
+      setTasks(result.data.tasks);
+      initialFetchDone.current = true;
+    } else {
       setError(result.error.message);
       const refused = isWorkerRecordNotSetUpError(result.error);
       setNotSetUp((earlier) => earlier || refused);
       console.error("Tasks fetch error:", result.error);
-    } else {
-      setNotSetUp(false);
-      setTasks(result.data.tasks);
-      initialFetchDone.current = true;
     }
 
     setLoading(false);
@@ -236,76 +252,78 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
 
   useAskAgainWhile(notSetUp && askAgain, readTasks);
 
-  const filteredTasks = useMemo(() => {
-    return tasks.filter((task) => {
-      if (
-        filters.status &&
-        filters.status !== "all" &&
-        task.status !== filters.status
-      ) {
-        return false;
-      }
-
-      if (
-        filters.priority &&
-        filters.priority !== "all" &&
-        task.priority !== filters.priority
-      ) {
-        return false;
-      }
-
-      if (
-        filters.task_type &&
-        filters.task_type !== "all" &&
-        task.task_type !== filters.task_type
-      ) {
-        return false;
-      }
-
-      if (filters.donor_id && task.donor_id !== filters.donor_id) {
-        return false;
-      }
-
-      if (filters.search) {
-        const searchLower = filters.search.toLowerCase();
-        const matchesTitle = task.title.toLowerCase().includes(searchLower);
-
-        const matchesDescription = task.description
-          ?.toLowerCase()
-          .includes(searchLower);
-
-        const matchesDonor = task.donor?.name
-          .toLowerCase()
-          .includes(searchLower);
-
-        if (!matchesTitle && !matchesDescription && !matchesDonor) {
+  const filteredTasks = useMemo(
+    () =>
+      tasks.filter((task) => {
+        if (
+          filters.status &&
+          filters.status !== "all" &&
+          task.status !== filters.status
+        ) {
           return false;
         }
-      }
 
-      if (filters.due_date_range) {
-        if (task.due_date) {
-          const dueDate = new Date(task.due_date);
+        if (
+          filters.priority &&
+          filters.priority !== "all" &&
+          task.priority !== filters.priority
+        ) {
+          return false;
+        }
 
-          if (
-            filters.due_date_range.start &&
-            dueDate < filters.due_date_range.start
-          ) {
-            return false;
-          }
+        if (
+          filters.task_type &&
+          filters.task_type !== "all" &&
+          task.task_type !== filters.task_type
+        ) {
+          return false;
+        }
 
-          if (
-            filters.due_date_range.end &&
-            dueDate > filters.due_date_range.end
-          ) {
+        if (filters.donor_id && task.donor_id !== filters.donor_id) {
+          return false;
+        }
+
+        if (filters.search) {
+          const searchLower = filters.search.toLowerCase();
+          const matchesTitle = task.title.toLowerCase().includes(searchLower);
+
+          const matchesDescription = task.description
+            ?.toLowerCase()
+            .includes(searchLower);
+
+          const matchesDonor = task.donor?.name
+            .toLowerCase()
+            .includes(searchLower);
+
+          if (!matchesTitle && !matchesDescription && !matchesDonor) {
             return false;
           }
         }
-      }
 
-      return true;
-    });
-  }, [tasks, filters]);
+        if (filters.due_date_range) {
+          if (task.due_date) {
+            const dueDate = new Date(task.due_date);
+
+            if (
+              filters.due_date_range.start &&
+              dueDate < filters.due_date_range.start
+            ) {
+              return false;
+            }
+
+            if (
+              filters.due_date_range.end &&
+              dueDate > filters.due_date_range.end
+            ) {
+              return false;
+            }
+          }
+        }
+
+        return true;
+      }),
+    [tasks, filters],
+  );
 
   const currentDay = useCalendarNow("day");
   const [calendar, setCalendar] = useState(() => ({ tasks, now: new Date() }));
@@ -329,16 +347,25 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
       ).length,
       completed: tasks.filter((t) => t.status === "completed").length,
       overdue: tasks.filter((t) => {
-        if (t.status === "completed" || t.status === "deferred") return false;
+        if (t.status === "completed" || t.status === "deferred") {
+          return false;
+        }
 
-        if (!t.due_date) return false;
+        if (!t.due_date) {
+          return false;
+        }
 
         return new Date(t.due_date) < today;
       }).length,
       dueToday: tasks.filter((t) => {
-        if (t.status === "completed" || t.status === "deferred") return false;
+        if (t.status === "completed" || t.status === "deferred") {
+          return false;
+        }
 
-        if (!t.due_date) return false;
+        if (!t.due_date) {
+          return false;
+        }
+
         const dueDate = new Date(t.due_date);
 
         return dueDate >= today && dueDate < tomorrow;
@@ -383,8 +410,11 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
       if (!result.ok) {
         console.error("Task create error:", result.error);
 
-        if (isWorkerRecordNotSetUpError(result.error)) refuse();
-        else toast.error(result.error.message);
+        if (isWorkerRecordNotSetUpError(result.error)) {
+          refuse();
+        } else {
+          toast.error(result.error.message);
+        }
 
         return null;
       }
@@ -423,8 +453,11 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
       if (!result.ok) {
         console.error("Task update error:", result.error);
 
-        if (isWorkerRecordNotSetUpError(result.error)) refuse();
-        else toast.error(result.error.message);
+        if (isWorkerRecordNotSetUpError(result.error)) {
+          refuse();
+        } else {
+          toast.error(result.error.message);
+        }
 
         return false;
       }
@@ -445,7 +478,9 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
       const oldTasks = [...tasks];
       const taskToMove = tasks.find((t) => t.id === taskId);
 
-      if (!taskToMove) return false;
+      if (!taskToMove) {
+        return false;
+      }
 
       // Optimistic UI update
       const columnTasks = tasks
@@ -501,7 +536,9 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
         setTasks(oldTasks);
         console.error("Move task error:", result.error);
 
-        if (isWorkerRecordNotSetUpError(result.error)) refuse();
+        if (isWorkerRecordNotSetUpError(result.error)) {
+          refuse();
+        }
 
         return false;
       }
@@ -567,8 +604,11 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
       if (!result.ok) {
         console.error("Task complete error:", result.error);
 
-        if (isWorkerRecordNotSetUpError(result.error)) refuse();
-        else toast.error(result.error.message);
+        if (isWorkerRecordNotSetUpError(result.error)) {
+          refuse();
+        } else {
+          toast.error(result.error.message);
+        }
 
         return false;
       }
@@ -612,8 +652,11 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
       if (!result.ok) {
         console.error("Task reopen error:", result.error);
 
-        if (isWorkerRecordNotSetUpError(result.error)) refuse();
-        else toast.error(result.error.message);
+        if (isWorkerRecordNotSetUpError(result.error)) {
+          refuse();
+        } else {
+          toast.error(result.error.message);
+        }
 
         return false;
       }

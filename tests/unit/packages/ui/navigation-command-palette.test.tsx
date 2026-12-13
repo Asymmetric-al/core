@@ -54,13 +54,15 @@ afterEach(() => {
   setPlatform("other");
   vi.unstubAllGlobals();
 
-  if (scrollDescriptor)
+  if (scrollDescriptor) {
     Object.defineProperty(
       HTMLElement.prototype,
       "scrollIntoView",
       scrollDescriptor,
     );
-  else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  } else {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  }
 });
 
 it("filters supplied workspace destinations and navigates with Enter", async () => {
@@ -124,7 +126,7 @@ it("keeps the same visual shortcut slot from the server through hydration", asyn
     });
     expect(container.querySelector("kbd")).toBe(hint);
     expect(hint?.parentElement?.classList.contains("invisible")).toBe(false);
-    expect(hint?.textContent?.replace(/[\u2066\u2069]/g, "")).toBe("Ctrl+K");
+    expect(hint?.textContent?.replaceAll(/[\u2066\u2069]/g, "")).toBe("Ctrl+K");
   } finally {
     await act(async () => root?.unmount());
     container.remove();

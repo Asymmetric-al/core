@@ -38,8 +38,9 @@ const itPosix = process.platform === "win32" ? it.skip : it;
 const roots: string[] = [];
 
 afterEach(() => {
-  for (const dir of roots.splice(0))
+  for (const dir of roots.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 /** A fake psql that logs its arguments and PGPASSWORD, then prints `out` or fails. */
@@ -63,7 +64,7 @@ process.stdout.write(${JSON.stringify(out)});
   return {
     bin,
     call: () =>
-      JSON.parse(readFileSync(log, "utf8")) as {
+      JSON.parse(readFileSync(log, "utf-8")) as {
         args: string[];
         password: string | null;
         service: string | null;
@@ -167,6 +168,7 @@ describe("psqlConnection", () => {
     expect(() => psqlConnection(address, {})).not.toThrow(/fixture/);
     expect(isLoopbackDatabaseUrl(address)).toBe(false);
   });
+
   it("refuses a literal NUL without including any address field in the error", () => {
     const address =
       "postgres://fixture-user:fixture-password@fixture.invalid/fixture-db\0";
@@ -175,6 +177,7 @@ describe("psqlConnection", () => {
       /^the database URL is refused for psql: a database address cannot contain a decoded NUL$/,
     );
   });
+
   it("moves a percent-encoded password into PGPASSWORD and keeps the rest of the URL", () => {
     const { connection, env } = psqlConnection(
       "postgresql://postgres:p%40ss%2Fw0rd@db.example:6543/postgres?sslmode=verify-full",
@@ -430,20 +433,20 @@ describe("every local-database decision calls the one helper", () => {
     "scripts/cms/qualify-payload-pin.mjs",
     "scripts/release/lib/database-target.mjs",
   ])("%s calls isLoopbackDatabaseUrl and lists no host", (file) => {
-    const source = readFileSync(file, "utf8");
+    const source = readFileSync(file, "utf-8");
     expect(source).toMatch(/\bisLoopbackDatabaseUrl\(/);
     expect(source).not.toMatch(/["'](?:localhost|127\.0\.0\.1|\[?::1\]?)["']/);
     expect(source).not.toMatch(/127\\\./);
   });
 
   it("scripts/seed-demo.sh asks the JavaScript decision instead of parsing the URL", () => {
-    const source = readFileSync("scripts/seed-demo.sh", "utf8");
+    const source = readFileSync("scripts/seed-demo.sh", "utf-8");
     expect(source).toMatch(/node "[^"]*lib\/local-database\.mjs" admit /);
     expect(source).not.toMatch(/127\\\.|BASH_REMATCH/);
   });
 
   it("scripts/seed-demo.sh starts psql only through the shared runner", () => {
-    const source = readFileSync("scripts/seed-demo.sh", "utf8");
+    const source = readFileSync("scripts/seed-demo.sh", "utf-8");
     expect(source).toMatch(
       /node "[^"]*lib\/local-database\.mjs" psql SUPABASE_DB_URL /,
     );
@@ -452,7 +455,7 @@ describe("every local-database decision calls the one helper", () => {
 
   it("scripts/AGENTS.md and the helper's header name the seam", () => {
     for (const file of ["scripts/AGENTS.md", "scripts/lib/psql.mjs"]) {
-      const text = readFileSync(file, "utf8");
+      const text = readFileSync(file, "utf-8");
       expect(text).toContain("isLoopbackDatabaseUrl");
       expect(text).toContain("packages/env/src/database-url.mjs");
       expect(text).toContain("spawnPsql");
@@ -476,7 +479,7 @@ describe("the three callers use the shared runner", () => {
     "scripts/verify/field-policy-census.mjs",
     "scripts/lib/environment-marker.mjs",
   ])("%s imports it and spawns nothing itself", (file) => {
-    const source = readFileSync(file, "utf8");
+    const source = readFileSync(file, "utf-8");
     expect(source).toMatch(/from "\.\.\/lib\/psql\.mjs"|from "\.\/psql\.mjs"/);
     expect(source).not.toContain("spawnSync");
     expect(source).not.toMatch(/LOOPBACK|LOCAL_HOSTS/);
@@ -565,10 +568,11 @@ describe("the query a URL may carry (review K1)", () => {
       "dbname",
       "user",
       "service",
-    ])
+    ]) {
       expect(Object.hasOwn(DATABASE_URL_QUERY_KEYS, routing), routing).toBe(
         false,
       );
+    }
   });
 
   itPosix(
@@ -604,34 +608,58 @@ function parseConninfo(text: string): [string, string][] {
   let i = 0;
 
   while (i < text.length) {
-    while (/\s/.test(text[i] ?? "")) i++;
+    while (/\s/.test(text[i] ?? "")) {
+      i++;
+    }
 
-    if (i >= text.length) break;
+    if (i >= text.length) {
+      break;
+    }
+
     let key = "";
 
-    while (i < text.length && !/[\s=]/.test(text[i]!)) key += text[i++];
+    while (i < text.length && !/[\s=]/.test(text[i]!)) {
+      key += text[i++];
+    }
 
-    while (/\s/.test(text[i] ?? "")) i++;
+    while (/\s/.test(text[i] ?? "")) {
+      i++;
+    }
 
-    if (text[i] !== "=") throw new Error(`no = after ${key}`);
+    if (text[i] !== "=") {
+      throw new Error(`no = after ${key}`);
+    }
+
     i++;
 
-    while (/\s/.test(text[i] ?? "")) i++;
+    while (/\s/.test(text[i] ?? "")) {
+      i++;
+    }
+
     let value = "";
 
     if (text[i] === "'") {
       i++;
 
       while (i < text.length && text[i] !== "'") {
-        if (text[i] === "\\") i++;
+        if (text[i] === "\\") {
+          i++;
+        }
+
         value += text[i++];
       }
 
-      if (text[i] !== "'") throw new Error("unterminated quote");
+      if (text[i] !== "'") {
+        throw new Error("unterminated quote");
+      }
+
       i++;
     } else {
       while (i < text.length && !/\s/.test(text[i]!)) {
-        if (text[i] === "\\") i++;
+        if (text[i] === "\\") {
+          i++;
+        }
+
         value += text[i++];
       }
     }
@@ -682,8 +710,9 @@ describe("the host an address may name (review L1)", () => {
     for (const host of [
       "aws-0-us-west-2.pooler.supabase.com",
       "aws-1-us-east-1.pooler.supabase.com",
-    ])
+    ]) {
       expect(SUPABASE_POOLER_HOST.test(host), host).toBe(true);
+    }
 
     for (const [, host] of [
       ["a bare pooler subdomain", "x.pooler.supabase.com"],
@@ -692,8 +721,9 @@ describe("the host an address may name (review L1)", () => {
         "the pooler's name under another domain",
         "aws-0-x.pooler.supabase.com.evil.example",
       ],
-    ])
+    ]) {
       expect(SUPABASE_POOLER_HOST.test(host), host).toBe(false);
+    }
   });
 
   // Review L1: the pooler authenticated with SCRAM on the preview project
@@ -849,8 +879,9 @@ describe("the ambient libpq settings a builder may keep (review M3)", () => {
       "PGSSLROOTCERT",
     ]);
 
-    for (const reason of Object.values(shared.KEPT_AMBIENT_LIBPQ_ENV))
+    for (const reason of Object.values(shared.KEPT_AMBIENT_LIBPQ_ENV)) {
       expect(reason.length).toBeGreaterThan(30);
+    }
   });
 
   it("psqlConnection keeps nothing else of a hostile environment", () => {

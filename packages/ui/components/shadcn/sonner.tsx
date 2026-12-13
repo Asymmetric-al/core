@@ -10,7 +10,8 @@ import {
 import { useTheme } from "next-themes";
 import { useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { Toaster as Sonner, type ToasterProps } from "sonner";
+import { Toaster as Sonner } from "sonner";
+import type { ToasterProps } from "sonner";
 
 const emptySubscribe = () => () => {};
 const getClientSnapshot = () => true;
@@ -25,7 +26,9 @@ const Toaster = ({ ...props }: ToasterProps) => {
     getServerSnapshot,
   );
 
-  if (!isMounted) return null;
+  if (!isMounted) {
+    return null;
+  }
 
   return createPortal(
     <Sonner

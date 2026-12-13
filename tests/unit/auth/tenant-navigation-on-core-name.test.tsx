@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { Component, type ReactNode } from "react";
+import { Component } from "react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as DocumentReload from "../../../packages/database/document-reload";
@@ -83,7 +84,7 @@ const financeA = {
 async function load() {
   vi.resetModules();
 
-  return import("../../../packages/auth/tenant-navigation");
+  return await import("../../../packages/auth/tenant-navigation");
 }
 
 function navigationEntry(name: string): PerformanceNavigationTiming {
@@ -220,7 +221,7 @@ describe("with paths on, pages on Core's name keep the organization in their add
   ])("loads a document %s", async (_label, from, to) => {
     const moveTo = await boundaryLoadedAt(from);
     moveTo(to);
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("stays soft within one organization and sub-role", async () => {
@@ -351,8 +352,9 @@ describe("each branch of the document's address prefix, a link's segment and a c
       return `load ${address}${options?.replace ? " replacing" : ""}`;
     }
 
-    if (loads.length === 0 && soft.length === 1)
+    if (loads.length === 0 && soft.length === 1) {
       return `soft ${soft[0]!.slice(0, 1).join(" ")}${soft[0]!.length > 1 ? " with options" : ""}`;
+    }
 
     return `loads ${loads.length}, soft ${soft.length}`;
   }
@@ -431,7 +433,7 @@ describe("each branch of the document's address prefix, a link's segment and a c
   ])(
     "a push to %s goes as: %s",
     async (_label, paths, loaded, target, expected) => {
-      expect(await pushFrom(paths, loaded, target)).toBe(expected);
+      await expect(pushFrom(paths, loaded, target)).resolves.toBe(expected);
     },
   );
 

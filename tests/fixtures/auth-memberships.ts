@@ -15,7 +15,7 @@ export function membershipsForRole(
 ): AuthMembership[] {
   switch (role) {
     case "admin":
-    case "super_admin":
+    case "super_admin": {
       return [
         {
           tenantId,
@@ -25,7 +25,9 @@ export function membershipsForRole(
           isTenantAdmin: true,
         },
       ];
-    case "staff":
+    }
+
+    case "staff": {
       return [
         {
           tenantId,
@@ -35,8 +37,10 @@ export function membershipsForRole(
           isTenantAdmin: false,
         },
       ];
+    }
+
     case "donor":
-    case "missionary":
+    case "missionary": {
       return [
         {
           tenantId,
@@ -46,7 +50,10 @@ export function membershipsForRole(
           isTenantAdmin: false,
         },
       ];
-    default:
+    }
+
+    default: {
       return [];
+    }
   }
 }

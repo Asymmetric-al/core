@@ -1,8 +1,7 @@
 "use client";
 
-import useEmblaCarousel, {
-  type UseEmblaCarouselType,
-} from "embla-carousel-react";
+import useEmblaCarousel from "embla-carousel-react";
+import type { UseEmblaCarouselType } from "embla-carousel-react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import * as React from "react";
 
@@ -89,7 +88,10 @@ function Carousel({
   // exists. Embla only exposes it after mount, so this is a one-time handoff
   // of an imperative object rather than live state being mirrored upward.
   React.useEffect(() => {
-    if (!api || !setApi) return;
+    if (!api || !setApi) {
+      return;
+    }
+
     // react-doctor-disable-next-line react-doctor/no-pass-live-state-to-parent, react-doctor/no-pass-data-to-parent
     setApi(api);
   }, [api, setApi]);
@@ -122,7 +124,7 @@ function Carousel({
   const contextValue = React.useMemo<CarouselContextProps>(
     () => ({
       carouselRef,
-      api: api,
+      api,
       opts,
       orientation:
         orientation || (opts?.axis === "y" ? "vertical" : "horizontal"),

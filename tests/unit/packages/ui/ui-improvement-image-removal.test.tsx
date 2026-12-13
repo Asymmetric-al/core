@@ -39,7 +39,7 @@ describe("image removal follows the upload control state", () => {
       </form>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Remove image" }));
-    expect(onRemove).toHaveBeenCalledTimes(1);
+    expect(onRemove).toHaveBeenCalledOnce();
     expect(onSubmit).not.toHaveBeenCalled();
   });
 });

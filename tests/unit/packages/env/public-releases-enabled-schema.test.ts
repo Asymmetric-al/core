@@ -17,10 +17,11 @@ const BASE = {
 async function loadWith(overrides: Record<string, string>) {
   vi.resetModules();
 
-  for (const [key, value] of Object.entries({ ...BASE, ...overrides }))
+  for (const [key, value] of Object.entries({ ...BASE, ...overrides })) {
     vi.stubEnv(key, value);
+  }
 
-  return import("../../../../packages/env/src/schema");
+  return await import("../../../../packages/env/src/schema");
 }
 
 async function refusalLog(value: string): Promise<string> {
@@ -66,20 +67,24 @@ describe("where validation runs, PUBLIC_RELEASES_ENABLED reads as every other bo
   it.each(["yes", "True", "TRUE", "1", " true", "true "])(
     "%j fails and names the variable",
     async (value) => {
-      expect(await refusalLog(value)).toContain("PUBLIC_RELEASES_ENABLED");
+      await expect(refusalLog(value)).resolves.toContain(
+        "PUBLIC_RELEASES_ENABLED",
+      );
     },
   );
 
   it("each app's build hashes the variable, so a changed value is never served from the build cache (PR 3028 review, note 14)", () => {
     const buildEnv = (file: string): string[] | undefined =>
-      JSON.parse(readFileSync(file, "utf8")).tasks?.build?.env;
+      JSON.parse(readFileSync(file, "utf-8")).tasks?.build?.env;
 
     expect(buildEnv("turbo.json")).toContain("PUBLIC_RELEASES_ENABLED");
 
     for (const app of ["admin", "donor", "missionary"]) {
       const env = buildEnv(`apps/${app}/turbo.json`);
 
-      if (env) expect(env[0], app).toBe("$TURBO_EXTENDS$");
+      if (env) {
+        expect(env[0], app).toBe("$TURBO_EXTENDS$");
+      }
     }
   });
 });

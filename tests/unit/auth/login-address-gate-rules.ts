@@ -39,7 +39,7 @@ interface Reference {
   from: string;
   target: string;
   form: Form;
-  bindings: Array<{ imported: string; local: string }>;
+  bindings: { imported: string; local: string }[];
 }
 
 interface Site {
@@ -103,16 +103,20 @@ const lineOf = (node: ts.Node) =>
   node.getSourceFile().getLineAndCharacterOfPosition(node.getStart()).line + 1;
 
 function staticText(node: ts.Node): string | null {
-  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node))
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
     return node.text;
+  }
 
-  if (ts.isTemplateExpression(node))
+  if (ts.isTemplateExpression(node)) {
     return (
       node.head.text +
       node.templateSpans.map((span) => HOLE + span.literal.text).join("")
     );
+  }
 
-  if (ts.isParenthesizedExpression(node)) return staticText(node.expression);
+  if (ts.isParenthesizedExpression(node)) {
+    return staticText(node.expression);
+  }
 
   if (
     ts.isBinaryExpression(node) &&
@@ -121,7 +125,9 @@ function staticText(node: ts.Node): string | null {
     const left = staticText(node.left);
     const right = staticText(node.right);
 
-    if (left === null && right === null) return null;
+    if (left === null && right === null) {
+      return null;
+    }
 
     return (left ?? HOLE) + (right ?? HOLE);
   }
@@ -159,7 +165,9 @@ const isModulePath = (node: ts.Node) => {
 };
 
 function nameOf(name: ts.Node | undefined): string | null {
-  if (!name) return null;
+  if (!name) {
+    return null;
+  }
 
   if (
     ts.isIdentifier(name) ||
@@ -167,10 +175,13 @@ function nameOf(name: ts.Node | undefined): string | null {
     ts.isNumericLiteral(name) ||
     ts.isPrivateIdentifier(name) ||
     ts.isNoSubstitutionTemplateLiteral(name)
-  )
+  ) {
     return name.text;
+  }
 
-  if (ts.isComputedPropertyName(name)) return wholeText(name.expression);
+  if (ts.isComputedPropertyName(name)) {
+    return wholeText(name.expression);
+  }
 
   return null;
 }
@@ -193,31 +204,49 @@ const isStringify = (node: ts.Expression): node is ts.CallExpression =>
 
 function objectMayWriteAddress(object: ts.ObjectLiteralExpression): boolean {
   for (const property of object.properties) {
-    if (ts.isSpreadAssignment(property)) return true;
+    if (ts.isSpreadAssignment(property)) {
+      return true;
+    }
+
     const name = nameOf(property.name);
 
-    if (name === null || name === "email") return true;
+    if (name === null || name === "email") {
+      return true;
+    }
 
     if (!ts.isPropertyAssignment(property)) {
-      if (name === "body") return true;
+      if (name === "body") {
+        return true;
+      }
+
       continue;
     }
 
     const value = property.initializer;
 
     if (ts.isObjectLiteralExpression(value)) {
-      if (objectMayWriteAddress(value)) return true;
+      if (objectMayWriteAddress(value)) {
+        return true;
+      }
+
       continue;
     }
 
     if (isStringify(value)) {
       const [first] = value.arguments;
 
-      if (!first) continue;
+      if (!first) {
+        continue;
+      }
 
       if (ts.isObjectLiteralExpression(first)) {
-        if (objectMayWriteAddress(first)) return true;
-      } else if (!isLiteral(first)) return true;
+        if (objectMayWriteAddress(first)) {
+          return true;
+        }
+      } else if (!isLiteral(first)) {
+        return true;
+      }
+
       continue;
     }
 
@@ -225,8 +254,9 @@ function objectMayWriteAddress(object: ts.ObjectLiteralExpression): boolean {
       name === "body" &&
       value.kind !== ts.SyntaxKind.NullKeyword &&
       !(ts.isIdentifier(value) && value.text === "undefined")
-    )
+    ) {
       return true;
+    }
   }
 
   return false;
@@ -240,10 +270,13 @@ function callMayWriteAddress(
   site: ts.Node,
 ): boolean {
   return (call.arguments ?? []).some((argument) => {
-    if (contains(argument, site)) return false;
+    if (contains(argument, site)) {
+      return false;
+    }
 
-    if (ts.isObjectLiteralExpression(argument))
+    if (ts.isObjectLiteralExpression(argument)) {
       return objectMayWriteAddress(argument);
+    }
 
     return !isLiteral(argument);
   });
@@ -258,18 +291,24 @@ function enclosingCall(
     if (
       (ts.isCallExpression(parent) || ts.isNewExpression(parent)) &&
       at !== parent.expression
-    )
+    ) {
       return parent;
+    }
 
-    if (ts.isBlock(parent) || ts.isSourceFile(parent)) return null;
+    if (ts.isBlock(parent) || ts.isSourceFile(parent)) {
+      return null;
+    }
   }
 
   return null;
 }
 
 function insideFunction(node: ts.Node, name: string): boolean {
-  for (let at: ts.Node | undefined = node.parent; at; at = at.parent)
-    if (ts.isFunctionDeclaration(at) && at.name?.text === name) return true;
+  for (let at: ts.Node | undefined = node.parent; at; at = at.parent) {
+    if (ts.isFunctionDeclaration(at) && at.name?.text === name) {
+      return true;
+    }
+  }
 
   return false;
 }
@@ -277,12 +316,17 @@ function insideFunction(node: ts.Node, name: string): boolean {
 function calleeName(call: ts.CallExpression): string | null {
   const callee = call.expression;
 
-  if (ts.isIdentifier(callee)) return callee.text;
+  if (ts.isIdentifier(callee)) {
+    return callee.text;
+  }
 
-  if (ts.isPropertyAccessExpression(callee)) return callee.name.text;
+  if (ts.isPropertyAccessExpression(callee)) {
+    return callee.name.text;
+  }
 
-  if (ts.isElementAccessExpression(callee))
+  if (ts.isElementAccessExpression(callee)) {
     return wholeText(callee.argumentExpression);
+  }
 
   return null;
 }
@@ -294,15 +338,19 @@ function writesUsersTable(call: ts.CallExpression): boolean {
   let at: ts.Expression = call.expression;
 
   for (;;) {
-    if (ts.isPropertyAccessExpression(at) || ts.isElementAccessExpression(at))
+    if (ts.isPropertyAccessExpression(at) || ts.isElementAccessExpression(at)) {
       at = at.expression;
-    else if (ts.isCallExpression(at)) {
+    } else if (ts.isCallExpression(at)) {
       const [first] = at.arguments;
 
-      if (calleeName(at) === "from" && first && wholeText(first) === "users")
+      if (calleeName(at) === "from" && first && wholeText(first) === "users") {
         return true;
+      }
+
       at = at.expression;
-    } else return false;
+    } else {
+      return false;
+    }
   }
 }
 
@@ -327,8 +375,9 @@ function scriptSites(file: string, source: ts.SourceFile): Site[] {
         if (users || PROVIDER_SELF.test(text)) {
           const call = enclosingCall(node);
 
-          if ((users && product) || !call || callMayWriteAddress(call, node))
+          if ((users && product) || !call || callMayWriteAddress(call, node)) {
             at(node, "the provider's user endpoint");
+          }
         }
       }
     }
@@ -339,35 +388,40 @@ function scriptSites(file: string, source: ts.SourceFile): Site[] {
       if (name !== null && ADDRESS_UPDATES.has(name)) {
         const attributes = node.arguments[name === "updateUser" ? 0 : 1];
 
-        if (!attributes || !ts.isObjectLiteralExpression(attributes))
+        if (!attributes || !ts.isObjectLiteralExpression(attributes)) {
           at(node, `${name} with an argument the gate cannot read`);
-        else if (objectMayWriteAddress(attributes))
+        } else if (objectMayWriteAddress(attributes)) {
           at(node, `${name} with an address`);
+        }
       }
 
-      if ((name === "update" || name === "upsert") && writesUsersTable(node))
+      if ((name === "update" || name === "upsert") && writesUsersTable(node)) {
         at(node, "a users table written through the Data API");
+      }
     }
 
     if (
       ts.isPropertyAccessExpression(node) &&
       ADDRESS_UPDATES.has(node.name.text) &&
       !isCallee(node)
-    )
+    ) {
       at(node, `${node.name.text} taken as a value`);
+    }
 
     if (ts.isElementAccessExpression(node) && !isCallee(node)) {
       const text = wholeText(node.argumentExpression);
 
-      if (text !== null && ADDRESS_UPDATES.has(text))
+      if (text !== null && ADDRESS_UPDATES.has(text)) {
         at(node, `${text} taken as a value`);
+      }
     }
 
     if (ts.isBindingElement(node)) {
       const name = nameOf(node.propertyName) ?? nameOf(node.name);
 
-      if (name !== null && ADDRESS_UPDATES.has(name))
+      if (name !== null && ADDRESS_UPDATES.has(name)) {
         at(node, `${name} taken as a value`);
+      }
     }
   });
 
@@ -378,8 +432,11 @@ function statementEnd(sql: string, from: number): number {
   let quoted = false;
 
   for (let at = from; at < sql.length; at += 1) {
-    if (sql[at] === "'") quoted = !quoted;
-    else if (sql[at] === ";" && !quoted) return at;
+    if (sql[at] === "'") {
+      quoted = !quoted;
+    } else if (sql[at] === ";" && !quoted) {
+      return at;
+    }
   }
 
   return sql.length;
@@ -391,26 +448,43 @@ function assignsEmail(statement: string, keyword: RegExp): boolean {
   let quoted = false;
 
   for (const char of statement.split("")) {
-    if (char === "'") quoted = !quoted;
+    if (char === "'") {
+      quoted = !quoted;
+    }
 
-    if (!quoted && char === "(") depth += 1;
+    if (!quoted && char === "(") {
+      depth += 1;
+    }
+
     top.push(!quoted && char !== "'" && depth === 0);
 
-    if (!quoted && char === ")") depth -= 1;
+    if (!quoted && char === ")") {
+      depth -= 1;
+    }
   }
 
   const find = (pattern: RegExp, from: number) => {
     pattern.lastIndex = from;
 
-    for (let hit = pattern.exec(statement); hit; hit = pattern.exec(statement))
-      if (top[hit.index]) return hit;
+    for (
+      let hit = pattern.exec(statement);
+      hit;
+      hit = pattern.exec(statement)
+    ) {
+      if (top[hit.index]) {
+        return hit;
+      }
+    }
 
     return null;
   };
 
   const set = find(keyword, 0);
 
-  if (!set) return false;
+  if (!set) {
+    return false;
+  }
+
   const begin = set.index + set[0].length;
 
   const end =
@@ -419,14 +493,20 @@ function assignsEmail(statement: string, keyword: RegExp): boolean {
   let item = begin;
 
   for (let at = begin; at <= end; at += 1) {
-    if (at < end && !(top[at] && statement[at] === ",")) continue;
+    if (at < end && !(top[at] && statement[at] === ",")) {
+      continue;
+    }
+
     const part = statement.slice(item, at);
 
     const equals = [...part].findIndex(
       (char, index) => char === "=" && top[item + index],
     );
 
-    if (equals > 0 && /\bemail\b/.test(part.slice(0, equals))) return true;
+    if (equals > 0 && /\bemail\b/.test(part.slice(0, equals))) {
+      return true;
+    }
+
     item = at + 1;
   }
 
@@ -439,10 +519,15 @@ function withoutSqlComments(sql: string): string {
   let quoted = false;
 
   for (let at = 0; at < sql.length; at += 1) {
-    if (sql[at] === "'") quoted = !quoted;
+    if (sql[at] === "'") {
+      quoted = !quoted;
+    }
+
     const pair = quoted ? "" : sql.slice(at, at + 2);
 
-    if (pair !== "--" && pair !== "/*") continue;
+    if (pair !== "--" && pair !== "/*") {
+      continue;
+    }
 
     const close =
       pair === "--" ? sql.indexOf("\n", at) : sql.indexOf("*/", at + 2);
@@ -460,7 +545,7 @@ function withoutSqlComments(sql: string): string {
 function sqlSites(file: string, text: string): string[] {
   const plain = (file.endsWith(".sql") ? withoutSqlComments(text) : text)
     .toLowerCase()
-    .replace(/["`\\]/g, "");
+    .replaceAll(/["`\\]/g, "");
 
   const found: string[] = [];
 
@@ -472,8 +557,9 @@ function sqlSites(file: string, text: string): string[] {
   for (const match of plain.matchAll(
     new RegExp(String.raw`\bupdate\s+${users}`, "g"),
   )) {
-    if (assignsEmail(statement(match.index + match[0].length), /\bset\b/g))
+    if (assignsEmail(statement(match.index + match[0].length), /\bset\b/g)) {
       found.push(`${file}: an address written to auth.users`);
+    }
   }
 
   for (const match of file === SEED
@@ -486,20 +572,26 @@ function sqlSites(file: string, text: string): string[] {
         statement(match.index + match[0].length),
         /\b(?:do|then)\s+update\s+set\b/g,
       )
-    )
+    ) {
       found.push(`${file}: an address written to auth.users`);
+    }
   }
 
   return found;
 }
 
 function leaves(value: unknown): string[] {
-  if (typeof value === "string") return [value];
+  if (typeof value === "string") {
+    return [value];
+  }
 
-  if (Array.isArray(value)) return value.flatMap(leaves);
+  if (Array.isArray(value)) {
+    return value.flatMap(leaves);
+  }
 
-  if (value && typeof value === "object")
+  if (value && typeof value === "object") {
     return Object.values(value).flatMap(leaves);
+  }
 
   return [];
 }
@@ -508,7 +600,9 @@ function subpathMap(exports: unknown): Record<string, unknown> {
   if (exports && typeof exports === "object" && !Array.isArray(exports)) {
     const map = exports as Record<string, unknown>;
 
-    if (Object.keys(map).some((key) => key.startsWith("."))) return map;
+    if (Object.keys(map).some((key) => key.startsWith("."))) {
+      return map;
+    }
   }
 
   return exports === null || exports === undefined ? {} : { ".": exports };
@@ -517,12 +611,17 @@ function subpathMap(exports: unknown): Record<string, unknown> {
 function exportTargets(exports: unknown, subpath: string): string[] {
   const map = subpathMap(exports);
 
-  if (subpath in map) return leaves(map[subpath]);
+  if (subpath in map) {
+    return leaves(map[subpath]);
+  }
 
   return Object.keys(map).flatMap((key) => {
     const star = key.indexOf("*");
 
-    if (star < 0) return [];
+    if (star === -1) {
+      return [];
+    }
+
     const prefix = key.slice(0, star);
     const suffix = key.slice(star + 1);
 
@@ -530,8 +629,10 @@ function exportTargets(exports: unknown, subpath: string): string[] {
       !subpath.startsWith(prefix) ||
       !subpath.endsWith(suffix) ||
       subpath.length < prefix.length + suffix.length
-    )
+    ) {
       return [];
+    }
+
     const middle = subpath.slice(prefix.length, subpath.length - suffix.length);
 
     return leaves(map[key]).map((target) => target.replace("*", middle));
@@ -558,19 +659,23 @@ function resolveModule(
   from: string,
   specifier: string,
 ): string | null {
-  if (specifier.startsWith("."))
+  if (specifier.startsWith(".")) {
     return withExtensions(
       files,
       path.posix.normalize(
         path.posix.join(path.posix.dirname(from), specifier),
       ),
     );
+  }
 
   const owner = packages.find(
     (info) => specifier === info.name || specifier.startsWith(`${info.name}/`),
   );
 
-  if (!owner) return null;
+  if (!owner) {
+    return null;
+  }
+
   const subpath = `.${specifier.slice(owner.name.length)}`;
 
   for (const target of exportTargets(owner.exports, subpath)) {
@@ -579,7 +684,9 @@ function resolveModule(
       path.posix.normalize(path.posix.join(owner.dir, target)),
     );
 
-    if (hit) return hit;
+    if (hit) {
+      return hit;
+    }
   }
 
   return null;
@@ -595,24 +702,34 @@ function moduleSpecs(source: ts.SourceFile): Spec[] {
   ) => {
     const text = specifier ? wholeText(specifier) : null;
 
-    if (text !== null) found.push({ specifier: text, form, bindings });
+    if (text !== null) {
+      found.push({ specifier: text, form, bindings });
+    }
   };
 
   walk(source, (node) => {
     if (ts.isImportDeclaration(node)) {
       const clause = node.importClause;
 
-      if (clause?.isTypeOnly) return;
+      if (clause?.isTypeOnly) {
+        return;
+      }
 
-      if (!clause) return add(node.moduleSpecifier, "import");
+      if (!clause) {
+        return add(node.moduleSpecifier, "import");
+      }
 
-      if (clause.name) add(node.moduleSpecifier, "default");
+      if (clause.name) {
+        add(node.moduleSpecifier, "default");
+      }
+
       const bindings = clause.namedBindings;
 
-      if (bindings && ts.isNamespaceImport(bindings))
+      if (bindings && ts.isNamespaceImport(bindings)) {
         add(node.moduleSpecifier, "namespace");
+      }
 
-      if (bindings && ts.isNamedImports(bindings))
+      if (bindings && ts.isNamedImports(bindings)) {
         add(
           node.moduleSpecifier,
           "import",
@@ -623,24 +740,26 @@ function moduleSpecs(source: ts.SourceFile): Spec[] {
               local: element.name.text,
             })),
         );
+      }
     } else if (
       ts.isExportDeclaration(node) &&
       node.moduleSpecifier &&
       !node.isTypeOnly
-    )
+    ) {
       add(node.moduleSpecifier, "re-export");
-    else if (
+    } else if (
       ts.isImportEqualsDeclaration(node) &&
       ts.isExternalModuleReference(node.moduleReference)
-    )
+    ) {
       add(node.moduleReference.expression, "require");
-    else if (isModuleCall(node))
+    } else if (isModuleCall(node)) {
       add(
         node.arguments[0],
         node.expression.kind === ts.SyntaxKind.ImportKeyword
           ? "dynamic"
           : "require",
       );
+    }
   });
 
   return found;
@@ -652,7 +771,10 @@ function bindingReferences(
 ): ts.Identifier[] {
   const found: ts.Identifier[] = [];
   walk(source, (node) => {
-    if (!ts.isIdentifier(node) || node.text !== name) return;
+    if (!ts.isIdentifier(node) || node.text !== name) {
+      return;
+    }
+
     const parent = node.parent;
 
     if (
@@ -661,8 +783,10 @@ function bindingReferences(
       (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
       (ts.isPropertyAssignment(parent) && parent.name === node) ||
       (ts.isFunctionDeclaration(parent) && parent.name === node)
-    )
+    ) {
       return;
+    }
+
     found.push(node);
   });
 
@@ -672,7 +796,7 @@ function bindingReferences(
 function exportedProtected(sources: Sources): string[] {
   const found: string[] = [];
 
-  for (const info of sources.packages)
+  for (const info of sources.packages) {
     for (const target of leaves(subpathMap(info.exports))) {
       const full = path.posix.normalize(path.posix.join(info.dir, target));
 
@@ -680,19 +804,24 @@ function exportedProtected(sources: Sources): string[] {
         const pattern = new RegExp(
           `^${full
             .split("*")
-            .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+            .map((part) => part.replaceAll(/[.+?^${}()|[\]\\]/g, "\\$&"))
             .join(".+")}$`,
         );
 
-        for (const file of PROTECTED)
-          if (pattern.test(file)) found.push(`${info.name} exports ${file}`);
+        for (const file of PROTECTED) {
+          if (pattern.test(file)) {
+            found.push(`${info.name} exports ${file}`);
+          }
+        }
       } else {
         const hit = withExtensions(sources.files, full);
 
-        if (hit && PROTECTED.includes(hit))
+        if (hit && PROTECTED.includes(hit)) {
           found.push(`${info.name} exports ${hit}`);
+        }
       }
     }
+  }
 
   return found;
 }
@@ -702,7 +831,10 @@ const PARSED = new Map<string, Parsed>();
 function parsedOf(file: string, text: string): Parsed {
   const kept = PARSED.get(file);
 
-  if (kept?.text === text) return kept;
+  if (kept?.text === text) {
+    return kept;
+  }
+
   const source = SCRIPT.test(file) ? parse(file, text) : null;
 
   const parsed: Parsed = {
@@ -745,20 +877,24 @@ export function loginAddressViolations(sources: Sources): string[] {
     const each = parsedOf(file, text);
     violations.push(...each.sql);
 
-    if (!each.source) continue;
+    if (!each.source) {
+      continue;
+    }
+
     parsed.set(file, each.source);
     sites.push(...each.sites);
 
     for (const spec of each.specs) {
       const target = resolveModule(sources, file, spec.specifier);
 
-      if (target)
+      if (target) {
         refs.push({
           from: file,
           target,
           form: spec.form,
           bindings: spec.bindings,
         });
+      }
     }
   }
 
@@ -769,41 +905,50 @@ export function loginAddressViolations(sources: Sources): string[] {
       insideFunction(site.node, "setLoginAddress"),
   );
 
-  if (allowed.length !== 1)
+  if (allowed.length !== 1) {
     violations.push(
       `${AUTH_LINKS}: setLoginAddress holds ${allowed.length} provider address writes, not one`,
     );
+  }
 
-  for (const site of sites)
-    if (!allowed.includes(site)) violations.push(`${site.file}: ${site.what}`);
+  for (const site of sites) {
+    if (!allowed.includes(site)) {
+      violations.push(`${site.file}: ${site.what}`);
+    }
+  }
+
   const [only] = allowed;
   const sending = only ? enclosingCall(only.node) : null;
 
-  if (!only || !sending || !callMayWriteAddress(sending, only.node))
+  if (!only || !sending || !callMayWriteAddress(sending, only.node)) {
     violations.push(`${AUTH_LINKS}: setLoginAddress does not send the address`);
+  }
 
   const links = parsed.get(AUTH_LINKS);
 
   if (links) {
-    if (declarations(links, "setLoginAddress").length !== 1)
+    if (declarations(links, "setLoginAddress").length !== 1) {
       violations.push(`${AUTH_LINKS}: setLoginAddress is not declared once`);
+    }
 
-    for (const use of bindingReferences(links, "setLoginAddress"))
+    for (const use of bindingReferences(links, "setLoginAddress")) {
       violations.push(
         `${AUTH_LINKS}: setLoginAddress is used again at line ${lineOf(use)}`,
       );
+    }
   }
 
   for (const ref of refs.filter((each) => each.target === AUTH_LINKS)) {
-    if (ref.form !== "import")
+    if (ref.form !== "import") {
       violations.push(
         `${ref.from}: reaches ${AUTH_LINKS} by a ${ref.form} import`,
       );
-    else if (
+    } else if (
       ref.from !== ADDRESS_CHANGE &&
       ref.bindings.some((binding) => binding.imported === "setLoginAddress")
-    )
+    ) {
       violations.push(`${ref.from}: imports setLoginAddress`);
+    }
   }
 
   const change = parsed.get(ADDRESS_CHANGE);
@@ -824,23 +969,28 @@ export function loginAddressViolations(sources: Sources): string[] {
       !use ||
       !isCallee(use) ||
       !insideFunction(use, "applyLoginAddressChange")
-    )
+    ) {
       violations.push(
         `${ADDRESS_CHANGE}: setLoginAddress is not called once, by its name, inside applyLoginAddressChange`,
       );
+    }
+
     const declared = declarations(change, "applyLoginAddressChange");
 
-    if (declared.length !== 1 || declared.some(isExported))
+    if (declared.length !== 1 || declared.some(isExported)) {
       violations.push(
         `${ADDRESS_CHANGE}: applyLoginAddressChange is not one unexported function`,
       );
+    }
+
     const reached = bindingReferences(change, "applyLoginAddressChange");
     const [call] = reached;
 
-    if (reached.length !== 1 || !call || !isCallee(call))
+    if (reached.length !== 1 || !call || !isCallee(call)) {
       violations.push(
         `${ADDRESS_CHANGE}: applyLoginAddressChange is reached other than by one call`,
       );
+    }
   }
 
   const reach = (
@@ -850,24 +1000,27 @@ export function loginAddressViolations(sources: Sources): string[] {
   ) => {
     const toTarget = refs.filter((ref) => ref.target === target);
 
-    for (const ref of toTarget)
-      if (!allowedFrom.includes(ref.from) || !forms.includes(ref.form))
+    for (const ref of toTarget) {
+      if (!allowedFrom.includes(ref.from) || !forms.includes(ref.form)) {
         violations.push(
           `${target} is reached from ${ref.from} by a ${ref.form} import`,
         );
+      }
+    }
 
     if (
       !same(
         toTarget.map((ref) => ref.from),
         allowedFrom,
       )
-    )
+    ) {
       violations.push(
         `${target} is reached from ${
           [...new Set(toTarget.map((ref) => ref.from))].sort().join(", ") ||
           "nowhere"
         }`,
       );
+    }
   };
 
   reach(ADDRESS_CHANGE, [PRODUCERS], ["import"]);

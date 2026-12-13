@@ -89,7 +89,7 @@ beforeEach(() => {
   m.calls = [];
   m.updateError = null;
   m.refresh.mockReset();
-  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockReturnValue(undefined);
 });
 
 describe("a donor profile save for a login whose profile row is gone (AL-2671 lane A4, audit C1 #8)", () => {

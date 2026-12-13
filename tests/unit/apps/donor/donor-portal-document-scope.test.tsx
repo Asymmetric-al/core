@@ -1,11 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
-import {
-  isValidElement,
-  Suspense,
-  type ReactElement,
-  type ReactNode,
-} from "react";
+import { isValidElement, Suspense } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as AuthContextModule from "../../../../packages/auth/context";
@@ -97,9 +93,14 @@ function donorAuth(overrides: Partial<AuthContext> = {}): AuthContext {
 
 /** Every element in `node`'s subtree, through `children` only. */
 function elementsIn(node: ReactNode): ReactElement[] {
-  if (Array.isArray(node)) return node.flatMap(elementsIn);
+  if (Array.isArray(node)) {
+    return node.flatMap(elementsIn);
+  }
 
-  if (!isValidElement(node)) return [];
+  if (!isValidElement(node)) {
+    return [];
+  }
+
   const children = (node.props as { children?: ReactNode }).children;
 
   return [node, ...elementsIn(children)];
@@ -122,7 +123,7 @@ async function openGate(gate: ReactElement<{ children: ReactNode }>) {
     children: ReactNode;
   }) => Promise<ReactElement>;
 
-  return render(gate.props);
+  return await render(gate.props);
 }
 
 beforeEach(() => {
@@ -200,6 +201,7 @@ describe("the donor portal layout", () => {
     );
     expect(h.unassignedRedirect).toHaveBeenCalledOnce();
   });
+
   it.each([
     [
       "a signed-out visitor goes to sign in",

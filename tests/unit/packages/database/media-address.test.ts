@@ -44,8 +44,9 @@ describe("WP7 2a: an update image's custody address", () => {
       "data:image/png;base64,AAAA",
       7,
       null,
-    ])
+    ]) {
       expect(custodyImagePath(other), String(other)).toBeNull();
+    }
   });
 
   it("is served by each app at its own base path and normalizes empty variant queries", () => {

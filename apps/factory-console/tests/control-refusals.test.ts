@@ -34,11 +34,14 @@ describe("pack refusals", () => {
   it("classifies every refusal control.mjs and the work-item rules can raise as refused", () => {
     const codes = new Set<string>();
 
-    for (const file of ["control.mjs", "workitem.mjs", "identity.mjs"])
-      for (const match of readFileSync(path.join(PACK, file), "utf8").matchAll(
+    for (const file of ["control.mjs", "workitem.mjs", "identity.mjs"]) {
+      for (const match of readFileSync(path.join(PACK, file), "utf-8").matchAll(
         /new (?:Refusal|NativeIdentityRefusal)\(\s*"([^"]+)"/g,
-      ))
+      )) {
         codes.add(match[1]!);
+      }
+    }
+
     expect(codes.size).toBeGreaterThan(20);
     expect(codes).toContain("predecessor-release-unavailable");
 
@@ -52,8 +55,10 @@ describe("pack refusals", () => {
   });
 
   it("keeps an unexpected failure unknown", () => {
-    for (const code of ["error", "ENOENT", "ERR_INVALID_ARG_TYPE"])
+    for (const code of ["error", "ENOENT", "ERR_INVALID_ARG_TYPE"]) {
       expect(interpret("issue", refusal(code)).outcome).toBe("unknown");
+    }
+
     expect(
       interpret("issue", {
         exit: 1,
@@ -158,6 +163,6 @@ describe("per-issue end states survive a Console scope write", () => {
         ids.mint(),
       ),
     ).rejects.toThrow("current scope could not be read");
-    expect(control.calls.length).toBe(before);
+    expect(control.calls).toHaveLength(before);
   });
 });

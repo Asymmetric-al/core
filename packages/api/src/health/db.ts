@@ -1,12 +1,10 @@
 import { hasServiceBearer } from "@asym/auth/bearer";
 import { getAdminClient } from "@asym/database/supabase/admin";
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 
-import {
-  createMigrationHealthHandler,
-  type MigrationHealthDeps,
-  type RpcClientResult,
-} from "./migrations";
+import { createMigrationHealthHandler } from "./migrations";
+import type { MigrationHealthDeps, RpcClientResult } from "./migrations";
 
 /**
  * The health probes' one service-key client: the database probe below and
@@ -56,10 +54,13 @@ function sanitizeErrorMessage(
   }
 
   return message
-    .replace(/\b(?:postgres(?:ql)?|mysql):\/\/\S+/gi, "[redacted-connection]")
-    .replace(/https?:\/\/\S+/gi, "[redacted-url]")
-    .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [redacted]")
-    .replace(
+    .replaceAll(
+      /\b(?:postgres(?:ql)?|mysql):\/\/\S+/gi,
+      "[redacted-connection]",
+    )
+    .replaceAll(/https?:\/\/\S+/gi, "[redacted-url]")
+    .replaceAll(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [redacted]")
+    .replaceAll(
       /\b(?:sk_live_|rk_live_|ghp_|github_pat_)[A-Za-z0-9_]+/gi,
       "[redacted-token]",
     );

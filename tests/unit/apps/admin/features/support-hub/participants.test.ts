@@ -26,7 +26,7 @@ const ADA: SupportAssignee = {
 
 describe("Support Hub agent participant lookup", () => {
   it("does not read a collection toArray snapshot", () => {
-    const source = readFileSync(participantsPath, "utf8");
+    const source = readFileSync(participantsPath, "utf-8");
 
     expect(source).not.toContain("toArray");
     expect(source).not.toContain("supportAgentsCollection");

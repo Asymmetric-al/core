@@ -24,7 +24,7 @@ const SITE = "https://give.example.org";
 const METHODS = ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"];
 
 const upstream = vi.hoisted(() => ({
-  calls: [] as Array<{ url: string; init: RequestInit }>,
+  calls: [] as { url: string; init: RequestInit }[],
   answer: (() => new Response('{"id":"x"}', { status: 200 })) as () =>
     | Response
     | Promise<Response>,
@@ -34,7 +34,7 @@ type NameState = "admitted" | "ready" | "gone" | "unavailable";
 
 const names = vi.hoisted(() => ({
   state: {} as Record<string, NameState>,
-  asked: [] as Array<{ fn: string; host: string; path?: string | null }>,
+  asked: [] as { fn: string; host: string; path?: string | null }[],
 }));
 
 vi.mock("@asym/database/supabase/config", () => ({
@@ -60,7 +60,9 @@ vi.mock("@supabase/supabase-js", () => ({
           return { data: null, error: { message: "lookup failed" } };
         }
 
-        if (state === "gone") return { data: [], error: null };
+        if (state === "gone") {
+          return { data: [], error: null };
+        }
 
         if (fn === "admit_public_request_v2") {
           return state === "admitted"
@@ -109,16 +111,16 @@ beforeEach(() => {
     vi.fn(async (input: unknown, init: RequestInit = {}) => {
       upstream.calls.push({ url: String(input), init });
 
-      return upstream.answer();
+      return await upstream.answer();
     }),
   );
   vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", DSN);
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
   vi.stubEnv("CORE_APP_BASE_PATH", "");
   vi.stubEnv("PUBLIC_RELEASES_ENABLED", "");
-  log = vi.spyOn(console, "log").mockImplementation(() => undefined);
-  warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-  error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  log = vi.spyOn(console, "log").mockReturnValue(undefined);
+  warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
+  error = vi.spyOn(console, "error").mockReturnValue(undefined);
 });
 
 afterEach(() => {
@@ -159,7 +161,7 @@ function post(
 async function expectEmpty(response: Response, status: number) {
   expect(response.status).toBe(status);
   expect(response.headers.get("cache-control")).toBe("no-store");
-  expect(await response.text()).toBe("");
+  await expect(response.text()).resolves.toBe("");
 }
 
 const tunnel = createErrorTunnel("donor");

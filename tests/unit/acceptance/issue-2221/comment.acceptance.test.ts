@@ -214,7 +214,7 @@ describe("#2221 criterion 2 (as ruled): a later settled run replaces the marker 
     expectModelled(out);
     expect(deletedIds(out)).toEqual([5000]);
     expect(methods(out)).toEqual(["DELETE", "POST"]);
-    expect(out.comments.length).toBe(131);
+    expect(out.comments).toHaveLength(131);
   });
 });
 
@@ -286,12 +286,14 @@ describe("#2221 ruling 1: delete-then-create; never edit in place; never touch o
     expectModelled(out);
 
     for (const call of out.writes) {
-      if (call.method === "DELETE") expect(call.path).toBe(H.commentPath(108));
-      else
+      if (call.method === "DELETE") {
+        expect(call.path).toBe(H.commentPath(108));
+      } else {
         expect([call.method, call.path]).toEqual([
           "POST",
           H.issueCommentsPath(PR_A.number),
         ]);
+      }
     }
   });
 });
@@ -316,6 +318,7 @@ describe("#2221 ruling 2: cancelled runs post nothing", () => {
       expect(out.comments).toEqual(earlier());
     },
   );
+
   it.each(["cancelled", "skipped"])(
     "ci-gate %s on an uncancelled run: zero API calls",
     (result) => {
@@ -438,11 +441,13 @@ describe("#2221 criterion 5: posting errors warn and never fail", () => {
       expect(out.jobFailed).toBe(false);
     },
   );
+
   it("the run step is continue-on-error: true", () => {
     const steps = H.runSteps(H.commentJob());
     expect(steps).toHaveLength(1);
     expect(steps[0]!["continue-on-error"]).toBe(true);
   });
+
   it("negative: a clean run emits no warning", () => {
     const out = H.simulate({ values: PR_A });
     expectModelled(out);
@@ -474,6 +479,7 @@ describe("#2221 criterion 10: no write when the PR head moved", () => {
     ).toBeGreaterThanOrEqual(0);
     expect(firstWrite).toBeGreaterThan(read);
   });
+
   it.each([
     ["no earlier comment", []],
     [

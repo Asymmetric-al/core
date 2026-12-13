@@ -26,12 +26,17 @@ function mondayFirstIndex(date: Date): number {
 function parseClock(value: string): { hours: number; minutes: number } | null {
   const normalized = normalizeSupportClockTime(value);
 
-  if (!normalized) return null;
+  if (!normalized) {
+    return null;
+  }
+
   const [hoursRaw, minutesRaw] = normalized.split(":");
   const hours = Number(hoursRaw);
   const minutes = Number(minutesRaw);
 
-  if (Number.isNaN(hours) || Number.isNaN(minutes)) return null;
+  if (Number.isNaN(hours) || Number.isNaN(minutes)) {
+    return null;
+  }
 
   return { hours, minutes };
 }
@@ -48,7 +53,9 @@ export function isWithinBusinessHours(
 ): boolean {
   const date = new Date(iso);
 
-  if (Number.isNaN(date.getTime())) return false;
+  if (Number.isNaN(date.getTime())) {
+    return false;
+  }
 
   const dateKey = date.toISOString().slice(0, 10);
 
@@ -60,12 +67,16 @@ export function isWithinBusinessHours(
   const dayName = DAY_ORDER[dayIndex];
   const dayEntry = hours.weeklySchedule.find((entry) => entry.day === dayName);
 
-  if (!dayEntry || !dayEntry.enabled) return false;
+  if (!dayEntry || !dayEntry.enabled) {
+    return false;
+  }
 
   const open = parseClock(dayEntry.openTime);
   const close = parseClock(dayEntry.closeTime);
 
-  if (!open || !close) return false;
+  if (!open || !close) {
+    return false;
+  }
 
   const minutes = date.getUTCHours() * 60 + date.getUTCMinutes();
   const openMinutes = open.hours * 60 + open.minutes;
@@ -88,9 +99,14 @@ export function minutesWithinBusinessHours(
   const start = new Date(startIso);
   const end = new Date(endIso);
 
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return 0;
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    return 0;
+  }
 
-  if (end <= start) return 0;
+  if (end <= start) {
+    return 0;
+  }
+
   let count = 0;
   const stepMs = 60 * 1000;
 
@@ -111,10 +127,14 @@ export function minutesWithinBusinessHours(
 export function businessHoursPredicate(
   hours: SupportBusinessHours | null,
 ): (iso: string | null | undefined) => boolean {
-  if (!hours) return () => true;
+  if (!hours) {
+    return () => true;
+  }
 
   return (iso) => {
-    if (!iso) return false;
+    if (!iso) {
+      return false;
+    }
 
     return isWithinBusinessHours(hours, iso);
   };

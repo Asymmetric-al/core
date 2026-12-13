@@ -57,8 +57,10 @@ describe("#2257 criteria 1, 7: party-values migration", () => {
       /pg_enum/,
       /ORDER BY[^;]*enumsortorder/i,
       /RAISE EXCEPTION/i,
-    ])
+    ]) {
       expect(block).toMatch(re);
+    }
+
     expect(block).toMatch(
       /enumlabel\s*::\s*text|CAST\([^)]*enumlabel\s+AS\s+text/i,
     );
@@ -73,13 +75,16 @@ describe("#2257 criteria 2, 6: lockstep 15 -> 17", () => {
   it("migration-chain enum is the 15 originals then household, organization", () => {
     expect(enumFromChain()).toEqual({ labels: EXPECTED, other: [] });
   });
+
   it("CRM_IDENTITY_CONCEPTS ids are that same ordered list of 17", () => {
     expect(ids()).toEqual(EXPECTED);
   });
+
   it("no synonym or dropped value on either side", () => {
     const both = [...ids(), ...enumFromChain().labels];
     expect(FORBIDDEN.filter((v) => both.includes(v))).toEqual([]);
   });
+
   it.each([
     [
       "household",
@@ -138,7 +143,7 @@ describe("#2257 criterion 9: widening is inert", () => {
     const files = execFileSync(
       "git",
       ["grep", "-lE", pattern, "--", MIG, "packages", "apps"],
-      { encoding: "utf8" },
+      { encoding: "utf-8" },
     )
       .split("\n")
       .filter((f) => f && f !== CONCEPTS && !f.endsWith(NEW));

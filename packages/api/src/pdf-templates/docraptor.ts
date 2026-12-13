@@ -1,7 +1,5 @@
-import {
-  resolvePDFStudioNativeBuilderConfig,
-  type PDFStudioNativeBuilderEnv,
-} from "@asym/config/pdf-studio-native";
+import { resolvePDFStudioNativeBuilderConfig } from "@asym/config/pdf-studio-native";
+import type { PDFStudioNativeBuilderEnv } from "@asym/config/pdf-studio-native";
 import { serverEnv } from "@asym/env";
 
 import type {
@@ -82,7 +80,7 @@ export async function getPdfStudioDocRaptorClient(
 }
 
 export async function loadPdfStudioDocRaptorPreviewModule() {
-  return import("@asym/pdf-renderer/docraptor-preview");
+  return await import("@asym/pdf-renderer/docraptor-preview");
 }
 
 function resolveDocRaptorClientConfig(

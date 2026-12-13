@@ -35,8 +35,8 @@ let command;
 try {
   assertPayloadRuntimeRequirements();
   command = await getPayloadCliCommand(args);
-} catch (cause) {
-  console.error(cause instanceof Error ? cause.message : cause);
+} catch (error) {
+  console.error(error instanceof Error ? error.message : error);
   process.exit(1);
 }
 
@@ -71,9 +71,9 @@ try {
           databaseUrl:
             process.env.PAYLOAD_DATABASE_URI?.trim() || LOCAL_DATABASE_URL,
         });
-} catch (cause) {
+} catch (error) {
   console.error(
-    cause instanceof Error ? cause.message : "CMS connection preflight failed.",
+    error instanceof Error ? error.message : "CMS connection preflight failed.",
   );
   process.exit(1);
 }
@@ -151,20 +151,23 @@ if (isMigrationWrite || !localDatabase) {
       environment: env,
     });
 
-    if (command === "migrate") assertNoPayloadDevMigrationMarker();
+    if (command === "migrate") {
+      assertNoPayloadDevMigrationMarker();
+    }
 
     // Plan 7.5: rolling migrations back or resetting them runs only on a
     // database marked disposable. The marker is read without the cms_owner
     // session role, which cannot read `platform` (council round 2, A7c).
-    if (isMigrationWrite && command !== "migrate")
+    if (isMigrationWrite && command !== "migrate") {
       requireDisposableDatabase({
         databaseUrl: markerUrl,
         action: `run payload ${command} on`,
       });
-  } catch (cause) {
+    }
+  } catch (error) {
     console.error(
-      cause instanceof Error
-        ? cause.message
+      error instanceof Error
+        ? error.message
         : "CMS migration preflight failed.",
     );
     process.exit(1);

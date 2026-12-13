@@ -33,7 +33,7 @@ export async function assignSupportConversation(
 ) {
   const parsed = assignConversationSchema.parse(input);
 
-  return supportHubAdapter.conversations.assign(parsed);
+  return await supportHubAdapter.conversations.assign(parsed);
 }
 
 export async function setSupportConversationStatus(
@@ -41,7 +41,7 @@ export async function setSupportConversationStatus(
 ) {
   const parsed = setConversationStatusSchema.parse(input);
 
-  return supportHubAdapter.conversations.setStatus(parsed);
+  return await supportHubAdapter.conversations.setStatus(parsed);
 }
 
 export async function setSupportConversationPriority(
@@ -49,7 +49,7 @@ export async function setSupportConversationPriority(
 ) {
   const parsed = setConversationPrioritySchema.parse(input);
 
-  return supportHubAdapter.conversations.setPriority(parsed);
+  return await supportHubAdapter.conversations.setPriority(parsed);
 }
 
 export async function snoozeSupportConversation(
@@ -57,7 +57,7 @@ export async function snoozeSupportConversation(
 ) {
   const parsed = snoozeConversationSchema.parse(input);
 
-  return supportHubAdapter.conversations.snooze(parsed);
+  return await supportHubAdapter.conversations.snooze(parsed);
 }
 
 export async function unsnoozeSupportConversation(
@@ -65,7 +65,7 @@ export async function unsnoozeSupportConversation(
 ) {
   const parsed = unsnoozeConversationSchema.parse(input);
 
-  return supportHubAdapter.conversations.unsnooze(parsed);
+  return await supportHubAdapter.conversations.unsnooze(parsed);
 }
 
 export async function toggleSupportConversationLabel(
@@ -73,17 +73,17 @@ export async function toggleSupportConversationLabel(
 ) {
   const parsed = toggleConversationLabelSchema.parse(input);
 
-  return supportHubAdapter.conversations.toggleLabel(parsed);
+  return await supportHubAdapter.conversations.toggleLabel(parsed);
 }
 
 export async function sendSupportReply(input: SendReplyInput) {
   const parsed = sendReplySchema.parse(input);
 
-  return supportHubAdapter.messages.sendReply(parsed);
+  return await supportHubAdapter.messages.sendReply(parsed);
 }
 
 export async function addSupportPrivateNote(input: AddPrivateNoteInput) {
   const parsed = addPrivateNoteSchema.parse(input);
 
-  return supportHubAdapter.messages.addPrivateNote(parsed);
+  return await supportHubAdapter.messages.addPrivateNote(parsed);
 }

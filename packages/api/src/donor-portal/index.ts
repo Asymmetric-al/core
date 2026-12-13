@@ -1,8 +1,5 @@
-import {
-  getAuthContext,
-  requireRoleClass,
-  type AuthenticatedContext,
-} from "@asym/auth/context";
+import { getAuthContext, requireRoleClass } from "@asym/auth/context";
+import type { AuthenticatedContext } from "@asym/auth/context";
 import { isE2EAuthBypassEnabled } from "@asym/auth/e2e-auth";
 import { custodyImagePath } from "@asym/database/media-address";
 import { NextResponse } from "next/server";
@@ -80,7 +77,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     }
   }
 
-  return getDonorPortal(request);
+  return await getDonorPortal(request);
 }
 
 export const PATCH = withOperation(

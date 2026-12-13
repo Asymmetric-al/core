@@ -48,7 +48,7 @@ const prefs = (agentId: string) => ({
 
 const personalView = (ownerAgentId: string | null, name = "My open") => ({
   name,
-  slug: name.toLowerCase().replace(/\s+/g, "-"),
+  slug: name.toLowerCase().replaceAll(/\s+/g, "-"),
   ownerAgentId,
   scope: "personal" as const,
   filter: {
@@ -67,7 +67,7 @@ afterEach(() => __resetInMemorySupportHubStore());
 
 describe("support agent identity", () => {
   function withAgents(
-    agents: Array<{ id: string; email: string; userId?: string | null }>,
+    agents: { id: string; email: string; userId?: string | null }[],
   ) {
     return createSupportOwnershipService({
       ...inMemorySupportHubAdapter,
@@ -92,16 +92,16 @@ describe("support agent identity", () => {
 
       const context = { ...david, userEmail };
 
-      expect(await linked.describeAccess(context)).toEqual({
+      await expect(linked.describeAccess(context)).resolves.toEqual({
         agentId: DAVID,
         canManageAll: false,
       });
-      expect(
-        await linked.saveNotificationPreferences(context, prefs(DAVID)),
-      ).toMatchObject({ agentId: DAVID });
-      expect(
-        await linked.saveSavedView(context, personalView(null)),
-      ).toMatchObject({ ownerAgentId: DAVID });
+      await expect(
+        linked.saveNotificationPreferences(context, prefs(DAVID)),
+      ).resolves.toMatchObject({ agentId: DAVID });
+      await expect(
+        linked.saveSavedView(context, personalView(null)),
+      ).resolves.toMatchObject({ ownerAgentId: DAVID });
     },
   );
 
@@ -111,7 +111,7 @@ describe("support agent identity", () => {
       { id: DAVID, email: "old-care@givehope.org", userId: david.userId },
     ]);
 
-    expect(await linked.describeAccess(david)).toEqual({
+    await expect(linked.describeAccess(david)).resolves.toEqual({
       agentId: DAVID,
       canManageAll: false,
     });
@@ -132,12 +132,12 @@ describe("support agent identity", () => {
 
     const existing = await service.saveSavedView(manager, personalView(DAVID));
 
-    expect(await stale.describeAccess(david)).toEqual({
+    await expect(stale.describeAccess(david)).resolves.toEqual({
       agentId: null,
       canManageAll: false,
     });
-    expect(await stale.listNotificationPreferences(david)).toEqual([]);
-    expect(await stale.listSavedViews(david)).not.toEqual(
+    await expect(stale.listNotificationPreferences(david)).resolves.toEqual([]);
+    await expect(stale.listSavedViews(david)).resolves.not.toEqual(
       expect.arrayContaining([expect.objectContaining({ id: existing.id })]),
     );
     await expect(
@@ -158,7 +158,7 @@ describe("support agent identity", () => {
         { id: david.userId, email: "someone-else@givehope.org", userId },
       ]);
 
-      expect(await unrelated.describeAccess(david)).toEqual({
+      await expect(unrelated.describeAccess(david)).resolves.toEqual({
         agentId: null,
         canManageAll: false,
       });
@@ -172,12 +172,12 @@ describe("support agent identity", () => {
         { id: DAVID, email: "care@givehope.org", userId },
       ]);
 
-      expect(
-        await legacy.describeAccess({
+      await expect(
+        legacy.describeAccess({
           ...david,
           userEmail: " CARE@givehope.org ",
         }),
-      ).toEqual({ agentId: DAVID, canManageAll: false });
+      ).resolves.toEqual({ agentId: DAVID, canManageAll: false });
     },
   );
 });
@@ -228,7 +228,9 @@ describe("notification preferences ownership", () => {
     await expect(
       service.saveNotificationPreferences(notAnAgent, prefs(DAVID)),
     ).rejects.toBeInstanceOf(SupportHubForbiddenError);
-    expect(await service.listNotificationPreferences(notAnAgent)).toEqual([]);
+    await expect(
+      service.listNotificationPreferences(notAnAgent),
+    ).resolves.toEqual([]);
   });
 });
 
@@ -340,7 +342,7 @@ describe("saved view ownership", () => {
     );
 
     expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       error: "You can only change your own saved views.",
     });
   });
@@ -361,11 +363,11 @@ describe("saved view ownership", () => {
 
 describe("describeAccess", () => {
   it("reports the signed-in agent and whether they manage everyone", async () => {
-    expect(await service.describeAccess(david)).toEqual({
+    await expect(service.describeAccess(david)).resolves.toEqual({
       agentId: DAVID,
       canManageAll: false,
     });
-    expect(await service.describeAccess(notAnAgent)).toEqual({
+    await expect(service.describeAccess(notAnAgent)).resolves.toEqual({
       agentId: null,
       canManageAll: false,
     });

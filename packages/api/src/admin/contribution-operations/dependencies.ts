@@ -285,7 +285,7 @@ export function createContributionActionDependencies(
         contributionId: notificationInput.contributionId,
       });
 
-      return sendContributionCorrectionNotificationFromSupabase({
+      return await sendContributionCorrectionNotificationFromSupabase({
         supabaseAdmin,
         tenantId: notificationInput.tenantId,
         actionType: notificationInput.actionType,

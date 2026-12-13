@@ -62,14 +62,8 @@ import React, { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { FollowerRequestsCard } from "./feed-follow-requests";
-import {
-  POST_TYPES,
-  postTypeLabel,
-  VISIBILITY_LABELS,
-  type Post,
-  type PostStatus,
-  type Visibility,
-} from "./feed-model";
+import { POST_TYPES, postTypeLabel, VISIBILITY_LABELS } from "./feed-model";
+import type { Post, PostStatus, Visibility } from "./feed-model";
 import { DraftPostCard, PublishedPostCard } from "./feed-post-card";
 import { EmptyState, PublishedFeedPane } from "./feed-support-ui";
 import { useWorkerFeedPageView } from "./use-worker-feed-page-view";
@@ -129,7 +123,10 @@ export function PostComposerActions({
   const { formatTime } = useLocaleFormat();
 
   const runPostAction = async (status: PostStatus) => {
-    if (postActionDisabled || isSaving || pendingActionRef.current) return;
+    if (postActionDisabled || isSaving || pendingActionRef.current) {
+      return;
+    }
+
     pendingActionRef.current = status;
     setPendingAction(status);
 
@@ -336,7 +333,7 @@ function PostComposerCard({
         ) : null}
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        {!vm.canWrite ? (
+        {vm.canWrite ? null : (
           <p
             id={noticeId}
             role="status"
@@ -347,7 +344,7 @@ function PostComposerCard({
               ? "Your readable draft is kept, but cannot be submitted."
               : "Changes cannot be submitted."}
           </p>
-        ) : null}
+        )}
         <div
           className={
             vm.saveHold ? "flex flex-wrap items-center gap-2" : "sr-only"
@@ -381,7 +378,9 @@ function PostComposerCard({
           onValueChange={(next) => {
             const type = next[0];
 
-            if (type) vm.setPostType(type);
+            if (type) {
+              vm.setPostType(type);
+            }
           }}
           className="grid w-auto grid-cols-2 gap-2 sm:flex sm:flex-wrap"
         >
@@ -585,7 +584,10 @@ function useDeleteFocusReturn(vm: ReturnType<typeof useWorkerFeedPageView>) {
   const finalFocus = () => {
     const origin = originRef.current;
 
-    if (!origin) return composerHeadingRef.current;
+    if (!origin) {
+      return composerHeadingRef.current;
+    }
+
     const list = origin.status === "draft" ? vm.drafts : vm.posts;
 
     const panel =
@@ -629,7 +631,9 @@ function DeleteUpdateDialog({
     <AlertDialog
       open={pending !== null}
       onOpenChange={(open, details) => {
-        if (open) return;
+        if (open) {
+          return;
+        }
 
         if (vm.isDeleting) {
           details.cancel();
@@ -691,7 +695,9 @@ function DiscardWritingDialog({
     <AlertDialog
       open={vm.pendingEdit !== null}
       onOpenChange={(open) => {
-        if (!open) vm.cancelEditPost();
+        if (!open) {
+          vm.cancelEditPost();
+        }
       }}
     >
       <AlertDialogContent>

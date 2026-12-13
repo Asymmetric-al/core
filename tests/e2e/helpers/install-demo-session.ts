@@ -31,7 +31,9 @@ async function installHermeticDonorClientIdentity(page: Page, origin: string) {
   await page.route(
     (url) => url.origin === origin && url.pathname === "/api/auth/session",
     async (route) => {
-      if (route.request().method() !== "GET") return route.abort();
+      if (route.request().method() !== "GET") {
+        return await route.abort();
+      }
 
       const withProfile =
         new URL(route.request().url()).searchParams.get("profile") === "1";

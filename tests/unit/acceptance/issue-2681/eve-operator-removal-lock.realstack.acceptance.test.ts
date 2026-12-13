@@ -10,9 +10,8 @@ import {
   eveOrg,
   humanContext,
   verifiedOperator,
-  type Caller,
-  type HumanContext,
 } from "./eve-human-commands-harness";
+import type { Caller, HumanContext } from "./eve-human-commands-harness";
 import { backendPid, waitsOrSettles } from "../issue-2678/harness";
 
 type Outcome = { ok: boolean; code?: string; message?: string };
@@ -28,7 +27,9 @@ const SET_FORCE_APPROVAL =
 const NOT_AN_OPERATOR = "platform: the caller is not a platform operator";
 
 function refusal(error: unknown): Outcome {
-  if (!(error instanceof Error)) return { ok: false, message: String(error) };
+  if (!(error instanceof Error)) {
+    return { ok: false, message: String(error) };
+  }
 
   const code =
     "code" in error && typeof error.code === "string" ? error.code : undefined;
@@ -218,7 +219,9 @@ describe.skipIf(!ADMIN_URL)(
 
       const [row] = rows;
 
-      if (row === undefined) throw new Error("count(*) returned no row");
+      if (row === undefined) {
+        throw new Error("count(*) returned no row");
+      }
 
       return Number(row.n);
     }
@@ -272,7 +275,9 @@ describe.skipIf(!ADMIN_URL)(
           code: "42501",
           message: NOT_AN_OPERATOR,
         });
-        expect(await emailEnabled(tenant)).toEqual([{ enabled: false }]);
+        await expect(emailEnabled(tenant)).resolves.toEqual([
+          { enabled: false },
+        ]);
       }, 30_000);
 
       it("makes a command that opens while a removal is in flight wait for it, then refuses it, and it writes nothing", async () => {
@@ -300,7 +305,9 @@ describe.skipIf(!ADMIN_URL)(
           code: "42501",
           message: NOT_AN_OPERATOR,
         });
-        expect(await emailEnabled(tenant)).toEqual([{ enabled: false }]);
+        await expect(emailEnabled(tenant)).resolves.toEqual([
+          { enabled: false },
+        ]);
       }, 30_000);
     });
 
@@ -365,8 +372,8 @@ describe.skipIf(!ADMIN_URL)(
           code: "42501",
           message: NOT_AN_OPERATOR,
         });
-        expect(await governance()).toEqual(before);
-        expect(await auditRows(audit)).toBe(0);
+        await expect(governance()).resolves.toEqual(before);
+        await expect(auditRows(audit)).resolves.toBe(0);
       }, 30_000);
 
       it("makes a command that starts while a removal is in flight wait for it, then refuses it, and it writes nothing", async () => {
@@ -402,8 +409,8 @@ describe.skipIf(!ADMIN_URL)(
           code: "42501",
           message: NOT_AN_OPERATOR,
         });
-        expect(await governance()).toEqual(before);
-        expect(await auditRows(audit)).toBe(0);
+        await expect(governance()).resolves.toEqual(before);
+        await expect(auditRows(audit)).resolves.toBe(0);
       }, 30_000);
     });
 
@@ -507,7 +514,9 @@ describe.skipIf(!ADMIN_URL)(
           endedBeforeTheHolder: true,
           outcome: { ok: false, code: "55P03" },
         });
-        expect(await emailEnabled(tenant)).toEqual([{ enabled: false }]);
+        await expect(emailEnabled(tenant)).resolves.toEqual([
+          { enabled: false },
+        ]);
       }, 30_000);
 
       it("refuses a tenant Eve command behind its operator's uncommitted removal", async () => {
@@ -524,7 +533,9 @@ describe.skipIf(!ADMIN_URL)(
           endedBeforeTheHolder: true,
           outcome: { ok: false, code: "55P03" },
         });
-        expect(await emailEnabled(tenant)).toEqual([{ enabled: false }]);
+        await expect(emailEnabled(tenant)).resolves.toEqual([
+          { enabled: false },
+        ]);
       }, 30_000);
 
       it("refuses a platform Eve command behind its operator's uncommitted removal", async () => {
@@ -550,8 +561,8 @@ describe.skipIf(!ADMIN_URL)(
           endedBeforeTheHolder: true,
           outcome: { ok: false, code: "55P03" },
         });
-        expect(await governance()).toEqual(before);
-        expect(await auditRows(audit)).toBe(0);
+        await expect(governance()).resolves.toEqual(before);
+        await expect(auditRows(audit)).resolves.toBe(0);
       }, 30_000);
     });
   },

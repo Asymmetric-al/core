@@ -63,7 +63,10 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
   /** Tenants A/B; U1, U2 donors in A; U3 donor in B; S staff in A (no donor); one row per donor. */
   const id: Record<string, string> = {};
 
-  for (const k of "A B U1 U2 U3 S D1 D2 D3 P1 P2 P3".split(" ")) id[k] = u();
+  for (const k of "A B U1 U2 U3 S D1 D2 D3 P1 P2 P3".split(" ")) {
+    id[k] = u();
+  }
+
   const q = (s: string) => `'${id[s]}'`;
 
   const FIXTURE =
@@ -76,7 +79,7 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
     -- D-18, AL-2678 WP5 rest 2a. each fixture donor names its Party through the Party writer, as every donor writer must before party_id becomes NOT NULL (r5b).
     insert into public.donors (id, tenant_id, party_id, profile_id) values (:D1, :A, public.donor_party_for_insert(:A, :U1, null, null), :U1), (:D2, :A, public.donor_party_for_insert(:A, :U2, null, null), :U2), (:D3, :B, public.donor_party_for_insert(:B, :U3, null, null), :U3);
     insert into public.account_links (tenant_id, user_id, party_id, linked_via) select tenant_id, profile_id, party_id, 'profile_backfill' from public.donors where id in (:D1, :D2, :D3);
-    insert into ${T} (id, donor_id, tenant_id) values (:P1, :D1, :A), (:P2, :D2, :A), (:P3, :D3, :B);`.replace(
+    insert into ${T} (id, donor_id, tenant_id) values (:P1, :D1, :A), (:P2, :D2, :A), (:P3, :D3, :B);`.replaceAll(
       /:([A-Z]\d?)\b/g,
       (_m, k: string) => q(k),
     );
@@ -115,7 +118,7 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
           "-f",
           file,
         ],
-        { encoding: "utf8", env, timeout: 30_000 },
+        { encoding: "utf-8", env, timeout: 30_000 },
       );
 
       // Do not echo stderr: connection failures may contain credentials.
@@ -127,13 +130,15 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
 
     await db.connect();
   });
+
   afterAll(async () => {
     try {
       await db.end();
     } finally {
       try {
-        if (created)
+        if (created) {
           await admin.query(`DROP DATABASE ${database} WITH (FORCE)`);
+        }
       } finally {
         await admin.end();
       }
@@ -203,13 +208,13 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
         n: r.rowCount,
         code: null,
       };
-    } catch (e) {
+    } catch (error) {
       await db.query("rollback to savepoint q");
 
       return {
         rows: [],
         n: null,
-        code: (e as { code?: string }).code ?? String(e),
+        code: (error as { code?: string }).code ?? String(error),
       };
     }
   }
@@ -239,10 +244,10 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
       await db.query("release savepoint m");
 
       return null;
-    } catch (e) {
+    } catch (error) {
       await db.query("rollback to savepoint m");
 
-      return (e as Error).message;
+      return (error as Error).message;
     }
   }
 
@@ -292,12 +297,13 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
       Object.entries(POLICIES).map(([n, c]) => [n, "{authenticated}", c]),
     );
 
-    for (const r of rows)
+    for (const r of rows) {
       for (const e of [r.qual, r.with_check].filter(Boolean)) {
         expect(e, r.policyname).toContain("authz.current_tenant_id()");
 
-        if (ownFile) expect(e, r.policyname).toContain("auth.uid()");
-        else {
+        if (ownFile) {
+          expect(e, r.policyname).toContain("auth.uid()");
+        } else {
           expect(e, r.policyname).toContain("account_links");
           expect(e, r.policyname).not.toContain("profile_id");
           expect(e, r.policyname).toContain(
@@ -305,6 +311,7 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
           );
         }
       }
+    }
 
     expect(
       rows.find((r) => r.cmd === "UPDATE")?.with_check,
@@ -322,7 +329,7 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
   }
 
   async function crossUserDenied() {
-    expect(await ids(U1A, `id = ${q("P2")}`)).toEqual([]);
+    await expect(ids(U1A, `id = ${q("P2")}`)).resolves.toEqual([]);
     expect((await as(U1A, upd("show_org_posts = false", "P2"))).n).toBe(0);
     await drop("P2");
     expect((await as(U1A, ins("D2", "A"))).code).toBe("42501");
@@ -336,12 +343,13 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
       ins("D1", "A"),
       upd("show_org_posts = false", "P1"),
       `delete from ${T} where id = ${q("P1")}`,
-    ])
+    ]) {
       expect((await as(anon, sql)).code, sql).toBe("42501");
+    }
   }
 
   it("1: U1 in tenant A reads exactly U1's row (D-18, AL-2678: the own row is the caller's account link to the donor's Party, so each fixture donor is linked as the migration backfills a donor that names a profile)", () =>
-    tx(async () => expect(await ids(U1A)).toEqual([id.P1])));
+    tx(async () => await expect(ids(U1A)).resolves.toEqual([id.P1])));
 
   it("2: U1 upserts its own row; a second upsert updates the same row", () =>
     tx(async () => {
@@ -382,7 +390,7 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
         const who = { role: "authenticated", user: "U1", tenant };
 
         if (refusal === null) {
-          expect(await ids(who)).toEqual([]);
+          await expect(ids(who)).resolves.toEqual([]);
           expect((await as(who, upd("show_org_posts = false", "P1"))).n).toBe(
             0,
           );
@@ -404,8 +412,8 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
 
   it("6: U1 cannot see U3's tenant-B row, even filtering on tenant B", () =>
     tx(async () => {
-      expect(await ids(U1A, `tenant_id = ${q("B")}`)).toEqual([]);
-      expect(await ids(U1A, `id = ${q("P3")}`)).toEqual([]);
+      await expect(ids(U1A, `tenant_id = ${q("B")}`)).resolves.toEqual([]);
+      await expect(ids(U1A, `id = ${q("P3")}`)).resolves.toEqual([]);
     }));
 
   it("7: U1 cannot write across tenants or donors (42501)", () =>
@@ -429,17 +437,18 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
   it("8: U1 with a JWT tenant B (no donor there) reads 0 rows and cannot insert", () =>
     tx(async () => {
       const who = { role: "authenticated", user: "U1", tenant: "B" };
-      expect(await ids(who)).toEqual([]);
+      await expect(ids(who)).resolves.toEqual([]);
       await drop("P1");
       expect((await as(who, ins("D1", "B"))).code).toBe("42501");
       expect((await as(who, ins("D1", "A"))).code).toBe("42501");
     }));
 
   it("9: staff S in tenant A reads 0 rows", () =>
-    tx(async () =>
-      expect(
-        await ids({ role: "authenticated", user: "S", tenant: "A" }),
-      ).toEqual([]),
+    tx(
+      async () =>
+        await expect(
+          ids({ role: "authenticated", user: "S", tenant: "A" }),
+        ).resolves.toEqual([]),
     ));
 
   it("10: anon SELECT, INSERT, UPDATE and DELETE raise 42501", () =>
@@ -457,7 +466,7 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
     tx(async () => {
       const before = (await acl()).service_role!;
       await exactAcl(before);
-      expect(await rerun()).toBeNull();
+      await expect(rerun()).resolves.toBeNull();
       await exactAcl(before);
     }));
 
@@ -466,7 +475,7 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
       await db.query(
         `grant all on ${T} to PUBLIC, anon, authenticated, service_role; grant select (show_org_posts) on ${T} to anon`,
       );
-      expect(await rerun()).toBeNull();
+      await expect(rerun()).resolves.toBeNull();
       await exactAcl(PRIVS.slice().sort());
       await crossUserDenied();
       await anonDenied();
@@ -477,8 +486,8 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
   it("15: the migration applies a second time; 12 and 14 still hold", () =>
     tx(async () => {
       const before = (await acl()).service_role!;
-      expect(await rerun()).toBeNull();
-      expect(await rerun()).toBeNull();
+      await expect(rerun()).resolves.toBeNull();
+      await expect(rerun()).resolves.toBeNull();
       await exactAcl(before);
       await policyShape(true);
     }));
@@ -487,11 +496,8 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
     tx(async () => {
       // Hosted default privileges give service_role table access; CI's plain DB may not.
       await db.query(`grant select on ${T} to service_role`);
-      expect(
-        await ids(
-          { role: "service_role" },
-          `tenant_id in (${q("A")}, ${q("B")})`,
-        ),
-      ).toEqual([id.P1, id.P2, id.P3].sort());
+      await expect(
+        ids({ role: "service_role" }, `tenant_id in (${q("A")}, ${q("B")})`),
+      ).resolves.toEqual([id.P1, id.P2, id.P3].sort());
     }));
 });

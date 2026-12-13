@@ -233,7 +233,7 @@ function fakeClient(input: {
   objects?: Record<string, Uint8Array<ArrayBuffer>>;
   receiptProjection?: string;
 }) {
-  const reads: Array<{ table: string; filters: Record<string, unknown> }> = [];
+  const reads: { table: string; filters: Record<string, unknown> }[] = [];
   const downloads: string[] = [];
   const calls: string[] = [];
 
@@ -361,7 +361,7 @@ function authOf(person: Person) {
 }
 
 async function route() {
-  return import("../../../../../packages/api/src/receipt-files/donor-route");
+  return await import("../../../../../packages/api/src/receipt-files/donor-route");
 }
 
 async function download(input: {
@@ -520,7 +520,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
     });
 
     expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       code: "receipt_file_not_ready",
     });
     expect(client.downloads).toEqual([]);
@@ -688,7 +688,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
       });
 
       expect(response.status).toBe(409);
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         error: "The receipt file is not ready yet.",
         code: "receipt_file_not_ready",
       });
@@ -777,7 +777,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
         "../../../../../packages/api/src/receipt-files/donor-route.ts",
         import.meta.url,
       ),
-      "utf8",
+      "utf-8",
     );
 
     expect(source).not.toMatch(/\.(insert|update|upsert|delete|upload)\(/);
@@ -804,14 +804,14 @@ describe("AL-2681 P4b donor receipt-file route", () => {
     );
     const who = ["profiles", "account_links", "donors"];
 
-    const cases: Array<{
+    const cases: {
       name: string;
       person: Person | null;
       giftId?: string;
       tables?: Record<string, Row[]>;
       status: number;
       reads: string[];
-    }> = [
+    }[] = [
       {
         name: "a malformed id",
         person: DONOR_A,
@@ -906,7 +906,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
         "../../../../../packages/api/src/receipt-files/donor-route.ts",
         import.meta.url,
       ),
-      "utf8",
+      "utf-8",
     );
 
     expect(source).toMatch(/resolveDonorPortalContext\(/);
@@ -924,7 +924,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
         "../../../../../apps/donor/app/api/donor/receipt-files/[postedGiftId]/route.ts",
         import.meta.url,
       ),
-      "utf8",
+      "utf-8",
     );
 
     expect(source.trim()).toBe(

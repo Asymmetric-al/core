@@ -96,12 +96,15 @@ function runOfflineFixture(scenario: string) {
     {
       cwd: runtimeRoot,
       env: { PATH: process.env.PATH },
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 15_000,
     },
   );
 
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw result.error;
+  }
+
   expect(result.status, result.stderr).toBe(0);
 
   return JSON.parse(result.stdout);

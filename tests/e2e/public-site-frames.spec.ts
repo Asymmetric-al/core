@@ -1,12 +1,13 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import pg from "pg";
 
 import {
   createGivingWorld,
   journeyAccounts,
   removeGivingWorld,
-  type GivingWorld,
 } from "./helpers/guest-giving";
+import type { GivingWorld } from "./helpers/guest-giving";
 import {
   checkoutTakes,
   closeFund,
@@ -15,8 +16,8 @@ import {
   restrictFrameWorker,
   seedFrameWorld,
   WORDS,
-  type FrameWorld,
 } from "./helpers/public-release";
+import type { FrameWorld } from "./helpers/public-release";
 
 const DB_URL = process.env.PUBLIC_RELEASE_E2E_DB_URL ?? "";
 
@@ -30,7 +31,7 @@ let world: FrameWorld;
 const at = (path: string) => `${releaseOrigin(world.host)}${path}`;
 
 async function giveAddresses(scope: Locator) {
-  return scope
+  return await scope
     .locator('a[href*="/checkout"]')
     .evaluateAll((links) => links.map((link) => link.getAttribute("href")));
 }
@@ -42,10 +43,12 @@ async function expectNoLegalName(page: Page) {
 }
 
 test.beforeAll(async () => {
-  if (!DB_URL)
+  if (!DB_URL) {
     throw new Error(
       "PUBLIC_RELEASE_E2E_DB_URL is not set: run this through `bun run test:e2e:public-release`, which reads it from the local Supabase stack.",
     );
+  }
+
   db = new pg.Client({ connectionString: DB_URL });
   await db.connect();
   giving = await createGivingWorld(db, journeyAccounts());
@@ -53,10 +56,14 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  if (giving) await removeGivingWorld(db, giving);
+  if (giving) {
+    await removeGivingWorld(db, giving);
+  }
 
-  if (world)
+  if (world) {
     await db.query("DELETE FROM auth.users WHERE id = $1", [world.user]);
+  }
+
   await db?.end();
 });
 
@@ -78,8 +85,10 @@ test("a worker's page shows the worker's frame by the alias, with the approved t
     FRAME_WORDS.story,
     FRAME_WORDS.updateText,
     FRAME_WORDS.updateLink,
-  ])
+  ]) {
     await expect(frame.getByText(words, { exact: true })).toBeVisible();
+  }
+
   await expect(
     frame.getByRole("heading", { name: FRAME_WORDS.updateTitle }),
   ).toBeVisible();

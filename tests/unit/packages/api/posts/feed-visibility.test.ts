@@ -6,25 +6,26 @@ const s = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
   sessionRows: [] as Record<string, unknown>[],
   authorRows: [] as Record<string, unknown>[],
-  sessionCalls: [] as Array<[string, ...unknown[]]>,
-  adminCalls: [] as Array<[string, ...unknown[]]>,
+  sessionCalls: [] as [string, ...unknown[]][],
+  adminCalls: [] as [string, ...unknown[]][],
   interactionClients: [] as unknown[],
   authorError: null as { message: string } | null,
 }));
 
 function recorder(
-  calls: Array<[string, ...unknown[]]>,
+  calls: [string, ...unknown[]][],
   rows: () => Record<string, unknown>[],
   error: () => { message: string } | null = () => null,
 ) {
   const query: Record<string, unknown> = {};
 
-  for (const name of ["select", "eq", "or", "in", "order", "range"])
+  for (const name of ["select", "eq", "or", "in", "order", "range"]) {
     query[name] = (...args: unknown[]) => {
       calls.push([name, ...args]);
 
       return query;
     };
+  }
 
   query.single = async () => ({ data: rows()[0] ?? null, error: error() });
   query.then = (resolve: (value: unknown) => unknown) =>
@@ -229,11 +230,13 @@ describe("AL-2680 fix round S5: the feed names its columns, and a reviewer's rea
     const columns = FEED_POST_SELECT.split(",").map((c) => c.trim());
     expect(columns).not.toContain("*");
 
-    for (const hidden of ["reviewed_by", "reviewed_by_assignment_id"])
+    for (const hidden of ["reviewed_by", "reviewed_by_assignment_id"]) {
       expect(columns).not.toContain(hidden);
+    }
 
-    for (const shown of ["id", "content", "review_state", "worker_withheld"])
+    for (const shown of ["id", "content", "review_state", "worker_withheld"]) {
       expect(columns).toContain(shown);
+    }
   });
 
   it("keeps the reason and the author's login on the caller's own update, and drops them from another person's update for every other reader, staff included", async () => {
@@ -279,7 +282,7 @@ describe("AL-2680 fix round S5: the feed names its columns, and a reviewer's rea
 
 describe("AL-2680 fix round A1: a submitted update is created once the command returned its id", () => {
   it("answers 201 with the update when naming its author fails, and logs the failure", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const log = vi.spyOn(console, "error").mockReturnValue(undefined);
     s.getAuthContext.mockResolvedValue(signedIn("missionary"));
     s.sessionRows = [{ id: "post-new", worker_withheld: false }];
     s.authorError = { message: "author lookup detail" };

@@ -31,9 +31,8 @@ import {
   storeEvent,
   uniqueEmail,
   worker,
-  type Fixture,
-  type Outcome,
 } from "./wp8a-rest1-harness";
+import type { Fixture, Outcome } from "./wp8a-rest1-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -50,8 +49,12 @@ describe.skipIf(!ADMIN_URL)(
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const sessions: pg.Client[] = [];
     beforeAll(() => db.connect());
+
     afterAll(async () => {
-      for (const s of sessions) await s.end().catch(() => {});
+      for (const s of sessions) {
+        await s.end().catch(() => {});
+      }
+
       await db.end();
     });
 
@@ -87,7 +90,10 @@ describe.skipIf(!ADMIN_URL)(
           [waiter, holder],
         );
 
-        if (r.rows[0].blocked) return;
+        if (r.rows[0].blocked) {
+          return;
+        }
+
         await new Promise((done) => setTimeout(done, 25));
       }
 
@@ -108,14 +114,19 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       for (let i = 0; i < 400; i += 1) {
-        if (done) return;
+        if (done) {
+          return;
+        }
 
         const r = await db.query(
           "SELECT cardinality(pg_blocking_pids($1)) > 0 AS blocked",
           [waiter],
         );
 
-        if (r.rows[0].blocked) return;
+        if (r.rows[0].blocked) {
+          return;
+        }
+
         await new Promise((resolve) => setTimeout(resolve, 25));
       }
 
@@ -158,11 +169,17 @@ describe.skipIf(!ADMIN_URL)(
       try {
         await body(fx);
       } finally {
-        for (const s of sessions.splice(0)) await s.end().catch(() => {});
+        for (const s of sessions.splice(0)) {
+          await s.end().catch(() => {});
+        }
+
         await role(db, null);
         await db.query("ROLLBACK").catch(() => {});
 
-        for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+        for (const statement of GUARD_TEST_REVOKES) {
+          await db.query(statement);
+        }
+
         await removeTwoTenants(db, fx);
         await db.query(
           "DELETE FROM auth.users WHERE email LIKE 'rest1-%@example.test'",
@@ -177,7 +194,10 @@ describe.skipIf(!ADMIN_URL)(
         const value = await step();
         await role(db, null);
 
-        for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+        for (const statement of GUARD_TEST_REVOKES) {
+          await db.query(statement);
+        }
+
         await db.query("COMMIT");
 
         return value;
@@ -194,7 +214,7 @@ describe.skipIf(!ADMIN_URL)(
       const pi = paymentIntent();
       await recordReference(db, intake.donationId, pi);
 
-      return storeEvent(db, fx.A, { pi, amount: intake.amount });
+      return await storeEvent(db, fx.A, { pi, amount: intake.amount });
     }
 
     async function coreIn(s: pg.Client, tenant: string, eventId: string) {
@@ -288,14 +308,15 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     async function heldGiftCommitted(fx: Fixture, reasons = 1) {
-      return commit(async () => {
+      return await commit(async () => {
         const lines = [];
 
-        for (let i = 0; i < reasons; i += 1)
+        for (let i = 0; i < reasons; i += 1) {
           lines.push({
             missionary: await worker(db, fx.A, "restricted"),
             amount: 5000,
           });
+        }
 
         if (reasons > 1) {
           await role(db, null);
@@ -420,7 +441,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT id, donor_id FROM public.donations WHERE id = ANY($1::uuid[]) ORDER BY id",
             [[a.donationId, b.donationId]],
           )
-        ).rows as Array<{ id: string; donor_id: string | null }>;
+        ).rows as { id: string; donor_id: string | null }[];
 
         expect(gifts).toHaveLength(2);
         expect(gifts[0]!.donor_id).not.toBeNull();
@@ -619,7 +640,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const s1 = await openSession();
         const s2 = await openSession();
-        const split = JSON.stringify([{ fund_id: fx.A.fund, amount: 10000 }]);
+        const split = JSON.stringify([{ fund_id: fx.A.fund, amount: 10_000 }]);
         await s1.query("BEGIN");
         await s1.query(
           `SELECT set_config('request.jwt.claims', $1, true),
@@ -730,7 +751,9 @@ describe.skipIf(!ADMIN_URL)(
         const claimer = await opened();
         const sweeper = await opened();
         await claimer.query("BEGIN");
-        expect(await claim(claimer, op)).toMatchObject({ outcome: "claimed" });
+        await expect(claim(claimer, op)).resolves.toMatchObject({
+          outcome: "claimed",
+        });
         const swept = settle(sweepIn(sweeper, intake.donationId));
         await waitsOn(pidOf(sweeper), pidOf(claimer));
         await claimer.query("COMMIT");
@@ -742,11 +765,13 @@ describe.skipIf(!ADMIN_URL)(
             donation_id: intake.donationId,
           }),
         });
-        expect(await intakeRow(db, intake.donationId)).toMatchObject({
+        await expect(intakeRow(db, intake.donationId)).resolves.toMatchObject({
           status: "pending",
           abandoned_by: null,
         });
-        expect(await requestRow(db, op)).toMatchObject({ status: "sending" });
+        await expect(requestRow(db, op)).resolves.toMatchObject({
+          status: "sending",
+        });
       }));
 
     it("F4: the sweep and the create request's result at once: an intake the sweep closes never holds a PaymentIntent without a cancel request for it", () =>
@@ -772,7 +797,7 @@ describe.skipIf(!ADMIN_URL)(
           (async () => {
             await recorder.query("BEGIN");
 
-            return report(recorder, op, 1, {
+            return await report(recorder, op, 1, {
               result: "succeeded",
               provider_object_id: pi,
             });
@@ -808,7 +833,7 @@ describe.skipIf(!ADMIN_URL)(
           status: "abandoned",
           stripe_payment_intent_id: pi,
         });
-        expect(await cancelsOf(intake.donationId)).toEqual([
+        await expect(cancelsOf(intake.donationId)).resolves.toEqual([
           expect.objectContaining({ status: "queued", pi }),
         ]);
       }));
@@ -844,7 +869,7 @@ describe.skipIf(!ADMIN_URL)(
         const claimer = await opened();
         const applier = await opened();
         await claimer.query("BEGIN");
-        expect(await claim(claimer, cancel)).toMatchObject({
+        await expect(claim(claimer, cancel)).resolves.toMatchObject({
           outcome: "claimed",
         });
         const applied = settle(coreIn(applier, fx.A.tenant, event.id));
@@ -858,10 +883,10 @@ describe.skipIf(!ADMIN_URL)(
             status: "completed",
           }),
         });
-        expect(await requestRow(db, cancel)).toMatchObject({
+        await expect(requestRow(db, cancel)).resolves.toMatchObject({
           status: "sending",
         });
-        expect(await giftOf(db, intake.donationId)).toBeDefined();
+        await expect(giftOf(db, intake.donationId)).resolves.toBeDefined();
       }));
 
     it("F3: the paid apply on a swept intake and the cancel's result at once both finish (a guard of the order: the apply takes the cancel before the intake, the result takes it first too)", () =>
@@ -911,7 +936,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(done).toEqual({
           value: expect.objectContaining({ outcome: "applied" }),
         });
-        expect(await giftOf(db, intake.donationId)).toBeDefined();
+        await expect(giftOf(db, intake.donationId)).resolves.toBeDefined();
       }));
 
     it("F3: a worker's claim landing between the disconnect's read of its waiting requests and its parking of them: the disconnect parks only the requests it locked and commits (23514 provider_request_bad_move before) (D-18, AL-2681 PR 2b, issue 2857 item 18: the claim takes the binding FOR SHARE, so it waits for the disconnect and is refused binding_inactive; the disconnect parks the request it locked, and the claimed one, reported after the disconnect read, stays retry_wait and is never sent on the closed account)", () =>
@@ -971,11 +996,11 @@ describe.skipIf(!ADMIN_URL)(
         expect(claimed).toEqual({
           value: expect.objectContaining({ outcome: "binding_inactive" }),
         });
-        expect(await requestRow(db, queued)).toMatchObject({
+        await expect(requestRow(db, queued)).resolves.toMatchObject({
           status: "parked",
           park_reason: "binding_disconnected",
         });
-        expect(await requestRow(db, known)).toMatchObject({
+        await expect(requestRow(db, known)).resolves.toMatchObject({
           status: "retry_wait",
           park_reason: null,
         });
@@ -1089,7 +1114,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           );
 
-          return staff(db, fx.A, "admin");
+          return await staff(db, fx.A, "admin");
         });
 
         const setIn = async (s: pg.Client, cents: number) => {
@@ -1123,8 +1148,8 @@ describe.skipIf(!ADMIN_URL)(
 
         const s1 = await opened();
         const s2 = await opened();
-        await setIn(s1, 10000);
-        const second = settle(setIn(s2, 25000));
+        await setIn(s1, 10_000);
+        const second = settle(setIn(s2, 25_000));
         await waitsOn(pidOf(s2), pidOf(s1));
         await s1.query("COMMIT");
         const done = await second;

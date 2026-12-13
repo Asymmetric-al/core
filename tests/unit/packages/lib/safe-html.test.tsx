@@ -55,6 +55,7 @@ describe("safe rich HTML boundary", () => {
       dom.window.close();
     }
   });
+
   it("strips inline styles, forms, controls, embeds and unsafe URLs while keeping safe formatting", () => {
     const markup = renderToStaticMarkup(
       <SafeHtml html='<p StYlE="color: red"><strong>Giving</strong> &amp; <em>care</em> <a href="https://example.test/details" target="_blank" rel="noopener noreferrer">details</a><a href="jav&#x61;script:alert(1)" onclick="alert(1)">unsafe link</a><a href="data:text/html,<script>alert(1)</script>">data link</a><a href="//evil.test/phish">proto-rel</a></p><ul><li>One</li></ul><blockquote>Quote</blockquote><form action="https://evil.test"><input name="pw" type="password"><textarea>secret</textarea><select><option>a</option></select><button type="submit">Sign in</button></form><iframe srcdoc="bad"></iframe><object data="https://evil.test"></object><embed src="https://evil.test"><math><mi>x</mi></math>' />,
@@ -93,11 +94,7 @@ describe("safe rich HTML boundary", () => {
 
   it("strips data: image URIs, author target/rel opener attributes, and arbitrary CSS class attributes", () => {
     const markup = renderToStaticMarkup(
-      <SafeHtml
-        html={
-          '<p class="fixed inset-0 z-50"><a href="https://example.test/x" target="staff" rel="opener" class="fixed inset-0 z-50">Click</a><a href="https://example.test/y" target="_blank">Blank</a><img src="data:image/svg+xml,<svg onload=alert(1)>" alt="svg"><img src="data:image/png;base64,iVBORw0KGgo=" alt="png"></p>'
-        }
-      />,
+      <SafeHtml html='<p class="fixed inset-0 z-50"><a href="https://example.test/x" target="staff" rel="opener" class="fixed inset-0 z-50">Click</a><a href="https://example.test/y" target="_blank">Blank</a><img src="data:image/svg+xml,<svg onload=alert(1)>" alt="svg"><img src="data:image/png;base64,iVBORw0KGgo=" alt="png"></p>' />,
     );
 
     const dom = new JSDOM(markup);

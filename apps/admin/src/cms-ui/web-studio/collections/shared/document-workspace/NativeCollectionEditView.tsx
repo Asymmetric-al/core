@@ -156,14 +156,16 @@ function buildNativeInspectorItems({
   }
 
   if (studioConfig.hasVersions) {
-    inspectorItems.push({
-      label: "Versions",
-      value: String(versionCount ?? 0),
-    });
-    inspectorItems.push({
-      label: "Unpublished changes",
-      value: describeUnpublishedVersions(unpublishedVersionCount),
-    });
+    inspectorItems.push(
+      {
+        label: "Versions",
+        value: String(versionCount ?? 0),
+      },
+      {
+        label: "Unpublished changes",
+        value: describeUnpublishedVersions(unpublishedVersionCount),
+      },
+    );
   }
 
   return inspectorItems;
@@ -296,7 +298,10 @@ function useNativeCollectionWorkspace({
               showSlugChip?: boolean;
             }>(studioConfig.preferences.workspace);
 
-            if (!pref) return;
+            if (!pref) {
+              return;
+            }
+
             setWorkspace({
               inspectorOpen:
                 typeof pref.inspectorOpen === "boolean"

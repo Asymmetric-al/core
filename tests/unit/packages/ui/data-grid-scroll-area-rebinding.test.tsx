@@ -118,7 +118,10 @@ beforeEach(() => {
 
 afterEach(async () => {
   try {
-    for (const witness of testWitnesses.splice(0)) witness.disconnect();
+    for (const witness of testWitnesses.splice(0)) {
+      witness.disconnect();
+    }
+
     cleanup();
     await act(async () => {
       await Promise.resolve();
@@ -223,7 +226,7 @@ async function checkReplacement(
       (record) => record.type === "childList" && record.removedNodes.length > 0,
     ),
   ).toBe(true);
-  expect(infrastructure.resizeObservers.length).toBe(resizeInstances);
+  expect(infrastructure.resizeObservers).toHaveLength(resizeInstances);
   expect(owner.disconnectCount).toBe(0);
 
   expect

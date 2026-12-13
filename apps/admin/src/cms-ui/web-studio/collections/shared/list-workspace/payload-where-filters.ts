@@ -103,8 +103,8 @@ const STATUS_OPTIONS: FilterOption[] = [
 function humanize(name: string): string {
   const words = name
     .replace(/^_+/, "")
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/[_-]+/g, " ")
+    .replaceAll(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replaceAll(/[_-]+/g, " ")
     .trim()
     .toLowerCase();
 
@@ -112,13 +112,17 @@ function humanize(name: string): string {
 }
 
 function readLabel(label: unknown, fallback: string): string {
-  if (typeof label === "string" && label.trim()) return label;
+  if (typeof label === "string" && label.trim()) {
+    return label;
+  }
 
   if (label && typeof label === "object") {
     const record = label as Record<string, unknown>;
     const value = record.en ?? Object.values(record)[0];
 
-    if (typeof value === "string" && value.trim()) return value;
+    if (typeof value === "string" && value.trim()) {
+      return value;
+    }
   }
 
   return humanize(fallback);
@@ -133,7 +137,9 @@ function readOptions(options: unknown[] | undefined): FilterOption[] {
     if (option && typeof option === "object") {
       const { label, value } = option as { label?: unknown; value?: unknown };
 
-      if (typeof value !== "string") return [];
+      if (typeof value !== "string") {
+        return [];
+      }
 
       return [{ label: readLabel(label, value), value }];
     }
@@ -153,9 +159,14 @@ function toDefinition(
 ): FilterFieldDefinition | null {
   const { name, type } = field;
 
-  if (!name || !type) return null;
+  if (!name || !type) {
+    return null;
+  }
 
-  if (field.admin?.hidden || isFieldDisabled(field, "filter")) return null;
+  if (field.admin?.hidden || isFieldDisabled(field, "filter")) {
+    return null;
+  }
+
   // The same label the grid's column shows (sentence case for Payload's
   // generated labels, "Page type" not "Page Type").
   const label = name === "_status" ? "Status" : columnLabel(field, name);
@@ -232,7 +243,10 @@ function topLevelFields(fields: readonly unknown[]): PayloadFieldLike[] {
 
   const visit = (list: readonly unknown[]) => {
     for (const raw of list) {
-      if (!raw || typeof raw !== "object") continue;
+      if (!raw || typeof raw !== "object") {
+        continue;
+      }
+
       const field = raw as PayloadFieldLike;
 
       if (field.type && LAYOUT_TYPES.has(field.type) && !field.name) {
@@ -244,7 +258,9 @@ function topLevelFields(fields: readonly unknown[]): PayloadFieldLike[] {
         for (const tab of field.tabs ?? []) {
           const { name, fields: tabFields } = (tab ?? {}) as PayloadFieldLike;
 
-          if (!name) visit(tabFields ?? []);
+          if (!name) {
+            visit(tabFields ?? []);
+          }
         }
 
         continue;
@@ -269,7 +285,9 @@ function collect(
   for (const field of topLevelFields(fields)) {
     const definition = toDefinition(field, relationshipOptions);
 
-    if (definition) into.push(definition);
+    if (definition) {
+      into.push(definition);
+    }
   }
 }
 
@@ -297,7 +315,9 @@ export function payloadFilterFields(
       options: [],
     });
 
-    if (status) definitions.push(status);
+    if (status) {
+      definitions.push(status);
+    }
   }
 
   return definitions;
@@ -318,8 +338,9 @@ function endOfDay(value: Date): Date {
 }
 
 function asDate(value: FilterValue): Date | null {
-  if (value instanceof Date)
+  if (value instanceof Date) {
     return Number.isNaN(value.getTime()) ? null : value;
+  }
 
   if (typeof value === "string" && value) {
     const parsed = new Date(value);
@@ -342,16 +363,25 @@ function toOperatorObject(
   const { operator, value } = condition;
 
   switch (operator) {
-    case "is_empty":
+    case "is_empty": {
       return { exists: false };
-    case "is_not_empty":
+    }
+
+    case "is_not_empty": {
       return { exists: true };
-    case "is_true":
+    }
+
+    case "is_true": {
       return { equals: true };
-    case "is_false":
+    }
+
+    case "is_false": {
       return { equals: false };
-    default:
+    }
+
+    default: {
       break;
+    }
   }
 
   if (definition.type === "date") {
@@ -360,7 +390,9 @@ function toOperatorObject(
       const from = asDate((range.from ?? null) as FilterValue);
       const to = asDate((range.to ?? null) as FilterValue);
 
-      if (!from || !to) return null;
+      if (!from || !to) {
+        return null;
+      }
 
       return {
         greater_than_equal: startOfDay(from).toISOString(),
@@ -370,19 +402,30 @@ function toOperatorObject(
 
     const day = asDate(value);
 
-    if (!day) return null;
+    if (!day) {
+      return null;
+    }
 
     switch (operator) {
-      case "before":
+      case "before": {
         return { less_than: startOfDay(day).toISOString() };
-      case "after":
+      }
+
+      case "after": {
         return { greater_than: endOfDay(day).toISOString() };
-      case "on_or_before":
+      }
+
+      case "on_or_before": {
         return { less_than_equal: endOfDay(day).toISOString() };
-      case "on_or_after":
+      }
+
+      case "on_or_after": {
         return { greater_than_equal: startOfDay(day).toISOString() };
-      default:
+      }
+
+      default: {
         return null;
+      }
     }
   }
 
@@ -392,14 +435,18 @@ function toOperatorObject(
       const min = asNumber(range.min);
       const max = asNumber(range.max);
 
-      if (min === null || max === null) return null;
+      if (min === null || max === null) {
+        return null;
+      }
 
       return { greater_than_equal: min, less_than_equal: max };
     }
 
     const number = asNumber(value);
 
-    if (number === null) return null;
+    if (number === null) {
+      return null;
+    }
 
     const key = {
       equals: "equals",
@@ -423,18 +470,27 @@ function toOperatorObject(
 
   const text = typeof value === "string" ? value.trim() : "";
 
-  if (!text) return null;
+  if (!text) {
+    return null;
+  }
 
   switch (operator) {
     case "equals":
-    case "not_equals":
+    case "not_equals": {
       return { [operator]: text };
-    case "contains":
+    }
+
+    case "contains": {
       return { like: text };
-    case "not_contains":
+    }
+
+    case "not_contains": {
       return { not_like: text };
-    default:
+    }
+
+    default: {
       return null;
+    }
   }
 }
 
@@ -491,7 +547,10 @@ function readCondition(
   operatorObject: unknown,
   definition: FilterFieldDefinition,
 ): Omit<FilterCondition, "id"> | null {
-  if (!operatorObject || typeof operatorObject !== "object") return null;
+  if (!operatorObject || typeof operatorObject !== "object") {
+    return null;
+  }
+
   const entries = Object.entries(operatorObject as Record<string, unknown>);
   const keys = entries.map(([key]) => key).sort();
 
@@ -527,7 +586,10 @@ function readCondition(
     return null;
   }
 
-  if (entries.length !== 1) return null;
+  if (entries.length !== 1) {
+    return null;
+  }
+
   const [[key, value]] = entries as [[string, unknown]];
 
   if (key === "exists" && typeof value === "boolean") {
@@ -574,19 +636,28 @@ function readCondition(
 
   const text = choice(value);
 
-  if (typeof text !== "string") return null;
+  if (typeof text !== "string") {
+    return null;
+  }
 
   switch (key) {
     case "equals":
-    case "not_equals":
+    case "not_equals": {
       return make(key, text);
+    }
+
     case "like":
-    case "contains":
+    case "contains": {
       return definition.type === "text" ? make("contains", text) : null;
-    case "not_like":
+    }
+
+    case "not_like": {
       return definition.type === "text" ? make("not_contains", text) : null;
-    default:
+    }
+
+    default: {
       return null;
+    }
   }
 }
 
@@ -595,7 +666,7 @@ function readCondition(
  * `and`/`or` cannot be shown as one flat row, so it marks the read as lossy.
  */
 function readClauses(clauses: unknown[]): {
-  pairs: Array<[string, unknown]>;
+  pairs: [string, unknown][];
   lossy: boolean;
 } {
   let lossy = false;
@@ -610,7 +681,9 @@ function readClauses(clauses: unknown[]): {
     return Object.entries(clause as Record<string, unknown>).filter(([key]) => {
       const nested = key === "and" || key === "or";
 
-      if (nested) lossy = true;
+      if (nested) {
+        lossy = true;
+      }
 
       return !nested;
     });
@@ -626,7 +699,7 @@ function readWhere(
   const byId = new Map(definitions.map((field) => [field.id, field]));
   // The where as an OR of AND groups of field clauses: Payload's own shape,
   // which the grouped builder shows group by group.
-  let pairGroups: Array<Array<[string, unknown]>> = [];
+  let pairGroups: [string, unknown][][] = [];
   let exact = true;
 
   if (where && typeof where === "object") {
@@ -642,15 +715,21 @@ function readWhere(
       ? record.or.map((group) => {
           const and = (group as { and?: unknown } | null)?.and;
 
-          if (!Array.isArray(and)) return [group];
+          if (!Array.isArray(and)) {
+            return [group];
+          }
 
-          if (besideList(group, "and")) exact = false;
+          if (besideList(group, "and")) {
+            exact = false;
+          }
 
           return and;
         })
       : [Array.isArray(record.and) ? record.and : [where]];
 
-    if (Array.isArray(record.or) && besideList(record, "or")) exact = false;
+    if (Array.isArray(record.or) && besideList(record, "or")) {
+      exact = false;
+    }
 
     if (
       !Array.isArray(record.or) &&
@@ -662,7 +741,9 @@ function readWhere(
 
     const read = clauseGroups.map((group) => readClauses(group));
 
-    if (read.some((group) => group.lossy)) exact = false;
+    if (read.some((group) => group.lossy)) {
+      exact = false;
+    }
 
     // An empty group beside others matches every document; dropping it
     // would narrow the list, so such a where is not shown as editable.

@@ -76,6 +76,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("begin");
       await db.query(fixtureSql(id));
     });
+
     afterAll(async () => {
       await db.query("rollback");
       await db.end();
@@ -132,7 +133,7 @@ describe.skipIf(!ADMIN_URL)(
     ) => {
       const version = (await versionOf(db, post)) ?? 1;
 
-      return act(
+      return await act(
         caller,
         command === "approve"
           ? approveSql(tenant, post, version)
@@ -205,21 +206,24 @@ describe.skipIf(!ADMIN_URL)(
           revokedAsDonor,
         ]);
 
-        for (const [label, caller] of callers)
+        for (const [label, caller] of callers) {
           for (const sql of commands) {
             const r = await act(caller, sql);
             expect(r.code, `${label}: ${sql}: ${r.message}`).toBe("42501");
 
-            if (openingPasses.has(caller))
+            if (openingPasses.has(caller)) {
               expect(r.message, label).toBe(NO_AUTHORITY);
+            }
           }
+        }
 
-        for (const role of ["anon", "service_role"])
+        for (const role of ["anon", "service_role"]) {
           for (const sql of commands) {
             const r = await queryAs(role, {}, sql);
             expect(r.code, `${role}: ${sql}`).toBe("42501");
             expect(r.message).toMatch(/^permission denied for function /);
           }
+        }
 
         for (const sql of commands.slice(1)) {
           const r = await act(secondMissionary, sql);
@@ -227,36 +231,40 @@ describe.skipIf(!ADMIN_URL)(
           expect(r.message).toBe(NOT_OWN);
         }
 
-        expect(await counts(db, id.TA)).toEqual(before);
+        await expect(counts(db, id.TA)).resolves.toEqual(before);
       }));
 
     it("A's missionary submits: the update is absent from a follower's feed and to another missionary, present to its author and a reviewer; once A's reviewer approves it, present to them next request; anon is refused it before and after (42501, WP7 part 4b); each command writes one audit row naming the person and the assignment", () =>
       inSavepoint(async () => {
         const post = await submit(missionary, id.TA, "First letter");
-        expect(await state(post)).toMatchObject({
+        await expect(state(post)).resolves.toMatchObject({
           review_state: "submitted",
           author_user_id: id.UM,
         });
         await anonRefused(post);
 
-        for (const caller of [follower, nonFollower, secondMissionary])
-          expect(await sees(caller, post)).toBe(false);
-        expect(await sees(missionary, post)).toBe(true);
-        expect(await sees(reviewer, post)).toBe(true);
-        expect(await sees(revokedAsDonor, post)).toBe(false);
+        for (const caller of [follower, nonFollower, secondMissionary]) {
+          await expect(sees(caller, post)).resolves.toBe(false);
+        }
+
+        await expect(sees(missionary, post)).resolves.toBe(true);
+        await expect(sees(reviewer, post)).resolves.toBe(true);
+        await expect(sees(revokedAsDonor, post)).resolves.toBe(false);
 
         const approved = await decide(reviewer, "approve", post);
         expect(approved.code, approved.message).toBeNull();
-        expect(await state(post)).toMatchObject({
+        await expect(state(post)).resolves.toMatchObject({
           review_state: "approved",
           reviewed_by: id.UST,
           reviewed_by_assignment_id: id.mST,
         });
         await anonRefused(post);
 
-        for (const caller of [follower, nonFollower, secondMissionary])
-          expect(await sees(caller, post)).toBe(true);
-        expect(await audits(post)).toEqual([
+        for (const caller of [follower, nonFollower, secondMissionary]) {
+          await expect(sees(caller, post)).resolves.toBe(true);
+        }
+
+        await expect(audits(post)).resolves.toEqual([
           {
             action: "ministry_update.approved",
             user_id: id.UST,
@@ -289,7 +297,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(r.code, r.message).toBe("42501");
         }
 
-        expect(await counts(db, id.TA)).toEqual(before);
+        await expect(counts(db, id.TA)).resolves.toEqual(before);
         expect((await state(post)).review_state).toBe("submitted");
       }));
 
@@ -301,10 +309,10 @@ describe.skipIf(!ADMIN_URL)(
         );
         const inA = await submit(missionary, id.TA, "Letter from A");
         expect((await decide(reviewer, "approve", inA)).code).toBe(null);
-        expect(await sees(follower, inB)).toBe(false);
-        expect(await sees(follower, inA)).toBe(true);
-        expect(await sees(followerInB, inB)).toBe(true);
-        expect(await sees(followerInB, inA)).toBe(false);
+        await expect(sees(follower, inB)).resolves.toBe(false);
+        await expect(sees(follower, inA)).resolves.toBe(true);
+        await expect(sees(followerInB, inB)).resolves.toBe(true);
+        await expect(sees(followerInB, inA)).resolves.toBe(false);
         await anonRefused(inA);
         await anonRefused(inB);
         const all = await read(follower, "select tenant_id from public.posts");
@@ -323,12 +331,14 @@ describe.skipIf(!ADMIN_URL)(
           await anonRefused(post);
           const seen: boolean[] = [];
 
-          for (const caller of feeds) seen.push(await sees(caller, post));
+          for (const caller of feeds) {
+            seen.push(await sees(caller, post));
+          }
 
           return seen;
         };
 
-        expect(await everyone()).toEqual([true, true, true]);
+        await expect(everyone()).resolves.toEqual([true, true, true]);
 
         const command = (sql: string) =>
           act(admin, sql).then((r) => expect(r.code, r.message).toBeNull());
@@ -336,8 +346,8 @@ describe.skipIf(!ADMIN_URL)(
         await command(
           `select public.restrict_worker_publication(${lit(id.TA)}, ${lit(id.pM2)}, 'restricted', 'Cedar', null, 'Threat reported') as r`,
         );
-        expect(await everyone()).toEqual([false, false, false]);
-        expect(await sees(secondMissionary, post)).toBe(true);
+        await expect(everyone()).resolves.toEqual([false, false, false]);
+        await expect(sees(secondMissionary, post)).resolves.toBe(true);
         expect((await state(post)).review_state).toBe("approved");
 
         const waiting = await submit(
@@ -356,16 +366,16 @@ describe.skipIf(!ADMIN_URL)(
         await command(
           `select public.lift_worker_restriction(${lit(id.TA)}, ${lit(id.pM2)}, 'standard', false, 'Threat over') as r`,
         );
-        expect(await everyone()).toEqual([true, true, true]);
+        await expect(everyone()).resolves.toEqual([true, true, true]);
 
         await command(
           `select public.restrict_worker_publication(${lit(id.TA)}, ${lit(id.pM2)}, 'standard', null, true, 'Asked not to be published') as r`,
         );
-        expect(await everyone()).toEqual([false, false, false]);
+        await expect(everyone()).resolves.toEqual([false, false, false]);
         await command(
           `select public.lift_worker_restriction(${lit(id.TA)}, ${lit(id.pM2)}, 'standard', true, 'May be published again') as r`,
         );
-        expect(await everyone()).toEqual([true, true, true]);
+        await expect(everyone()).resolves.toEqual([true, true, true]);
 
         for (const sql of [
           `select public.restrict_worker_publication(${lit(id.TA)}, ${lit(id.pM2)}, 'standard', null, null, 'Reviewed with the field director') as r`,
@@ -373,7 +383,7 @@ describe.skipIf(!ADMIN_URL)(
           `select public.restrict_worker_publication(${lit(id.TA)}, ${lit(id.pM2)}, 'sensitive', 'Oak', null, 'Alias only') as r`,
         ]) {
           await command(sql);
-          expect(await everyone(), sql).toEqual([true, true, true]);
+          await expect(everyone()).resolves.toEqual([true, true, true]);
           expect((await state(post)).review_state).toBe("approved");
         }
       }));
@@ -398,7 +408,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const otherTenant = await policy(admin, id.mB, "Trusted writer");
         expect(otherTenant.code).toBe("42501");
-        expect(await counts(db, id.TA)).toEqual(before);
+        await expect(counts(db, id.TA)).resolves.toEqual(before);
 
         const set = await policy(admin, id.mA, "Trusted writer");
         expect(set.code, set.message).toBeNull();
@@ -420,12 +430,12 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
         const post = await submit(missionary, id.TA, "Straight out");
-        expect(await state(post)).toMatchObject({
+        await expect(state(post)).resolves.toMatchObject({
           review_state: "approved",
           review_reason: "automatic",
         });
         await anonRefused(post);
-        expect(await sees(follower, post)).toBe(true);
+        await expect(sees(follower, post)).resolves.toBe(true);
 
         const other = await submit(secondMissionary, id.TA, "Still waits");
         expect((await state(other)).review_state).toBe("submitted");
@@ -450,11 +460,12 @@ describe.skipIf(!ADMIN_URL)(
           return r.rows;
         };
 
-        expect(await policies(admin)).toEqual([{ mode: "review" }]);
-        expect(await policies(reviewer)).toEqual([{ mode: "review" }]);
+        await expect(policies(admin)).resolves.toEqual([{ mode: "review" }]);
+        await expect(policies(reviewer)).resolves.toEqual([{ mode: "review" }]);
 
-        for (const caller of [follower, missionary, staffBnamingA])
-          expect(await policies(caller)).toEqual([]);
+        for (const caller of [follower, missionary, staffBnamingA]) {
+          await expect(policies(caller)).resolves.toEqual([]);
+        }
       }));
 
     it("M's partners-only update is refused to a non-following donor, anon, another missionary and B, served to a follower and to staff; a pending or removed follow is refused next request", () =>
@@ -464,8 +475,8 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         expect((await decide(reviewer, "approve", post)).code).toBe(null);
-        expect(await sees(follower, post)).toBe(true);
-        expect(await sees(reviewer, post)).toBe(true);
+        await expect(sees(follower, post)).resolves.toBe(true);
+        await expect(sees(reviewer, post)).resolves.toBe(true);
         await anonRefused(post);
 
         for (const caller of [
@@ -473,20 +484,22 @@ describe.skipIf(!ADMIN_URL)(
           secondMissionary,
           followerInB,
           revokedAsDonor,
-        ])
-          expect(await sees(caller, post)).toBe(false);
+        ]) {
+          await expect(sees(caller, post)).resolves.toBe(false);
+        }
+
         await db.query(
           "update public.follows set status = 'pending' where id = $1",
           [id.fA],
         );
-        expect(await sees(follower, post)).toBe(false);
+        await expect(sees(follower, post)).resolves.toBe(false);
         await db.query(
           "update public.follows set status = 'approved' where id = $1",
           [id.fA],
         );
-        expect(await sees(follower, post)).toBe(true);
+        await expect(sees(follower, post)).resolves.toBe(true);
         await db.query("delete from public.follows where id = $1", [id.fA]);
-        expect(await sees(follower, post)).toBe(false);
+        await expect(sees(follower, post)).resolves.toBe(false);
       }));
 
     it("the author withdraws their own update without a reason; another missionary cannot; a reviewer withdraws or rejects with a reason only; nothing approves a withdrawn, rejected or draft update; an edit resubmits an approved one", () =>
@@ -500,15 +513,15 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(withdrawn.code, withdrawn.message).toBeNull();
-        expect(await state(own)).toMatchObject({
+        await expect(state(own)).resolves.toMatchObject({
           review_state: "withdrawn",
           reviewed_by: id.UM,
           reviewed_by_assignment_id: id.mM,
           review_reason: null,
         });
         await anonRefused(own);
-        expect(await sees(follower, own)).toBe(false);
-        expect(await sees(missionary, own)).toBe(true);
+        await expect(sees(follower, own)).resolves.toBe(false);
+        await expect(sees(missionary, own)).resolves.toBe(true);
         expect((await decide(reviewer, "approve", own)).code).toBe("22023");
 
         const theirs = await submit(missionary, id.TA, "A reviewer withdraws");
@@ -535,12 +548,12 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(byReviewer.code, byReviewer.message).toBeNull();
-        expect(await state(theirs)).toMatchObject({
+        await expect(state(theirs)).resolves.toMatchObject({
           review_state: "withdrawn",
           reviewed_by: id.UST,
           review_reason: "Names a partner church",
         });
-        expect(await sees(follower, theirs)).toBe(false);
+        await expect(sees(follower, theirs)).resolves.toBe(false);
         expect((await audits(theirs)).at(-1)).toEqual({
           action: "ministry_update.withdrawn",
           user_id: id.UST,
@@ -554,12 +567,12 @@ describe.skipIf(!ADMIN_URL)(
         );
         const reject = await decide(reviewer, "reject", rejected, "Too long");
         expect(reject.code, reject.message).toBeNull();
-        expect(await state(rejected)).toMatchObject({
+        await expect(state(rejected)).resolves.toMatchObject({
           review_state: "rejected",
           review_reason: "Too long",
         });
-        expect(await sees(missionary, rejected)).toBe(true);
-        expect(await sees(follower, rejected)).toBe(false);
+        await expect(sees(missionary, rejected)).resolves.toBe(true);
+        await expect(sees(follower, rejected)).resolves.toBe(false);
         expect((await decide(reviewer, "approve", rejected)).code).toBe(
           "22023",
         );
@@ -583,24 +596,24 @@ describe.skipIf(!ADMIN_URL)(
 
         expect((await state(draft)).review_state).toBe("submitted");
         await anonRefused(draft);
-        expect(await sees(reviewer, draft)).toBe(false);
-        expect(await sees(missionary, draft)).toBe(true);
+        await expect(sees(reviewer, draft)).resolves.toBe(false);
+        await expect(sees(missionary, draft)).resolves.toBe(true);
 
         const edited = await submit(missionary, id.TA, "Approved then edited");
         expect((await decide(reviewer, "approve", edited)).code).toBe(null);
         await anonRefused(edited);
-        expect(await sees(follower, edited)).toBe(true);
+        await expect(sees(follower, edited)).resolves.toBe(true);
         await submit(missionary, id.TA, "Edited text", { post: edited });
         expect((await state(edited)).review_state).toBe("submitted");
         await anonRefused(edited);
-        expect(await sees(follower, edited)).toBe(false);
+        await expect(sees(follower, edited)).resolves.toBe(false);
       }));
 
     it("no signed-in caller writes posts directly (42501), so the review state moves only through the commands", () =>
       inSavepoint(async () => {
         const post = await submit(missionary, id.TA, "Direct write");
 
-        for (const caller of [missionary, reviewer, admin])
+        for (const caller of [missionary, reviewer, admin]) {
           for (const sql of [
             `update public.posts set review_state = 'approved' where id = ${lit(post)}`,
             `insert into public.posts (tenant_id, title, content, review_state) values (${lit(id.TA)}, 'x', 'x', 'approved')`,
@@ -609,6 +622,7 @@ describe.skipIf(!ADMIN_URL)(
             const r = await act(caller, sql);
             expect(r.code, sql).toBe("42501");
           }
+        }
 
         expect((await state(post)).review_state).toBe("submitted");
       }));
@@ -633,18 +647,18 @@ describe.skipIf(!ADMIN_URL)(
           "submitted",
         ]);
         await anonRefused(organization!.id);
-        expect(await sees(follower, organization!.id)).toBe(false);
+        await expect(sees(follower, organization!.id)).resolves.toBe(false);
         const own = await decide(reviewer, "approve", organization!.id);
         expect(own.code).toBe("42501");
         expect(own.message).toBe(OWN_APPROVAL);
-        expect(await sees(follower, organization!.id)).toBe(false);
+        await expect(sees(follower, organization!.id)).resolves.toBe(false);
         const other = await decide(admin, "approve", organization!.id);
         expect(other.code, other.message).toBeNull();
-        expect(await sees(follower, organization!.id)).toBe(true);
+        await expect(sees(follower, organization!.id)).resolves.toBe(true);
         await anonRefused(organization!.id);
         const nobody = await decide(admin, "approve", unknown!.id);
         expect(nobody.code).toBe("42501");
-        expect(await sees(follower, unknown!.id)).toBe(false);
+        await expect(sees(follower, unknown!.id)).resolves.toBe(false);
         await anonRefused(unknown!.id);
       }));
 
@@ -654,7 +668,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await decide(reviewer, "approve", post)).code).toBe(null);
         const pending = await submit(missionary, id.TA, "Pending reactions");
 
-        for (const target of [post, pending])
+        for (const target of [post, pending]) {
           for (const sql of [
             `select public.atomic_like_post(${lit(target)}, ${lit(id.UDA)}, ${lit(id.TA)})`,
             `select public.atomic_pray_for_post(${lit(target)}, ${lit(id.UDA)}, ${lit(id.TA)})`,
@@ -663,6 +677,7 @@ describe.skipIf(!ADMIN_URL)(
           ]) {
             await db.query(sql);
           }
+        }
 
         const tables = [
           "post_likes",
@@ -690,7 +705,7 @@ describe.skipIf(!ADMIN_URL)(
             )
             .then(
               () => "inserted",
-              (e: { code?: string }) => e.code,
+              (error: { code?: string }) => error.code,
             );
 
           await db.query("rollback to savepoint cross_tenant");
@@ -712,8 +727,8 @@ describe.skipIf(!ADMIN_URL)(
           };
 
           await refusedToAnon(reactions);
-          expect(await seen(follower), table).toEqual([post]);
-          expect(await seen(followerInB), table).toEqual([]);
+          await expect(seen(follower)).resolves.toEqual([post]);
+          await expect(seen(followerInB)).resolves.toEqual([]);
           expect((await seen(missionary)).sort(), table).toEqual(
             [post, pending].sort(),
           );
@@ -744,8 +759,8 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             () => "ran",
-            (e: { code?: string; message?: string }) =>
-              `${e.code} ${e.message}`,
+            (error: { code?: string; message?: string }) =>
+              `${error.code} ${error.message}`,
           );
 
         await db.query("rollback to savepoint preflight");

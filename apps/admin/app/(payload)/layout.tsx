@@ -65,7 +65,7 @@ const serverFunction: ServerFunctionClient = async (args) => {
         serverFunctions: webStudioServerFunctions,
       }),
     );
-  } catch (cause: unknown) {
+  } catch (error: unknown) {
     const name =
       typeof args === "object" &&
       args !== null &&
@@ -76,13 +76,13 @@ const serverFunction: ServerFunctionClient = async (args) => {
 
     // Payload UI catches server-function failures and does `console.error(_err)`.
     // A rejection with `undefined` surfaces as a useless "undefined" in the Next overlay.
-    if (cause === undefined) {
+    if (error === undefined) {
       throw new Error(
         `[Payload] Server function "${name}" failed: rejection was undefined (often dev-only: streaming / Turbopack / aborted RSC). Check the dev server terminal for the underlying stack.`,
       );
     }
 
-    throw cause;
+    throw error;
   }
 };
 
@@ -126,14 +126,14 @@ async function PayloadEmbeddedLayout({ children }: Props) {
 
   try {
     assertPayloadDatabaseConfiguration();
-  } catch (cause) {
-    if (cause instanceof PayloadDatabaseConfigurationError) {
-      console.error(cause);
+  } catch (error) {
+    if (error instanceof PayloadDatabaseConfigurationError) {
+      console.error(error);
 
       return <WebStudioDatabaseConfigurationError />;
     }
 
-    throw cause;
+    throw error;
   }
 
   const headerStore = await nextHeaders();

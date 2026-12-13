@@ -24,10 +24,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const repoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-);
+const repoRoot = path.resolve(import.meta.dirname, "..");
 
 export const FALLBACK_DIRECTORY = ".next-docs";
 const FIX_COMMAND = "node scripts/sync-next-docs.mjs --write";
@@ -50,13 +47,15 @@ async function filesUnder(root, prefix = "", strict = false) {
   })) {
     const relative = path.posix.join(prefix, entry.name);
 
-    if (entry.isDirectory())
+    if (entry.isDirectory()) {
       files.push(...(await filesUnder(root, relative, strict)));
-    else if (entry.isFile()) files.push(relative);
-    else if (strict)
+    } else if (entry.isFile()) {
+      files.push(relative);
+    } else if (strict) {
       throw new Error(
         `${path.posix.join(FALLBACK_DIRECTORY, relative)} is not a regular file; remove it and run the sync again.`,
       );
+    }
   }
 
   return files.sort();
@@ -77,7 +76,7 @@ export function resolveInstalledNextDocs(root = repoRoot) {
     return null;
   }
 
-  const { version } = JSON.parse(readFileSync(manifestPath, "utf8"));
+  const { version } = JSON.parse(readFileSync(manifestPath, "utf-8"));
 
   return {
     version,
@@ -101,15 +100,16 @@ export async function runNextDocsSync({
     ? (await filesUnder(installedRoot)).filter((file) => file.endsWith(".md"))
     : [];
 
-  if (installed.length === 0)
+  if (installed.length === 0) {
     throw new Error(
       `Installed Next.js docs not found at ${installedRoot}. Run \`bun install\` first.`,
     );
+  }
 
   const expected = new Map(installed.map((file) => [fallbackName(file), file]));
 
   const read = async (root, file) =>
-    normalize(await readFile(path.join(root, file), "utf8"));
+    normalize(await readFile(path.join(root, file), "utf-8"));
 
   const compare = async () => {
     const existing = new Set(
@@ -120,12 +120,14 @@ export async function runNextDocsSync({
     const missing = [];
 
     for (const [target, source] of expected) {
-      if (!existing.has(target)) missing.push(target);
-      else if (
+      if (!existing.has(target)) {
+        missing.push(target);
+      } else if (
         (await read(installedRoot, source)) !==
         (await read(fallbackRoot, target))
-      )
+      ) {
         changed.push(target);
+      }
     }
 
     const stale = [...existing].filter((file) => !expected.has(file)).sort();
@@ -141,28 +143,32 @@ export async function runNextDocsSync({
 
   const before = await compare();
 
-  if (driftOf(before) === 0)
+  if (driftOf(before) === 0) {
     return {
       ok: true,
       ...before,
       pages: expected.size,
       message: `${FALLBACK_DIRECTORY} matches next@${version} (${expected.size} pages).`,
     };
+  }
 
-  if (!write)
+  if (!write) {
     return {
       ok: false,
       ...before,
       pages: expected.size,
       message: `${FALLBACK_DIRECTORY} does not match next@${version}: ${countsOf(before)}. Run \`${FIX_COMMAND}\` and commit the result.`,
     };
+  }
 
   // A case-only rename on a case-insensitive file system names one physical
   // file twice: the new spelling is missing and the old one is stale. Remove
   // stale files first, so the write creates the new spelling instead of being
   // deleted with the old one, then confirm the result.
-  for (const file of before.stale)
+  for (const file of before.stale) {
     await fileSystem.rm(path.join(fallbackRoot, file));
+  }
+
   // A directory keeps its original spelling too, so remove the ones the stale
   // pages emptied (deepest first) before recreating their paths. A directory
   // that still holds pages stays.
@@ -181,7 +187,9 @@ export async function runNextDocsSync({
     try {
       await fileSystem.rmdir(path.join(fallbackRoot, dir));
     } catch (error) {
-      if (!["ENOTEMPTY", "EEXIST", "ENOENT"].includes(error.code)) throw error;
+      if (!["ENOTEMPTY", "EEXIST", "ENOENT"].includes(error.code)) {
+        throw error;
+      }
     }
   }
 
@@ -191,19 +199,20 @@ export async function runNextDocsSync({
     await fileSystem.writeFile(
       destination,
       await read(installedRoot, expected.get(target)),
-      "utf8",
+      "utf-8",
     );
   }
 
   const after = await compare();
 
-  if (driftOf(after) > 0)
+  if (driftOf(after) > 0) {
     return {
       ok: false,
       ...after,
       pages: expected.size,
       message: `${FALLBACK_DIRECTORY} still does not match next@${version} after writing: ${countsOf(after)}. Check for paths that differ only in case.`,
     };
+  }
 
   return {
     ok: true,
@@ -216,15 +225,17 @@ export async function runNextDocsSync({
 async function main(argv) {
   const unknown = argv.filter((arg) => arg !== "--write" && arg !== "--check");
 
-  if (unknown.length > 0)
+  if (unknown.length > 0) {
     throw new Error(`Unknown argument: ${unknown.join(" ")}`);
+  }
 
   const installed = resolveInstalledNextDocs();
 
-  if (!installed)
+  if (!installed) {
     throw new Error(
       "The next package is not installed. Run `bun install` first.",
     );
+  }
 
   const result = await runNextDocsSync({
     installedRoot: installed.docsRoot,
@@ -240,8 +251,12 @@ async function main(argv) {
       ["changed", result.changed],
       ["missing", result.missing],
       ["stale", result.stale],
-    ])
-      for (const file of files) console.log(`  ${label}: ${file}`);
+    ]) {
+      for (const file of files) {
+        console.log(`  ${label}: ${file}`);
+      }
+    }
+
     process.exitCode = 1;
   }
 }

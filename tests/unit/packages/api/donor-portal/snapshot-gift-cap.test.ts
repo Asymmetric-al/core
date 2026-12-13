@@ -13,17 +13,18 @@ function fakeAdmin(
   postedLines: Row[] = [],
 ) {
   const limits: number[] = [];
-  const rpcs: Array<{ fn: string; args: Row }> = [];
+  const rpcs: { fn: string; args: Row }[] = [];
 
   const client = {
     rpc: (fn: string, args: Row) => {
       rpcs.push({ fn, args });
 
-      if (fn === "donor_own_gift_page" || fn === "donor_portal_gift_page")
+      if (fn === "donor_own_gift_page" || fn === "donor_portal_gift_page") {
         return Promise.resolve({
           data: fixtureGiftPage(donations, postedLines, args),
           error: null,
         });
+      }
 
       if (fn === "donor_own_refund_entry_count") {
         return Promise.resolve({ data: 0, error: null });
@@ -93,8 +94,9 @@ function fakeAdmin(
           return { data: [{ id: "d-1", tenant_id: "t-1" }], error: null };
         }
 
-        if (table === "gift_receipt_facts" || table === "gift_receipt_files")
+        if (table === "gift_receipt_facts" || table === "gift_receipt_files") {
           return { data: [], error: null };
+        }
 
         if (table === "donations") {
           return {
@@ -131,7 +133,9 @@ function fakeAdmin(
         limit: (count: number) => {
           limit = count;
 
-          if (table === "donations") limits.push(count);
+          if (table === "donations") {
+            limits.push(count);
+          }
 
           return query;
         },
@@ -226,7 +230,7 @@ describe("donor portal snapshot recurring gifts (D-18, AL-2681: the fake answers
 describe("donor portal snapshot refunds (D-18, AL-2681: the fake answers .or, the filter that keeps the person's own and counted gifts, and the read of the login's gifts without a donor, none (fix round F2))", () => {
   it("carries each gift's refunded amount", async () => {
     const { client } = fakeAdmin([
-      { ...gifts(1)[0], id: "g-r", amount: 10000, refund_amount: 4000 },
+      { ...gifts(1)[0], id: "g-r", amount: 10_000, refund_amount: 4000 },
     ]);
 
     const snapshot = await getDonorPortalSnapshot({
@@ -236,7 +240,7 @@ describe("donor portal snapshot refunds (D-18, AL-2681: the fake answers .or, th
     });
 
     expect(snapshot.donations[0]).toMatchObject({
-      amountCents: 10000,
+      amountCents: 10_000,
       refundedAmountCents: 4000,
       refundedAmount: 40,
     });
@@ -251,7 +255,7 @@ describe("AL-2681 PR 2b, issue 2857 item 36: the lifetime figures are read by lo
       profileId: "p-1",
       tenantId: "t-1",
     });
-    const lifetime = rpcs.filter((r) => /lifetime/.test(r.fn));
+    const lifetime = rpcs.filter((r) => r.fn.includes("lifetime"));
 
     const read = {
       fn: "donor_own_lifetime",
@@ -517,7 +521,7 @@ describe("the donor gift detail snapshot", () => {
     ...gifts(1)[0],
     id: "gift",
     intake_format: "line_based",
-    amount: 10000,
+    amount: 10_000,
     refund_amount: 3000,
   };
 
@@ -539,7 +543,7 @@ describe("the donor gift detail snapshot", () => {
     const { client } = fakeAdmin(
       rows,
       [],
-      [{ ...posted, effective_amount_cents: 10000 }],
+      [{ ...posted, effective_amount_cents: 10_000 }],
     );
 
     const db = client as { rpc: (name: string, args: Row) => unknown };
@@ -584,10 +588,11 @@ describe("the donor gift detail snapshot", () => {
 
     expect(snapshot.donations[0]).toMatchObject({
       id: "gift",
-      amountCents: 10000,
+      amountCents: 10_000,
       refundedAmountCents: 3000,
     });
   });
+
   it("drops a formerly owned staged header when the current donor read no longer returns it", async () => {
     const snapshot = await changingRead([header], []);
     expect(snapshot.donations).toEqual([]);
@@ -634,9 +639,9 @@ it("keeps both allocations and the gift-wide reversal together across a page bou
       const data =
         args.p_after === ""
           ? Array.from({ length: 100 }, (_, i) => ({
-              gift_key: "p:" + String(i).padStart(3, "0"),
+              gift_key: `p:${String(i).padStart(3, "0")}`,
               donation: null,
-              posted_lines: [line("prior-" + i, 1, 0)],
+              posted_lines: [line(`prior-${i}`, 1, 0)],
               intakes_complete: true,
             }))
           : [

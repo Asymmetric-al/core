@@ -7,7 +7,8 @@ import {
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { parseOperationsNames } from "@asym/env/operations-names";
 import { createServerClient } from "@supabase/ssr";
-import { NextResponse, type NextRequest } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 
 import {
   FRONT_HEADER_PREFIX,
@@ -77,7 +78,10 @@ export function resetOperatorAreaLogForTests(): void {
 }
 
 function logOnce(problem: string, message: string): void {
-  if (loggedProblems.has(problem)) return;
+  if (loggedProblems.has(problem)) {
+    return;
+  }
+
   loggedProblems.add(problem);
   console.error(message);
 }
@@ -104,7 +108,9 @@ export function refuseEveOffOperations(
   request: NextRequest,
   env: Record<string, string | undefined>,
 ): NextResponse | null {
-  if (!isEvePath(request.nextUrl.pathname)) return null;
+  if (!isEvePath(request.nextUrl.pathname)) {
+    return null;
+  }
 
   if (
     request.headers.has(FRONT_STAMP_HEADER) ||
@@ -126,7 +132,9 @@ export function operationsNamesFromEnv(
 ): string[] {
   const { names, problem } = parseOperationsNames(env.OPERATIONS_NAMES);
 
-  if (problem) logOnce(problem, `[operator] OPERATIONS_NAMES is ${problem}`);
+  if (problem) {
+    logOnce(problem, `[operator] OPERATIONS_NAMES is ${problem}`);
+  }
 
   return names;
 }
@@ -134,10 +142,14 @@ export function operationsNamesFromEnv(
 export function carriesScopeOrFrontHeader(
   headers: Pick<Headers, "has" | "keys">,
 ): boolean {
-  if (PAGE_SCOPE_HEADERS.some((name) => headers.has(name))) return true;
+  if (PAGE_SCOPE_HEADERS.some((name) => headers.has(name))) {
+    return true;
+  }
 
   for (const name of headers.keys()) {
-    if (name.toLowerCase().startsWith(FRONT_HEADER_PREFIX)) return true;
+    if (name.toLowerCase().startsWith(FRONT_HEADER_PREFIX)) {
+      return true;
+    }
   }
 
   return false;
@@ -147,7 +159,9 @@ export function isOperationsSignIn(
   headers: HeaderReader,
   env: Record<string, string | undefined>,
 ): boolean {
-  if (!isServeUnderPathsEnabled()) return false;
+  if (!isServeUnderPathsEnabled()) {
+    return false;
+  }
 
   if (
     PAGE_SCOPE_HEADERS.some(
@@ -196,13 +210,18 @@ function withoutAsymHeaders(request: NextRequest): Headers {
   const headers = new Headers(request.headers);
 
   for (const name of [...headers.keys()]) {
-    if (name.toLowerCase().startsWith(ASYM_HEADER_PREFIX)) headers.delete(name);
+    if (name.toLowerCase().startsWith(ASYM_HEADER_PREFIX)) {
+      headers.delete(name);
+    }
   }
 
   const cookie = request.headers.get("cookie");
 
-  if (cookie === null) headers.delete("cookie");
-  else headers.set("cookie", cookie);
+  if (cookie === null) {
+    headers.delete("cookie");
+  } else {
+    headers.set("cookie", cookie);
+  }
 
   return headers;
 }
@@ -225,7 +244,9 @@ function sessionFor(request: NextRequest, refresh: Refresh) {
 
   const policy = sessionCookiePolicyForRequest(request, { url });
 
-  if (!policy) return null;
+  if (!policy) {
+    return null;
+  }
 
   const session = sessionCookieClient(policy, {
     getAll() {
@@ -298,7 +319,9 @@ export async function admitOperatorArea(
 
   const facts = operatorPathFacts(pathname);
 
-  if (facts.behindTenant) return frontNotFound();
+  if (facts.behindTenant) {
+    return frontNotFound();
+  }
 
   if (isServeUnderPathsEnabled() && subRoleStartsAnotherAuthority(pathname)) {
     return frontNotFound();
@@ -308,7 +331,9 @@ export async function admitOperatorArea(
     ? parseSubRoleAddress(pathname)
     : null;
 
-  if (named && isOperatorPath(named.innerPathname)) return frontNotFound();
+  if (named && isOperatorPath(named.innerPathname)) {
+    return frontNotFound();
+  }
 
   if (isServeUnderPathsEnabled() && facts.behindSubRole) {
     return frontNotFound();
@@ -316,7 +341,9 @@ export async function admitOperatorArea(
 
   const { api, area, domains } = facts;
 
-  if (!api && !area) return null;
+  if (!api && !area) {
+    return null;
+  }
 
   if (
     request.headers.has(FRONT_STAMP_HEADER) ||
@@ -337,10 +364,15 @@ export async function admitOperatorArea(
   }
 
   if (!reads) {
-    if (!checksMutationAt(pathname)) return frontNotFound();
+    if (!checksMutationAt(pathname)) {
+      return frontNotFound();
+    }
+
     const refusal = await admitApiMutation(request, pathname);
 
-    if (refusal) return refusal;
+    if (refusal) {
+      return refusal;
+    }
   }
 
   const refresh = emptyRefresh();
@@ -348,7 +380,10 @@ export async function admitOperatorArea(
   try {
     const session = sessionFor(request, refresh);
 
-    if (!session) return unavailable();
+    if (!session) {
+      return unavailable();
+    }
+
     const { supabase } = session;
 
     const {
@@ -373,7 +408,9 @@ export async function admitOperatorArea(
       return withRefresh(unavailable(), refresh);
     }
 
-    if (!data) return withRefresh(frontNotFound(), refresh);
+    if (!data) {
+      return withRefresh(frontNotFound(), refresh);
+    }
 
     return admitted(request, refresh);
   } catch {
@@ -389,7 +426,9 @@ async function signInPage(request: NextRequest): Promise<NextResponse> {
   try {
     const session = sessionFor(request, refresh);
 
-    if (!session) return unavailable();
+    if (!session) {
+      return unavailable();
+    }
 
     const {
       data: { user },
@@ -424,7 +463,10 @@ export async function admitOperationsSignIn(
   request: NextRequest,
   env: Record<string, string | undefined>,
 ): Promise<NextResponse | null> {
-  if (!isServeUnderPathsEnabled()) return null;
+  if (!isServeUnderPathsEnabled()) {
+    return null;
+  }
+
   const pathname = request.nextUrl.pathname;
   const reads = request.method === "GET" || request.method === "HEAD";
 
@@ -443,24 +485,32 @@ export async function admitOperationsSignIn(
                 ? "report"
                 : null;
 
-  if (step === null) return null;
+  if (step === null) {
+    return null;
+  }
 
   if (!isOperationsAddress(request.headers, operationsNamesFromEnv(env))) {
     return null;
   }
 
-  if (step === "sign-in") return signInPage(request);
+  if (step === "sign-in") {
+    return await signInPage(request);
+  }
 
   if (step === "sign-out" || step === "core-sign-in") {
     const refusal = await admitApiMutation(request, pathname);
 
-    if (refusal) return refusal;
+    if (refusal) {
+      return refusal;
+    }
   }
 
   if (step === "report") {
     const refusal = admitPolicyReport(request);
 
-    if (refusal) return refusal;
+    if (refusal) {
+      return refusal;
+    }
   }
 
   return NextResponse.next({

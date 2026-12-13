@@ -152,11 +152,16 @@ export function normalizeSupportClockTime(value: string): string | null {
   const trimmed = value.trim();
   const match = /^(\d{1,2}):([0-5]\d)(?::[0-5]\d)?$/.exec(trimmed);
 
-  if (!match) return null;
+  if (!match) {
+    return null;
+  }
+
   const hours = Number(match[1]);
   const minutes = Number(match[2]);
 
-  if (hours > 23) return null;
+  if (hours > 23) {
+    return null;
+  }
 
   return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
 }

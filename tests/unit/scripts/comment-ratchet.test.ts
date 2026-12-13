@@ -37,7 +37,7 @@ function git(root: string, ...args: string[]) {
       "core.autocrlf=false",
       ...args,
     ],
-    { cwd: root, encoding: "utf8" },
+    { cwd: root, encoding: "utf-8" },
   );
 }
 
@@ -51,7 +51,10 @@ function repository(files: Record<string, string>) {
   repositories.push(root);
   git(root, "init", "--quiet", "--initial-branch=develop");
 
-  for (const [file, text] of Object.entries(files)) write(root, file, text);
+  for (const [file, text] of Object.entries(files)) {
+    write(root, file, text);
+  }
+
   git(root, "add", "--all");
   git(root, "commit", "--quiet", "--message=base");
 
@@ -73,7 +76,7 @@ function run(root: string, ...args: string[]) {
 }
 
 const baselineOf = (root: string): Record<string, number> =>
-  JSON.parse(readFileSync(path.join(root, commentBaselineFile), "utf8"));
+  JSON.parse(readFileSync(path.join(root, commentBaselineFile), "utf-8"));
 
 afterEach(() => {
   for (const root of repositories.splice(0)) {

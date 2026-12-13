@@ -38,7 +38,7 @@ const SEGMENT = "/donor-dashboard";
 async function load() {
   vi.resetModules();
 
-  return import("../../../../packages/database/document-scope");
+  return await import("../../../../packages/database/document-scope");
 }
 
 /**
@@ -123,7 +123,7 @@ describe("DocumentScopeProvider's segment", () => {
     );
 
     expect(screen.queryByText("studio page")).toBeNull();
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("loads a new document when it unmounts at an address outside its segment", async () => {
@@ -141,7 +141,7 @@ describe("DocumentScopeProvider's segment", () => {
     window.history.pushState(null, "", "/checkout?amount=50");
     view.unmount();
 
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("renders nothing and loads a new document in a document loaded outside its segment", async () => {
@@ -158,7 +158,7 @@ describe("DocumentScopeProvider's segment", () => {
     );
 
     expect(screen.queryByText("portal page")).toBeNull();
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
     expect(isDocumentScopeFixed()).toBe(false);
     expect(getDocumentScope()).toBeNull();
   });
@@ -241,7 +241,7 @@ describe("DocumentScopeProvider's segment", () => {
       );
       view.unmount();
 
-      expect(reloadDocument).toHaveBeenCalledTimes(1);
+      expect(reloadDocument).toHaveBeenCalledOnce();
     });
 
     it("renders nothing and reloads in a document loaded at the chooser", async () => {
@@ -254,7 +254,7 @@ describe("DocumentScopeProvider's segment", () => {
         </DocumentScopeProvider>,
       );
       expect(screen.queryByText("studio page")).toBeNull();
-      expect(reloadDocument).toHaveBeenCalledTimes(1);
+      expect(reloadDocument).toHaveBeenCalledOnce();
       expect(isDocumentScopeFixed()).toBe(false);
     });
 
@@ -273,7 +273,7 @@ describe("DocumentScopeProvider's segment", () => {
           <p>studio page</p>
         </chooser.DocumentScopeProvider>,
       );
-      expect(reloadDocument).toHaveBeenCalledTimes(1);
+      expect(reloadDocument).toHaveBeenCalledOnce();
       cleanup();
 
       // The reload loads /web-studio, and the person leaves it before any of

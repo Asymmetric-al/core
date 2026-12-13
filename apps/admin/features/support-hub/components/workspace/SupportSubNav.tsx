@@ -29,11 +29,11 @@ interface SubNavEntry {
   href: string;
 }
 
-const SECTION_LINKS: Array<{
+const SECTION_LINKS: {
   key: SupportSection;
   label: string;
   href: string;
-}> = [
+}[] = [
   { key: "inbox", label: "Inbox", href: "/support" },
   { key: "tickets", label: "Tickets", href: "/support/tickets" },
   { key: "reports", label: "Reports", href: "/support/reports/overview" },
@@ -50,7 +50,7 @@ const REPORTS_TABS: SubNavEntry[] = [
 ];
 
 /** Settings pages, grouped the way the side navigation shows them. */
-const SETTINGS_GROUPS: Array<{ label: string; tabs: SubNavEntry[] }> = [
+const SETTINGS_GROUPS: { label: string; tabs: SubNavEntry[] }[] = [
   // "Inbox" names only the top tab; here the group is Routing and the page
   // keeps its title, Inbox identity.
   {
@@ -259,11 +259,16 @@ function MobileTabSelect({ tabs, activeHref }: MobileTabSelectProps) {
 
   // Client navigation keeps the shell and its state, like the desktop tabs.
   const handleChange = (href: string | null) => {
-    if (href === null) return;
+    if (href === null) {
+      return;
+    }
+
     startNavigation(() => router.push(href));
   };
 
-  if (!active) return null;
+  if (!active) {
+    return null;
+  }
 
   return (
     <div className="md:hidden">

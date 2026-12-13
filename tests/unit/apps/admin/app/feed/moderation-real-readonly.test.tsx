@@ -44,9 +44,11 @@ beforeEach(() => {
 });
 
 function response(url: string) {
-  if (url.includes("publication-policies")) return { policies: [] };
+  if (url.includes("publication-policies")) {
+    return { policies: [] };
+  }
 
-  if (url.includes("comments"))
+  if (url.includes("comments")) {
     return {
       comments: [
         {
@@ -63,6 +65,7 @@ function response(url: string) {
       ],
       total: 50,
     };
+  }
 
   return {
     posts: [
@@ -96,7 +99,7 @@ it("loads server-authorized posts even when the shell identity is unresolved, in
   const fetcher = vi.fn(async (url: string) => Response.json(response(url)));
   vi.stubGlobal("fetch", fetcher);
   mount();
-  expect(await screen.findByText("Real update")).toBeTruthy();
+  await expect(screen.findByText("Real update")).resolves.toBeTruthy();
   expect(screen.queryByText("Organization unavailable")).toBeNull();
   expect(fetcher).toHaveBeenCalledTimes(4);
 });
@@ -107,23 +110,24 @@ it("uses staff labels, semantic badges and the shared date formatter", async () 
     vi.fn(async (url: string) => {
       const data = response(url);
 
-      if ("posts" in data)
+      if ("posts" in data) {
         Object.assign(data.posts[0], {
           status: "pending_review",
           post_type: "prayer_request",
           visibility: "partners_only",
           created_at: "2026-11-10T12:00:00Z",
         });
+      }
 
       return Response.json(data);
     }),
   );
   mount();
-  expect(
-    await screen.findByText("Waiting for review", {
+  await expect(
+    screen.findByText("Waiting for review", {
       selector: '[data-slot="badge"]',
     }),
-  ).toBeTruthy();
+  ).resolves.toBeTruthy();
   expect(
     screen.getByText("Prayer request", { selector: '[data-slot="badge"]' }),
   ).toBeTruthy();
@@ -146,7 +150,7 @@ it("shows the review queue (AL-2680) and comments with capped-list disclosures, 
   const fetcher = vi.fn(async (url: string) => Response.json(response(url)));
   vi.stubGlobal("fetch", fetcher);
   mount();
-  expect(await screen.findByText("Real update")).toBeTruthy();
+  await expect(screen.findByText("Real update")).resolves.toBeTruthy();
   expect(
     screen.getByRole("tab", { name: "Queue" }).getAttribute("aria-selected"),
   ).toBe("true");
@@ -181,17 +185,18 @@ it("preserves headings, links and lists without mounting an editable composer", 
     vi.fn(async (url: string) => {
       const data = response(url);
 
-      if ("posts" in data)
+      if ("posts" in data) {
         data.posts[0].content =
           '<h2>Field report</h2><ul><li>Visit completed</li></ul><p><a href="https://example.org/report">Read the report</a></p>';
+      }
 
       return Response.json(data);
     }),
   );
   mount();
-  expect(
-    await screen.findByRole("heading", { name: "Field report" }),
-  ).toBeTruthy();
+  await expect(
+    screen.findByRole("heading", { name: "Field report" }),
+  ).resolves.toBeTruthy();
   expect(
     screen.getByRole("link", { name: "Read the report" }).getAttribute("href"),
   ).toBe("https://example.org/report");
@@ -210,7 +215,7 @@ it("keeps comment failure separate and retries without hiding loaded posts", asy
     ),
   );
   mount();
-  expect(await screen.findByText("Comments unavailable")).toBeTruthy();
+  await expect(screen.findByText("Comments unavailable")).resolves.toBeTruthy();
   expect(screen.getByText("Real update")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Retry comments" }));
 });
@@ -241,7 +246,7 @@ it("keeps rich-text paragraphs readable and searches the loaded real updates", a
     vi.fn(async (url: string) => {
       const data = response(url);
 
-      if ("posts" in data)
+      if ("posts" in data) {
         data.posts[0].content = JSON.stringify({
           type: "doc",
           content: [
@@ -255,6 +260,7 @@ it("keeps rich-text paragraphs readable and searches the loaded real updates", a
             },
           ],
         });
+      }
 
       return Response.json(data);
     }),
@@ -277,14 +283,15 @@ it("prefers a comment author's full name without losing the fallback", async () 
     vi.fn(async (url: string) => {
       const data = response(url);
 
-      if ("comments" in data)
+      if ("comments" in data) {
         Object.assign(data.comments[0].author, { full_name: "Ada Lovelace" });
+      }
 
       return Response.json(data);
     }),
   );
   mount();
-  expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+  await expect(screen.findByText("Ada Lovelace")).resolves.toBeTruthy();
 });
 
 it("keeps author attribution alongside a titled moderation post", async () => {

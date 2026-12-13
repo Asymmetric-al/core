@@ -473,8 +473,8 @@ describe("admin/contribution-shared/row-inputs", () => {
 
   it("labels reserved fee-cover funds as Fee cover and behaves cleanly when no fee-cover fund exists", async () => {
     const createLoaderStub = (
-      fundRows: Array<Record<string, unknown>>,
-      allocationRows: Array<Record<string, unknown>>,
+      fundRows: Record<string, unknown>[],
+      allocationRows: Record<string, unknown>[],
     ) => {
       const selectedByTable = new Map<string, string[]>();
 
@@ -549,7 +549,7 @@ describe("admin/contribution-shared/row-inputs", () => {
         {
           id: "alloc-2",
           staged_gift_id: "staged-1",
-          amount: 1_000,
+          amount: 1000,
           fund_id: "fund-fee-cover",
           missionary_id: null,
           memo: null,

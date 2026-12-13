@@ -14,8 +14,9 @@ function guardedReporter(root) {
 module.exports.failureSummaryReporters = function failureSummaryReporters(
   root,
 ) {
-  if (!process.env.GITHUB_STEP_SUMMARY || process.env.VITEST_WORKER_ID)
+  if (!process.env.GITHUB_STEP_SUMMARY || process.env.VITEST_WORKER_ID) {
     return [];
+  }
 
   return guardedReporter(root);
 };
@@ -25,7 +26,9 @@ module.exports.playwrightSummaryReporters = function playwrightSummaryReporters(
 ) {
   const { CI, GITHUB_STEP_SUMMARY, VITEST_WORKER_ID } = process.env;
 
-  if (!(GITHUB_STEP_SUMMARY || CI) || VITEST_WORKER_ID) return [];
+  if (!(GITHUB_STEP_SUMMARY || CI) || VITEST_WORKER_ID) {
+    return [];
+  }
 
   return guardedReporter(root);
 };

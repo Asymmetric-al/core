@@ -50,7 +50,7 @@ describe("WP7 2a: an update names custody images only, and readers are given not
       expect(postUpdateSchema.safeParse({ content }).success).toBe(false);
     }
 
-    expect(normalizeStoredPostContent("News" + html)).toBe("News");
+    expect(normalizeStoredPostContent(`News${html}`)).toBe("News");
   });
 
   it("a reader, the author included, is given custody media items, no legacy image address and no legacy image in the text", () => {

@@ -2,7 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 
 import type pg from "pg";
 
-import { laneOrg, type LaneOrg } from "./notification-lane-harness";
+import { laneOrg } from "./notification-lane-harness";
+import type { LaneOrg } from "./notification-lane-harness";
 
 export {
   ADMIN_URL,
@@ -152,7 +153,7 @@ export async function lifecycleOf(db: pg.Client, targets: string[]) {
         ORDER BY target_id, created_at, action`,
       [targets],
     )
-  ).rows as Array<Record<string, unknown>>;
+  ).rows as Record<string, unknown>[];
 }
 
 export async function lifecycleEvent(
@@ -313,7 +314,7 @@ export function dedupeFor(seed: string) {
 
 export async function removeRetentionOrgs(
   db: pg.Client,
-  orgs: Array<{ tenant: string; profile: string; users?: string[] }>,
+  orgs: { tenant: string; profile: string; users?: string[] }[],
   extra: {
     auditEvents?: string[];
     runSummaries?: string[];

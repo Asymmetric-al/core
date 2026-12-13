@@ -80,8 +80,10 @@ function code(action: () => unknown) {
   try {
     action();
   } catch (error) {
-    if (error instanceof Refusal)
+    if (error instanceof Refusal) {
       return (error as Refusal & { code: string }).code;
+    }
+
     throw error;
   }
 

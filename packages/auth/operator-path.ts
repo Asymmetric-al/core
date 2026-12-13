@@ -1,8 +1,5 @@
-import {
-  ADDRESS_HEAD_LENGTH,
-  addressPrefixEnds,
-  type AddressPrefixEnds,
-} from "./tenant-address";
+import { ADDRESS_HEAD_LENGTH, addressPrefixEnds } from "./tenant-address";
+import type { AddressPrefixEnds } from "./tenant-address";
 
 export const OPERATOR_AREA_ROOT = "/operator";
 export const OPERATOR_API_ROOT = "/api/operator";
@@ -17,10 +14,10 @@ const ROOTS = [
   EVE_PAGE_ROOT,
 ];
 
-const AREA = 0b00001;
-const API = 0b00010;
-const DOMAINS = 0b00100;
-const EVE = 0b11000;
+const AREA = 0b0_0001;
+const API = 0b0_0010;
+const DOMAINS = 0b0_0100;
+const EVE = 0b1_1000;
 const OPERATOR = AREA | API;
 
 const NORMALIZE_ROUNDS = 4;
@@ -68,7 +65,7 @@ interface Branch {
 }
 
 function decodeAsciiEscapes(text: string): string {
-  return text.replace(/%([0-7][0-9A-Fa-f])/g, (_escape, hex: string) =>
+  return text.replaceAll(/%([0-7][0-9A-Fa-f])/g, (_escape, hex: string) =>
     String.fromCharCode(Number.parseInt(hex, 16)),
   );
 }
@@ -88,7 +85,10 @@ function decodedForms(pathname: string): string[] {
   for (let round = 0; round < NORMALIZE_ROUNDS; round += 1) {
     const next = decodedPath(current);
 
-    if (next === current) break;
+    if (next === current) {
+      break;
+    }
+
     forms.push(next);
     current = next;
   }
@@ -98,9 +98,9 @@ function decodedForms(pathname: string): string[] {
 
 function canonicalPath(text: string): string {
   return text
-    .replace(/;[^/]*/g, "")
-    .replace(/\/{2,}/g, "/")
-    .replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+    .replaceAll(/;[^/]*/g, "")
+    .replaceAll(/\/{2,}/g, "/")
+    .replaceAll(/[A-Z]/g, (letter) => letter.toLowerCase());
 }
 
 function isLineBreak(unit: string): boolean {
@@ -164,7 +164,9 @@ function addressEnd(
   for (const length of lengths) {
     const at = start + length;
 
-    if (at <= end && (at === end || text[at] === "/")) return at;
+    if (at <= end && (at === end || text[at] === "/")) {
+      return at;
+    }
   }
 
   return -1;
@@ -209,7 +211,9 @@ function strippedEnd(path: IndexedPath, end: number): number {
     at -= RSC_SUFFIX.length;
   }
 
-  for (const from of walked) path.stripped.set(from, at);
+  for (const from of walked) {
+    path.stripped.set(from, at);
+  }
 
   return at;
 }
@@ -280,13 +284,19 @@ function canonicalImages(
     for (let at = 0; at < piece.length; at += 1) {
       const unit = piece[at]!;
 
-      if (parameter && unit !== "/") continue;
+      if (parameter && unit !== "/") {
+        continue;
+      }
+
       parameter = false;
 
       if (unit === ";") {
         parameter = true;
       } else if (unit === "/") {
-        if (!slash) part += unit;
+        if (!slash) {
+          part += unit;
+        }
+
         slash = true;
       } else {
         part += unit >= "A" && unit <= "Z" ? unit.toLowerCase() : unit;
@@ -308,7 +318,9 @@ function changed(
   count: number,
 ): boolean {
   for (let index = 0; index < count; index += 1) {
-    if (before[index] !== after[index]) return true;
+    if (before[index] !== after[index]) {
+      return true;
+    }
   }
 
   return false;
@@ -375,7 +387,9 @@ function authorityAt(text: string): number {
   for (let index = 1; index < text.length; index += 1) {
     const unit = text[index]!;
 
-    if (unit === "\t" || unit === "\n" || unit === "\r") continue;
+    if (unit === "\t" || unit === "\n" || unit === "\r") {
+      continue;
+    }
 
     return unit === "/" || unit === "\\" ? index : -1;
   }
@@ -455,9 +469,13 @@ function addressSource(
   for (const kind of ["tenant", "subRole"] as const) {
     const at = addressEnd(text, start, end, ends[kind]);
 
-    if (at === -1) continue;
+    if (at === -1) {
+      continue;
+    }
 
-    if (at === end) return null;
+    if (at === end) {
+      return null;
+    }
 
     return {
       kind,

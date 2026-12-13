@@ -17,8 +17,8 @@ import {
   rest2aWorld,
   role,
   storeEvent,
-  type Outcome,
 } from "./wp8a-rest2a-harness";
+import type { Outcome } from "./wp8a-rest2a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -30,6 +30,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     const world = () => rest2aWorld(db);
@@ -53,9 +54,9 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("RELEASE SAVEPOINT rest2a_reconcile");
 
           return r;
-        } catch (e) {
+        } catch (error) {
           await db.query("ROLLBACK TO SAVEPOINT rest2a_reconcile");
-          const err = e as { code?: string; message?: string };
+          const err = error as { code?: string; message?: string };
 
           return { refusal: `${err.code} ${err.message}` } as Outcome;
         } finally {
@@ -82,7 +83,7 @@ describe.skipIf(!ADMIN_URL)(
             card_payments_status: "active",
           };
 
-          expect(await reconcile(accountRow, reading)).toMatchObject({
+          await expect(reconcile(accountRow, reading)).resolves.toMatchObject({
             outcome: "in_line",
             binding_status: "active",
           });
@@ -97,12 +98,12 @@ describe.skipIf(!ADMIN_URL)(
             observed: "disconnected",
             binding_status: "active",
           });
-          expect(
-            await reconcile(accountRow, {
+          await expect(
+            reconcile(accountRow, {
               ...reading,
               card_payments_status: "inactive",
             }),
-          ).toMatchObject({
+          ).resolves.toMatchObject({
             outcome: "already_flagged",
             task_id: closed.task_id,
           });
@@ -147,22 +148,22 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].id as string;
 
-          expect(
-            await reconcile(accountRow, {
+          await expect(
+            reconcile(accountRow, {
               id: w.B.account,
               livemode: false,
               closed: true,
             }),
-          ).toEqual({
+          ).resolves.toEqual({
             refusal: "22023 snapshot_mismatch",
           });
-          expect(
-            await reconcile(accountRow, {
+          await expect(
+            reconcile(accountRow, {
               id: w.A.account,
               livemode: true,
               closed: true,
             }),
-          ).toEqual({
+          ).resolves.toEqual({
             refusal: "22023 snapshot_mismatch",
           });
           await role(db, null);
@@ -185,7 +186,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT id, detail FROM public.money_due_work($1) WHERE kind = 'account'",
             [limit],
           )
-        ).rows as Array<{ id: string; detail: string }>;
+        ).rows as { id: string; detail: string }[];
 
         await role(db, null);
 
@@ -204,7 +205,7 @@ describe.skipIf(!ADMIN_URL)(
                 AND b.provider_account_ref = a.provider_account_id AND b.livemode = a.livemode
               WHERE a.livemode = false AND b.status IN ('pending', 'active', 'restricted')`,
           )
-        ).rows as Array<{ id: string; reconciled_at: string | null }>;
+        ).rows as { id: string; reconciled_at: string | null }[];
       }
 
       it("F5: every connected test account whose binding is pending, active or restricted is listed within ceil(N / limit) ticks (the budget may defer a listed account, which keeps its place: ADR 0009 rule 55, WP8c item 28): N accounts, a limit of N - 1, two ticks; a pending binding is listed", () =>
@@ -220,13 +221,15 @@ describe.skipIf(!ADMIN_URL)(
           const first = await accountsDue(limit);
           expect(first).toHaveLength(limit);
 
-          for (const row of first)
+          for (const row of first) {
             await reconcile(row.id, {
               id: row.detail,
               livemode: false,
               closed: false,
               card_payments_status: "active",
             });
+          }
+
           const second = await accountsDue(limit);
           expect(
             [...new Set([...first, ...second].map((r) => r.id))].sort(),
@@ -248,13 +251,16 @@ describe.skipIf(!ADMIN_URL)(
 
           const failedRow = await rowOf(w.A.tenant);
           const freshRow = await rowOf(w.B.tenant);
-          expect(
-            await reconcile(failedRow, {
+          await expect(
+            reconcile(failedRow, {
               id: w.A.account,
               livemode: false,
               read_failed: true,
             }),
-          ).toMatchObject({ outcome: "read_failed", binding_status: "active" });
+          ).resolves.toMatchObject({
+            outcome: "read_failed",
+            binding_status: "active",
+          });
           await role(db, null);
 
           const drift = (
@@ -291,7 +297,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT kind, id, detail FROM public.money_due_work($1) ORDER BY kind, id",
             [limit],
           )
-        ).rows as Array<{ kind: string; id: string; detail: string | null }>;
+        ).rows as { kind: string; id: string; detail: string | null }[];
 
         await role(db, null);
 

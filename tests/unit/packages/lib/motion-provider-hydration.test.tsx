@@ -3,7 +3,8 @@
 import { execFileSync } from "node:child_process";
 
 import { act } from "react";
-import { hydrateRoot, type Root } from "react-dom/client";
+import { hydrateRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { MotionProvider } from "../../../../packages/lib/motion-provider";
@@ -38,7 +39,7 @@ it("hydrates server-rendered motion markup under reduced motion with no recovera
     console.log(renderToString(React.createElement(MotionProvider, null, React.createElement(MotionPreset, { className: "answer", fade: true, slide: { direction: "up", offset: 8 }, inView: false }, ${JSON.stringify(ANSWER)}))));
   `,
     ],
-    { cwd: process.cwd(), encoding: "utf8" },
+    { cwd: process.cwd(), encoding: "utf-8" },
   ).trim();
   const serverAnswer = container.querySelector(".answer");
   expect(serverAnswer?.textContent).toBe(ANSWER);

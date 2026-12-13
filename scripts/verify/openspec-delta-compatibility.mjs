@@ -7,8 +7,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { verifyContractReferences } from "../lib/openspec-contracts.mjs";
 
-const scriptPath = fileURLToPath(import.meta.url);
-const defaultRepoRoot = path.resolve(path.dirname(scriptPath), "../..");
+const scriptPath = import.meta.filename;
+const defaultRepoRoot = path.resolve(import.meta.dirname, "../..");
 const require = createRequire(import.meta.url);
 
 // Use the repository-pinned merger, not a second Markdown parser. These
@@ -39,11 +39,13 @@ export async function verifyOpenSpecDeltaCompatibility(
     legacyArchives = JSON.parse(
       await readFile(
         path.join(repoRoot, "openspec/contracts/legacy-archives.json"),
-        "utf8",
+        "utf-8",
       ),
     ).changes;
   } catch (error) {
-    if (error.code !== "ENOENT") throw error;
+    if (error.code !== "ENOENT") {
+      throw error;
+    }
   }
 
   async function verifyTree(directory) {
@@ -52,15 +54,19 @@ export async function verifyOpenSpecDeltaCompatibility(
     try {
       entries = await readdir(directory, { withFileTypes: true });
     } catch (error) {
-      if (error.code === "ENOENT") return;
+      if (error.code === "ENOENT") {
+        return;
+      }
+
       throw error;
     }
 
     for (const entry of entries) {
       const file = path.join(directory, entry.name);
 
-      if (entry.isDirectory()) await verifyTree(file);
-      else if (entry.name === "spec.md") {
+      if (entry.isDirectory()) {
+        await verifyTree(file);
+      } else if (entry.name === "spec.md") {
         const capability = path
           .relative(repoRoot, file)
           .split(`${path.sep}specs${path.sep}`)
@@ -82,7 +88,7 @@ export async function verifyOpenSpecDeltaCompatibility(
           await verifyContractReferences(
             repoRoot,
             capability,
-            await readFile(file, "utf8"),
+            await readFile(file, "utf-8"),
             {
               allowLegacyInline:
                 archivedChange !== undefined &&

@@ -22,8 +22,8 @@ import {
   workflowStateRank,
   workflowRecordHref,
   WorkflowSummariesTable,
-  type WorkflowSummaryRow,
 } from "../../../../../../apps/admin/features/mission-control/components/WorkflowSummariesTable";
+import type { WorkflowSummaryRow } from "../../../../../../apps/admin/features/mission-control/components/WorkflowSummariesTable";
 
 beforeEach(() => {
   vi.stubGlobal("matchMedia", (media: string) => ({
@@ -78,6 +78,7 @@ describe("workflow identifier labels", () => {
     expect(view.getByText("workflow_dispatch_failed")).toBeTruthy();
     expect(view.getByTitle("donations/saga.recovery.requested")).toBeTruthy();
   });
+
   it("retains unknown workflow identifiers", () => {
     const view = render(
       <WorkflowSummariesTable

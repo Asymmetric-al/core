@@ -66,7 +66,9 @@ function describeNonAdjustment(
   if (actionType === "donor_relink") {
     const donorId = payload.donorId;
 
-    if (typeof donorId !== "string" || !donorId.trim()) return null;
+    if (typeof donorId !== "string" || !donorId.trim()) {
+      return null;
+    }
 
     return [
       {
@@ -95,13 +97,15 @@ function readProposed(
 }
 
 function sentenceCase(value: string): string {
-  const words = value.replace(/[_-]+/g, " ").trim().toLowerCase();
+  const words = value.replaceAll(/[_-]+/g, " ").trim().toLowerCase();
 
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 function fundLabel(id: string | null, names: CorrectionChangeNames): string {
-  if (!id) return "None";
+  if (!id) {
+    return "None";
+  }
 
   return names.funds.get(id) ?? "Unknown fund";
 }
@@ -110,7 +114,9 @@ function missionaryLabel(
   id: string | null,
   names: CorrectionChangeNames,
 ): string {
-  if (!id) return "None";
+  if (!id) {
+    return "None";
+  }
 
   return names.missionaries.get(id) ?? "Unknown missionary";
 }
@@ -136,10 +142,16 @@ export function describeCorrectionRequestChange(input: {
     input.names,
   );
 
-  if (direct !== undefined) return direct;
+  if (direct !== undefined) {
+    return direct;
+  }
+
   const proposed = readProposed(input.actionType, input.payload);
 
-  if (!proposed) return null;
+  if (!proposed) {
+    return null;
+  }
+
   const { current, names } = input;
   const lines: CorrectionChangeLine[] = [];
 
@@ -213,10 +225,10 @@ export function describeCorrectionRequestChange(input: {
  * nothing.
  */
 export function correctionRequestReferenceIds(
-  requests: ReadonlyArray<{
+  requests: readonly {
     actionType: string;
     payload: Record<string, unknown>;
-  }>,
+  }[],
 ): { fundIds: string[]; missionaryIds: string[]; donorIds: string[] } {
   const fundIds = new Set<string>();
   const missionaryIds = new Set<string>();
@@ -235,16 +247,26 @@ export function correctionRequestReferenceIds(
 
     const proposed = readProposed(request.actionType, request.payload);
 
-    if (!proposed) continue;
+    if (!proposed) {
+      continue;
+    }
 
-    if (proposed.fundId) fundIds.add(proposed.fundId);
+    if (proposed.fundId) {
+      fundIds.add(proposed.fundId);
+    }
 
-    if (proposed.missionaryId) missionaryIds.add(proposed.missionaryId);
+    if (proposed.missionaryId) {
+      missionaryIds.add(proposed.missionaryId);
+    }
 
     for (const line of proposed.designationLines ?? []) {
-      if (line.fundId) fundIds.add(line.fundId);
+      if (line.fundId) {
+        fundIds.add(line.fundId);
+      }
 
-      if (line.missionaryId) missionaryIds.add(line.missionaryId);
+      if (line.missionaryId) {
+        missionaryIds.add(line.missionaryId);
+      }
     }
   }
 

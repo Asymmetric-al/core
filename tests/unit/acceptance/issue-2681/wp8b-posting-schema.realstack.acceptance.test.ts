@@ -40,7 +40,7 @@ describe("WP8b PR 2a Plan 431 amendment and seed tax ID check", () => {
         REPO_ROOT,
         "docs/audits/core-crm-cms-database-target-architecture.md",
       ),
-      "utf8",
+      "utf-8",
     ).split(/\r?\n/);
 
     expect(planLines[430]).toContain(
@@ -51,7 +51,7 @@ describe("WP8b PR 2a Plan 431 amendment and seed tax ID check", () => {
   it("gives exactly one demo legal entity a placeholder tax_id in supabase/seed.sql while other entities keep none", () => {
     const seed = readFileSync(
       path.join(REPO_ROOT, "supabase/seed.sql"),
-      "utf8",
+      "utf-8",
     );
 
     expect(seed).toMatch(
@@ -189,7 +189,7 @@ describe.skipIf(!ADMIN_URL)(
                 ORDER BY t.tgname`,
               [table],
             )
-          ).rows as Array<{ tgname: string; tgenabled: string; def: string }>;
+          ).rows as { tgname: string; tgenabled: string; def: string }[];
 
           const mutate = triggers.find((t) =>
             /BEFORE (?:UPDATE OR DELETE|DELETE OR UPDATE)/i.test(t.def),
@@ -207,11 +207,11 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const seeded = await seedPostedFixture();
 
-        const cases: Array<{
+        const cases: {
           table: string;
           id: string;
           updateSql: string;
-        }> = [
+        }[] = [
           {
             table: "public.posted_gifts",
             id: seeded.postedGiftId,
@@ -494,7 +494,7 @@ describe.skipIf(!ADMIN_URL)(
             REPO_ROOT,
             "supabase/migrations/20261130051000_wp8b_2a_posted_tables_and_ready_to_post.sql",
           ),
-          "utf8",
+          "utf-8",
         );
 
         const gateBlock = /\nDO \$\$[\s\S]*?ready_to_post[\s\S]*?\$\$;/i.exec(
@@ -538,10 +538,10 @@ describe.skipIf(!ADMIN_URL)(
         const privatePathSnap = await readSnapshot();
 
         const privatePathTriggers = (
-          privatePathSnap.posted_triggers as Array<{
+          privatePathSnap.posted_triggers as {
             trigger: string;
             function: string;
-          }>
+          }[]
         )
           .filter(
             (t) =>

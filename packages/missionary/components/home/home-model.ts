@@ -85,7 +85,10 @@ export function buildNeedsYou({
   /** Short day label ("Nov 5"); pass the app's hydration-safe formatter. */
   formatDay?: (value: string) => string;
 }): NeedsYouItem[] {
-  if (!snapshot) return [];
+  if (!snapshot) {
+    return [];
+  }
+
   const items: NeedsYouItem[] = [];
 
   const overdue = buildMissionaryDashboardView(snapshot, now)
@@ -140,9 +143,13 @@ export function buildNeedsYou({
   const thanked = new Set<string>();
 
   for (const [index, gift] of gifts.entries()) {
-    if (giftTime(gift.date) < since) break;
+    if (giftTime(gift.date) < since) {
+      break;
+    }
 
-    if (!gift.partnerId || thanked.has(gift.partnerId)) continue;
+    if (!gift.partnerId || thanked.has(gift.partnerId)) {
+      continue;
+    }
 
     const firstMonthly =
       gift.recurring &&
@@ -150,7 +157,10 @@ export function buildNeedsYou({
         .slice(index + 1)
         .some((older) => older.partnerId === gift.partnerId && older.recurring);
 
-    if (gift.recurring && !firstMonthly) continue;
+    if (gift.recurring && !firstMonthly) {
+      continue;
+    }
+
     thanked.add(gift.partnerId);
     const amount = formatCents(gift.amountCents, gift.currency);
     items.push({

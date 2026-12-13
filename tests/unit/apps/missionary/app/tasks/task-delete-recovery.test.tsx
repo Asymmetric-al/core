@@ -120,13 +120,16 @@ it("keeps the same task confirmation open with an error when deletion returns fa
 it.each(["false", "rejection", "throw"])(
   "announces a %s deletion failure and retries the same task successfully",
   async (result) => {
-    if (result === "false") tasks.deleteTask.mockResolvedValueOnce(false);
-    else if (result === "rejection")
+    if (result === "false") {
+      tasks.deleteTask.mockResolvedValueOnce(false);
+    } else if (result === "rejection") {
       tasks.deleteTask.mockRejectedValueOnce(new Error("Offline fixture"));
-    else
+    } else {
       tasks.deleteTask.mockImplementationOnce(() => {
         throw new Error("Offline fixture");
       });
+    }
+
     render(<TasksPage />);
     const { dialog } = await openDeleteConfirmation();
 
@@ -205,8 +208,11 @@ it.each(["Cancel", "Escape"])(
     const cancel = within(dialog).getByRole("button", { name: "Cancel" });
     await waitFor(() => expect(document.activeElement).toBe(cancel));
 
-    if (action === "Cancel") fireEvent.click(cancel);
-    else fireEvent.keyDown(dialog, { key: "Escape", code: "Escape" });
+    if (action === "Cancel") {
+      fireEvent.click(cancel);
+    } else {
+      fireEvent.keyDown(dialog, { key: "Escape", code: "Escape" });
+    }
 
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(tasks.deleteTask).not.toHaveBeenCalled();

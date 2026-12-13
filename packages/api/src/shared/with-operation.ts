@@ -6,9 +6,11 @@ import {
   requireCapability,
   requireRoleClass,
   requireTenantAdministrator,
-  type AuthenticatedContext,
-  type Capability,
-  type RoleClass,
+} from "@asym/auth/context";
+import type {
+  AuthenticatedContext,
+  Capability,
+  RoleClass,
 } from "@asym/auth/context";
 import { mutationMediaType, requestOrigin } from "@asym/auth/request-headers";
 import { markRouteRefusal } from "@asym/database/request-scope-headers";
@@ -28,8 +30,8 @@ import { confirmPlatformOperator } from "./platform-operator";
 import {
   createRequestSessionClient,
   requestCarriesSupabaseSession,
-  type RequestSessionClient,
 } from "./request-session-client";
+import type { RequestSessionClient } from "./request-session-client";
 import { requireFreshProof } from "../identity/require-fresh-proof";
 
 import type { NextRequest } from "next/server";
@@ -176,14 +178,20 @@ const MUTATION_TYPE_REFUSAL_CODE = "INVALID_INPUT";
 const MUTATION_TYPE_REFUSAL_HEADERS = { "Cache-Control": "no-store" };
 
 function carriesBody(request: NextRequest): boolean {
-  if (request.headers.has("transfer-encoding")) return true;
+  if (request.headers.has("transfer-encoding")) {
+    return true;
+  }
+
   const length = request.headers.get("content-length");
 
   return length !== null && length !== "0";
 }
 
 function requireMutationAdmission(request: NextRequest): void {
-  if (SAFE_METHODS.has(request.method)) return;
+  if (SAFE_METHODS.has(request.method)) {
+    return;
+  }
+
   const origin = request.headers.get("origin");
   const site = request.headers.get("sec-fetch-site");
 
@@ -325,11 +333,12 @@ export function withOperation<
     const scope = requestScopeOf(context.auth);
 
     // Defense in depth: requireAuth above already requires the active assignment.
-    if (!scope)
+    if (!scope) {
       return NextResponse.json(
         { error: "Active assignment required" },
         { status: 403, headers: SESSION_CACHE_HEADERS },
       );
+    }
 
     if (!requestCarriesSupabaseSession(context.request)) {
       return NextResponse.json(
@@ -350,10 +359,12 @@ export function withOperation<
         sessionClient,
       );
 
-      if (refusal) return refusal;
+      if (refusal) {
+        return refusal;
+      }
     }
 
-    return handler({ ...context, sessionClient }, routeContext);
+    return await handler({ ...context, sessionClient }, routeContext);
   }, options);
 }
 
@@ -366,8 +377,10 @@ export function withPlatformOperation<
   return authenticatedOperation<RouteContext>(async (context, routeContext) => {
     const { client: supabaseAdmin, error } = getAdminClient();
 
-    if (!supabaseAdmin) return NextResponse.json({ error }, { status: 503 });
+    if (!supabaseAdmin) {
+      return NextResponse.json({ error }, { status: 503 });
+    }
 
-    return handler({ ...context, supabaseAdmin }, routeContext);
+    return await handler({ ...context, supabaseAdmin }, routeContext);
   }, options);
 }

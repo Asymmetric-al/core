@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { Component, type ReactNode } from "react";
+import { Component } from "react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as FormatUrl from "next/dist/shared/lib/router/utils/format-url";
@@ -79,7 +80,7 @@ const finance = { ...bare, addressPrefix: "/~finance" };
 async function load() {
   vi.resetModules();
 
-  return import("../../../packages/auth/tenant-navigation");
+  return await import("../../../packages/auth/tenant-navigation");
 }
 
 function loadDocumentAt(pathname: string) {
@@ -190,7 +191,7 @@ describe("on: TenantDocument", () => {
         </TenantDocument>,
       );
       expect(screen.queryByText("page")).toBeNull();
-      expect(reloadDocument).toHaveBeenCalledTimes(1);
+      expect(reloadDocument).toHaveBeenCalledOnce();
     },
   );
 });
@@ -226,13 +227,13 @@ describe("on: a crossing between segments is a document load", () => {
   ])("loads a document %s (base: soft)", async (_label, from, to) => {
     const boundary = await boundaryLoadedAt(from);
     boundary.moveTo(to);
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("loads a document from the bare path to Web Studio (guard)", async () => {
     const boundary = await boundaryLoadedAt("/donors");
     boundary.moveTo("/web-studio");
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -352,7 +353,7 @@ describe("on: the helpers build addresses with the sub-role, never the ID", () =
       | (() => (href: string) => string)
       | undefined;
 
-    expect(typeof useCopiedLinkHref).toBe("function");
+    expect(useCopiedLinkHref).toBeTypeOf("function");
 
     const TenantDocument = mod.TenantDocument as (props: {
       scope: typeof finance;

@@ -7,7 +7,7 @@ const routeSource = readFileSync(
     "../../../../../packages/api/src/admin/crm/table-preferences/route.ts",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 function sourceSection(

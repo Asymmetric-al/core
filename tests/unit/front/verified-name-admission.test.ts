@@ -20,7 +20,7 @@ const TB = "00000000-0000-0000-0000-000000000002";
 const NAME = "x-asym-name-tenant";
 const PAYLOAD_SECRET = "unit-test-name-admission-secret";
 
-let nextId = 0x500;
+let nextId = 0x5_00;
 
 function row(
   tenant: string,
@@ -78,7 +78,7 @@ vi.mock("@supabase/ssr", () => ({
     options: {
       cookies: {
         setAll: (
-          cookies: Array<{ name: string; value: string }>,
+          cookies: { name: string; value: string }[],
           headers: Record<string, string>,
         ) => void;
       };
@@ -98,7 +98,9 @@ vi.mock("@supabase/ssr", () => ({
       },
     },
     rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
 
       return { data: state.rows, error: null };
     },
@@ -107,13 +109,18 @@ vi.mock("@supabase/ssr", () => ({
 
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
-    if (state.offMode)
+    if (state.offMode) {
       throw new Error("no lookup client when the switch is off");
+    }
+
     state.lookupClients += 1;
 
     return {
       rpc: (fn: string, args: { p_host: string }) => {
-        if (fn !== "resolve_verified_host") throw new Error(fn);
+        if (fn !== "resolve_verified_host") {
+          throw new Error(fn);
+        }
+
         state.lookups.push(args.p_host);
         const answer = state.answer(args.p_host, state.lookups.length);
 
@@ -186,8 +193,8 @@ async function stamped(
   });
 
   return app === "admin"
-    ? adminModule.proxy(request)
-    : missionaryModule.proxy(request);
+    ? await adminModule.proxy(request)
+    : await missionaryModule.proxy(request);
 }
 
 function unstamped(app: "admin" | "missionary", path: string, init: Init = {}) {
@@ -243,7 +250,7 @@ function useMissionary() {
   vi.stubEnv("FRONT_STAMP_KEY", missionaryKey);
 }
 
-const ADMIN_PATHS: Array<[string, string, Init]> = [
+const ADMIN_PATHS: [string, string, Init][] = [
   ["a page", "/donors", {}],
   ["an RSC request", "/donors", { headers: { rsc: "1" } }],
   [
@@ -275,7 +282,7 @@ const ADMIN_PATHS: Array<[string, string, Init]> = [
   ["/invite/x", "/invite/x", {}],
 ];
 
-const MISSIONARY_PATHS: Array<[string, string, Init]> = [
+const MISSIONARY_PATHS: [string, string, Init][] = [
   ["a page", "/donors", {}],
   ["an RSC request", "/donors", { headers: { rsc: "1" } }],
   [
@@ -305,7 +312,7 @@ const MISSIONARY_PATHS: Array<[string, string, Init]> = [
   ["/invite/x", "/invite/x", {}],
 ];
 
-const REFUSED_NAMES: Array<[string, () => Answer]> = [
+const REFUSED_NAMES: [string, () => Answer][] = [
   ["an unknown name", () => ({ data: [], error: null })],
   ["a name that is not home", () => home(TA, { is_home: false })],
   [
@@ -321,8 +328,12 @@ describe.each([
   beforeEach(() => {
     state.offMode = true;
 
-    if (value === undefined) vi.stubEnv("CORE_SERVE_UNDER_PATHS", undefined);
-    else vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
+    if (value === undefined) {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", undefined);
+    } else {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
+    }
+
     vi.stubEnv("CORE_APP_BASE_PATH", "");
   });
 

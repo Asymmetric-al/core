@@ -23,8 +23,8 @@ import { fileURLToPath } from "node:url";
 
 import { globSync } from "glob";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const __filename = import.meta.filename;
+const __dirname = import.meta.dirname;
 const defaultRepoRoot = path.resolve(__dirname, "..", "..");
 
 /** Dependency groups Bun copies verbatim into each `workspaces` entry. */
@@ -258,7 +258,7 @@ export function collectBunLockDriftViolations({ lockWorkspaces, manifests }) {
 }
 
 async function readJsonFile(filePath) {
-  return JSON.parse(await readFile(filePath, "utf8"));
+  return JSON.parse(await readFile(filePath, "utf-8"));
 }
 
 /**
@@ -301,7 +301,7 @@ export async function readWorkspaceManifests(repoRoot = defaultRepoRoot) {
 }
 
 export async function findBunLockDrift(repoRoot = defaultRepoRoot) {
-  const lockText = await readFile(path.join(repoRoot, "bun.lock"), "utf8");
+  const lockText = await readFile(path.join(repoRoot, "bun.lock"), "utf-8");
   const lock = parseBunLock(lockText);
 
   const versionViolations = collectUnsupportedLockfileVersion(

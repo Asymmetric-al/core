@@ -47,9 +47,9 @@ describe("Web Studio phone preview action", () => {
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Preview" }));
-    expect(
-      await screen.findByRole("menuitem", { name: /Open preview/ }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("menuitem", { name: /Open preview/ }),
+    ).resolves.toBeTruthy();
     expect(
       screen.getByRole("menuitem", { name: /Open published page/ }),
     ).toBeTruthy();

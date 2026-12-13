@@ -15,7 +15,7 @@ export default async function RegisterPage() {
   } = await supabase.auth.getUser();
 
   if (user) {
-    return redirectInTenant(getDefaultPostLoginPathForApp("admin"));
+    return await redirectInTenant(getDefaultPostLoginPathForApp("admin"));
   }
 
   return (

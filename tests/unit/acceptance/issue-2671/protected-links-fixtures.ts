@@ -39,22 +39,32 @@ export const digest = (text: string) =>
 export const newSelector = () => randomBytes(32).toString("base64url");
 
 const hexDigest = (text: string) =>
-  createHash("sha256").update(text, "utf8").digest("hex");
+  createHash("sha256").update(text, "utf-8").digest("hex");
 
 function bytesOf(value: unknown, column: string): Buffer | null {
-  if (value === null) return null;
+  if (value === null) {
+    return null;
+  }
 
-  if (Buffer.isBuffer(value)) return value;
+  if (Buffer.isBuffer(value)) {
+    return value;
+  }
+
   throw new TypeError(`${column} is not a byte column`);
 }
 
 function storedLinkOf(row: StoredRow | undefined): StoredLink {
-  if (!row) throw new TypeError("no stored link");
+  if (!row) {
+    throw new TypeError("no stored link");
+  }
 
-  if (typeof row.status !== "string") throw new TypeError("status is not text");
+  if (typeof row.status !== "string") {
+    throw new TypeError("status is not text");
+  }
 
-  if (row.seal_version !== null && typeof row.seal_version !== "number")
+  if (row.seal_version !== null && typeof row.seal_version !== "number") {
     throw new TypeError("seal_version is not a number");
+  }
 
   return {
     status: row.status,
@@ -110,12 +120,13 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
       [host, tenant, surfaces],
     );
 
-    if (home)
+    if (home) {
       await admin.query(
         `insert into public.donor_portal_hosts (tenant_id, primary_domain) values ($1, $2)
          on conflict (tenant_id) do update set primary_domain = excluded.primary_domain`,
         [tenant, host],
       );
+    }
 
     return Number(row.rows[0].generation);
   }
@@ -150,7 +161,7 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
     return who;
   }
 
-  const staff = async (tenant = tenantA) => member(await login(), tenant);
+  const staff = async (tenant = tenantA) => await member(await login(), tenant);
 
   async function assignmentOf(who: Login, tenant = tenantA): Promise<string> {
     const { rows } = await admin.query(
@@ -523,11 +534,13 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
       [tenantA, "a"],
       [tenantB, "b"],
       [tenantC, "c"],
-    ] as const)
+    ] as const) {
       await admin.query(
         `insert into public.tenants (id, name, slug) values ($1::uuid, $2, '${label}-' || $1::text)`,
         [tenant, `${label} ${tag}`],
       );
+    }
+
     g.A = await name(
       hostA,
       tenantA,
@@ -571,17 +584,20 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
       );
     }
 
-    for (const [surface, host] of Object.entries(DEFAULT_CORE_HOSTS))
+    for (const [surface, host] of Object.entries(DEFAULT_CORE_HOSTS)) {
       await admin.query(
         "insert into private.core_surface_hosts (surface, host) values ($1, $2) on conflict (surface) do nothing",
         [surface, host],
       );
+    }
 
     const mapped = await admin.query(
       "select surface, host from private.core_surface_hosts",
     );
 
-    for (const row of mapped.rows) core[row.surface as Surface] = row.host;
+    for (const row of mapped.rows) {
+      core[row.surface as Surface] = row.host;
+    }
   }
 
   async function teardown() {

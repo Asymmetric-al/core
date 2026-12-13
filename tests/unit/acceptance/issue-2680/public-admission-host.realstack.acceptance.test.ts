@@ -63,7 +63,10 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(names.rows).toHaveLength(2);
 
-      for (const row of names.rows) generations.set(row.host, row.generation);
+      for (const row of names.rows) {
+        generations.set(row.host, row.generation);
+      }
+
       await db.query(
         "insert into public.donor_portal_hosts (tenant_id, primary_domain) values ($1, $2)",
         [id.TA, id.hosts.account],
@@ -178,19 +181,19 @@ describe.skipIf(!ADMIN_URL)(
               : [{ ...standing[0], release_id: seeded.releases[path], listed }];
 
         const legacy = "select * from public.admit_public_request($1, $2)";
-        expect(await asAnon(legacy, [host, null])).toEqual(standing);
-        expect(await asAnon(legacy, [host, path])).toEqual(page);
+        await expect(asAnon(legacy, [host, null])).resolves.toEqual(standing);
+        await expect(asAnon(legacy, [host, path])).resolves.toEqual(page);
 
         const expected = page.length
           ? page
           : standing.map((row) => ({ ...row, tenant_id: null }));
 
-        expect(
-          await asAnon("select * from public.admit_public_request_v2($1, $2)", [
+        await expect(
+          asAnon("select * from public.admit_public_request_v2($1, $2)", [
             host,
             path,
           ]),
-        ).toEqual(expected);
+        ).resolves.toEqual(expected);
       },
     );
 
@@ -219,9 +222,9 @@ describe.skipIf(!ADMIN_URL)(
       "the name %s reaches the same organization through all four",
       async (_label, spell) => {
         const spelled = spell(id.hosts.a);
-        expect(await answers(spelled), spelled).toEqual(
-          await answers(id.hosts.a),
-        );
+        const spelledAnswers = await answers(spelled);
+        const canonicalAnswers = await answers(id.hosts.a);
+        expect(spelledAnswers).toEqual(canonicalAnswers);
       },
     );
 
@@ -233,7 +236,7 @@ describe.skipIf(!ADMIN_URL)(
       "the name %s reaches nothing through all four",
       async (_label, spell) => {
         const spelled = spell(id.hosts.a);
-        expect(await answers(spelled), String(spelled)).toEqual({
+        await expect(answers(spelled)).resolves.toEqual({
           verified: [],
           home: [],
           admitted: [],

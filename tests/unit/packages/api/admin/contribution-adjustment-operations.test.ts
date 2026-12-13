@@ -53,20 +53,21 @@ const donationRow = {
 };
 
 interface StubState {
-  adjustments: Array<Record<string, unknown>>;
-  adjustmentsOutOfScope?: Array<Record<string, unknown>>;
+  adjustments: Record<string, unknown>[];
+  adjustmentsOutOfScope?: Record<string, unknown>[];
   donation?: Record<string, unknown>;
   insertCount: number;
   stagedGift?: Record<string, unknown> | null;
   donor?: Record<string, unknown> | null;
   policy?: Record<string, unknown> | null;
-  snapshots?: Array<Record<string, unknown>>;
-  emailSendLogs?: Array<Record<string, unknown>>;
-  stagedGiftUpdates?: Array<Record<string, unknown>>;
-  suppressions?: Array<Record<string, unknown>>;
-  funds?: Array<
-    string | { id: string; name?: string | null; system_purpose?: string }
-  >;
+  snapshots?: Record<string, unknown>[];
+  emailSendLogs?: Record<string, unknown>[];
+  stagedGiftUpdates?: Record<string, unknown>[];
+  suppressions?: Record<string, unknown>[];
+  funds?: (
+    | string
+    | { id: string; name?: string | null; system_purpose?: string }
+  )[];
   missionaries?: string[];
   afterApply?: (state: StubState) => void;
 }
@@ -362,7 +363,9 @@ function createStub(state: StubState): AdminSupabaseClient {
         args,
       );
 
-      if (mail) return mail;
+      if (mail) {
+        return mail;
+      }
 
       if (name === "apply_contribution_adjustment_locked") {
         const key = args.p_idempotency_key;
@@ -909,6 +912,7 @@ describe("applyContributionCorrection", () => {
       expect(state.snapshots ?? []).toHaveLength(0);
       expect(sendEmailMock).not.toHaveBeenCalled();
     });
+
     it("the same payment-state correction, applied as an approved correction request, asks for no receipt choice and makes no corrected receipt", async () => {
       connected();
 
@@ -1032,8 +1036,10 @@ describe("applyContributionCorrection", () => {
           name: string,
           args: Record<string, unknown>,
         ) => {
-          if (name !== "apply_contribution_adjustment_locked")
-            return previous(name as never, args as never);
+          if (name !== "apply_contribution_adjustment_locked") {
+            return await previous(name as never, args as never);
+          }
+
           expect(args.p_expected_receipt_decision).toBe("replace_first");
           expect(args.p_correction_request_id).toBe("approval-id");
           state.stagedGift!.receipt_status = "sent";
@@ -1047,7 +1053,7 @@ describe("applyContributionCorrection", () => {
       const error = await applyContributionCorrection({
         ...input,
         payload: {
-          amount: 20000,
+          amount: 20_000,
           receiptDelivery: {
             choice: "email",
           },
@@ -1058,7 +1064,7 @@ describe("applyContributionCorrection", () => {
           deciderProfileId: "profile-1",
           decisionReason: null,
         },
-      }).catch((caught: unknown) => caught);
+      }).catch((error_: unknown) => error_);
 
       expect(error).toBeInstanceOf(Error);
 
@@ -1080,6 +1086,7 @@ describe("applyContributionCorrection", () => {
       expect(state.insertCount).toBe(0);
       expect(sendEmailMock).not.toHaveBeenCalled();
     });
+
     it.each([
       {
         label: "replace_first without choice",

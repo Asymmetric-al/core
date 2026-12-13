@@ -118,7 +118,7 @@ it("retains pending deletion, error and retry through task refreshes", async () 
   );
   fireEvent.click(confirm);
   fireEvent.keyDown(dialog, { key: "Escape", code: "Escape" });
-  expect(tasks.deleteTask).toHaveBeenCalledTimes(1);
+  expect(tasks.deleteTask).toHaveBeenCalledOnce();
   expect(screen.getByRole("alertdialog")).toBe(dialog);
 
   await act(async () => finish(false));
@@ -205,7 +205,7 @@ it("performs one explicit deletion, keeps pending feedback and recovers focus af
     fireEvent.click(confirm);
   });
 
-  expect(tasks.deleteTask).toHaveBeenCalledTimes(1);
+  expect(tasks.deleteTask).toHaveBeenCalledOnce();
   expect(tasks.deleteTask).toHaveBeenCalledWith("task-anna");
   await waitFor(() =>
     expect(confirm.getAttribute("aria-disabled")).toBe("true"),
@@ -234,8 +234,12 @@ it("performs one explicit deletion, keeps pending feedback and recovers focus af
 it.each(["false", "throw"])(
   "keeps the exact task open with an error when deletion returns %s",
   async (result) => {
-    if (result === "false") tasks.deleteTask.mockResolvedValue(false);
-    else tasks.deleteTask.mockRejectedValue(new Error("Offline fixture"));
+    if (result === "false") {
+      tasks.deleteTask.mockResolvedValue(false);
+    } else {
+      tasks.deleteTask.mockRejectedValue(new Error("Offline fixture"));
+    }
+
     render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
     fireEvent.click(screen.getByRole("button", { name: "Delete Call Anna" }));
     expect(tasks.deleteTask).not.toHaveBeenCalled();
@@ -250,7 +254,7 @@ it.each(["false", "throw"])(
     expect((await within(dialog).findByRole("alert")).textContent).toContain(
       "Could not delete this task",
     );
-    expect(tasks.deleteTask).toHaveBeenCalledTimes(1);
+    expect(tasks.deleteTask).toHaveBeenCalledOnce();
     expect(
       within(dialog)
         .getByRole("button", { name: "Delete task" })

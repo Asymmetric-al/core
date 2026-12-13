@@ -15,17 +15,14 @@ import {
   role,
   seedTwoTenants,
   staff,
-  type Contact,
-  type Fixture,
-  type Side,
-  type Staff,
 } from "./wp8a-rest1-harness";
+import type { Contact, Fixture, Side, Staff } from "./wp8a-rest1-harness";
 import { serviceClient } from "./wp8b-3-p3-harness";
 import { GET_DONOR_RECEIPT_FILE } from "../../../../packages/api/src/receipt-files/donor-route";
-import {
-  runReceiptFileJob,
-  type ReceiptFileJobClient,
-  type ReceiptRenderer,
+import { runReceiptFileJob } from "../../../../packages/api/src/receipt-files/render-job";
+import type {
+  ReceiptFileJobClient,
+  ReceiptRenderer,
 } from "../../../../packages/api/src/receipt-files/render-job";
 
 const h = vi.hoisted(() => ({
@@ -86,10 +83,12 @@ function memoryBucket(url: string) {
         bytes: Uint8Array,
         options: { metadata?: Record<string, string> } = {},
       ) => {
-        const path = bucket + "/" + key;
+        const path = `${bucket}/${key}`;
 
-        if (objects.has(path))
+        if (objects.has(path)) {
           return { data: null, error: { statusCode: "409" } };
+        }
+
         const db = new pg.Client({ connectionString: url });
         await db.connect();
 
@@ -108,14 +107,14 @@ function memoryBucket(url: string) {
         return { data: { path: key }, error: null };
       },
       info: async (key: string) => {
-        const path = bucket + "/" + key;
+        const path = `${bucket}/${key}`;
 
         return objects.has(path)
           ? { data: { metadata: metadata.get(path) }, error: null }
           : { data: null, error: { statusCode: "404" } };
       },
       download: (key: string) => {
-        const bytes = objects.get(bucket + "/" + key);
+        const bytes = objects.get(`${bucket}/${key}`);
         const data = bytes ? new Blob([bytes]) : null;
 
         const answer = data
@@ -137,7 +136,7 @@ function memoryBucket(url: string) {
 
 const renderer: ReceiptRenderer = {
   render: async ({ html }) =>
-    new TextEncoder().encode("%PDF-1.7\n" + html + "\n%%EOF"),
+    new TextEncoder().encode(`%PDF-1.7\n${html}\n%%EOF`),
 };
 
 describe.skipIf(!ADMIN_URL)(
@@ -361,7 +360,7 @@ describe.skipIf(!ADMIN_URL)(
         if (fx) {
           const made = { tenants: [fx.A.tenant, fx.B.tenant], users };
           await removeTenantsAndLogins(db, made);
-          expect(await leftovers(db, made)).toEqual({});
+          await expect(leftovers(db, made)).resolves.toEqual({});
         }
       } finally {
         await db.end();
@@ -369,7 +368,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("stores the file once from the facts at posting, then serves the same bytes and hash after the donor renames themself, moves, and the Party is renamed; the job claims only this file, though another organization's older receipt waits in the queue", async () => {
-      expect(await otherFile()).toEqual([
+      await expect(otherFile()).resolves.toEqual([
         { status: "pending", attempts: 0, claim_token: null },
       ]);
       const claimed: string[] = [];
@@ -381,8 +380,7 @@ describe.skipIf(!ADMIN_URL)(
           const answer = await service.rpc(fn, args);
 
           if (fn === "gift_receipt_file_claim") {
-            const rows = (answer.data as { rows?: Array<{ id: string }> })
-              ?.rows;
+            const rows = (answer.data as { rows?: { id: string }[] })?.rows;
 
             claimed.push(...(rows ?? []).map((row) => row.id));
           }
@@ -417,7 +415,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       expect(claimed).toEqual([fileId]);
-      expect(await otherFile()).toEqual([
+      await expect(otherFile()).resolves.toEqual([
         { status: "pending", attempts: 0, claim_token: null },
       ]);
       expect(job).toEqual({
@@ -454,7 +452,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(first.status).toBe(200);
       expect(sha(first.bytes)).toBe(issuedSha);
       expect(first.etag).toBe(`"${issuedSha}"`);
-      expect(first.length).toBe(String(issued.files[0].byte_size));
+      expect(first).toHaveLength(String(issued.files[0].byte_size));
       expect(text(first.bytes)).toContain(`${BEFORE.first} ${BEFORE.last}`);
       expect(text(first.bytes)).toContain(BEFORE.address.line1);
 
@@ -518,7 +516,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(text(second.bytes)).toContain(`${BEFORE.first} ${BEFORE.last}`);
       expect(text(second.bytes)).not.toContain(AFTER.name);
       expect(text(second.bytes)).not.toContain(AFTER.address.line1);
-      expect(await receiptRows()).toEqual(issued);
+      await expect(receiptRows()).resolves.toEqual(issued);
     });
   },
 );

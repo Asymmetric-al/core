@@ -64,7 +64,9 @@ export function parseEventSelection(value) {
 }
 
 export function normalizeWebhook(rawWebhook) {
-  if (!rawWebhook || typeof rawWebhook !== "object") return null;
+  if (!rawWebhook || typeof rawWebhook !== "object") {
+    return null;
+  }
 
   if (
     !isNonEmptyString(rawWebhook.id) ||
@@ -150,7 +152,9 @@ function headers(apiKey) {
 async function parseResponseBody(response) {
   const text = await response.text();
 
-  if (!text) return null;
+  if (!text) {
+    return null;
+  }
 
   try {
     return JSON.parse(text);
@@ -160,9 +164,13 @@ async function parseResponseBody(response) {
 }
 
 function formatResendErrorBody(body) {
-  if (!body) return "";
+  if (!body) {
+    return "";
+  }
 
-  if (typeof body === "string") return body;
+  if (typeof body === "string") {
+    return body;
+  }
 
   const message =
     body.message ??
@@ -179,7 +187,7 @@ async function requestResend(fetchImpl, apiKey, pathname, options = {}) {
     ...options,
     headers: {
       ...headers(apiKey),
-      ...(options.headers ?? {}),
+      ...options.headers,
     },
   });
 
@@ -251,13 +259,15 @@ async function createWebhook(fetchImpl, apiKey, endpoint, events) {
 }
 
 export function appendGithubEnvSecret({ githubEnvPath, name, value }) {
-  if (!isNonEmptyString(githubEnvPath)) return false;
+  if (!isNonEmptyString(githubEnvPath)) {
+    return false;
+  }
 
   if (!/^[A-Z0-9_]+$/.test(name)) {
     throw new Error(`Invalid GitHub env variable name: ${name}`);
   }
 
-  appendFileSync(githubEnvPath, `${name}=${value}\n`, "utf8");
+  appendFileSync(githubEnvPath, `${name}=${value}\n`, "utf-8");
 
   return true;
 }
@@ -461,8 +471,7 @@ async function main() {
 }
 
 const isDirectRun =
-  process.argv[1] &&
-  fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+  process.argv[1] && import.meta.filename === path.resolve(process.argv[1]);
 
 if (isDirectRun) {
   await main();

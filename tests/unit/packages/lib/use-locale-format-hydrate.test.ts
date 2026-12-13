@@ -14,7 +14,7 @@ interface LocaleFormatProbeTexts {
 }
 
 const workerPath = fileURLToPath(
-  new URL("./locale-format-cross-tz-worker.ts", import.meta.url),
+  new URL("locale-format-cross-tz-worker.ts", import.meta.url),
 );
 
 const UTC_SSR_TEXTS: LocaleFormatProbeTexts = {
@@ -78,7 +78,7 @@ function runWorker(
 ) {
   const result = spawnSync("bun", [workerPath, ...args], {
     cwd: repoRoot,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: {
       ...process.env,
       ...extraEnv,

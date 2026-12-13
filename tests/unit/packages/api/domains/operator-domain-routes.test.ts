@@ -69,12 +69,12 @@ function opRequest(
     headers: {
       host,
       authorization: "Bearer operator-fixture",
-      ...(init.body !== undefined
-        ? { "content-type": "application/json" }
-        : {}),
+      ...(init.body === undefined
+        ? {}
+        : { "content-type": "application/json" }),
       ...init.headers,
     },
-    ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+    ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
   });
 }
 
@@ -550,7 +550,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     );
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({
+    await expect(res.json()).resolves.toMatchObject({
       ok: false,
       code: "PROBE_UNAVAILABLE",
       missingProof: "https",
@@ -927,7 +927,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     expect(res.status).toBe(200);
 
     const body = (await res.json()) as {
-      attempts: Array<{ id: string }>;
+      attempts: { id: string }[];
       omitted_rows?: { domains: number; attempts: number };
     };
 
@@ -1023,7 +1023,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     expect(res.status).toBe(200);
 
     const body = (await res.json()) as {
-      domains: Array<{ host: string; expected_project: string }>;
+      domains: { host: string; expected_project: string }[];
       omitted_rows: { domains: number; attempts: number };
     };
 

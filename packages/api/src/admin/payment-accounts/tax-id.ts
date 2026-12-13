@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { type PaymentTaxIdAnswer } from "./answer";
+import type { PaymentTaxIdAnswer } from "./answer";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import {
   ensureJsonBody,
@@ -43,32 +43,46 @@ interface TaxIdSessionClient {
 }
 
 function mapStatus(code: string | undefined): number {
-  if (code === "42501") return 403;
+  if (code === "42501") {
+    return 403;
+  }
 
-  if (code === "P0002") return 404;
+  if (code === "P0002") {
+    return 404;
+  }
 
-  if (code === "22023" || code === "22P02") return 400;
+  if (code === "22023" || code === "22P02") {
+    return 400;
+  }
 
   if (
     code === "40001" ||
     code === "23505" ||
     code === "23514" ||
     code === "55000"
-  )
+  ) {
     return 409;
+  }
 
   return 500;
 }
 
 function safeTaxIdErrorMessage(status: number): string {
-  if (status === 403)
+  if (status === 403) {
     return "You do not have permission to update legal entity tax IDs.";
+  }
 
-  if (status === 404) return "Legal entity not found.";
+  if (status === 404) {
+    return "Legal entity not found.";
+  }
 
-  if (status === 400) return "Invalid tax ID payload.";
+  if (status === 400) {
+    return "Invalid tax ID payload.";
+  }
 
-  if (status === 409) return "Conflict while updating legal entity tax ID.";
+  if (status === 409) {
+    return "Conflict while updating legal entity tax ID.";
+  }
 
   return "Failed to update legal entity tax ID.";
 }
@@ -101,7 +115,10 @@ export const PATCH = withOperation(
       if (error) {
         const staffRefusal = databaseStaffRefusal(error);
 
-        if (staffRefusal) return staffRefusal;
+        if (staffRefusal) {
+          return staffRefusal;
+        }
+
         const status = mapStatus(error.code);
 
         if (status >= 500) {

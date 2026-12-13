@@ -196,22 +196,35 @@ export const VALUE_LESS_OPERATORS: FilterOperator[] = [
 
 export function getDefaultOperator(type: FilterFieldType): FilterOperator {
   switch (type) {
-    case "text":
+    case "text": {
       return "contains";
+    }
+
     case "number":
-    case "currency":
+    case "currency": {
       return "equals";
+    }
+
     case "date":
-    case "datetime":
+    case "datetime": {
       return "after";
-    case "select":
+    }
+
+    case "select": {
       return "equals";
-    case "multi-select":
+    }
+
+    case "multi-select": {
       return "in";
-    case "boolean":
+    }
+
+    case "boolean": {
       return "is_true";
-    default:
+    }
+
+    default: {
       return "equals";
+    }
   }
 }
 
@@ -238,22 +251,35 @@ export function getDefaultValue(
   }
 
   switch (type) {
-    case "text":
+    case "text": {
       return "";
+    }
+
     case "number":
-    case "currency":
+    case "currency": {
       return null;
+    }
+
     case "date":
-    case "datetime":
+    case "datetime": {
       return null;
-    case "select":
+    }
+
+    case "select": {
       return "";
-    case "multi-select":
+    }
+
+    case "multi-select": {
       return [];
-    case "boolean":
+    }
+
+    case "boolean": {
       return true;
-    default:
+    }
+
+    default: {
       return null;
+    }
   }
 }
 
@@ -301,9 +327,13 @@ export function filterGroupsOf(
   if (filter.groups.length === 0) {
     const [first] = filter.conditions;
 
-    if (!first) return [];
+    if (!first) {
+      return [];
+    }
 
-    if (filter.logic === "or") return filter.conditions.map(single);
+    if (filter.logic === "or") {
+      return filter.conditions.map(single);
+    }
 
     return [{ id: `group-${first.id}`, conditions: filter.conditions }];
   }
@@ -329,7 +359,9 @@ export function filterStateOfGroups(
   const filled = groups.filter((group) => group.conditions.length > 0);
   const [first] = filled;
 
-  if (!first) return createEmptyFilterState();
+  if (!first) {
+    return createEmptyFilterState();
+  }
 
   if (filled.length === 1) {
     return { logic: "and", conditions: first.conditions, groups: [] };

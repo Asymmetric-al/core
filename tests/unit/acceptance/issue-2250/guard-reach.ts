@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { z } from "zod";
 
-const directory = fileURLToPath(new URL("./guard-reach/", import.meta.url));
+const directory = fileURLToPath(new URL("guard-reach/", import.meta.url));
 
 const fragmentSchema = z.object({
   reasons: z
@@ -23,7 +23,7 @@ const fragmentSchema = z.object({
 });
 
 function readFragment(path: string): z.infer<typeof fragmentSchema> {
-  const text = readFileSync(path, "utf8");
+  const text = readFileSync(path, "utf-8");
   let value: unknown;
 
   try {
@@ -52,18 +52,24 @@ export function readGuardReach(root = directory): string[] {
   for (const entry of readdirSync(root, { withFileTypes: true })) {
     const file = entry.name;
 
-    if (entry.isDirectory() || !file.endsWith(".json"))
-      throw new Error("Unexpected guard-reach file: " + file);
+    if (entry.isDirectory() || !file.endsWith(".json")) {
+      throw new Error(`Unexpected guard-reach file: ${file}`);
+    }
+
     const fragment = readFragment(join(root, file));
 
     for (const entry of fragment.entries) {
-      if (entries.has(entry))
-        throw new Error(file + ": duplicate grant " + entry);
+      if (entries.has(entry)) {
+        throw new Error(`${file}: duplicate grant ${entry}`);
+      }
+
       entries.add(entry);
     }
   }
 
-  if (!entries.size) throw new Error(root + ": no guard-reach fragments");
+  if (!entries.size) {
+    throw new Error(`${root}: no guard-reach fragments`);
+  }
 
   return [...entries].sort();
 }

@@ -14,7 +14,7 @@ import {
 const root = process.cwd();
 const RULE = "tenant-navigation(no-prefixless-navigation)";
 
-const BUILT_WITH_AN_ID: ReadonlyArray<[string, string]> = [
+const BUILT_WITH_AN_ID: readonly [string, string][] = [
   [
     "a template starting with the tenant",
     "export const a = (tenantId: string) => `/${tenantId}/donors`;",
@@ -41,7 +41,7 @@ const BUILT_WITH_AN_ID: ReadonlyArray<[string, string]> = [
   ],
 ];
 
-const NOT_AN_ID_PATH: ReadonlyArray<[string, string]> = [
+const NOT_AN_ID_PATH: readonly [string, string][] = [
   [
     "an API path naming the tenant later",
     "export const a = (tenantId: string) => `/api/tenants/${tenantId}`;",
@@ -104,7 +104,7 @@ describe("an organization ID built into a path", () => {
     for (const [workspace, file] of OFF_MODE_SITES) {
       samples.set(
         `${workspace}/${file}`,
-        readFileSync(path.join(root, workspace, file), "utf8"),
+        readFileSync(path.join(root, workspace, file), "utf-8"),
       );
     }
 
@@ -126,7 +126,7 @@ describe("an organization ID built into a path", () => {
     (_label, index) => {
       for (const [workspace, dir] of ID_TARGETS) {
         const messages = messagesFor(`${workspace}/${dir}/id-${index}.ts`);
-        expect(messages.length, `${workspace}/${dir}`).toBe(1);
+        expect(messages).toHaveLength(1);
         expect(messages[0]!.message).not.toMatch(/<tenant>|<org/);
       }
     },

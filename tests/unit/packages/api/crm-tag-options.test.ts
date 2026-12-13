@@ -12,7 +12,7 @@ type TagRow = { tags: string[] | null };
  * the tenant filter and serves the rows page by page through `range`.
  */
 function fakeSupabase(rowsByTenant: Record<string, TagRow[]>) {
-  const calls: Array<{ tenantId: string; from: number; to: number }> = [];
+  const calls: { tenantId: string; from: number; to: number }[] = [];
 
   const client = {
     from: vi.fn((table: string) => {
@@ -22,7 +22,9 @@ function fakeSupabase(rowsByTenant: Record<string, TagRow[]>) {
       const builder = {
         select: vi.fn(() => builder),
         eq: vi.fn((column: string, value: string) => {
-          if (column === "tenant_id") tenantId = value;
+          if (column === "tenant_id") {
+            tenantId = value;
+          }
 
           return builder;
         }),

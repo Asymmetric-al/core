@@ -59,7 +59,7 @@ type NavRailLinkProps = {
 type NavRailGroup = {
   id: string;
   label: string | null;
-  links: Array<Omit<NavRailLinkProps, "collapsed" | "onNavigate">>;
+  links: Omit<NavRailLinkProps, "collapsed" | "onNavigate">[];
 };
 
 type RecentDocsCollections = ReturnType<typeof getEnabledWebStudioCollections>;
@@ -83,7 +83,9 @@ function toRecentDocLinks(
   );
 
   return items.flatMap((item) => {
-    if (!item || typeof item !== "object") return [];
+    if (!item || typeof item !== "object") {
+      return [];
+    }
 
     const { collectionSlug, id, title } = item as {
       collectionSlug?: unknown;
@@ -132,7 +134,9 @@ function useStudioNavRailState() {
           WEB_STUDIO_PREF_KEYS.navCollapsed,
         );
 
-        if (cancelled) return;
+        if (cancelled) {
+          return;
+        }
 
         if (pref && typeof pref.collapsed === "boolean") {
           setCollapsed(pref.collapsed);
@@ -299,12 +303,12 @@ function StudioNavRailHeader({
         collapsed ? "justify-center" : "justify-between",
       )}
     >
-      {!collapsed ? (
+      {collapsed ? (
+        <span className="sr-only">Web Studio navigation</span>
+      ) : (
         <span className="px-2 text-xs font-medium text-muted-foreground">
           Web Studio
         </span>
-      ) : (
-        <span className="sr-only">Web Studio navigation</span>
       )}
       <Tooltip>
         <TooltipTrigger

@@ -80,11 +80,11 @@ describe.skipIf(!ADMIN_URL)(
     it("for a full-width letter, a ligature, mixed case and surrounding spaces, the address the gateway is asked to mail equals new_email_normalized of the issued change, or nothing is mailed or issued", async () => {
       const tag = randomUUID().slice(0, 8);
 
-      const seen: Array<{
+      const seen: {
         spelling: string;
         mailed: string | null;
         stored: string | null;
-      }> = [];
+      }[] = [];
 
       for (const spelling of [
         `ｕser-${tag}@example.test`,
@@ -133,7 +133,10 @@ describe.skipIf(!ADMIN_URL)(
         });
       }
 
-      for (const row of seen) expect(row.mailed, row.spelling).toBe(row.stored);
+      for (const row of seen) {
+        expect(row.mailed, row.spelling).toBe(row.stored);
+      }
+
       expect(seen.map((row) => row.mailed)).toEqual([
         null,
         null,

@@ -59,7 +59,7 @@ async function streamedPart(
 
   const choices = element.props.children;
 
-  return choices.type(choices.props);
+  return await choices.type(choices.props);
 }
 
 beforeEach(() => {
@@ -117,7 +117,10 @@ async function redirectOf(
   } catch (error) {
     const to = (error as { to?: string }).to;
 
-    if (typeof to === "string") return to;
+    if (typeof to === "string") {
+      return to;
+    }
+
     throw error;
   }
 }
@@ -144,7 +147,7 @@ describe("the chooser's redirects", () => {
     "%s sends a signed-out person to sign-in",
     async (_s, Page) => {
       state.signedIn = { kind: "signed_out" };
-      expect(await redirectOf(Page, {})).toBe("/login");
+      await expect(redirectOf(Page, {})).resolves.toBe("/login");
     },
   );
 
@@ -152,9 +155,11 @@ describe("the chooser's redirects", () => {
     "%s sends a person with no choice there to /no-access (an organization they do not belong to)",
     async (surface, Page) => {
       signedIn(ROWS[surface].several());
-      expect(await redirectOf(Page, { tenant: FOREIGN })).toBe("/no-access");
+      await expect(redirectOf(Page, { tenant: FOREIGN })).resolves.toBe(
+        "/no-access",
+      );
       signedIn([]);
-      expect(await redirectOf(Page, {})).toBe("/no-access");
+      await expect(redirectOf(Page, {})).resolves.toBe("/no-access");
     },
   );
 
@@ -162,9 +167,9 @@ describe("the chooser's redirects", () => {
     "%s takes a person with one choice straight to it, with the page they asked for",
     async (surface, Page) => {
       signedIn(ROWS[surface].one());
-      expect(await redirectOf(Page, { next: "/settings?tab=account" })).toBe(
-        `/${DEMO}/settings?tab=account`,
-      );
+      await expect(
+        redirectOf(Page, { next: "/settings?tab=account" }),
+      ).resolves.toBe(`/${DEMO}/settings?tab=account`);
     },
   );
 
@@ -172,9 +177,9 @@ describe("the chooser's redirects", () => {
     "%s shows the choices to a person with several",
     async (surface, Page) => {
       signedIn(ROWS[surface].several());
-      expect(await redirectOf(Page, {})).toBeNull();
+      await expect(redirectOf(Page, {})).resolves.toBeNull();
       render(await streamedPart(Page, {}));
-      expect(screen.getAllByRole("link").length).toBe(2);
+      expect(screen.getAllByRole("link")).toHaveLength(2);
     },
   );
 });
@@ -211,7 +216,7 @@ describe("the chooser's choices", () => {
     expect(
       screen
         .getAllByRole("link")
-        .map((link) => link.textContent?.replace(/\s+/g, " ").trim()),
+        .map((link) => link.textContent?.replaceAll(/\s+/g, " ").trim()),
     ).toEqual(["Open Acme", "Beta: Finance", "Beta: HR"]);
   });
 });

@@ -11,7 +11,7 @@ const ROW = "00000000-0000-4000-8000-0000000000a1";
 const CLAIM = "x-asym-scope-generation";
 const FUNCTION_CLAIM = "x-asym-web-studio-generation";
 
-const sent: Array<{ url: string; headers: Headers }> = [];
+const sent: { url: string; headers: Headers }[] = [];
 const ORIGINAL_FETCH = window.fetch;
 
 function underlyingFetch() {
@@ -173,8 +173,8 @@ describe("the stock API view's link to the REST address", () => {
         process.cwd(),
         "apps/admin/src/cms-ui/web-studio/shell/studio-stock-views.css",
       ),
-      "utf8",
-    ).replace(/\s+/g, " ");
+      "utf-8",
+    ).replaceAll(/\s+/g, " ");
 
     expect(css).toContain(
       ":root:has([data-web-studio-generation]) .query-inspector__api-url-open-button { display: none; }",

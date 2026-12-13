@@ -11,9 +11,9 @@ const required = process.env.GITHUB_JOB === "local-supabase";
 describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
   "Tenant records on a signed-in person's token",
   () => {
-    const tenant = randomUUID(),
-      membership = randomUUID(),
-      fund = randomUUID();
+    const tenant = randomUUID();
+    const membership = randomUUID();
+    const fund = randomUUID();
 
     let db: pg.Client | undefined;
     let user: string | undefined;
@@ -26,7 +26,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       body?: object,
       method?: string,
     ) {
-      return fetch(`${url}/${path}`, {
+      return await fetch(`${url}/${path}`, {
         method: method ?? (body ? "POST" : "GET"),
         headers: {
           apikey: key,
@@ -48,8 +48,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ![url, database].every((value) =>
           ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
         )
-      )
-        throw Error("A disposable local Supabase stack is required");
+      ) {
+        throw new Error("A disposable local Supabase stack is required");
+      }
 
       const credentials = {
         email: `wp3-${tenant}@example.test`,
@@ -100,6 +101,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         throw error;
       }
     });
+
     afterAll(async () => {
       try {
         if (db) {
@@ -110,10 +112,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               "public.funds",
               "public.legal_entities",
               "authz.memberships",
-            ])
+            ]) {
               await db.query(`delete from ${table} where tenant_id=$1`, [
                 tenant,
               ]);
+            }
+
             await db.query("delete from public.tenants where id=$1", [tenant]);
             await db.query("commit");
           } catch (error) {
@@ -124,7 +128,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           }
         }
       } finally {
-        if (user && service)
+        if (user && service) {
           expect(
             (
               await api(
@@ -136,6 +140,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               )
             ).ok,
           ).toBe(true);
+        }
       }
     });
 
@@ -177,7 +182,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
 
         expect(response.status).toBe(200);
-        expect(await response.json()).toEqual(
+        await expect(response.json()).resolves.toEqual(
           status === "active" ? [{ id: fund }] : [],
         );
         const assignments = await rpc("current_user_assignments", {});

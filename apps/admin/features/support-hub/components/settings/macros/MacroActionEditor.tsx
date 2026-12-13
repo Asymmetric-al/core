@@ -38,7 +38,8 @@ import {
   CONVERSATION_STATUS_LABELS,
   MACRO_ACTION_LABELS,
 } from "../../../lib/status-labels";
-import { createDraftRow, type DraftRow } from "../draft-rows";
+import { createDraftRow } from "../draft-rows";
+import type { DraftRow } from "../draft-rows";
 
 import type { SupportMacroAction } from "../../../types";
 
@@ -83,7 +84,9 @@ export function MacroActionEditor({
   const handleReorder = (ids: string[]) => {
     const next = ids.flatMap((id) => rows.find((row) => row.id === id) ?? []);
 
-    if (next.length === rows.length) onChange(next);
+    if (next.length === rows.length) {
+      onChange(next);
+    }
   };
 
   // Removing a row takes its focused control with it, and the sheet would
@@ -110,7 +113,10 @@ export function MacroActionEditor({
     const next = [...rows];
     const current = next[index];
 
-    if (!current) return;
+    if (!current) {
+      return;
+    }
+
     next[index] = { ...current, value: defaultActionForKind(kind) };
     onChange(next);
   };
@@ -119,7 +125,10 @@ export function MacroActionEditor({
     const next = [...rows];
     const current = next[index];
 
-    if (!current) return;
+    if (!current) {
+      return;
+    }
+
     next[index] = {
       ...current,
       value: { ...current.value, ...patch } as SupportMacroAction,
@@ -162,7 +171,10 @@ export function MacroActionEditor({
               const index = rows.findIndex((entry) => entry.id === id);
               const action = rows[index]?.value;
 
-              if (!action) return null;
+              if (!action) {
+                return null;
+              }
+
               const row = `Action ${position + 1}`;
 
               const errorProps = {
@@ -196,13 +208,18 @@ export function MacroActionEditor({
                     }))}
                     value={action.kind}
                     onValueChange={(value) => {
-                      if (value !== null) handleKindChange(index, value);
+                      if (value !== null) {
+                        handleKindChange(index, value);
+                      }
                     }}
                   >
                     <SelectTrigger
                       ref={(element) => {
-                        if (element) typeTriggerRefs.current.set(id, element);
-                        else typeTriggerRefs.current.delete(id);
+                        if (element) {
+                          typeTriggerRefs.current.set(id, element);
+                        } else {
+                          typeTriggerRefs.current.delete(id);
+                        }
                       }}
                       aria-label={`${row} type`}
                     >
@@ -225,7 +242,10 @@ export function MacroActionEditor({
                       }))}
                       value={action.status}
                       onValueChange={(value) => {
-                        if (value === null) return;
+                        if (value === null) {
+                          return;
+                        }
+
                         handlePatch(index, {
                           kind: "set_status",
                           status: value,
@@ -253,7 +273,10 @@ export function MacroActionEditor({
                       }))}
                       value={action.priority}
                       onValueChange={(value) => {
-                        if (value === null) return;
+                        if (value === null) {
+                          return;
+                        }
+
                         handlePatch(index, {
                           kind: "set_priority",
                           priority: value,
@@ -281,7 +304,10 @@ export function MacroActionEditor({
                       }))}
                       value={action.agentId}
                       onValueChange={(value) => {
-                        if (value === null) return;
+                        if (value === null) {
+                          return;
+                        }
+
                         handlePatch(index, {
                           kind: "assign_agent",
                           agentId: value,
@@ -301,7 +327,10 @@ export function MacroActionEditor({
                       }))}
                       value={action.teamId}
                       onValueChange={(value) => {
-                        if (value === null) return;
+                        if (value === null) {
+                          return;
+                        }
+
                         handlePatch(index, {
                           kind: "assign_team",
                           teamId: value,
@@ -322,7 +351,10 @@ export function MacroActionEditor({
                       }))}
                       value={action.labelId}
                       onValueChange={(value) => {
-                        if (value === null) return;
+                        if (value === null) {
+                          return;
+                        }
+
                         handlePatch(index, {
                           kind: action.kind,
                           labelId: value,
@@ -342,7 +374,10 @@ export function MacroActionEditor({
                       }))}
                       value={action.cannedResponseId}
                       onValueChange={(value) => {
-                        if (value === null) return;
+                        if (value === null) {
+                          return;
+                        }
+
                         handlePatch(index, {
                           kind: "send_canned_response",
                           cannedResponseId: value,
@@ -450,24 +485,42 @@ function defaultActionForKind(
   kind: SupportMacroAction["kind"],
 ): SupportMacroAction {
   switch (kind) {
-    case "set_status":
+    case "set_status": {
       return { kind: "set_status", status: "resolved" };
-    case "set_priority":
+    }
+
+    case "set_priority": {
       return { kind: "set_priority", priority: "normal" };
-    case "assign_agent":
+    }
+
+    case "assign_agent": {
       return { kind: "assign_agent", agentId: "" };
-    case "assign_team":
+    }
+
+    case "assign_team": {
       return { kind: "assign_team", teamId: "" };
-    case "add_label":
+    }
+
+    case "add_label": {
       return { kind: "add_label", labelId: "" };
-    case "remove_label":
+    }
+
+    case "remove_label": {
       return { kind: "remove_label", labelId: "" };
-    case "send_canned_response":
+    }
+
+    case "send_canned_response": {
       return { kind: "send_canned_response", cannedResponseId: "" };
-    case "snooze":
+    }
+
+    case "snooze": {
       return { kind: "snooze", hours: 24 };
-    case "add_private_note":
+    }
+
+    case "add_private_note": {
       return { kind: "add_private_note", bodyText: "" };
+    }
+
     default: {
       const _exhaustive: never = kind;
 
@@ -495,18 +548,29 @@ function describeAction(
   };
 
   switch (action.kind) {
-    case "set_status":
+    case "set_status": {
       return `${kind} to ${CONVERSATION_STATUS_LABELS[action.status]}`;
-    case "set_priority":
+    }
+
+    case "set_priority": {
       return `${kind} to ${CONVERSATION_PRIORITY_LABELS[action.priority]}`;
-    case "assign_agent":
+    }
+
+    case "assign_agent": {
       return naming(names.agents, action.agentId);
-    case "assign_team":
+    }
+
+    case "assign_team": {
       return naming(names.teams, action.teamId);
+    }
+
     case "add_label":
-    case "remove_label":
+    case "remove_label": {
       return naming(names.labels, action.labelId);
-    default:
+    }
+
+    default: {
       return kind;
+    }
   }
 }

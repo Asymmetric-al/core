@@ -1,10 +1,7 @@
 import { donorIdsLinkedToMatchingLogins } from "./linked-login-search";
 import { buildContributionGridRow } from "./model";
-import {
-  encodeContributionCursor,
-  type AdminContributionsParams,
-  type ContributionSortField,
-} from "./query";
+import { encodeContributionCursor } from "./query";
+import type { AdminContributionsParams, ContributionSortField } from "./query";
 import { SETTLED_DONATION_STATUSES } from "../../reads/settled-donation-statuses";
 import { ApiHttpError } from "../../shared/http-errors";
 import { COUNTED_INTAKE_FILTER } from "../../shared/line-based-gifts";
@@ -133,7 +130,7 @@ const SORT_COLUMN_BY_FIELD = {
 } satisfies Record<ContributionSortField, DonationColumn>;
 
 function escapeSearchValue(value: string) {
-  return value.replace(/[%(),]/g, " ");
+  return value.replaceAll(/[%(),]/g, " ");
 }
 
 function normalizeSearchIds(ids: Iterable<string>) {
@@ -298,7 +295,7 @@ function applyCursor<TQuery extends ContributionQueryBuilder<TQuery>>(
   const cursorValue =
     typeof cursor.value === "number"
       ? String(cursor.value)
-      : cursor.value.replace(/,/g, " ");
+      : cursor.value.replaceAll(",", " ");
 
   const valueComparator = sort.direction === "desc" ? "lt" : "gt";
 
@@ -309,19 +306,30 @@ function applyCursor<TQuery extends ContributionQueryBuilder<TQuery>>(
 
 function getCursorValue(row: DonationRow, field: ContributionSortField) {
   switch (field) {
-    case "amount":
+    case "amount": {
       return row.amount;
-    case "createdAt":
+    }
+
+    case "createdAt": {
       return row.created_at;
-    case "status":
+    }
+
+    case "status": {
       return row.status;
-    case "paymentMethod":
+    }
+
+    case "paymentMethod": {
       return row.payment_method;
-    case "source":
+    }
+
+    case "source": {
       return row.source;
+    }
+
     case "giftDate":
-    default:
+    default: {
       return row.gift_date;
+    }
   }
 }
 
@@ -508,27 +516,27 @@ export async function listAdminContributions(
       : null;
 
     const donorProfile =
-      donor?.login_id != null
-        ? (relationData.profilesById.get(donor.login_id) ?? null)
-        : null;
+      donor?.login_id == null
+        ? null
+        : (relationData.profilesById.get(donor.login_id) ?? null);
 
     const fund =
-      donation.fund_id != null
-        ? {
+      donation.fund_id == null
+        ? null
+        : {
             id: donation.fund_id,
             name: sharedInputs.fundNamesById.get(donation.fund_id) ?? null,
-          }
-        : null;
+          };
 
     const missionary =
-      donation.missionary_id != null
-        ? {
+      donation.missionary_id == null
+        ? null
+        : {
             id: donation.missionary_id,
             display_name:
               sharedInputs.missionaryLabelsById.get(donation.missionary_id) ??
               null,
-          }
-        : null;
+          };
 
     const stagedGift = relationData.stagedGiftsByDonationId.get(donation.id);
 

@@ -21,8 +21,8 @@ import {
   SummariesAnswer,
   suspendedHandlersFixture,
   url,
-  type Org,
 } from "./wp4b-wave3-suspended-handlers.postgrest-fixture";
+import type { Org } from "./wp4b-wave3-suspended-handlers.postgrest-fixture";
 import { GET as listComments } from "../../../../packages/api/src/admin/comments";
 import {
   DELETE as deleteComment,
@@ -125,7 +125,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     } = suspendedHandlersFixture();
 
     async function connected(o: Org) {
-      return ok(
+      return await ok(
         "connect POST",
         connect(
           call(o.admin, "POST", "/api/email/connect", {
@@ -167,15 +167,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(edited.comment).toMatchObject({ id: kept, content: "edited" });
-      expect(
-        await ok(
+      await expect(
+        ok(
           "DELETE",
           deleteComment(
             call(o.staff, "DELETE", `/api/admin/comments/${removed}`),
             route({ commentId: removed! }),
           ),
         ),
-      ).toEqual({ success: true });
+      ).resolves.toEqual({ success: true });
       expect(
         (
           await db.query(
@@ -204,7 +204,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           route({ commentId: kept! }),
         ),
       );
-      expect(await tenantState(o.tenant)).toEqual(before);
+      await expect(tenantState(o.tenant)).resolves.toEqual(before);
     });
 
     it("admin/comments/index.ts: the comment list answers active staff with the comment and its author, and refuses the same staff once suspended", async () => {
@@ -245,7 +245,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         comment,
         "listed comment",
       );
-      expect(await tenantState(o.tenant)).toEqual(before);
+      await expect(tenantState(o.tenant)).resolves.toEqual(before);
     });
 
     it("admin/locations/index.ts: the list, upsert and delete answer active staff, and refuse the same staff once suspended, leaving the locations as they were", async () => {
@@ -296,14 +296,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ),
       ).location.id;
 
-      expect(
-        await ok(
+      await expect(
+        ok(
           "DELETE",
           deleteLocation(
             call(o.staff, "DELETE", "/api/admin/locations", { id: spare }),
           ),
         ),
-      ).toEqual({ success: true });
+      ).resolves.toEqual({ success: true });
       await ok(
         "POST rename",
         saveLocation(
@@ -356,7 +356,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           call(o.staff, "DELETE", "/api/admin/locations", { id: base }),
         ),
       );
-      expect(await tenantState(o.tenant)).toEqual(before);
+      await expect(tenantState(o.tenant)).resolves.toEqual(before);
     });
 
     it("admin/mission-control-automations/route.ts: the dashboard and the rule save answer the active administrator, and refuse the same administrator once suspended, leaving the rules as they were", async () => {
@@ -414,13 +414,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           }),
         ),
       );
-      expect(await tenantState(o.tenant)).toEqual(before);
+      await expect(tenantState(o.tenant)).resolves.toEqual(before);
     });
 
     it("admin/workflows/notification-policy.ts: the policy read and save answer the active administrator, and refuse the same administrator once suspended, leaving the policy as it was", async () => {
       const o = await org("policy");
-      expect(
-        await ok(
+      await expect(
+        ok(
           "PUT",
           savePolicy(
             call(o.admin, "PUT", "/api/admin/workflows/notification-policy", {
@@ -428,15 +428,18 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             }),
           ),
         ),
-      ).toEqual({ saved: true, overrides: { urgentOnRetry: ["giving"] } });
-      expect(
-        await ok(
+      ).resolves.toEqual({
+        saved: true,
+        overrides: { urgentOnRetry: ["giving"] },
+      });
+      await expect(
+        ok(
           "GET",
           readPolicy(
             call(o.admin, "GET", "/api/admin/workflows/notification-policy"),
           ),
         ),
-      ).toEqual({ overrides: { urgentOnRetry: ["giving"] } });
+      ).resolves.toEqual({ overrides: { urgentOnRetry: ["giving"] } });
       const before = await tenantState(o.tenant);
 
       await suspend(o.tenant);
@@ -455,7 +458,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           }),
         ),
       );
-      expect(await tenantState(o.tenant)).toEqual(before);
+      await expect(tenantState(o.tenant)).resolves.toEqual(before);
     });
 
     it("admin/workflows/summaries.ts: the run summaries answer active staff and administrator, and refuse both once suspended", async () => {
@@ -484,13 +487,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       await suspend(o.tenant);
 
-      for (const who of [o.staff, o.admin])
+      for (const who of [o.staff, o.admin]) {
         await refused(
           "GET",
           readSummaries(call(who, "GET", "/api/admin/workflows/summaries")),
           "wave3-suspended",
         );
-      expect(await tenantState(o.tenant)).toEqual(before);
+      }
+
+      await expect(tenantState(o.tenant)).resolves.toEqual(before);
     });
 
     it("email/assets.ts: the upload stores the active administrator's image, and once suspended the same upload is refused and stores nothing", async () => {
@@ -537,8 +542,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "POST",
         uploadAsset(call(o.admin, "POST", "/api/email/assets", form())),
       );
-      expect(await storedAssets(o.tenant)).toEqual(stored);
-      expect(await tenantState(o.tenant)).toEqual(before);
+      await expect(storedAssets(o.tenant)).resolves.toEqual(stored);
+      await expect(tenantState(o.tenant)).resolves.toEqual(before);
     });
 
     it("email/connect.ts (settings-store): the settings read, connect and disconnect answer the active administrator, and refuse the same administrator once suspended, leaving the settings as they were and asking Resend nothing", async () => {
@@ -592,8 +597,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "DELETE",
         disconnect(call(o.admin, "DELETE", "/api/email/connect")),
       );
-      expect(resendCalls.length).toBe(asked);
-      expect(await tenantState(o.tenant)).toEqual(before);
+      expect(resendCalls).toHaveLength(asked);
+      await expect(tenantState(o.tenant)).resolves.toEqual(before);
     });
 
     it("email/templates.ts (template-store): reads, create, update, delete, duplicate and restore answer the active administrator, and refuse the same administrator once suspended, leaving the templates as they were", async () => {
@@ -757,7 +762,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           route({ templateId: id, version: "1" }),
         ),
       );
-      expect(await tenantState(o.tenant)).toEqual(before);
+      await expect(tenantState(o.tenant)).resolves.toEqual(before);
     });
 
     it("email/test-send.ts: the test send reaches Resend for the active administrator, and once suspended the same send is refused and nothing is sent", async () => {
@@ -792,7 +797,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(resendCalls.slice(asked), "Resend calls after suspension").toEqual(
         [],
       );
-      expect(await tenantState(o.tenant)).toEqual(before);
+      await expect(tenantState(o.tenant)).resolves.toEqual(before);
     });
 
     it("email/template-test-send.ts: the draft and stored-template test sends reach Resend for the active administrator, and once suspended both are refused and nothing is sent", async () => {
@@ -876,7 +881,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(resendCalls.slice(asked), "Resend calls after suspension").toEqual(
         [],
       );
-      expect(await tenantState(o.tenant)).toEqual(before);
+      await expect(tenantState(o.tenant)).resolves.toEqual(before);
     });
 
     it("pdf-templates/index.ts (store): reads, create, update and archive answer the active administrator, and refuse the same administrator once suspended, leaving the templates as they were", async () => {
@@ -972,7 +977,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           route({ templateId: id }),
         ),
       );
-      expect(await tenantState(o.tenant)).toEqual(before);
+      await expect(tenantState(o.tenant)).resolves.toEqual(before);
     });
   },
 );

@@ -83,14 +83,18 @@ function nonEmpty(value: string | null | undefined): string | null {
 
 /** Whole dollars (floored) — the public-wall display convention. */
 function centsToDollars(cents: number | null | undefined): number {
-  if (cents == null || !Number.isFinite(cents) || cents <= 0) return 0;
+  if (cents == null || !Number.isFinite(cents) || cents <= 0) {
+    return 0;
+  }
 
   return Math.floor(cents / CENTS_PER_DOLLAR);
 }
 
 /** Exact, clamped integer cents — the reconciliation/audit truth. */
 function exactCentsOrNull(cents: number | null | undefined): number | null {
-  if (cents == null || !Number.isFinite(cents) || cents < 0) return null;
+  if (cents == null || !Number.isFinite(cents) || cents < 0) {
+    return null;
+  }
 
   return Math.trunc(cents);
 }
@@ -113,7 +117,9 @@ export function isIdentityPrivilegedScope(scope: GiftViewerScope): boolean {
 function realDonorName(raw: RawGiftForView): string | null {
   const display = nonEmpty(raw.donorDisplayName);
 
-  if (display) return display;
+  if (display) {
+    return display;
+  }
 
   const parts = [nonEmpty(raw.donorFirstName), nonEmpty(raw.donorLastName)]
     .filter((p): p is string => Boolean(p))
@@ -124,7 +130,9 @@ function realDonorName(raw: RawGiftForView): string | null {
 
 /** Public display label: "Anonymous" for anonymous gifts, else the real name / fallback. */
 export function donorPublicDisplay(raw: RawGiftForView): string {
-  if (isGiftAnonymous(raw)) return ANONYMOUS_DONOR_DISPLAY;
+  if (isGiftAnonymous(raw)) {
+    return ANONYMOUS_DONOR_DISPLAY;
+  }
 
   return realDonorName(raw) ?? DEFAULT_DONOR_DISPLAY;
 }

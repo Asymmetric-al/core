@@ -94,7 +94,9 @@ describe("useDonationMetrics", () => {
         get(target, property, receiver) {
           if (property === "now") {
             return () => {
-              if (renderingMetrics) renderClockReads.push("Date.now()");
+              if (renderingMetrics) {
+                renderClockReads.push("Date.now()");
+              }
 
               return target.now();
             };
@@ -369,7 +371,7 @@ describe("useDonationMetrics", () => {
 
 describe("donation metrics request cancellation", () => {
   it("aborts replaced and unmounted requests without publishing abort errors", async () => {
-    const signals: Array<AbortSignal | null | undefined> = [];
+    const signals: (AbortSignal | null | undefined)[] = [];
     vi.stubGlobal(
       "fetch",
       vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {

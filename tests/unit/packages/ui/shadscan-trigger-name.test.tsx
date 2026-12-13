@@ -34,7 +34,7 @@ it("passes the trigger's accessible name to its actual icon-only render Button",
   expect(trigger.textContent?.trim()).toBe("");
   expect(trigger.getAttribute("aria-label")).toBe("Open actions");
   fireEvent.click(trigger);
-  expect(
-    await view.findByRole("menuitem", { name: "Edit record" }),
-  ).toBeTruthy();
+  await expect(
+    view.findByRole("menuitem", { name: "Edit record" }),
+  ).resolves.toBeTruthy();
 });

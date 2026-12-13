@@ -110,7 +110,7 @@ describe("Twenty CRM retirement guard", () => {
         files.flatMap((file: string) =>
           collectRetiredTwentyRuntimeViolationsFromSource(
             file,
-            readFileSync(path.join(root, file), "utf8"),
+            readFileSync(path.join(root, file), "utf-8"),
           ),
         ),
       ).toHaveLength(3);

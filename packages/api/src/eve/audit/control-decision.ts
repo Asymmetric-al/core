@@ -59,7 +59,7 @@ export async function traceEveControlDecision(
     throw new Error("Eve audit store client is unavailable.");
   }
 
-  return traceEveAuditEvent({
+  return await traceEveAuditEvent({
     store,
     event: {
       identity: input.identity,

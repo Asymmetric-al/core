@@ -30,7 +30,7 @@ describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
     });
 
     expect(verdict).toEqual({ ok: true });
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl).toHaveBeenCalledOnce();
 
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [
       string,
@@ -56,56 +56,56 @@ describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
       "error-codes": ["internal-error"],
     });
 
-    expect(
-      await verifyGuestChallenge({
+    await expect(
+      verifyGuestChallenge({
         token: "token-1",
         remoteIp: "198.51.100.4",
         expectedHost: HOST,
         secret: SECRET,
         fetchImpl: internal,
       }),
-    ).toEqual({ ok: false, reason: "unavailable" });
+    ).resolves.toEqual({ ok: false, reason: "unavailable" });
 
     const rejected = answering(200, {
       success: false,
       "error-codes": ["invalid-input-response"],
     });
 
-    expect(
-      await verifyGuestChallenge({
+    await expect(
+      verifyGuestChallenge({
         token: "token-1",
         remoteIp: "198.51.100.4",
         expectedHost: HOST,
         secret: SECRET,
         fetchImpl: rejected,
       }),
-    ).toEqual({ ok: false, reason: "invalid" });
+    ).resolves.toEqual({ ok: false, reason: "invalid" });
   });
 
   it("a missing or blank token is refused without asking anyone", async () => {
     const fetchImpl = answering(200, { success: true });
 
     for (const token of [null, undefined, "", "   "]) {
-      expect(
-        await verifyGuestChallenge({
+      await expect(
+        verifyGuestChallenge({
           token,
           remoteIp: "198.51.100.4",
           expectedHost: HOST,
           secret: SECRET,
           fetchImpl,
         }),
-      ).toEqual({ ok: false, reason: "missing" });
+      ).resolves.toEqual({ ok: false, reason: "missing" });
     }
 
-    expect(
-      await verifyGuestChallenge({
+    await expect(
+      verifyGuestChallenge({
         token: "t".repeat(2049),
         remoteIp: "198.51.100.4",
         expectedHost: HOST,
         secret: SECRET,
         fetchImpl,
       }),
-    ).toEqual({ ok: false, reason: "invalid" });
+    ).resolves.toEqual({ ok: false, reason: "invalid" });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
@@ -113,23 +113,23 @@ describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
     const fetchImpl = answering(200, { success: true });
 
     for (const secret of [undefined, "", "  "]) {
-      expect(
-        await verifyGuestChallenge({
+      await expect(
+        verifyGuestChallenge({
           token: "token-1",
           remoteIp: "198.51.100.4",
           expectedHost: HOST,
           secret,
           fetchImpl,
         }),
-      ).toEqual({ ok: false, reason: "unavailable" });
+      ).resolves.toEqual({ ok: false, reason: "unavailable" });
     }
 
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it("a failed verdict is invalid; an error, a non-200 answer, a malformed body or a timeout is unavailable", async () => {
-    expect(
-      await verifyGuestChallenge({
+    await expect(
+      verifyGuestChallenge({
         token: "token-1",
         remoteIp: "198.51.100.4",
         expectedHost: HOST,
@@ -139,16 +139,16 @@ describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
           "error-codes": ["invalid-input-response"],
         }),
       }),
-    ).toEqual({ ok: false, reason: "invalid" });
-    expect(
-      await verifyGuestChallenge({
+    ).resolves.toEqual({ ok: false, reason: "invalid" });
+    await expect(
+      verifyGuestChallenge({
         token: "token-1",
         remoteIp: "198.51.100.4",
         expectedHost: HOST,
         secret: SECRET,
         fetchImpl: answering(200, { success: "true" }),
       }),
-    ).toEqual({ ok: false, reason: "invalid" });
+    ).resolves.toEqual({ ok: false, reason: "invalid" });
 
     for (const fetchImpl of [
       answering(500, { success: true }),
@@ -157,15 +157,15 @@ describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
         throw new Error("network down");
       }),
     ]) {
-      expect(
-        await verifyGuestChallenge({
+      await expect(
+        verifyGuestChallenge({
           token: "token-1",
           remoteIp: "198.51.100.4",
           expectedHost: HOST,
           secret: SECRET,
           fetchImpl,
         }),
-      ).toEqual({ ok: false, reason: "unavailable" });
+      ).resolves.toEqual({ ok: false, reason: "unavailable" });
     }
 
     const hanging = vi.fn(
@@ -177,8 +177,8 @@ describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
         }),
     );
 
-    expect(
-      await verifyGuestChallenge({
+    await expect(
+      verifyGuestChallenge({
         token: "token-1",
         remoteIp: "198.51.100.4",
         expectedHost: HOST,
@@ -186,7 +186,7 @@ describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
         fetchImpl: hanging,
         timeoutMs: 20,
       }),
-    ).toEqual({ ok: false, reason: "unavailable" });
+    ).resolves.toEqual({ ok: false, reason: "unavailable" });
   });
 });
 
@@ -234,8 +234,9 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: the challenge'
       "give example.test",
       "give.example.test:port",
       " give.example.test",
-    ])
+    ]) {
       expect(normalizeRequestHost(bad)).toBeNull();
+    }
   });
 
   it("a passing verdict for the request's host passes, however the Host header is written", async () => {
@@ -245,28 +246,32 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: the challenge'
       "give.example.test:443",
       "give.example.test.",
       "give.example.test.:443",
-    ])
-      expect(await ask(host, verdict("give.example.test"))).toEqual({
+    ]) {
+      await expect(ask(host, verdict("give.example.test"))).resolves.toEqual({
         ok: true,
       });
-    expect(
-      await ask("give.example.test", verdict("GIVE.example.test")),
-    ).toEqual({ ok: true });
+    }
+
+    await expect(
+      ask("give.example.test", verdict("GIVE.example.test")),
+    ).resolves.toEqual({ ok: true });
   });
 
   it("a passing verdict for another hostname, or with no hostname, is a failed challenge", async () => {
-    expect(await ask("give.example.test", verdict("evil.example"))).toEqual({
+    await expect(
+      ask("give.example.test", verdict("evil.example")),
+    ).resolves.toEqual({
       ok: false,
       reason: "invalid",
     });
-    expect(
-      await ask("give.example.test", verdict("give.example.test.evil.example")),
-    ).toEqual({ ok: false, reason: "invalid" });
-    expect(await ask("give.example.test", verdict())).toEqual({
+    await expect(
+      ask("give.example.test", verdict("give.example.test.evil.example")),
+    ).resolves.toEqual({ ok: false, reason: "invalid" });
+    await expect(ask("give.example.test", verdict())).resolves.toEqual({
       ok: false,
       reason: "invalid",
     });
-    expect(await ask("give.example.test", verdict(""))).toEqual({
+    await expect(ask("give.example.test", verdict(""))).resolves.toEqual({
       ok: false,
       reason: "invalid",
     });
@@ -281,11 +286,11 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: the challenge'
         metadata: { result_with_testing_key: true },
       });
 
-    expect(await ask("give.example.test", testing(), true)).toEqual({
+    await expect(ask("give.example.test", testing(), true)).resolves.toEqual({
       ok: true,
     });
-    expect(
-      await verifyGuestChallenge({
+    await expect(
+      verifyGuestChallenge({
         token: "token-1",
         remoteIp: "198.51.100.4",
         secret: "0x4AAAAAAAreal-looking-secret",
@@ -293,8 +298,10 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: the challenge'
         allowTestingSecret: true,
         fetchImpl: testing(),
       }),
-    ).toEqual({ ok: false, reason: "invalid" });
-    expect(await ask("give.example.test", verdict("example.com"))).toEqual({
+    ).resolves.toEqual({ ok: false, reason: "invalid" });
+    await expect(
+      ask("give.example.test", verdict("example.com")),
+    ).resolves.toEqual({
       ok: false,
       reason: "invalid",
     });
@@ -303,7 +310,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: the challenge'
   it("a request with no usable host fails the challenge without asking the provider", async () => {
     for (const host of ["", "  ", "give example.test"]) {
       const fetchImpl = verdict("give.example.test");
-      expect(await ask(host, fetchImpl)).toEqual({
+      await expect(ask(host, fetchImpl)).resolves.toEqual({
         ok: false,
         reason: "invalid",
       });
@@ -313,24 +320,24 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: the challenge'
 
   it("server-side failures stay unavailable whatever the host: no secret, the provider's own secret codes, a non-200 answer", async () => {
     const fetchImpl = verdict("give.example.test");
-    expect(
-      await verifyGuestChallenge({
+    await expect(
+      verifyGuestChallenge({
         token: "token-1",
         remoteIp: "198.51.100.4",
         secret: undefined,
         expectedHost: "evil.example",
         fetchImpl,
       }),
-    ).toEqual({ ok: false, reason: "unavailable" });
+    ).resolves.toEqual({ ok: false, reason: "unavailable" });
     expect(fetchImpl).not.toHaveBeenCalled();
 
     for (const code of [
       "internal-error",
       "invalid-input-secret",
       "missing-input-secret",
-    ])
-      expect(
-        await ask(
+    ]) {
+      await expect(
+        ask(
           "give.example.test",
           answering(200, {
             success: false,
@@ -338,10 +345,12 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: the challenge'
             hostname: "evil.example",
           }),
         ),
-      ).toEqual({ ok: false, reason: "unavailable" });
-    expect(
-      await ask("give.example.test", answering(503, { success: true })),
-    ).toEqual({ ok: false, reason: "unavailable" });
+      ).resolves.toEqual({ ok: false, reason: "unavailable" });
+    }
+
+    await expect(
+      ask("give.example.test", answering(503, { success: true })),
+    ).resolves.toEqual({ ok: false, reason: "unavailable" });
   });
 });
 
@@ -356,8 +365,8 @@ describe("AL-2681 WP8c fix round R1 and R9: the testing secret's exemption needs
 
   it("without that word (a protected deployment) the testing secret's verdict is held to the host like any other", async () => {
     for (const allowTestingSecret of [false, undefined]) {
-      expect(
-        await verifyGuestChallenge({
+      await expect(
+        verifyGuestChallenge({
           token: "token-1",
           remoteIp: "198.51.100.4",
           secret: SECRET,
@@ -365,7 +374,7 @@ describe("AL-2681 WP8c fix round R1 and R9: the testing secret's exemption needs
           ...(allowTestingSecret === undefined ? {} : { allowTestingSecret }),
           fetchImpl: testing(),
         }),
-      ).toEqual({ ok: false, reason: "invalid" });
+      ).resolves.toEqual({ ok: false, reason: "invalid" });
     }
   });
 
@@ -377,15 +386,15 @@ describe("AL-2681 WP8c fix round R1 and R9: the testing secret's exemption needs
         hostname: HOST,
       });
 
-      expect(
-        await verifyGuestChallenge({
+      await expect(
+        verifyGuestChallenge({
           token: "token-1",
           remoteIp: "198.51.100.4",
           secret: SECRET,
           expectedHost,
           fetchImpl,
         } as never),
-      ).toEqual({ ok: false, reason: "invalid" });
+      ).resolves.toEqual({ ok: false, reason: "invalid" });
       expect(fetchImpl).not.toHaveBeenCalled();
     }
   });

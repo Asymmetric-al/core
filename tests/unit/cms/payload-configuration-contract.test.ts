@@ -49,7 +49,9 @@ describe.each(collectionContracts)(
         (entry) => entry.slug === slug,
       );
 
-      if (!collection) throw new Error(`Missing product collection: ${slug}`);
+      if (!collection) {
+        throw new Error(`Missing product collection: ${slug}`);
+      }
 
       expect(Boolean(collection.versions)).toBe(versioned);
     });
@@ -59,7 +61,9 @@ describe.each(collectionContracts)(
         (entry) => entry.slug === slug,
       );
 
-      if (!collection) throw new Error(`Missing product collection: ${slug}`);
+      if (!collection) {
+        throw new Error(`Missing product collection: ${slug}`);
+      }
 
       const authors = collection.fields.filter(
         (field) =>
@@ -114,6 +118,7 @@ describe("Web Studio display conventions", () => {
       "Web Studio must keep native title cells",
     ).toBe(false);
   });
+
   it("shows dates in the short form the rest of Mission Control uses", () => {
     // "Nov 9, 2026, 3:45 PM", not Payload's "November 9th 2026, 3:45 PM",
     // which truncates on phone cards and widens list columns.
@@ -123,7 +128,9 @@ describe("Web Studio display conventions", () => {
   it("keeps page-builder internals out of list columns and filters", () => {
     const pages = config.collections.find(({ slug }) => slug === "pages");
 
-    if (!pages) throw new Error("Missing pages collection");
+    if (!pages) {
+      throw new Error("Missing pages collection");
+    }
 
     for (const name of ["layout", "content", "legacyContentFallback"]) {
       const field = pages.fields.find(
@@ -219,7 +226,7 @@ describe("Payload's document locks stay inside the organization (AL-2675, counci
 
   it("dispatches form-state through Web Studio's lock rule from the Payload layout", async () => {
     const { readFileSync } = await import("node:fs");
-    const layout = readFileSync("apps/admin/app/(payload)/layout.tsx", "utf8");
+    const layout = readFileSync("apps/admin/app/(payload)/layout.tsx", "utf-8");
     expect(layout).toContain("serverFunctions: webStudioServerFunctions");
 
     const { webStudioServerFunctions } =

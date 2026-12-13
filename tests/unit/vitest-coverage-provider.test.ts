@@ -64,7 +64,7 @@ export default {
       ],
       {
         cwd: rootDir,
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 60_000,
         maxBuffer: 2 * 1024 * 1024,
       },
@@ -81,7 +81,7 @@ export default {
     expect(result.status, result.stdout + result.stderr).toBe(0);
 
     const coverage: Record<string, FileCoverage> = JSON.parse(
-      readFileSync(path.join(reportsDirectory, "coverage-final.json"), "utf8"),
+      readFileSync(path.join(reportsDirectory, "coverage-final.json"), "utf-8"),
     );
 
     const sourcePath = path.join(
@@ -124,7 +124,7 @@ export default {
     > = JSON.parse(
       readFileSync(
         path.join(reportsDirectory, "coverage-summary.json"),
-        "utf8",
+        "utf-8",
       ),
     );
 

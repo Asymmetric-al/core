@@ -164,8 +164,8 @@ describe("AL-2675 sweep: each tenant's people come from that tenant's membership
         ),
       );
 
-    expect(await approvers(TA)).toEqual(sorted([P.admA, P.both]));
-    expect(await approvers(TB)).toEqual(sorted([P.admB, P.both]));
+    await expect(approvers(TA)).resolves.toEqual(sorted([P.admA, P.both]));
+    await expect(approvers(TB)).resolves.toEqual(sorted([P.admB, P.both]));
   });
 
   it("assistant notification recipients: each tenant's administrators with an email", async () => {
@@ -179,8 +179,8 @@ describe("AL-2675 sweep: each tenant's people come from that tenant's membership
         ).map((r) => r.profileId),
       );
 
-    expect(await recipients(TA)).toEqual(sorted([P.admA, P.both]));
-    expect(await recipients(TB)).toEqual(sorted([P.admB, P.both]));
+    await expect(recipients(TA)).resolves.toEqual(sorted([P.admA, P.both]));
+    await expect(recipients(TB)).resolves.toEqual(sorted([P.admB, P.both]));
   });
 
   it("the member list: each tenant's live members, the two-tenant donor and administrator in both", async () => {
@@ -221,18 +221,25 @@ describe("AL-2675 sweep: each tenant's people come from that tenant's membership
         users: { id: string; tenant_id: string; role: string }[];
       };
 
-      for (const user of body.users) expect(user.tenant_id).toBe(t);
+      for (const user of body.users) {
+        expect(user.tenant_id).toBe(t);
+      }
+
       lastUsers = body.users;
 
       return sorted(body.users.map((u) => u.id));
     };
 
     let lastUsers: Record<string, unknown>[] = [];
-    expect(await list(TA)).toEqual(sorted([P.admA, P.finA, P.both, P.riley]));
-    expect(await list(TB)).toEqual(sorted([P.admB, P.both, P.riley]));
-    expect(await list(TB, "&role=admin")).toEqual(sorted([P.admB, P.both]));
-    expect(await list(TA, "&role=staff")).toEqual([P.finA]);
-    expect(await list(TB, "&role=super_admin")).toEqual([]);
+    await expect(list(TA)).resolves.toEqual(
+      sorted([P.admA, P.finA, P.both, P.riley]),
+    );
+    await expect(list(TB)).resolves.toEqual(sorted([P.admB, P.both, P.riley]));
+    await expect(list(TB, "&role=admin")).resolves.toEqual(
+      sorted([P.admB, P.both]),
+    );
+    await expect(list(TA, "&role=staff")).resolves.toEqual([P.finA]);
+    await expect(list(TB, "&role=super_admin")).resolves.toEqual([]);
 
     // Council round 1 on WP2a, F8: tenant B sees the two-tenant donor through
     // B's row and the directory's named columns only; nothing of the profile
@@ -275,11 +282,13 @@ describe("AL-2675 sweep: each tenant's people come from that tenant's membership
   });
 
   it("history keeps revoked members only when asked", async () => {
-    expect(await tenantMemberProfileIds(client, TA, [P.rev])).toEqual([]);
-    expect(
-      await tenantMemberProfileIds(client, TA, [P.rev], {
+    await expect(tenantMemberProfileIds(client, TA, [P.rev])).resolves.toEqual(
+      [],
+    );
+    await expect(
+      tenantMemberProfileIds(client, TA, [P.rev], {
         includeRevoked: true,
       }),
-    ).toEqual([P.rev]);
+    ).resolves.toEqual([P.rev]);
   });
 });

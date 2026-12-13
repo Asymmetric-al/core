@@ -238,15 +238,22 @@ export function normalizeSharedReceiptStatus(
   receiptStatus: string | null | undefined,
 ): SharedContributionReceiptStatus {
   switch (receiptStatus) {
-    case "sent":
+    case "sent": {
       return "sent";
-    case "failed":
+    }
+
+    case "failed": {
       return "failed";
+    }
+
     case "not_required":
-    case "suppressed":
+    case "suppressed": {
       return "not_sent";
-    default:
+    }
+
+    default: {
       return "pending";
+    }
   }
 }
 

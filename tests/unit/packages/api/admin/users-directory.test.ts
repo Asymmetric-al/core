@@ -211,7 +211,7 @@ describe("the Mission Control users list (council round 1 on WP2a, F8)", () => {
 
     for (const label of ["super_admin", "events"]) {
       const response = await list(`role=${label}`);
-      expect(await response.json()).toEqual({ users: [] });
+      await expect(response.json()).resolves.toEqual({ users: [] });
     }
 
     expect(session.calls).toEqual([]);

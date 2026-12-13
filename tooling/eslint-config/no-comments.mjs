@@ -114,15 +114,21 @@ export function eslintDirectiveIsRead(value, file, type = "Block") {
 }
 
 function isMachineRead(comment, file) {
-  if (comment.type === "Shebang") return true;
+  if (comment.type === "Shebang") {
+    return true;
+  }
 
   if (ESLINT_DIRECTIVE.test(comment.value)) {
     return eslintDirectiveIsRead(comment.value, file, comment.type);
   }
 
-  if (DIRECTIVES.some((pattern) => pattern.test(comment.value))) return true;
+  if (DIRECTIVES.some((pattern) => pattern.test(comment.value))) {
+    return true;
+  }
 
-  if (comment.type !== "Block") return false;
+  if (comment.type !== "Block") {
+    return false;
+  }
 
   return (
     BLOCK_DIRECTIVES.some((pattern) => pattern.test(comment.value)) ||
@@ -138,7 +144,9 @@ export function bannedComments(comments, file) {
 function repositoryFile(root, filename) {
   const relative = path.relative(root, path.resolve(root, filename));
 
-  if (!relative.startsWith("..")) return relative.replaceAll("\\", "/");
+  if (!relative.startsWith("..")) {
+    return relative.replaceAll("\\", "/");
+  }
 
   try {
     return path
@@ -150,7 +158,9 @@ function repositoryFile(root, filename) {
 }
 
 export function readCommentBaseline(root = repositoryRoot) {
-  return JSON.parse(readFileSync(path.join(root, commentBaselineFile), "utf8"));
+  return JSON.parse(
+    readFileSync(path.join(root, commentBaselineFile), "utf-8"),
+  );
 }
 
 export function createNoCommentsRule({ root = repositoryRoot, allowance }) {
@@ -174,7 +184,9 @@ export function createNoCommentsRule({ root = repositoryRoot, allowance }) {
         Program() {
           const file = repositoryFile(root, context.filename);
 
-          if (!inCommentBanScope(file)) return;
+          if (!inCommentBanScope(file)) {
+            return;
+          }
 
           const comments = bannedComments(
             context.sourceCode.getAllComments(),
@@ -183,7 +195,9 @@ export function createNoCommentsRule({ root = repositoryRoot, allowance }) {
 
           const allowed = allowance(file);
 
-          if (comments.length <= allowed) return;
+          if (comments.length <= allowed) {
+            return;
+          }
 
           for (const comment of comments) {
             context.report({

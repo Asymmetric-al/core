@@ -100,22 +100,25 @@ export function caller(db: pg.Client, id: Record<string, string>) {
       const result = await db.query(sql);
       await db.query("reset role");
 
-      if (keep) await db.query("release savepoint site_call");
-      else await db.query("rollback to savepoint site_call");
+      if (keep) {
+        await db.query("release savepoint site_call");
+      } else {
+        await db.query("rollback to savepoint site_call");
+      }
 
       return {
         rows: result.rows as Record<string, unknown>[],
         code: null,
         message: "",
       };
-    } catch (e) {
+    } catch (error) {
       await db.query("rollback to savepoint site_call");
-      const err = e as { code?: string; message?: string };
+      const err = error as { code?: string; message?: string };
 
       return {
         rows: [],
         code: err.code ?? "?",
-        message: err.message ?? String(e),
+        message: err.message ?? String(error),
       };
     }
   };
@@ -167,8 +170,8 @@ export async function expectCode(
     await db.query("set constraints all immediate");
 
     return null;
-  } catch (e) {
-    return (e as { code?: string }).code ?? "?";
+  } catch (error) {
+    return (error as { code?: string }).code ?? "?";
   } finally {
     await db.query("rollback to savepoint site_refusal");
   }

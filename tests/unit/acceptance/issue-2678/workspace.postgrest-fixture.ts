@@ -121,8 +121,10 @@ export function workspaceFixture() {
       ![url, database].every((value) =>
         ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
       )
-    )
-      throw Error("A disposable local Supabase stack is required");
+    ) {
+      throw new Error("A disposable local Supabase stack is required");
+    }
+
     process.env.NEXT_PUBLIC_SUPABASE_URL = url;
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = anon;
 
@@ -263,11 +265,13 @@ export function workspaceFixture() {
           "missionaries",
           "parties",
           "legal_entities",
-        ])
+        ]) {
           await db.query(
             `delete from public.${table} where tenant_id = any($1::uuid[])`,
             [tenants],
           );
+        }
+
         await db.query(
           "delete from authz.memberships where tenant_id = any($1::uuid[])",
           [tenants],
@@ -282,17 +286,22 @@ export function workspaceFixture() {
       await db.query("rollback").catch(() => undefined);
       failures.push(`rows: ${String(error)}`);
     } finally {
-      if (connected) await db.end().catch(() => undefined);
+      if (connected) {
+        await db.end().catch(() => undefined);
+      }
 
-      for (const who of PEOPLE)
+      for (const who of PEOPLE) {
         if (user[who]) {
           const deleted = await api(`auth/v1/admin/users/${user[who]}`, {
             key: service!,
             method: "DELETE",
           });
 
-          if (!deleted.ok) failures.push(`${who}: ${deleted.status}`);
+          if (!deleted.ok) {
+            failures.push(`${who}: ${deleted.status}`);
+          }
         }
+      }
     }
 
     expect(failures, "what the fixture could not remove").toEqual([]);

@@ -8,7 +8,8 @@ import {
 } from "@asym/auth";
 import { markSharedOriginSessionChange } from "@asym/auth/clipboard-reset";
 import { DEMO_PROFILE_ID } from "@asym/auth/constants";
-import { APP_ROLES, type AppRole } from "@asym/auth/roles";
+import { APP_ROLES } from "@asym/auth/roles";
+import type { AppRole } from "@asym/auth/roles";
 import {
   sessionCookieClient,
   sessionCookiePolicyForRequest,
@@ -49,7 +50,10 @@ type PendingCookie = {
 };
 
 function normalizeCookieOptions(options?: PendingCookie["options"]) {
-  if (!options) return undefined;
+  if (!options) {
+    return undefined;
+  }
+
   const { sameSite, ...rest } = options;
 
   if (typeof sameSite === "boolean") {
@@ -60,7 +64,9 @@ function normalizeCookieOptions(options?: PendingCookie["options"]) {
 }
 
 function parseCookieHeader(cookieHeader: string | null) {
-  if (!cookieHeader) return [];
+  if (!cookieHeader) {
+    return [];
+  }
 
   return cookieHeader
     .split(";")
@@ -69,7 +75,9 @@ function parseCookieHeader(cookieHeader: string | null) {
     .map((pair) => {
       const idx = pair.indexOf("=");
 
-      if (idx === -1) return { name: pair, value: "" };
+      if (idx === -1) {
+        return { name: pair, value: "" };
+      }
 
       return {
         name: pair.slice(0, idx),
@@ -238,7 +246,9 @@ function toSafeDemoError(rawMessage: string | undefined) {
 export async function GET(request: Request) {
   const refusal = refuseUnlessCoreName(request);
 
-  if (refusal) return refusal;
+  if (refusal) {
+    return refusal;
+  }
 
   if (isE2EAuthBypassEnabled()) {
     const readiness = getE2EBypassReadiness();
@@ -273,7 +283,9 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const refusal = refuseUnlessCoreName(request);
 
-  if (refusal) return refusal;
+  if (refusal) {
+    return refusal;
+  }
 
   if (!isDemoEndpointEnabled()) {
     return NextResponse.json(
@@ -422,11 +434,12 @@ export async function POST(request: Request) {
     return markSharedOriginSessionChange(response);
   } catch (error) {
     // The shared reader refuses a body that is not JSON (fix check G1).
-    if (error instanceof ApiHttpError && error.status === 415)
+    if (error instanceof ApiHttpError && error.status === 415) {
       return NextResponse.json(
         { ok: false, error: error.message, code: "DEMO_UNSUPPORTED_BODY" },
         { status: 415 },
       );
+    }
 
     return NextResponse.json(
       { ok: false, error: "Internal server error", code: "DEMO_SERVER_ERROR" },

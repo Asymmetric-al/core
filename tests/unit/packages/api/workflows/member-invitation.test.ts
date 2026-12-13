@@ -34,10 +34,10 @@ const event = {
   schemaVersion: 1,
 };
 
-const eventId = event.workflowName + ":" + event.dispatchRequestId;
+const eventId = `${event.workflowName}:${event.dispatchRequestId}`;
 
-const issuer = randomUUID(),
-  profile = randomUUID();
+const issuer = randomUUID();
+const profile = randomUUID();
 
 describe("member invitation dispatch", () => {
   beforeEach(() => {
@@ -61,8 +61,9 @@ describe("member invitation dispatch", () => {
     h.sender.mockResolvedValue({ fromName: "Tenant sender" });
     h.mail.mockResolvedValue("sent");
   });
+
   it("resolves the issuer's profile and submits under the original dispatch and mapped host", async () => {
-    expect(await processMemberInvitation(event, eventId)).toBe("sent");
+    await expect(processMemberInvitation(event, eventId)).resolves.toBe("sent");
     expect(h.profile).toHaveBeenCalledWith(issuer);
     expect(h.mail).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -71,23 +72,27 @@ describe("member invitation dispatch", () => {
       }),
     );
   });
+
   it("withholds mail when the minted issuer differs from the dispatch issuer", async () => {
     h.prepare.mockResolvedValue({
       attempt: 1,
       stopped: false,
       inviterUserId: randomUUID(),
     });
-    expect(await processMemberInvitation(event, eventId)).toBe(
+    await expect(processMemberInvitation(event, eventId)).resolves.toBe(
       "reissue_required",
     );
     expect(h.mail).not.toHaveBeenCalled();
   });
+
   it.each(["uncertain", "reissue_required", "sent"])(
     "reads only the original submission after mint: %s",
     async (status) => {
       h.mint.mockResolvedValue({ outcome: "already_minted" });
       h.status.mockResolvedValue(status);
-      expect(await processMemberInvitation(event, eventId)).toBe(status);
+      await expect(processMemberInvitation(event, eventId)).resolves.toBe(
+        status,
+      );
       expect(h.status).toHaveBeenCalledWith({
         tenantId: event.tenantId,
         id: event.dispatchRequestId,
@@ -96,30 +101,40 @@ describe("member invitation dispatch", () => {
       expect(h.mail).not.toHaveBeenCalled();
     },
   );
+
   it("refuses an event with additional content before any database read", async () => {
     await expect(
       processMemberInvitation({ ...event, context: { extra: "value" } }, "bad"),
     ).rejects.toThrow("Invalid member invitation");
     expect(h.mint).not.toHaveBeenCalled();
   });
+
   it("ignores a stale or unrelated anchor", async () => {
     h.prepare.mockResolvedValue(null);
     h.mint.mockResolvedValue(null);
-    expect(await processMemberInvitation(event, eventId)).toBe("inactive");
+    await expect(processMemberInvitation(event, eventId)).resolves.toBe(
+      "inactive",
+    );
     expect(h.sender).not.toHaveBeenCalled();
   });
+
   it.each(["settings", "profile"])(
     "retries a transient %s failure before minting, then sends once",
     async (cause) => {
-      if (cause === "settings") h.sender.mockResolvedValueOnce("unavailable");
-      else
+      if (cause === "settings") {
+        h.sender.mockResolvedValueOnce("unavailable");
+      } else {
         h.profile.mockRejectedValueOnce(new Error("temporarily unavailable"));
+      }
+
       await expect(processMemberInvitation(event, eventId)).rejects.toThrow();
       expect(h.mint).not.toHaveBeenCalled();
       expect(h.mail).not.toHaveBeenCalled();
-      expect(await processMemberInvitation(event, eventId)).toBe("sent");
-      expect(h.mint).toHaveBeenCalledTimes(1);
-      expect(h.mail).toHaveBeenCalledTimes(1);
+      await expect(processMemberInvitation(event, eventId)).resolves.toBe(
+        "sent",
+      );
+      expect(h.mint).toHaveBeenCalledOnce();
+      expect(h.mail).toHaveBeenCalledOnce();
       expect(h.sender.mock.invocationCallOrder.at(-1)!).toBeLessThan(
         h.mint.mock.invocationCallOrder[0]!,
       );
@@ -128,9 +143,12 @@ describe("member invitation dispatch", () => {
       );
     },
   );
+
   it("does not send or record failure when the fenced mint refuses an inactive invitation after preparation", async () => {
     h.mint.mockResolvedValue(null);
-    expect(await processMemberInvitation(event, eventId)).toBe("inactive");
+    await expect(processMemberInvitation(event, eventId)).resolves.toBe(
+      "inactive",
+    );
     expect(h.mint).toHaveBeenCalledWith(
       expect.objectContaining({ id: event.dispatchRequestId }),
       1,
@@ -138,9 +156,10 @@ describe("member invitation dispatch", () => {
     expect(h.record).not.toHaveBeenCalled();
     expect(h.mail).not.toHaveBeenCalled();
   });
+
   it("records reissue_required when a live unminted invitation is refused after a Core host remap", async () => {
     h.mint.mockResolvedValue({ outcome: "host_remapped" });
-    expect(await processMemberInvitation(event, eventId)).toBe(
+    await expect(processMemberInvitation(event, eventId)).resolves.toBe(
       "reissue_required",
     );
     expect(h.record).toHaveBeenCalledWith(
@@ -151,21 +170,23 @@ describe("member invitation dispatch", () => {
       }),
       "invitation_reissue_required",
     );
-    expect(h.status).toHaveBeenCalledTimes(1);
+    expect(h.status).toHaveBeenCalledOnce();
     expect(h.mail).not.toHaveBeenCalled();
   });
+
   it("returns reissue_required without overwriting last_error_code when the dispatch was already stopped concurrently", async () => {
     h.mint.mockResolvedValue({ outcome: "stopped" });
-    expect(await processMemberInvitation(event, eventId)).toBe(
+    await expect(processMemberInvitation(event, eventId)).resolves.toBe(
       "reissue_required",
     );
     expect(h.record).not.toHaveBeenCalled();
     expect(h.mail).not.toHaveBeenCalled();
   });
+
   it("records a lost credential on a replay without a submission and never sends", async () => {
     h.mint.mockResolvedValue({ outcome: "already_minted" });
     h.status.mockResolvedValue(null);
-    expect(await processMemberInvitation(event, eventId)).toBe(
+    await expect(processMemberInvitation(event, eventId)).resolves.toBe(
       "reissue_required",
     );
     expect(h.record).toHaveBeenCalledWith(
@@ -174,6 +195,7 @@ describe("member invitation dispatch", () => {
     );
     expect(h.mail).not.toHaveBeenCalled();
   });
+
   it.each([null, " "])(
     "delivers from the configured address with optional display name %j",
     async (fromName) => {
@@ -181,7 +203,9 @@ describe("member invitation dispatch", () => {
         fromEmail: "members@example.test",
         fromName,
       });
-      expect(await processMemberInvitation(event, eventId)).toBe("sent");
+      await expect(processMemberInvitation(event, eventId)).resolves.toBe(
+        "sent",
+      );
       expect(h.mint).toHaveBeenCalledOnce();
       expect(h.mail).toHaveBeenCalledOnce();
     },
@@ -189,7 +213,7 @@ describe("member invitation dispatch", () => {
 
   it("requires a ready tenant sender at delivery", async () => {
     h.sender.mockResolvedValue(null);
-    expect(await processMemberInvitation(event, eventId)).toBe(
+    await expect(processMemberInvitation(event, eventId)).resolves.toBe(
       "reissue_required",
     );
     expect(h.mail).not.toHaveBeenCalled();

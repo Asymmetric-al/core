@@ -84,7 +84,9 @@ export function ControlsContracts() {
         <Slider
           value={range}
           onValueChange={(next) => {
-            if (Array.isArray(next)) setRange(next);
+            if (Array.isArray(next)) {
+              setRange(next);
+            }
           }}
           thumbProps={(index) => ({
             "aria-label": index === 0 ? "Contract minimum" : "Contract maximum",

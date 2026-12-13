@@ -49,11 +49,11 @@ describe("AL-2679 WP6 rest: the local and CI fixtures present the seed's Sites",
       expect(given).toBe(payload);
       expect(args.siteId).toBe(site.id);
       expect(args.actingTenantId).toBeUndefined();
-      expect(await args.readSite(site.id)).toEqual({
+      await expect(args.readSite(site.id)).resolves.toEqual({
         id: site.id,
         tenantId: site.tenantId,
       });
-      expect(await args.readSite(NOT_A_SITE)).toBeNull();
+      await expect(args.readSite(NOT_A_SITE)).resolves.toBeNull();
     }
 
     expect(summary["site presentations"]).toBe("2");
@@ -77,7 +77,7 @@ describe("AL-2679 WP6 rest: the local and CI fixtures present the seed's Sites",
       },
     ]);
     const [, args] = h.ensure.mock.calls[0]!;
-    expect(await args.readSite(SITE_1)).toEqual({
+    await expect(args.readSite(SITE_1)).resolves.toEqual({
       id: SITE_1,
       tenantId: TENANT_A,
     });

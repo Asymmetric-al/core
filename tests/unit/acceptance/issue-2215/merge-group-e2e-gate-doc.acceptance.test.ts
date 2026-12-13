@@ -18,7 +18,7 @@ const CII = ".github/workflows/ci-integration.yml";
 
 /** The one docs/ci.md list item starting with `test-e2e`, whitespace-flattened. */
 const bullet = () => {
-  const items = readFileSync(DOC, "utf8").match(
+  const items = readFileSync(DOC, "utf-8").match(
     /^- `test-e2e` [^\n]*\n(?: {2}\S[^\n]*\n)*/gm,
   );
 
@@ -26,7 +26,7 @@ const bullet = () => {
     1,
   );
 
-  return items![0]!.replace(/\s+/g, " ");
+  return items![0]!.replaceAll(/\s+/g, " ");
 };
 
 /** Patterns missing from text (short failure output). */
@@ -48,6 +48,7 @@ describe("#2215 docs/ci.md test-e2e bullet", () => {
       ]),
     ).toEqual([]);
   });
+
   it("C2: names e2e-gate's own event and branch if: predicates as the cause", () => {
     expect(
       missing(bullet(), [
@@ -58,16 +59,19 @@ describe("#2215 docs/ci.md test-e2e bullet", () => {
       ]),
     ).toEqual([]);
   });
+
   it("C3: says e2e-gate's skip does not depend on test-e2e", () => {
     expect(bullet()).toMatch(
       /independent(?:ly)? of `test-e2e`|regardless of `test-e2e`|not because `test-e2e`|`test-e2e` alone|`always\(\)`|\bby itself\b/i,
     );
   });
+
   it("C4: still says test-e2e's own job-level if: skips it in merge_group runs", () => {
     expect(
       missing(bullet(), [/`merge_group`/, /`if:`[^.]{0,40}\bskips\b/i]),
     ).toEqual([]);
   });
+
   it("C5: keeps the develop-push note and the fail-closed required checks", () => {
     expect(
       missing(bullet(), [
@@ -110,11 +114,13 @@ describe("#2215 doc claims hold for ci-integration.yml (cross-check)", () => {
 
     expect(runs(job, scenario("merge_group"), ok)).toBe(false);
   });
+
   it("C7: e2e-gate's if: is false under merge_group for every test-e2e/instant-nav result", () => {
     const job = jobs()["e2e-gate"]!;
     const mg = scenario("merge_group");
     expect(W.needsScenarios(job).filter((n) => runs(job, mg, n))).toEqual([]);
   });
+
   it("C8: a skipped test-e2e alone does not skip e2e-gate (always()): it runs on a production push", () => {
     const job = jobs()["e2e-gate"]!;
 

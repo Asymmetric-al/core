@@ -10,7 +10,7 @@ const WEB_STUDIO_IMPORT_MAP_PATH = path.join(
 
 describe("Payload Web Studio import map", () => {
   it("holds no upload handler or retired view (D-18: WP6 part 2b drops Payload uploads, Vercel Blob and the prototype collections' views)", () => {
-    const importMapSource = readFileSync(WEB_STUDIO_IMPORT_MAP_PATH, "utf8");
+    const importMapSource = readFileSync(WEB_STUDIO_IMPORT_MAP_PATH, "utf-8");
 
     expect(importMapSource).not.toContain("@payloadcms/storage-vercel-blob");
 

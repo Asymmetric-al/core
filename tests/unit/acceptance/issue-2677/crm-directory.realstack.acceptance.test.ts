@@ -108,10 +108,12 @@ it.runIf(stackUrl || process.env.CRM_READ_IT_REQUIRED === "1").each([
       !stackUrl ||
       !["localhost", "127.0.0.1"].includes(new URL(stackUrl).hostname) ||
       !key
-    )
+    ) {
       throw new Error(
         "CRM directory requires the disposable local stack and public key",
       );
+    }
+
     const auth = { persistSession: false, autoRefreshToken: false };
     const login = createClient(stackUrl, key, { auth });
 

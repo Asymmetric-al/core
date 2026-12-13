@@ -1,4 +1,5 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { writeMissionaryTask } from "./service";
@@ -46,13 +47,17 @@ function taskUpdateFromInput(input: z.infer<typeof updateTaskSchema>) {
     updated_at: new Date().toISOString(),
   };
 
-  if (input.title !== undefined) update.title = input.title;
+  if (input.title !== undefined) {
+    update.title = input.title;
+  }
 
   if (input.description !== undefined) {
     update.description = input.description ?? null;
   }
 
-  if (input.task_type !== undefined) update.task_type = input.task_type;
+  if (input.task_type !== undefined) {
+    update.task_type = input.task_type;
+  }
 
   if (input.status !== undefined) {
     update.status = input.status;
@@ -60,13 +65,21 @@ function taskUpdateFromInput(input: z.infer<typeof updateTaskSchema>) {
       input.status === "completed" ? new Date().toISOString() : null;
   }
 
-  if (input.priority !== undefined) update.priority = input.priority;
+  if (input.priority !== undefined) {
+    update.priority = input.priority;
+  }
 
-  if (input.due_date !== undefined) update.due_date = input.due_date;
+  if (input.due_date !== undefined) {
+    update.due_date = input.due_date;
+  }
 
-  if (input.donor_id !== undefined) update.donor_id = input.donor_id;
+  if (input.donor_id !== undefined) {
+    update.donor_id = input.donor_id;
+  }
 
-  if (input.sort_key !== undefined) update.sort_key = input.sort_key;
+  if (input.sort_key !== undefined) {
+    update.sort_key = input.sort_key;
+  }
 
   return update;
 }

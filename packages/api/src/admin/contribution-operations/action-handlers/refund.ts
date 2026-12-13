@@ -16,10 +16,10 @@ import {
   sendCorrectionNotification,
 } from "../action-runtime";
 import { directContributionCapabilityForAction } from "../permissions";
-import {
-  correctionStatusForProviderOutcome,
-  type ContributionActionResult,
-  type ExecuteContributionActionInput,
+import { correctionStatusForProviderOutcome } from "../types";
+import type {
+  ContributionActionResult,
+  ExecuteContributionActionInput,
 } from "../types";
 
 export async function executeRefund<TContribution>(
@@ -32,7 +32,7 @@ export async function executeRefund<TContribution>(
   const amount = requirePositiveSafeInteger(input.command.amount, "amount");
 
   if (requiresCorrectionApproval(input)) {
-    return createPendingCorrectionRequest(input);
+    return await createPendingCorrectionRequest(input);
   }
 
   assertCanExecuteDirectly(

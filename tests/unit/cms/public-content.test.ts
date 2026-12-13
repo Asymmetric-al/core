@@ -153,7 +153,7 @@ describe("donor CMS empty reader after WP6 part 2a retires prototype public CMS 
       }),
     ).rejects.toThrow("NEXT_NOT_FOUND");
 
-    expect(notFoundMock).toHaveBeenCalledTimes(1);
+    expect(notFoundMock).toHaveBeenCalledOnce();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(headersMock).not.toHaveBeenCalled();
   });

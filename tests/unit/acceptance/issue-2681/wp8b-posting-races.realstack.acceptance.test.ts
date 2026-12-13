@@ -21,9 +21,8 @@ import {
   staff,
   storeEvent,
   uniqueEmail,
-  type Fixture,
-  type Staff,
 } from "./wp8a-rest1-harness";
+import type { Fixture, Staff } from "./wp8a-rest1-harness";
 import { blockedBy, launch, pidOf } from "./wp8a-rest2a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -121,7 +120,10 @@ describe.skipIf(!ADMIN_URL)(
         const paid = await pay(db, intake);
         await role(db, null);
 
-        for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+        for (const statement of GUARD_TEST_REVOKES) {
+          await db.query(statement);
+        }
+
         await db.query("COMMIT");
 
         const leakedGrant = (

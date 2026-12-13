@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 const repoRoot = process.cwd();
 
 function readRepoFile(relativePath: string) {
-  return readFileSync(path.join(repoRoot, relativePath), "utf8");
+  return readFileSync(path.join(repoRoot, relativePath), "utf-8");
 }
 
 function readLock() {

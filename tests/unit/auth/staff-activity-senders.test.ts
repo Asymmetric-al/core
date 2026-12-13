@@ -15,7 +15,7 @@ function sources(): string[] {
       "apps",
       "packages",
     ],
-    { encoding: "utf8", maxBuffer: 8_000_000 },
+    { encoding: "utf-8", maxBuffer: 8_000_000 },
   )
     .split("\0")
     .filter(
@@ -39,7 +39,7 @@ it.each([
 
 it("only the shared reporter sends the staff activity signal", () => {
   const naming = sources().filter((p) =>
-    namesActivityHeader(readFileSync(p, "utf8")),
+    namesActivityHeader(readFileSync(p, "utf-8")),
   );
 
   expect(naming.sort()).toEqual([

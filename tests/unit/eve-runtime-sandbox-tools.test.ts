@@ -51,15 +51,12 @@ afterEach(() => {
   };
 });
 
-async function approvalFor(
-  tool: typeof bashTool | typeof writeFileTool,
-  toolInput: unknown,
-) {
+async function approvalFor(tool: typeof bashTool, toolInput: unknown) {
   if (typeof tool.approval !== "function") {
     throw new Error("Expected an authored approval policy.");
   }
 
-  return tool.approval({ toolInput } as never);
+  return await tool.approval({ toolInput } as never);
 }
 
 describe("Eve sandbox authored controls", () => {

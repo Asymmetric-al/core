@@ -10,8 +10,10 @@ import {
   readFactorState,
   removeFactor,
   judgeCode,
-  type OperatorMfaClient,
-  type OperatorMfaFailure,
+} from "@asym/auth/operator-mfa";
+import type {
+  OperatorMfaClient,
+  OperatorMfaFailure,
 } from "@asym/auth/operator-mfa";
 import {
   providerDidNotAnswer,
@@ -36,8 +38,10 @@ import {
 import {
   settleSignInAttempt,
   takeSignInAttempt,
-  type SignInOutcome,
-  type SignInReservation,
+} from "../identity/sign-in-limits";
+import type {
+  SignInOutcome,
+  SignInReservation,
 } from "../identity/sign-in-limits";
 
 const FACTOR_ID = /^[0-9a-z-]{1,64}$/i;
@@ -106,7 +110,10 @@ export async function operatorSession(
       return noStoreJson({ error: "Unavailable" }, 503);
     }
 
-    if (!user) return noStoreJson({ error: "Unauthorized" }, 401);
+    if (!user) {
+      return noStoreJson({ error: "Unauthorized" }, 401);
+    }
+
     const { data, error } = await supabase.rpc("caller_is_platform_operator");
 
     if (error || typeof data !== "boolean") {
@@ -115,7 +122,9 @@ export async function operatorSession(
       return noStoreJson({ error: "Unavailable" }, 503);
     }
 
-    if (!data) return noStoreJson({ error: "Not found" }, 404);
+    if (!data) {
+      return noStoreJson({ error: "Not found" }, 404);
+    }
 
     return { client: supabase as unknown as OperatorMfaClient, user };
   } catch {
@@ -136,7 +145,9 @@ async function readFactorBody(
 
     const factorId = body?.factorId;
 
-    if (typeof factorId !== "string" || !FACTOR_ID.test(factorId)) return null;
+    if (typeof factorId !== "string" || !FACTOR_ID.test(factorId)) {
+      return null;
+    }
 
     return { factorId, code: body?.code };
   } catch {
@@ -166,10 +177,15 @@ async function readFactors(
   try {
     const listed = await client.auth.mfa.listFactors();
 
-    if (listed.error || !listed.data) return null;
+    if (listed.error || !listed.data) {
+      return null;
+    }
+
     const level = await client.auth.mfa.getAuthenticatorAssuranceLevel();
 
-    if (level.error || !level.data) return null;
+    if (level.error || !level.data) {
+      return null;
+    }
 
     return {
       factors: listed.data.all
@@ -216,7 +232,10 @@ async function inFactorSection(
 ): Promise<Response> {
   const account = operator.user.email;
 
-  if (!account) return factorsUnavailable();
+  if (!account) {
+    return factorsUnavailable();
+  }
+
   let lease: string | null;
 
   try {
@@ -227,7 +246,9 @@ async function inFactorSection(
     return factorsUnavailable();
   }
 
-  if (!lease) return sectionBusy();
+  if (!lease) {
+    return sectionBusy();
+  }
 
   try {
     return await work();
@@ -260,15 +281,21 @@ async function dropPendingBesides(
   for (let round = 0; round < MOST_PENDING_FACTORS; round += 1) {
     const current = await readFactors(client);
 
-    if (!current) break;
+    if (!current) {
+      break;
+    }
 
     const pending = current.factors.find(
       (factor) => !factor.verified && factor.id !== keep,
     );
 
-    if (!pending) return;
+    if (!pending) {
+      return;
+    }
 
-    if (await unenrolPending(client, pending.id)) break;
+    if (await unenrolPending(client, pending.id)) {
+      break;
+    }
   }
 
   console.error("[operator] mfa_pending_cleanup_failed");
@@ -281,10 +308,13 @@ function enrolRefusal(current: FactorList): Response | null {
 function verifyRefusal(current: FactorList, factorId: string): Response | null {
   const target = current.factors.find((factor) => factor.id === factorId);
 
-  if (!target) return unknownFactor();
+  if (!target) {
+    return unknownFactor();
+  }
 
-  if (!target.verified && needsHigherLevel(current))
+  if (!target.verified && needsHigherLevel(current)) {
     return higherLevelRequired();
+  }
 
   return null;
 }
@@ -292,11 +322,17 @@ function verifyRefusal(current: FactorList, factorId: string): Response | null {
 function removeRefusal(current: FactorList, factorId: string): Response | null {
   const target = current.factors.find((factor) => factor.id === factorId);
 
-  if (!target) return unknownFactor();
+  if (!target) {
+    return unknownFactor();
+  }
 
-  if (needsHigherLevel(current)) return higherLevelRequired();
+  if (needsHigherLevel(current)) {
+    return higherLevelRequired();
+  }
 
-  if (target.verified && verifiedCount(current) < 2) return keepOneFactor();
+  if (target.verified && verifiedCount(current) < 2) {
+    return keepOneFactor();
+  }
 
   return null;
 }
@@ -313,7 +349,9 @@ async function precheck(
 export async function GET(request: Request) {
   const operator = await operatorSession(request);
 
-  if (operator instanceof Response) return operator;
+  if (operator instanceof Response) {
+    return operator;
+  }
 
   return noStoreJson(await readFactorState(operator.client));
 }
@@ -321,25 +359,41 @@ export async function GET(request: Request) {
 export async function enrolPOST(request: Request) {
   const operator = await operatorSession(request);
 
-  if (operator instanceof Response) return operator;
+  if (operator instanceof Response) {
+    return operator;
+  }
+
   const early = await precheck(operator, enrolRefusal);
 
-  if (early) return early;
+  if (early) {
+    return early;
+  }
 
-  return inFactorSection(operator, async () => {
+  return await inFactorSection(operator, async () => {
     for (let round = 0; round < MOST_PENDING_FACTORS; round += 1) {
       const current = await readFactors(operator.client);
 
-      if (!current) return factorsUnavailable();
+      if (!current) {
+        return factorsUnavailable();
+      }
+
       const refused = enrolRefusal(current);
 
-      if (refused) return refused;
+      if (refused) {
+        return refused;
+      }
+
       const pending = current.factors.find((factor) => !factor.verified);
 
-      if (!pending) return noStoreJson(await enrolFactor(operator.client));
+      if (!pending) {
+        return noStoreJson(await enrolFactor(operator.client));
+      }
+
       const failed = await unenrolPending(operator.client, pending.id);
 
-      if (failed) return failed;
+      if (failed) {
+        return failed;
+      }
     }
 
     return factorsUnavailable();
@@ -349,29 +403,43 @@ export async function enrolPOST(request: Request) {
 export async function verifyPOST(request: Request) {
   const operator = await operatorSession(request);
 
-  if (operator instanceof Response) return operator;
+  if (operator instanceof Response) {
+    return operator;
+  }
+
   const body = await readFactorBody(request);
 
-  if (!body || typeof body.code !== "string" || !CODE.test(body.code))
+  if (!body || typeof body.code !== "string" || !CODE.test(body.code)) {
     return noStoreJson(operatorMfaFailure(null), 400);
+  }
+
   const code = body.code;
   const address = signInClientAddress(request);
 
-  if (!address) return noStoreJson(operatorMfaFailure(null), 503);
+  if (!address) {
+    return noStoreJson(operatorMfaFailure(null), 503);
+  }
 
   const early = await precheck(operator, (current) =>
     verifyRefusal(current, body.factorId),
   );
 
-  if (early) return early;
+  if (early) {
+    return early;
+  }
 
-  return inFactorSection(operator, async () => {
+  return await inFactorSection(operator, async () => {
     const current = await readFactors(operator.client);
 
-    if (!current) return factorsUnavailable();
+    if (!current) {
+      return factorsUnavailable();
+    }
+
     const refused = verifyRefusal(current, body.factorId);
 
-    if (refused) return refused;
+    if (refused) {
+      return refused;
+    }
 
     const wasPending = !current.factors.some(
       (factor) => factor.id === body.factorId && factor.verified,
@@ -387,7 +455,9 @@ export async function verifyPOST(request: Request) {
       return noStoreJson(operatorMfaFailure(null), 503);
     }
 
-    if (!room) return noStoreJson(operatorMfaFailure({ status: 429 }), 429);
+    if (!room) {
+      return noStoreJson(operatorMfaFailure({ status: 429 }), 429);
+    }
 
     let reservation: SignInReservation | null;
 
@@ -402,8 +472,9 @@ export async function verifyPOST(request: Request) {
       return noStoreJson(operatorMfaFailure(null), 503);
     }
 
-    if (!reservation)
+    if (!reservation) {
       return noStoreJson(operatorMfaFailure({ status: 429 }), 429);
+    }
 
     const { outcome, judged } = await judgeCode(
       body.factorId,
@@ -414,7 +485,9 @@ export async function verifyPOST(request: Request) {
     if (outcome.ok) {
       await settle(reservation, "accepted");
 
-      if (wasPending) await dropPendingBesides(operator.client, body.factorId);
+      if (wasPending) {
+        await dropPendingBesides(operator.client, body.factorId);
+      }
 
       return noStoreJson(outcome);
     }
@@ -435,24 +508,36 @@ export async function verifyPOST(request: Request) {
 export async function removePOST(request: Request) {
   const operator = await operatorSession(request);
 
-  if (operator instanceof Response) return operator;
+  if (operator instanceof Response) {
+    return operator;
+  }
+
   const body = await readFactorBody(request);
 
-  if (!body) return noStoreJson(operatorMfaFailure(null), 400);
+  if (!body) {
+    return noStoreJson(operatorMfaFailure(null), 400);
+  }
 
   const early = await precheck(operator, (current) =>
     removeRefusal(current, body.factorId),
   );
 
-  if (early) return early;
+  if (early) {
+    return early;
+  }
 
-  return inFactorSection(operator, async () => {
+  return await inFactorSection(operator, async () => {
     const current = await readFactors(operator.client);
 
-    if (!current) return factorsUnavailable();
+    if (!current) {
+      return factorsUnavailable();
+    }
+
     const refused = removeRefusal(current, body.factorId);
 
-    if (refused) return refused;
+    if (refused) {
+      return refused;
+    }
 
     return noStoreJson(await removeFactor(body.factorId, operator.client));
   });

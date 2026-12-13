@@ -57,13 +57,18 @@ type DonorDonationsClient = {
 function parseLimit(value: string | null, fallback: number): number {
   const parsed = Number.parseInt(value ?? "", 10);
 
-  if (!Number.isFinite(parsed) || parsed < 0) return fallback;
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return fallback;
+  }
 
   return Math.min(parsed, SQL_INT_MAX);
 }
 
 function parseOffset(value: string | null): number {
-  if (value === null || value.trim() === "") return 0;
+  if (value === null || value.trim() === "") {
+    return 0;
+  }
+
   const trimmed = value.trim();
 
   if (!/^-?\d+$/.test(trimmed)) {

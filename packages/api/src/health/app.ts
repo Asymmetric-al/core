@@ -29,7 +29,7 @@ const NO_STORE_HEADERS = {
   "Cache-Control": "no-store",
 } as const;
 
-function firstNonEmpty(...values: Array<string | undefined>) {
+function firstNonEmpty(...values: (string | undefined)[]) {
   for (const value of values) {
     if (typeof value === "string" && value.trim().length > 0) {
       return value.trim();
@@ -41,10 +41,13 @@ function firstNonEmpty(...values: Array<string | undefined>) {
 
 function sanitizeErrorMessage(message: string): string {
   return message
-    .replace(/\b(?:postgres(?:ql)?|mysql):\/\/\S+/gi, "[redacted-connection]")
-    .replace(/https?:\/\/\S+/gi, "[redacted-url]")
-    .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [redacted]")
-    .replace(
+    .replaceAll(
+      /\b(?:postgres(?:ql)?|mysql):\/\/\S+/gi,
+      "[redacted-connection]",
+    )
+    .replaceAll(/https?:\/\/\S+/gi, "[redacted-url]")
+    .replaceAll(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [redacted]")
+    .replaceAll(
       /\b(?:sk_live_|sk_test_|rk_live_|ghp_|github_pat_|re_)[A-Za-z0-9_]+/gi,
       "[redacted-token]",
     );

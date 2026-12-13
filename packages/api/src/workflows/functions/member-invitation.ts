@@ -19,9 +19,10 @@ function dispatchRef(data: unknown, eventId: string | undefined) {
 
   if (
     !envelope.success ||
-    eventId !== MEMBER_INVITATION_EVENT + ":" + envelope.data.dispatchRequestId
-  )
+    eventId !== `${MEMBER_INVITATION_EVENT}:${envelope.data.dispatchRequestId}`
+  ) {
     throw new NonRetriableError("Invalid member invitation event");
+  }
 
   return {
     id: envelope.data.dispatchRequestId,
@@ -37,7 +38,10 @@ export async function processMemberInvitation(
   const ref = dispatchRef(data, eventId);
   const work = await readInvitationDispatch(ref);
 
-  if (!work) return "inactive";
+  if (!work) {
+    return "inactive";
+  }
+
   const previous = await invitationSubmissionStatus(ref);
 
   if (previous === "reissue_required") {
@@ -46,14 +50,19 @@ export async function processMemberInvitation(
     return previous;
   }
 
-  if (previous) return previous;
+  if (previous) {
+    return previous;
+  }
 
-  if (work.stopped) return "reissue_required";
+  if (work.stopped) {
+    return "reissue_required";
+  }
 
   const sender = await readInvitationSender(ref.tenantId);
 
-  if (sender === "unavailable")
+  if (sender === "unavailable") {
     throw new Error("Invitation sender settings are unavailable");
+  }
 
   if (!sender) {
     await recordInvitationFailure(ref, "invitation_sender_unready");
@@ -65,9 +74,13 @@ export async function processMemberInvitation(
   const inviterId = await invitationInviterProfile(issuer);
   const minted = await mintDispatchedInvitation(ref, work.attempt);
 
-  if (!minted) return "inactive";
+  if (!minted) {
+    return "inactive";
+  }
 
-  if (minted.outcome === "stopped") return "reissue_required";
+  if (minted.outcome === "stopped") {
+    return "reissue_required";
+  }
 
   if (minted.outcome === "host_remapped") {
     await recordInvitationFailure(ref, "invitation_reissue_required");
@@ -75,8 +88,12 @@ export async function processMemberInvitation(
     return "reissue_required";
   }
 
-  if (minted.outcome === "already_minted" || minted.inviter_user_id !== issuer)
-    return reconcileInvitation(ref);
+  if (
+    minted.outcome === "already_minted" ||
+    minted.inviter_user_id !== issuer
+  ) {
+    return await reconcileInvitation(ref);
+  }
 
   const outcome = await mailInvitationLink({
     tenantId: ref.tenantId,
@@ -93,13 +110,16 @@ export async function processMemberInvitation(
     dispatch: { id: ref.id, host: minted.host },
   });
 
-  return outcome === "sent" ? "sent" : reconcileInvitation(ref);
+  return outcome === "sent" ? "sent" : await reconcileInvitation(ref);
 }
 
 async function reconcileInvitation(ref: ReturnType<typeof dispatchRef>) {
   const status = await invitationSubmissionStatus(ref);
 
-  if (status && status !== "reissue_required") return status;
+  if (status && status !== "reissue_required") {
+    return status;
+  }
+
   await recordInvitationFailure(ref, "invitation_reissue_required");
 
   return "reissue_required";
@@ -113,13 +133,14 @@ export const memberInvitationDispatch = inngest.createFunction(
     onFailure: async ({ event }) => {
       const original = event.data.event;
 
-      if (original.name === MEMBER_INVITATION_EVENT)
+      if (original.name === MEMBER_INVITATION_EVENT) {
         await recordInvitationFailure(
           dispatchRef(original.data, original.id),
           "invitation_reissue_required",
         );
+      }
     },
     concurrency: [{ key: "event.data.dispatchRequestId", limit: 1 }],
   },
-  async ({ event }) => processMemberInvitation(event.data, event.id),
+  async ({ event }) => await processMemberInvitation(event.data, event.id),
 );

@@ -66,7 +66,9 @@ function payloadRouter(): RouterAdapterContextValue["router"] {
     </NextRouterAdapter>,
   );
 
-  if (!router) throw new Error("no router adapter");
+  if (!router) {
+    throw new Error("no router adapter");
+  }
 
   return router;
 }
@@ -114,9 +116,9 @@ it("still refreshes after a navigation that stayed inside Web Studio", () => {
   router.replace("?page=2");
   router.refresh();
 
-  expect(next.push).toHaveBeenCalledTimes(1);
-  expect(next.replace).toHaveBeenCalledTimes(1);
-  expect(next.refresh).toHaveBeenCalledTimes(1);
+  expect(next.push).toHaveBeenCalledOnce();
+  expect(next.replace).toHaveBeenCalledOnce();
+  expect(next.refresh).toHaveBeenCalledOnce();
   expect(loads.loadDocument).not.toHaveBeenCalled();
 });
 

@@ -2,13 +2,13 @@ import {
   defaultMailDependencies,
   deliverMail,
   mailClient,
-  type MailDependencies,
 } from "../../../../packages/api/src/email/gateway";
+import type { MailDependencies } from "../../../../packages/api/src/email/gateway";
 import {
   prepareStagedGiftReceipt,
   receiptAnswer,
-  type ReceiptSendResult,
 } from "../../../../packages/api/src/giving/receipts";
+import type { ReceiptSendResult } from "../../../../packages/api/src/giving/receipts";
 import { formatMoney } from "../../../../packages/api/src/money";
 
 export interface LegacyReceiptSnapshotFixtureContent {
@@ -23,7 +23,7 @@ export interface LegacyReceiptSnapshotFixtureContent {
     missionaryId: string | null;
     paymentStatus: string;
   };
-  designationLines: Array<{
+  designationLines: {
     id: string;
     amountCents: number;
     fundId: string | null;
@@ -31,7 +31,7 @@ export interface LegacyReceiptSnapshotFixtureContent {
     missionaryId: string | null;
     missionaryName: string | null;
     memo: string | null;
-  }>;
+  }[];
   affectedFields: string[];
   adjustmentId: string | null;
   generatedAt: string;

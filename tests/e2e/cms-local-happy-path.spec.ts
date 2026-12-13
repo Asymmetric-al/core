@@ -1,9 +1,5 @@
-import {
-  expect,
-  test,
-  type APIRequestContext,
-  type Page,
-} from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 import sharp from "sharp";
 
 import { adminBaseURL, donorBaseURL } from "./base-urls";
@@ -62,7 +58,7 @@ async function signInToStudio(
   await page.getByRole("textbox", { name: "Email" }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.waitForURL(new RegExp(next.replace(/\//g, "\\/")));
+  await page.waitForURL(new RegExp(next.replaceAll("/", "\\/")));
   await expect(
     page.getByTestId("web-studio-native-shell").filter({ visible: true }),
   ).toBeVisible();
@@ -91,7 +87,7 @@ async function expectRetiredPublicCms404(
 
       expect(response.status(), `${label} ${method} ${path}`).toBe(404);
       expect(
-        response.headers()["location"],
+        response.headers().location,
         `${label} ${method} ${path} location`,
       ).toBeUndefined();
       expect(
@@ -310,7 +306,9 @@ test.describe("@cms-local strict local CMS happy path", () => {
           .locator('[id$="layout-row-0"] button[aria-expanded="false"]')
           .first();
 
-        if (await toggle.isVisible()) await toggle.click();
+        if (await toggle.isVisible()) {
+          await toggle.click();
+        }
       }
 
       await combobox.click();

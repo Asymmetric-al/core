@@ -14,27 +14,29 @@ function fake(data: unknown, error: unknown = null) {
 describe("independently server-resolved existing settlement context", () => {
   it("resolves USD only after the exact existing tenant identity is verified", async () => {
     const db = fake({ id: "tenant-1" });
-    expect(await resolveTenantSettlementCurrency(db.client, "tenant-1")).toBe(
-      "USD",
-    );
+    await expect(
+      resolveTenantSettlementCurrency(db.client, "tenant-1"),
+    ).resolves.toBe("USD");
     expect(db.from).toHaveBeenCalledWith("tenants");
     expect(db.select).toHaveBeenCalledWith("id");
     expect(db.eq).toHaveBeenCalledWith("id", "tenant-1");
   });
+
   it.each([null, {}, { id: "other-tenant" }])(
     "fails closed on absent/mismatched tenant %j",
     async (data) => {
-      expect(
-        await resolveTenantSettlementCurrency(fake(data).client, "tenant-1"),
-      ).toBeNull();
+      await expect(
+        resolveTenantSettlementCurrency(fake(data).client, "tenant-1"),
+      ).resolves.toBeNull();
     },
   );
+
   it("fails closed on a lookup failure even if data accompanies it", async () => {
-    expect(
-      await resolveTenantSettlementCurrency(
+    await expect(
+      resolveTenantSettlementCurrency(
         fake({ id: "tenant-1" }, { message: "unavailable" }).client,
         "tenant-1",
       ),
-    ).toBeNull();
+    ).resolves.toBeNull();
   });
 });

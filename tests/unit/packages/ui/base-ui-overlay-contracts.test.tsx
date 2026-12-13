@@ -135,6 +135,7 @@ describe("Base UI overlay and display contracts", () => {
       true,
     );
   });
+
   it("resolves accordion content classes on the padded inner content and preserves custom render", () => {
     render(
       <Accordion defaultValue={["one"]}>

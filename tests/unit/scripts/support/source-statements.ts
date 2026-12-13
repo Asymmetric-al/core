@@ -11,12 +11,52 @@ export function joinWrappedStatements(source: string): string {
     const char = source[index];
     const next = source[index + 1];
 
-    if (char === '"' || char === "'" || char === "`") {
+    if (char === '"' || char === "'") {
       let end = index + 1;
 
-      while (end < source.length && source[end] !== char)
+      while (end < source.length && source[end] !== char) {
         end += source[end] === "\\" ? 2 : 1;
+      }
+
       out += source.slice(index, end + 1);
+      index = end;
+      continue;
+    }
+
+    if (char === "`") {
+      let end = index + 1;
+      let exprDepth = 0;
+
+      while (end < source.length) {
+        if (source[end] === "\\") {
+          end += 2;
+          continue;
+        }
+
+        if (exprDepth === 0 && source[end] === "`") {
+          break;
+        }
+
+        if (source[end] === "$" && source[end + 1] === "{") {
+          exprDepth += 1;
+          end += 2;
+          continue;
+        }
+
+        if (exprDepth > 0 && source[end] === "{") {
+          exprDepth += 1;
+        } else if (exprDepth > 0 && source[end] === "}") {
+          exprDepth -= 1;
+        }
+
+        end += 1;
+      }
+
+      const rawTemplate = source.slice(index, end + 1);
+
+      out += rawTemplate.includes("${")
+        ? rawTemplate.replaceAll(/\s*\n\s*/g, " ")
+        : rawTemplate;
       index = end;
       continue;
     }
@@ -43,10 +83,16 @@ export function joinWrappedStatements(source: string): string {
       let inClass = false;
 
       while (end < source.length && (inClass || source[end] !== "/")) {
-        if (source[end] === "\\") end += 1;
-        else if (source[end] === "[") inClass = true;
-        else if (source[end] === "]") inClass = false;
-        else if (source[end] === "\n") break;
+        if (source[end] === "\\") {
+          end += 1;
+        } else if (source[end] === "[") {
+          inClass = true;
+        } else if (source[end] === "]") {
+          inClass = false;
+        } else if (source[end] === "\n") {
+          break;
+        }
+
         end += 1;
       }
 
@@ -55,12 +101,19 @@ export function joinWrappedStatements(source: string): string {
       continue;
     }
 
-    if (char === "(" || char === "[") depth += 1;
+    if (char === "(" || char === "[") {
+      depth += 1;
+    }
 
-    if (char === ")" || char === "]") depth = Math.max(0, depth - 1);
+    if (char === ")" || char === "]") {
+      depth = Math.max(0, depth - 1);
+    }
 
     if (char === "\n" && depth > 0) {
-      while (/[ \t\n]/.test(source[index + 1] ?? "")) index += 1;
+      while (/[ \t\n]/.test(source[index + 1] ?? "")) {
+        index += 1;
+      }
+
       out += " ";
       continue;
     }
@@ -69,7 +122,7 @@ export function joinWrappedStatements(source: string): string {
   }
 
   return out
-    .replace(/([([]) /g, "$1")
-    .replace(/,? ([)\]])/g, "$1")
-    .replace(/, \}/g, " }");
+    .replaceAll(/([([]) /g, "$1")
+    .replaceAll(/,? ([)\]])/g, "$1")
+    .replaceAll(", }", " }");
 }

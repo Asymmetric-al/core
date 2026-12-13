@@ -6,8 +6,8 @@ import { readAllPages } from "./read-all-pages";
 import {
   deriveEffectiveContribution,
   mapContributionAdjustmentRow,
-  type ContributionAdjustmentRecord,
 } from "../admin/contribution-shared/effective-values";
+import type { ContributionAdjustmentRecord } from "../admin/contribution-shared/effective-values";
 import { normalizeSharedPaymentStatus } from "../admin/contribution-shared/row-contract";
 import { toContributionCents } from "../admin/contribution-shared/row-inputs";
 
@@ -149,7 +149,9 @@ export function toWorkerLegacyGift<T extends LegacyGiftMoney>(
     };
   }
 
-  if (effective.netAmountCents > 0 && share === 0) return null;
+  if (effective.netAmountCents > 0 && share === 0) {
+    return null;
+  }
 
   return {
     ...gift,
@@ -205,7 +207,10 @@ function groupAdjustments(rows: AdjustmentRow[]) {
   const byDonationId = new Map<string, ContributionAdjustmentRecord[]>();
 
   for (const row of rows) {
-    if (typeof row.donation_id !== "string") continue;
+    if (typeof row.donation_id !== "string") {
+      continue;
+    }
+
     const list = byDonationId.get(row.donation_id) ?? [];
     list.push(mapContributionAdjustmentRow(row));
     byDonationId.set(row.donation_id, list);
@@ -235,10 +240,12 @@ async function readAdjustmentPages(
   }>,
   onError: (error: { code?: string; message: string }) => never,
 ) {
-  return readAllPages<AdjustmentRow>(async (from, to) => {
+  return await readAllPages<AdjustmentRow>(async (from, to) => {
     const { data, error } = await page(from, to);
 
-    if (error) onError(error);
+    if (error) {
+      onError(error);
+    }
 
     return {
       data: Array.isArray(data) ? (data as AdjustmentRow[]) : [],
@@ -264,7 +271,9 @@ export async function loadAppliedLegacyAdjustments(
           .eq("status", "applied")
           .in("donation_id", ids);
 
-        if (tenantId) query = query.eq("tenant_id", tenantId);
+        if (tenantId) {
+          query = query.eq("tenant_id", tenantId);
+        }
 
         return query
           .order("created_at", { ascending: true })

@@ -33,8 +33,9 @@ async function available(factory: ReturnType<typeof harness>["factory"]) {
   if (
     snapshot.factory.state !== "available" ||
     snapshot.engine.state !== "available"
-  )
+  ) {
     throw new Error("expected both sections available");
+  }
 
   return { factory: snapshot.factory.data, engine: snapshot.engine.data };
 }
@@ -67,11 +68,13 @@ describe("review-only route (I1)", () => {
       "final",
       "publish",
       "record",
-    ] as const)
+    ] as const) {
       expect(planned.has(step)).toBe(true);
+    }
 
-    for (const step of ["scope", "define", "build", "feedback"] as const)
+    for (const step of ["scope", "define", "build", "feedback"] as const) {
       expect(planned.has(step)).toBe(false);
+    }
 
     const steps = deriveSteps("review", {
       run: {} as never,
@@ -687,8 +690,10 @@ describe("reconcile control", () => {
       "effects-unreconciled",
       "containers-unconfirmed",
       "run-not-ended",
-    ])
+    ]) {
       expect(REFUSAL_MESSAGES[code], code).toBeTruthy();
+    }
+
     expect(REFUSAL_MESSAGES["native-fault-held"]).toMatch(
       /Clear the provider-fault hold/,
     );
@@ -696,15 +701,18 @@ describe("reconcile control", () => {
   });
 
   it("explains the policy refusals without promising what a control cannot do", () => {
-    for (const code of ["policy-current", "not-adoptable"])
+    for (const code of ["policy-current", "not-adoptable"]) {
       expect(REFUSAL_MESSAGES[code], code).toBeTruthy();
+    }
+
     // Retry never re-binds: the transition is its own control.
     expect(REFUSAL_MESSAGES["policy-changed"]).not.toMatch(/retry re-binds/);
 
-    for (const code of ["policy-changed", "policy-transition-required"])
+    for (const code of ["policy-changed", "policy-transition-required"]) {
       expect(REFUSAL_MESSAGES[code], code).toMatch(
         /Move the issue to the installed release/,
       );
+    }
   });
 
   it("explains every refusal the pack's reconcile and claim can record", () => {
@@ -720,8 +728,9 @@ describe("reconcile control", () => {
       "no-route",
       "policy-changed",
       "assignment-mismatch",
-    ])
+    ]) {
       expect(REFUSAL_MESSAGES[code], code).toBeTruthy();
+    }
   });
 
   it("refuses while the round's lease is live and settles a run that ended without recording", async () => {
@@ -735,7 +744,9 @@ describe("reconcile control", () => {
     expect(live).toMatchObject({ outcome: "refused", code: "lease-live" });
     const stored = state.docs.get("core/issues/101");
 
-    if (stored) stored.lease = { runId: RUN.repair, live: false };
+    if (stored) {
+      stored.lease = { runId: RUN.repair, live: false };
+    }
 
     const settled = await factory.execute(
       { kind: "issue", issue: 101, action: "reconcile" },

@@ -26,14 +26,14 @@ import {
 } from "../../../scripts/cms/lib/payload-runtime.mjs";
 
 it("leaves seeded tenant identity intact and selects only ordinary funds", () => {
-  const seed = fs.readFileSync("scripts/cms/seed-local.mjs", "utf8");
+  const seed = fs.readFileSync("scripts/cms/seed-local.mjs", "utf-8");
   expect(seed).toMatch(
     /INSERT INTO public\.tenants[\s\S]*?ON CONFLICT \(id\) DO NOTHING;/,
   );
 
   for (const source of [
     seed,
-    fs.readFileSync("scripts/cms/verify-local.mjs", "utf8"),
+    fs.readFileSync("scripts/cms/verify-local.mjs", "utf-8"),
   ]) {
     expect(source.match(/FROM public\.funds[\s\S]*?ORDER BY/i)?.[0]).toMatch(
       /system_purpose IS NULL/i,
@@ -55,7 +55,7 @@ it("accepts a private local stack on nondefault ports, but never a nonlocal targ
 
 function readEnvValue(filePath: string, key: string) {
   const line = fs
-    .readFileSync(filePath, "utf8")
+    .readFileSync(filePath, "utf-8")
     .split(/\r?\n/)
     .find((candidate) => candidate.startsWith(`${key}=`));
 
@@ -124,7 +124,7 @@ describe("local CMS setup scripts", () => {
           "payload",
           "package.json",
         ),
-        "utf8",
+        "utf-8",
       ),
     );
 
@@ -275,7 +275,7 @@ describe("local CMS script loopback target refusal (WP6 part 2a, W6-R11)", () =>
       [path.resolve("scripts/cms/seed-local.mjs")],
       {
         cwd: process.cwd(),
-        encoding: "utf8",
+        encoding: "utf-8",
         env: {
           ...process.env,
           PAYLOAD_DATABASE_URI:
@@ -299,7 +299,7 @@ describe("local CMS script loopback target refusal (WP6 part 2a, W6-R11)", () =>
       [path.resolve("scripts/cms/verify-local.mjs")],
       {
         cwd: process.cwd(),
-        encoding: "utf8",
+        encoding: "utf-8",
         env: {
           ...process.env,
           NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",

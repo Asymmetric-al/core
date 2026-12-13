@@ -11,7 +11,7 @@ import {
 type Row = Record<string, unknown>;
 
 class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
-  private filters: Array<(row: Row) => boolean> = [];
+  private readonly filters: ((row: Row) => boolean)[] = [];
   private limitCount: number | null = null;
   private orderColumn: string | null = null;
   private orderAscending = true;
@@ -47,8 +47,10 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
   }
 
   not(column: string, operation: string, value: unknown) {
-    if (operation !== "is" || value !== null)
+    if (operation !== "is" || value !== null) {
       throw new Error("Unexpected not filter");
+    }
+
     this.filters.push((row) => row[column] != null);
 
     return this;
@@ -171,15 +173,16 @@ function createSupabaseFixture(tables: Record<string, Row[]>) {
           });
         }
 
-        if (name === "tenant_member_directory")
+        if (name === "tenant_member_directory") {
           return Promise.resolve({
             data: (tables.profiles ?? [])
               .filter((row) => args.p_profile_ids?.includes(String(row.id)))
               .map((row) => ({ ...row, profile_id: row.id })),
             error: null,
           });
+        }
 
-        if (name === "crm_missionary_labels")
+        if (name === "crm_missionary_labels") {
           return Promise.resolve({
             data: (tables.missionaries ?? [])
               .filter(
@@ -195,7 +198,9 @@ function createSupabaseFixture(tables: Record<string, Row[]>) {
               })),
             error: null,
           });
-        throw new Error("Unexpected RPC " + name);
+        }
+
+        throw new Error(`Unexpected RPC ${name}`);
       },
     ),
     from: vi.fn(
@@ -231,7 +236,7 @@ const baseTables: Record<string, Row[]> = {
   ],
   donations: [
     {
-      amount: 12500,
+      amount: 12_500,
       created_at: "2026-05-10T00:00:00.000Z",
       currency: "usd",
       donation_type: "one_time",
@@ -285,7 +290,7 @@ const baseTables: Record<string, Row[]> = {
       profile_id: "profile-1",
       status: "active",
       tenant_id: "tenant-1",
-      total_given: 12500,
+      total_given: 12_500,
       type: "individual",
     },
   ],
@@ -329,6 +334,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     ).rejects.toMatchObject({ status: 404 });
     expect(client.from.mock.calls).toEqual([["donors"]]);
   });
+
   it("builds donor care detail without making Twenty payment truth", async () => {
     const detail = await getAdminCrmDonorDetail({
       crmWritesEnabled: false,
@@ -361,7 +367,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     expect(detail.support).toMatchObject({
       activeRecurringCommitments: 1,
       atRiskCommitments: 1,
-      lifetimeGivingCents: 12500,
+      lifetimeGivingCents: 12_500,
     });
     expect(detail.privacy.missionaryContactDataExposed).toBe(false);
     expect(detail.reconciliation).toEqual({
@@ -446,7 +452,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       tenantId: "tenant-1",
     });
 
-    const total = (rows: Array<{ amountCents: number }>) =>
+    const total = (rows: { amountCents: number }[]) =>
       rows.reduce((sum, row) => sum + row.amountCents, 0);
 
     expect(total(detail.support.byFund)).toBe(2000);
@@ -470,7 +476,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
           gift("ok", "Succeeded"),
           gift("failed", "failed"),
           gift("pending", null),
-          gift("refunded", "refunded", { refund_amount: 12500 }),
+          gift("refunded", "refunded", { refund_amount: 12_500 }),
         ],
       }) as never,
       tenantId: "tenant-1",
@@ -747,7 +753,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
     expect(report.rows).toEqual([
       expect.objectContaining({
-        amountCents: 12500,
+        amountCents: 12_500,
         donorCount: 1,
         giftCount: 1,
         label: "General Fund",

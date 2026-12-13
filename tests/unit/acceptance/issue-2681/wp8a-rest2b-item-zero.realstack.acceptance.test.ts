@@ -45,6 +45,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function committed<T>(fn: () => Promise<T>): Promise<T> {
@@ -68,7 +69,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT pg_catalog.set_config('app.current_tenant_id', '', true)",
       );
 
-      return launch(session, CLAIM_SQL, [operationId]);
+      return await launch(session, CLAIM_SQL, [operationId]);
     }
 
     describe("item 18: the worker's claim reads the organization and the binding under lock", () => {
@@ -90,11 +91,13 @@ describe.skipIf(!ADMIN_URL)(
             "UPDATE public.tenants SET status = 'suspended' WHERE id = $1",
             [fx.A.tenant],
           );
-          expect(await claim(db, gift.operation_id)).toMatchObject({
+          await expect(claim(db, gift.operation_id)).resolves.toMatchObject({
             outcome: "organization_inactive",
             organization_status: "suspended",
           });
-          expect(await requestRow(db, gift.operation_id)).toMatchObject({
+          await expect(
+            requestRow(db, gift.operation_id),
+          ).resolves.toMatchObject({
             status: "queued",
             attempt_count: 0,
           });
@@ -128,7 +131,9 @@ describe.skipIf(!ADMIN_URL)(
             waited: true,
             outcome: "organization_inactive",
           });
-          expect(await requestRow(db, gift.operation_id)).toMatchObject({
+          await expect(
+            requestRow(db, gift.operation_id),
+          ).resolves.toMatchObject({
             status: "queued",
             attempt_count: 0,
           });
@@ -176,7 +181,9 @@ describe.skipIf(!ADMIN_URL)(
             waited: true,
             outcome: "binding_inactive",
           });
-          expect(await requestRow(db, gift.operation_id)).toMatchObject({
+          await expect(
+            requestRow(db, gift.operation_id),
+          ).resolves.toMatchObject({
             status: "retry_wait",
             outcome_unknown: true,
             attempt_count: 1,
@@ -234,12 +241,14 @@ describe.skipIf(!ADMIN_URL)(
               status: "retry_wait",
             },
           ]);
-          expect(await requestRow(db, gift.operation_id)).toMatchObject({
+          await expect(
+            requestRow(db, gift.operation_id),
+          ).resolves.toMatchObject({
             status: "retry_wait",
             outcome_unknown: true,
           });
           await makeDue(db, gift.operation_id);
-          expect(await claim(db, gift.operation_id)).toMatchObject({
+          await expect(claim(db, gift.operation_id)).resolves.toMatchObject({
             outcome: "binding_inactive",
           });
         }));
@@ -293,7 +302,9 @@ describe.skipIf(!ADMIN_URL)(
               status: "sending",
             },
           ]);
-          expect(await requestRow(db, gift.operation_id)).toMatchObject({
+          await expect(
+            requestRow(db, gift.operation_id),
+          ).resolves.toMatchObject({
             status: "sending",
             attempt_count: 1,
           });
@@ -310,7 +321,7 @@ describe.skipIf(!ADMIN_URL)(
           await feeFund(db, fx.B);
           const refused: string[] = [];
 
-          for (let i = 0; i < 25; i += 1)
+          for (let i = 0; i < 25; i += 1) {
             refused.push(
               begun(
                 await begin(db, {
@@ -319,6 +330,7 @@ describe.skipIf(!ADMIN_URL)(
                 }),
               ).operation_id,
             );
+          }
 
           const other = begun(
             await begin(db, {
@@ -346,10 +358,12 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           );
 
-          for (const id of refused)
-            expect(await claim(db, id)).toMatchObject({
+          for (const id of refused) {
+            await expect(claim(db, id)).resolves.toMatchObject({
               outcome: "organization_inactive",
             });
+          }
+
           await role(db, "service_role");
 
           const due = (
@@ -423,11 +437,13 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0]!.id as string;
 
-          for (let i = 0; i < 252; i += 1)
+          for (let i = 0; i < 252; i += 1) {
             await giftIntake(db, fx.A, {
               actor: { user, email: null, confirmed: true },
               lines: [{ amount: 100 }],
             });
+          }
+
           await replica(
             db,
             "UPDATE public.donations SET status = 'completed' WHERE tenant_id = $1 AND intake_format = 'line_based'",

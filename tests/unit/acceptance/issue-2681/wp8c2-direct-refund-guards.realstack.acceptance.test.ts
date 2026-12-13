@@ -25,10 +25,8 @@ import {
   staff,
   storeEvent,
   work,
-  type Fixture,
-  type Side,
-  type Staff,
 } from "./wp8a-rest1-harness";
+import type { Fixture, Side, Staff } from "./wp8a-rest1-harness";
 import { createProviderSession } from "../shared/provider-session";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -53,6 +51,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function posted() {
@@ -156,7 +155,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(revision).toEqual(expect.any(Number));
 
-      return asCaller(db, who, APPLY_ITEM, [
+      return await asCaller(db, who, APPLY_ITEM, [
         f.gift,
         randomUUID(),
         JSON.stringify({ amountCents: cents }),
@@ -206,10 +205,10 @@ describe.skipIf(!ADMIN_URL)(
         [e.id],
       );
 
-      return machine("SELECT public.reduce_deferred_dispute($1,$2) AS r", [
-        e.id,
-        job.attempt,
-      ]);
+      return await machine(
+        "SELECT public.reduce_deferred_dispute($1,$2) AS r",
+        [e.id, job.attempt],
+      );
     }
 
     async function openDisputes(f: Posted) {
@@ -244,19 +243,19 @@ describe.skipIf(!ADMIN_URL)(
           ok: false,
           code: "42501",
         });
-        expect(await refundWrites(f)).toEqual(nothingWritten);
+        await expect(refundWrites(f)).resolves.toEqual(nothingWritten);
 
         const item = await applyRefundItem(f.finance, f, 1000);
         expect({ ok: item.ok, code: item.code }).toEqual({
           ok: false,
           code: "42501",
         });
-        expect(await refundWrites(f)).toEqual(nothingWritten);
+        await expect(refundWrites(f)).resolves.toEqual(nothingWritten);
 
         const allowed = await requestRefund(f.admin, f.gift, 1000);
         expect(allowed.ok, allowed.message).toBe(true);
         expect(allowed.rows[0]!.r).toMatchObject({ status: "queued" });
-        expect(await refundWrites(f)).toEqual({
+        await expect(refundWrites(f)).resolves.toEqual({
           reserved: 1,
           queued: 1,
           items: 0,
@@ -271,11 +270,14 @@ describe.skipIf(!ADMIN_URL)(
       (_label, mode) =>
         inTx(db, async () => {
           const f = await posted();
-          expect(await capabilities(f.admin)).toContain(
+          await expect(capabilities(f.admin)).resolves.toContain(
             "contributions.run_refunds",
           );
 
-          if (mode) expect((await setPolicy(f.admin, mode)).ok).toBe(true);
+          if (mode) {
+            expect((await setPolicy(f.admin, mode)).ok).toBe(true);
+          }
+
           await role(db, null);
           expect(
             (
@@ -289,7 +291,7 @@ describe.skipIf(!ADMIN_URL)(
           const waiting = await requestRefund(f.admin, f.gift, 1000);
           expect(waiting.ok, waiting.message).toBe(true);
           expect(waiting.rows[0]!.r).toEqual({ status: "approval_required" });
-          expect(await refundWrites(f)).toEqual(nothingWritten);
+          await expect(refundWrites(f)).resolves.toEqual(nothingWritten);
 
           expect((await setPolicy(f.admin, "no_approval_required")).ok).toBe(
             true,
@@ -297,7 +299,7 @@ describe.skipIf(!ADMIN_URL)(
           const allowed = await requestRefund(f.admin, f.gift, 1000);
           expect(allowed.ok, allowed.message).toBe(true);
           expect(allowed.rows[0]!.r).toMatchObject({ status: "queued" });
-          expect(await refundWrites(f)).toMatchObject({
+          await expect(refundWrites(f)).resolves.toMatchObject({
             reserved: 1,
             queued: 1,
           });
@@ -310,9 +312,9 @@ describe.skipIf(!ADMIN_URL)(
         expect((await setPolicy(f.admin, "no_approval_required")).ok).toBe(
           true,
         );
-        const dispute = "du_" + randomUUID().replaceAll("-", "");
+        const dispute = `du_${randomUUID().replaceAll("-", "")}`;
         await disputeEvent(f, dispute, "needs_response");
-        expect(await openDisputes(f)).toBe(1);
+        await expect(openDisputes(f)).resolves.toBe(1);
 
         const direct = await requestRefund(f.admin, f.gift, 500);
         expect({ code: direct.code, message: direct.message }).toEqual({
@@ -324,10 +326,10 @@ describe.skipIf(!ADMIN_URL)(
           code: "55000",
           message: "Gift has an open dispute",
         });
-        expect(await refundWrites(f)).toEqual(nothingWritten);
+        await expect(refundWrites(f)).resolves.toEqual(nothingWritten);
 
         await disputeEvent(f, dispute, "won");
-        expect(await openDisputes(f)).toBe(0);
+        await expect(openDisputes(f)).resolves.toBe(0);
         const allowed = await requestRefund(f.admin, f.gift, 500);
         expect(allowed.ok, allowed.message).toBe(true);
         expect(allowed.rows[0]!.r).toMatchObject({ status: "queued" });
@@ -471,7 +473,7 @@ describe.skipIf(!ADMIN_URL)(
           amount: late.amount,
         });
 
-        expect(await work(db, lateEvent.id)).toMatchObject({
+        await expect(work(db, lateEvent.id)).resolves.toMatchObject({
           outcome: "case_opened",
           kind: "paid_after_abandon",
         });
@@ -516,7 +518,7 @@ describe.skipIf(!ADMIN_URL)(
           };
 
           await removeTenantsAndLogins(db, made);
-          expect(await leftovers(db, made)).toEqual({});
+          await expect(leftovers(db, made)).resolves.toEqual({});
         }
       } finally {
         await db.end();
@@ -544,7 +546,7 @@ describe.skipIf(!ADMIN_URL)(
             reason: "paid_not_staged",
           })),
         });
-        expect(await moneyDigest(fx.A.tenant)).toEqual(before);
+        await expect(moneyDigest(fx.A.tenant)).resolves.toEqual(before);
       }));
   },
 );

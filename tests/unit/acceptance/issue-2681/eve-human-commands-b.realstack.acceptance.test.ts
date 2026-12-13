@@ -15,9 +15,8 @@ import {
   onOperatorList,
   revoke,
   suspend,
-  type Answer,
-  type Caller,
 } from "./eve-human-commands-harness";
+import type { Answer, Caller } from "./eve-human-commands-harness";
 import {
   finding,
   lifecycleOf,
@@ -52,6 +51,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function world() {
@@ -130,7 +130,9 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     const answer = (a: Answer) => {
-      if (!a.ok) throw new Error(`refused: ${a.code} ${a.message}`);
+      if (!a.ok) {
+        throw new Error(`refused: ${a.code} ${a.message}`);
+      }
 
       return a.rows[0]!.r as Record<string, unknown>;
     };
@@ -230,7 +232,7 @@ describe.skipIf(!ADMIN_URL)(
               minimum_severity: "high",
               rich_detail_enabled: false,
               destination_key: "platform-owners",
-              dedupe_window_seconds: 21600,
+              dedupe_window_seconds: 21_600,
               max_attempts: 3,
               retry_base_seconds: 60,
               policy_version: version,
@@ -351,16 +353,17 @@ describe.skipIf(!ADMIN_URL)(
             revoked.user,
             blank.user,
             randomUUID(),
-          ])
-            expect(
-              await setRecipient(opA, profile, true, false),
-              profile,
-            ).toMatchObject({
+          ]) {
+            await expect(
+              setRecipient(opA, profile, true, false),
+            ).resolves.toMatchObject({
               ok: false,
               code: "P0002",
               message: "missing_eve_notification_recipient",
             });
-          expect(await notificationState(A)).toEqual(before);
+          }
+
+          await expect(notificationState(A)).resolves.toEqual(before);
         }));
 
       it("refuses a channel the notifications do not have", () =>
@@ -368,10 +371,10 @@ describe.skipIf(!ADMIN_URL)(
           const { A, opA } = await world();
           const before = await notificationState(A);
 
-          expect(await setChannel(opA, "sms", { enabled: true })).toMatchObject(
-            { ok: false, code: "22023" },
-          );
-          expect(await notificationState(A)).toEqual(before);
+          await expect(
+            setChannel(opA, "sms", { enabled: true }),
+          ).resolves.toMatchObject({ ok: false, code: "22023" });
+          await expect(notificationState(A)).resolves.toEqual(before);
         }));
     });
 
@@ -383,13 +386,15 @@ describe.skipIf(!ADMIN_URL)(
           const beforeA = await notificationState(A);
           const beforeB = await notificationState(B);
 
-          expect(await setRecipient(opA, opB.user, false, true)).toMatchObject({
+          await expect(
+            setRecipient(opA, opB.user, false, true),
+          ).resolves.toMatchObject({
             ok: false,
             code: "P0002",
             message: "missing_eve_notification_recipient",
           });
-          expect(await notificationState(A)).toEqual(beforeA);
-          expect(await notificationState(B)).toEqual(beforeB);
+          await expect(notificationState(A)).resolves.toEqual(beforeA);
+          await expect(notificationState(B)).resolves.toEqual(beforeB);
         }));
 
       it("a save in A leaves B's channels and audit as they were", () =>
@@ -399,7 +404,7 @@ describe.skipIf(!ADMIN_URL)(
           const beforeB = await notificationState(B);
 
           answer(await setChannel(opA, "email", { enabled: false }));
-          expect(await notificationState(B)).toEqual(beforeB);
+          await expect(notificationState(B)).resolves.toEqual(beforeB);
           expect((await notificationState(A)).channels).toEqual([
             expect.objectContaining({ tenant_id: A, channel: "discord" }),
             expect.objectContaining({
@@ -427,16 +432,16 @@ describe.skipIf(!ADMIN_URL)(
             [elsewhere, "42501"],
             [nowhere, "22004"],
           ] as const) {
-            expect(
-              await setChannel(opA, "email", { enabled: true }, { headers }),
-            ).toMatchObject({ ok: false, code });
-            expect(
-              await setRecipient(opA, adminA.user, true, false, { headers }),
-            ).toMatchObject({ ok: false, code });
+            await expect(
+              setChannel(opA, "email", { enabled: true }, { headers }),
+            ).resolves.toMatchObject({ ok: false, code });
+            await expect(
+              setRecipient(opA, adminA.user, true, false, { headers }),
+            ).resolves.toMatchObject({ ok: false, code });
           }
 
-          expect(await notificationState(A)).toEqual(beforeA);
-          expect(await notificationState(B)).toEqual(beforeB);
+          await expect(notificationState(A)).resolves.toEqual(beforeA);
+          await expect(notificationState(B)).resolves.toEqual(beforeB);
         }));
     });
 
@@ -471,11 +476,17 @@ describe.skipIf(!ADMIN_URL)(
             await revoke(db, who);
           }
 
-          if (kind === "suspended") await suspend(db, A);
+          if (kind === "suspended") {
+            await suspend(db, A);
+          }
 
-          if (kind === "not_operator") who = adminA;
+          if (kind === "not_operator") {
+            who = adminA;
+          }
 
-          if (kind === "aal1") options = { aal: "aal1" };
+          if (kind === "aal1") {
+            options = { aal: "aal1" };
+          }
 
           if (kind === "elsewhere") {
             who = opB;
@@ -492,9 +503,11 @@ describe.skipIf(!ADMIN_URL)(
           for (const refused of [
             await setChannel(who, "email", { enabled: true }, options),
             await setRecipient(who, adminA.user, true, false, options),
-          ])
+          ]) {
             expect(refused).toMatchObject({ ok: false, code: "42501" });
-          expect(await notificationState(A)).toEqual(before);
+          }
+
+          await expect(notificationState(A)).resolves.toEqual(before);
         }),
       );
     });
@@ -523,25 +536,25 @@ describe.skipIf(!ADMIN_URL)(
               "UPDATE public.eve_notification_recipient_configs SET enabled = false WHERE tenant_id = $1",
               [A],
             ],
-          ] as const)
-            expect(
-              await asRoleInTx(db, "service_role", sql, [...params]),
-              sql,
-            ).toMatchObject({ ok: false, code: "42501" });
+          ] as const) {
+            await expect(
+              asRoleInTx(db, "service_role", sql, [...params]),
+            ).resolves.toMatchObject({ ok: false, code: "42501" });
+          }
 
           for (const table of [
             "eve_notification_channel_configs",
             "eve_notification_recipient_configs",
-          ])
-            expect(
-              await asRoleInTx(
+          ]) {
+            await expect(
+              asRoleInTx(
                 db,
                 "service_role",
                 `SELECT count(*) FROM public.${table} WHERE tenant_id = $1`,
                 [A],
               ),
-              table,
-            ).toMatchObject({ ok: true });
+            ).resolves.toMatchObject({ ok: true });
+          }
 
           for (const call of [
             `SELECT public.set_eve_notification_channel('email', true, NULL, NULL, NULL, '${randomUUID()}')`,
@@ -550,12 +563,13 @@ describe.skipIf(!ADMIN_URL)(
             `SELECT tenant_guard.set_eve_notification_recipient('${A}', '${adminA.user}', true, false, '${randomUUID()}')`,
             `SELECT private.eve_notification_recipient_eligible('${A}', '${adminA.user}')`,
             "SELECT private.eve_governance_version()",
-          ])
-            for (const roleName of ["service_role", "anon"] as const)
-              expect(
-                await asRoleInTx(db, roleName, call),
-                `${roleName}: ${call}`,
-              ).toMatchObject({ ok: false, code: "42501" });
+          ]) {
+            for (const roleName of ["service_role", "anon"] as const) {
+              await expect(
+                asRoleInTx(db, roleName, call),
+              ).resolves.toMatchObject({ ok: false, code: "42501" });
+            }
+          }
         }));
 
       const SERVICE_KEY_TABLES = [
@@ -610,16 +624,12 @@ describe.skipIf(!ADMIN_URL)(
 
         try {
           await hosted.build();
-          expect(
-            await hosted.rows(SERVICE_KEY_TABLE_PRIVILEGES, [
-              SERVICE_KEY_TABLES,
-            ]),
-          ).toEqual(SERVICE_KEY_KEEPS);
-          expect(
-            await hosted.rows(SERVICE_KEY_COLUMN_PRIVILEGES, [
-              SERVICE_KEY_TABLES,
-            ]),
-          ).toEqual([]);
+          await expect(
+            hosted.rows(SERVICE_KEY_TABLE_PRIVILEGES, [SERVICE_KEY_TABLES]),
+          ).resolves.toEqual(SERVICE_KEY_KEEPS);
+          await expect(
+            hosted.rows(SERVICE_KEY_COLUMN_PRIVILEGES, [SERVICE_KEY_TABLES]),
+          ).resolves.toEqual([]);
         } finally {
           await hosted.close();
         }
@@ -682,23 +692,27 @@ describe.skipIf(!ADMIN_URL)(
           const { run } = await finding(db, { tenant: A });
 
           await decision(run);
-          expect(await rowOf(db, "eve_run_summaries", run)).toMatchObject({
+          await expect(
+            rowOf(db, "eve_run_summaries", run),
+          ).resolves.toMatchObject({
             tenant_id: A,
             initiated_by_profile_id: null,
           });
-          expect(await shownTo(A)).toContain(run);
-          expect(await shownTo(B)).not.toContain(run);
+          await expect(shownTo(A)).resolves.toContain(run);
+          await expect(shownTo(B)).resolves.not.toContain(run);
 
           await decision(run, "completed");
           await db.query(
             "UPDATE public.eve_run_summaries SET tenant_id = $2 WHERE id = $1",
             [run, B],
           );
-          expect(await rowOf(db, "eve_run_summaries", run)).toMatchObject({
+          await expect(
+            rowOf(db, "eve_run_summaries", run),
+          ).resolves.toMatchObject({
             tenant_id: A,
             status: "completed",
           });
-          expect(await shownTo(B)).not.toContain(run);
+          await expect(shownTo(B)).resolves.not.toContain(run);
         }));
 
       it("a summary with neither an initiator nor a monitor run has no organization and is shown to nobody", () =>
@@ -710,11 +724,13 @@ describe.skipIf(!ADMIN_URL)(
             [orphan, A],
           );
 
-          expect(await rowOf(db, "eve_run_summaries", orphan)).toMatchObject({
+          await expect(
+            rowOf(db, "eve_run_summaries", orphan),
+          ).resolves.toMatchObject({
             tenant_id: null,
           });
-          expect(await shownTo(A)).not.toContain(orphan);
-          expect(await shownTo(B)).not.toContain(orphan);
+          await expect(shownTo(A)).resolves.not.toContain(orphan);
+          await expect(shownTo(B)).resolves.not.toContain(orphan);
         }));
 
       it("a decision written before its monitor run existed takes the run's organization on its next write, as the migration's backfill writes it", () =>
@@ -722,7 +738,9 @@ describe.skipIf(!ADMIN_URL)(
           const { A } = await world();
           const id = randomUUID();
           await decision(id);
-          expect(await rowOf(db, "eve_run_summaries", id)).toMatchObject({
+          await expect(
+            rowOf(db, "eve_run_summaries", id),
+          ).resolves.toMatchObject({
             tenant_id: null,
           });
 
@@ -731,7 +749,9 @@ describe.skipIf(!ADMIN_URL)(
             "UPDATE public.eve_run_summaries SET updated_at = updated_at WHERE id = $1",
             [id],
           );
-          expect(await rowOf(db, "eve_run_summaries", id)).toMatchObject({
+          await expect(
+            rowOf(db, "eve_run_summaries", id),
+          ).resolves.toMatchObject({
             tenant_id: A,
           });
         }));
@@ -773,12 +793,14 @@ describe.skipIf(!ADMIN_URL)(
           for (const refused of [
             await abandon(opB, id),
             await complete(opB, id),
-          ])
+          ]) {
             expect(refused).toMatchObject({
               ok: false,
               message: "missing_eve_replay_artifact",
             });
-          expect(await rowOf(db, "eve_replay_artifacts", id)).toEqual(
+          }
+
+          await expect(rowOf(db, "eve_replay_artifacts", id)).resolves.toEqual(
             registered,
           );
 
@@ -815,46 +837,54 @@ describe.skipIf(!ADMIN_URL)(
           for (const refused of [
             await complete(adminA, id),
             await abandon(adminA, id),
-          ])
+          ]) {
             expect(refused).toMatchObject({
               ok: false,
               message: "missing_eve_replay_artifact",
             });
-          expect(await rowOf(db, "eve_replay_artifacts", id)).toEqual(
+          }
+
+          await expect(rowOf(db, "eve_replay_artifacts", id)).resolves.toEqual(
             abandoned,
           );
-          expect(
-            await asService(
+          await expect(
+            asService(
               "SELECT count(*)::int AS r FROM public.eve_replay_artifacts WHERE id = $1 AND tenant_id = $2 AND owner_profile_id = $3 AND status = 'available' AND expires_at > now()",
               [id, A, adminA.user],
             ),
-          ).toBe(0);
+          ).resolves.toBe(0);
 
-          expect(
-            await asService(
+          await expect(
+            asService(
               "SELECT public.expired_eve_replay_artifacts(500) AS r",
               [],
             ),
-          ).toEqual(expect.arrayContaining([{ id, tenant_id: A }]));
-          expect(
-            await asService(
+          ).resolves.toEqual(expect.arrayContaining([{ id, tenant_id: A }]));
+          await expect(
+            asService(
               "SELECT public.claim_eve_replay_artifact_expiry($1::uuid) AS r",
               [id],
             ),
-          ).toMatchObject({
+          ).resolves.toMatchObject({
             tenant_id: A,
             artifact_id: id,
             claimed: true,
             storage_bucket: "eve-replay-artifacts",
             storage_path: path,
           });
-          expect(
-            await asService(
+          await expect(
+            asService(
               "SELECT public.finalize_eve_replay_artifact_expiry($1::uuid) AS r",
               [id],
             ),
-          ).toMatchObject({ tenant_id: A, artifact_id: id, expired: true });
-          expect(await rowOf(db, "eve_replay_artifacts", id)).toMatchObject({
+          ).resolves.toMatchObject({
+            tenant_id: A,
+            artifact_id: id,
+            expired: true,
+          });
+          await expect(
+            rowOf(db, "eve_replay_artifacts", id),
+          ).resolves.toMatchObject({
             status: "expired",
             storage_deleted_at: expect.any(String),
           });

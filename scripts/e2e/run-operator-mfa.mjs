@@ -23,10 +23,7 @@ import { fileURLToPath } from "node:url";
 
 import { LOOPBACK_HOSTS, isLoopbackDatabaseUrl } from "../lib/psql.mjs";
 
-const repoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+const repoRoot = path.resolve(import.meta.dirname, "../..");
 
 export const SUITE =
   "tests/unit/acceptance/issue-2675/operator-mfa.localstack.test.ts";
@@ -56,7 +53,9 @@ export function operatorMfaEnvFromStatus(output) {
   for (const line of String(output).split(/\r?\n/)) {
     const match = /^([A-Z_]+)="?(.*?)"?$/.exec(line.trim());
 
-    if (match) reported[match[1]] = match[2];
+    if (match) {
+      reported[match[1]] = match[2];
+    }
   }
 
   const missing = Object.keys(STATUS_NAMES).filter((name) => !reported[name]);
@@ -95,7 +94,7 @@ export function runOperatorMfa(args, spawn = spawnSync) {
   const status = spawn(
     process.execPath,
     ["scripts/supabase-cli.mjs", ...statusArguments()],
-    { cwd: repoRoot, encoding: "utf8", shell: false, timeout: 60_000 },
+    { cwd: repoRoot, encoding: "utf-8", shell: false, timeout: 60_000 },
   );
 
   if (status.error || status.status !== 0) {
@@ -140,7 +139,8 @@ export function runOperatorMfa(args, spawn = spawnSync) {
 }
 
 const invokedDirectly =
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename;
 
-if (invokedDirectly) process.exit(runOperatorMfa(process.argv.slice(2)));
+if (invokedDirectly) {
+  process.exit(runOperatorMfa(process.argv.slice(2)));
+}

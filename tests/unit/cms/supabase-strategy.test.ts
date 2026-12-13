@@ -82,7 +82,7 @@ function supabaseFakes(email = "staff@example.org", userId = USER) {
 }
 
 function payloadFake(
-  rows: Array<Record<string, unknown> | null>,
+  rows: (Record<string, unknown> | null)[],
   createImpl?: (
     data: Record<string, unknown>,
   ) => Promise<Record<string, unknown>>,
@@ -102,7 +102,7 @@ function payloadFake(
   const create = vi.fn(
     async (options: { collection: string; data: Record<string, unknown> }) =>
       createImpl
-        ? createImpl(options.data)
+        ? await createImpl(options.data)
         : {
             ...options.data,
             createdAt: "2026-11-25T00:00:00.000Z",
@@ -146,11 +146,11 @@ describe("test 8: the Web Studio strategy reads Core once and links the login th
     expect(supabase.calls.getUser).toBe(1);
     expect(supabase.calls.rpc).toEqual(["current_user_assignments"]);
     expect(supabase.calls.from).toEqual([]);
-    expect(supabase.createSupabaseClient).toHaveBeenCalledTimes(1);
+    expect(supabase.createSupabaseClient).toHaveBeenCalledOnce();
     expect(supabase.createSupabaseClient.mock.calls[0]?.[1]).toBe("anon-key");
     expect(payload.create).not.toHaveBeenCalled();
     expect(payload.update).not.toHaveBeenCalled();
-    const source = readFileSync(STRATEGY, "utf8");
+    const source = readFileSync(STRATEGY, "utf-8");
     expect(source).not.toMatch(
       /SERVICE_ROLE_KEY|@supabase\/supabase-js|"tenants"|findOrCreateCmsTenant|findOrSyncCmsUser/,
     );
@@ -190,7 +190,7 @@ describe("test 8: the Web Studio strategy reads Core once and links the login th
     await createSupabaseAuthStrategy({
       createSupabaseClient: supabase.createSupabaseClient,
     }).authenticate({ headers: new Headers(), payload, req: request() });
-    expect(payload.create).toHaveBeenCalledTimes(1);
+    expect(payload.create).toHaveBeenCalledOnce();
     expect(payload.create.mock.calls[0]?.[0]).toMatchObject({
       collection: "principal-links",
       data: { id: USER, email: "staff@example.org" },
@@ -220,7 +220,7 @@ describe("test 8: the Web Studio strategy reads Core once and links the login th
       createSupabaseClient: supabase.createSupabaseClient,
     }).authenticate({ headers: new Headers(), payload, req: request() });
 
-    expect(payload.create).toHaveBeenCalledTimes(1);
+    expect(payload.create).toHaveBeenCalledOnce();
     expect(payload.find).toHaveBeenCalledTimes(2);
     expect(user).toMatchObject({ id: USER, collection: "principal-links" });
   });
@@ -312,7 +312,7 @@ describe("test 8: the Web Studio strategy reads Core once and links the login th
     await createSupabaseAuthStrategy({
       createSupabaseClient: supabase.createSupabaseClient,
     }).authenticate({ headers: new Headers(), payload, req: request() });
-    expect(payload.update).toHaveBeenCalledTimes(1);
+    expect(payload.update).toHaveBeenCalledOnce();
     expect(payload.update.mock.calls[0]?.[0]).toMatchObject({
       id: USER,
       collection: "principal-links",

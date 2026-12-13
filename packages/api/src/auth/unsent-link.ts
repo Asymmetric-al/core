@@ -28,5 +28,7 @@ export async function endUnsentLink(
     ended = false;
   }
 
-  if (!ended) console.error(`[auth] ${kind}_link_not_ended`);
+  if (!ended) {
+    console.error(`[auth] ${kind}_link_not_ended`);
+  }
 }

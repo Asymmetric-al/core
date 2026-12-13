@@ -6,7 +6,7 @@
  */
 
 /** UTF-8 byte order mark. Prefix CSV payloads so Excel renders non-ASCII text. */
-export const CSV_UTF8_BOM = String.fromCharCode(0xfeff);
+export const CSV_UTF8_BOM = String.fromCharCode(0xfe_ff);
 
 /** RFC 4180 record separator (CRLF). */
 export const CSV_RECORD_SEPARATOR = "\r\n";
@@ -29,7 +29,7 @@ const FORMULA_TRIGGER_CHARS = new Set<string>([
 
 const SPREADSHEET_IGNORABLE_LEADING_CHARS = new Set<string>([
   " ",
-  "\u00a0", // no-break space
+  "\u00A0", // no-break space
 ]);
 
 function coerceToCellString(value: unknown): string {
@@ -81,5 +81,5 @@ export function csvSafeCell(value: unknown): string {
     ? `'${raw}`
     : raw;
 
-  return `"${neutralized.replace(/"/g, '""')}"`;
+  return `"${neutralized.replaceAll('"', '""')}"`;
 }

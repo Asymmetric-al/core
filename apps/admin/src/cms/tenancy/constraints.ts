@@ -111,7 +111,9 @@ function column(columns: Columns, name: string) {
     (candidate) => candidate?.name === name,
   );
 
-  if (!found) throw new Error(`cms constraint: no column ${name}`);
+  if (!found) {
+    throw new Error(`cms constraint: no column ${name}`);
+  }
 
   return found as never;
 }
@@ -121,7 +123,9 @@ function tableColumns(table: unknown): Columns {
     candidate.description?.includes("Columns"),
   );
 
-  if (!symbol) throw new Error("cms constraint: table has no columns");
+  if (!symbol) {
+    throw new Error("cms constraint: table has no columns");
+  }
 
   return (table as Record<symbol, Columns>)[symbol] as Columns;
 }
@@ -150,12 +154,14 @@ export const addTenantConstraints: SchemaHook = ({ schema, extendTable }) => {
         Object.fromEntries(
           constraints.map((constraint) => {
             switch (constraint.kind) {
-              case "check":
+              case "check": {
                 return [
                   constraint.name,
                   rawCheck(constraint.name, constraint.definition),
                 ];
-              case "unique":
+              }
+
+              case "unique": {
                 return [
                   constraint.name,
                   unique(constraint.name).on(
@@ -163,7 +169,9 @@ export const addTenantConstraints: SchemaHook = ({ schema, extendTable }) => {
                     column(t, "tenant"),
                   ),
                 ];
-              case "unique index":
+              }
+
+              case "unique index": {
                 return [
                   constraint.name,
                   uniqueIndex(constraint.name).on(
@@ -171,6 +179,8 @@ export const addTenantConstraints: SchemaHook = ({ schema, extendTable }) => {
                     column(t, "slug"),
                   ),
                 ];
+              }
+
               case "foreign key": {
                 const prefix = tableName === "_pages_v" ? "version_" : "";
 

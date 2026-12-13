@@ -8,7 +8,9 @@ window.unlayer = {
 
     return {
       addEventListener(name, callback) {
-        if (name === "editor:ready") queueMicrotask(callback);
+        if (name === "editor:ready") {
+          queueMicrotask(callback);
+        }
       },
       removeEventListener() {},
       destroy() {

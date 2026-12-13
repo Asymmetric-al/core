@@ -4,10 +4,8 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  LegacyRichTextEditor,
-  type EditorImagePurpose,
-} from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/legacy-rich-text-editor";
+import { LegacyRichTextEditor } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/legacy-rich-text-editor";
+import type { EditorImagePurpose } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/legacy-rich-text-editor";
 
 import type * as Sonner from "sonner";
 
@@ -86,6 +84,7 @@ describe("#2407a LegacyRichTextEditor image upload (B)", () => {
     );
     expect(JSON.stringify(onChange.mock.calls)).not.toContain("legacy.example");
   });
+
   it("shows the route's error and inserts nothing when it refuses the file", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       Response.json(

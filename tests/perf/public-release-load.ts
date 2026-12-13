@@ -44,8 +44,9 @@ async function main() {
     origin.pathname !== "/" ||
     origin.search ||
     origin.hash
-  )
+  ) {
     throw new Error("Expected a single HTTP origin");
+  }
 
   const options = {
     origin: origin.origin,
@@ -60,12 +61,14 @@ async function main() {
 
   const connectionString = process.env.PUBLIC_RELEASE_E2E_DB_URL;
 
-  if (!connectionString) throw new Error("Missing counter connection");
+  if (!connectionString) {
+    throw new Error("Missing counter connection");
+  }
 
   const db = new pg.Client({
     connectionString,
-    connectionTimeoutMillis: 15000,
-    query_timeout: 15000,
+    connectionTimeoutMillis: 15_000,
+    query_timeout: 15_000,
   });
 
   await db.connect();

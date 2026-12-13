@@ -233,7 +233,10 @@ describe("issue #2067 addendum 4 — criterion 3: privileged connections are rej
     cleanTarget();
     const reader = fakePg.roles.get(READER_ROLE);
 
-    if (!reader) throw new Error("fake catalog lost the reader role");
+    if (!reader) {
+      throw new Error("fake catalog lost the reader role");
+    }
+
     reader.rolsuper = true;
     const run = await goRun();
     expectRejected(run, IDENTITY_BLOCKER);
@@ -243,7 +246,10 @@ describe("issue #2067 addendum 4 — criterion 3: privileged connections are rej
     cleanTarget();
     const reader = fakePg.roles.get(READER_ROLE);
 
-    if (!reader) throw new Error("fake catalog lost the reader role");
+    if (!reader) {
+      throw new Error("fake catalog lost the reader role");
+    }
+
     reader.rolbypassrls = true;
     const run = await goRun();
     expectRejected(run, IDENTITY_BLOCKER);
@@ -346,9 +352,9 @@ describe("issue #2067 addendum 4 — criterion 7 (m1): census and schema-version
     let elapsed = 0;
 
     // Advance fake time in 1s steps, past the deadline plus a margin.
-    while (!settled && elapsed < DETECTOR_DEADLINE_MS + 5_000) {
-      await vi.advanceTimersByTimeAsync(1_000);
-      elapsed += 1_000;
+    while (!settled && elapsed < DETECTOR_DEADLINE_MS + 5000) {
+      await vi.advanceTimersByTimeAsync(1000);
+      elapsed += 1000;
     }
 
     for (let i = 0; i < 50 && !settled; i += 1) {
@@ -369,7 +375,7 @@ describe("issue #2067 addendum 4 — criterion 7 (m1): census and schema-version
         `the gate never called the ${route} function`,
       ).toBe(true);
       expect(settled, "the run did not finish within the deadline").toBe(true);
-      expect(elapsed).toBeLessThanOrEqual(DETECTOR_DEADLINE_MS + 1_000);
+      expect(elapsed).toBeLessThanOrEqual(DETECTOR_DEADLINE_MS + 1000);
       const run = await pending;
       expectRejected(run, /time(d)? ?out|timeout|exceeded|deadline/i);
     },

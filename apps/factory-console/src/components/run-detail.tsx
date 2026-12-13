@@ -66,7 +66,9 @@ export function RunDialog({
     <Dialog
       open={run !== null}
       onOpenChange={(open) => {
-        if (!open) close();
+        if (!open) {
+          close();
+        }
       }}
     >
       <DialogContent scrollable className="sm:max-w-3xl">
@@ -116,14 +118,15 @@ function RunBody({ run }: { run: string }) {
     ? "The latest read of this run failed; refresh before acting."
     : stale
       ? "This observation of the run is stale; refresh before acting."
-      : !query.isFetchedAfterMount
-        ? "Re-reading this run…"
-        : null;
+      : query.isFetchedAfterMount
+        ? null
+        : "Re-reading this run…";
 
-  if (query.isPending)
+  if (query.isPending) {
     return <LoadingRows label="Loading run detail…" rows={4} />;
+  }
 
-  if (!query.data)
+  if (!query.data) {
     return (
       <div className="flex min-w-0 flex-col gap-3">
         <ErrorNote>
@@ -138,6 +141,8 @@ function RunBody({ run }: { run: string }) {
         </div>
       </div>
     );
+  }
+
   const detail = query.data;
 
   return (
@@ -270,7 +275,9 @@ function CancelRun({ run }: { run: Run }) {
 
   const [offered] = useState(cancellable);
 
-  if (!offered && !cancellable) return null;
+  if (!offered && !cancellable) {
+    return null;
+  }
 
   return (
     <div className="flex min-w-0 flex-col gap-2 rounded-lg border p-3">
@@ -302,10 +309,11 @@ function CancelRun({ run }: { run: Run }) {
 function NodeTable({ detail }: { detail: RunDetailView }) {
   const { run, nodes, timings } = detail;
 
-  if (!nodes.length)
+  if (!nodes.length) {
     return (
       <EmptyNote>The engine reported no node states for this run.</EmptyNote>
     );
+  }
 
   return (
     <Table tabIndex={0}>
@@ -442,9 +450,13 @@ function Events({ events }: { events: RunDetailView["events"] }) {
 }
 
 function size(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
 
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
 
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
@@ -482,10 +494,11 @@ function Artifacts({ run }: { run: string }) {
 }
 
 function ArtifactList({ query }: { query: ReturnType<typeof useArtifacts> }) {
-  if (query.isPending)
+  if (query.isPending) {
     return <LoadingRows label="Loading the artifact inventory…" rows={2} />;
+  }
 
-  if (!query.data)
+  if (!query.data) {
     return (
       <div className="flex min-w-0 flex-col gap-2">
         <ErrorNote>
@@ -501,10 +514,13 @@ function ArtifactList({ query }: { query: ReturnType<typeof useArtifacts> }) {
         </div>
       </div>
     );
+  }
+
   const { files } = query.data;
 
-  if (!files.length)
+  if (!files.length) {
     return <EmptyNote>The engine lists no artifacts for this run.</EmptyNote>;
+  }
 
   return (
     <Table>

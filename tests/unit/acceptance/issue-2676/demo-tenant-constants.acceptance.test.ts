@@ -11,10 +11,12 @@ const SEED_TENANT_ID = "00000000-0000-0000-0000-000000000001";
 function gitGrepFiles(args: string[]): string[] {
   const result = spawnSync("git", ["grep", "-l", "-z", ...args], {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf-8",
   });
 
-  if (result.status === 1) return [];
+  if (result.status === 1) {
+    return [];
+  }
 
   if (result.status !== 0) {
     throw new Error(`git grep failed: ${result.stderr}`);
@@ -75,8 +77,11 @@ function wildcardReexportsAuthConstants(path: string, text: string): boolean {
   return [...text.matchAll(WILDCARD_REEXPORT)].some(([, specifier = ""]) => {
     const bare = specifier.replace(/\.(ts|js|mjs)$/, "");
 
-    if (/(^|\/)packages\/auth\/constants$|^@asym\/auth\/constants$/.test(bare))
+    if (
+      /(^|\/)packages\/auth\/constants$|^@asym\/auth\/constants$/.test(bare)
+    ) {
       return true;
+    }
 
     return (
       path.startsWith("packages/auth/") && /^(\.\.?\/)+constants$/.test(bare)
@@ -120,7 +125,7 @@ describe("AL-2676 (plan :939): no demo-organization constant in code that ships"
         /\.(ts|tsx|js|mjs|cjs|mts)$/.test(path) &&
         wildcardReexportsAuthConstants(
           path,
-          readFileSync(`${root}${path}`, "utf8"),
+          readFileSync(`${root}${path}`, "utf-8"),
         ),
     );
 

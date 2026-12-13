@@ -108,7 +108,9 @@ afterEach(() => {
 async function show(node: Promise<ReactNode>) {
   const rendered = await node;
 
-  if (rendered === null) return null;
+  if (rendered === null) {
+    return null;
+  }
 
   return render(<>{rendered}</>, { wrapper: DonorPolicyBoundary });
 }
@@ -128,8 +130,10 @@ describe("AL-2680 WP7 4e: the worker frame", () => {
       "We train local teams.",
       "The well is finished.",
       "Thank you.",
-    ])
+    ]) {
       expect(within(frame).getByText(words)).toBeTruthy();
+    }
+
     expect(
       within(frame).getByRole("heading", { name: "A new well" }),
     ).toBeTruthy();
@@ -260,7 +264,7 @@ describe("AL-2680 WP7 4e: the worker frame", () => {
 
   it("is left out, asking checkout nothing, when the frame reads nothing", async () => {
     state.worker = null;
-    expect(await WorkerFrame(PROPS)).toBeNull();
+    await expect(WorkerFrame(PROPS)).resolves.toBeNull();
     expect(state.asked).toEqual([]);
   });
 });
@@ -295,7 +299,7 @@ describe("AL-2680 WP7 4e: the project frame", () => {
 
   it("is left out, asking checkout nothing, when the frame reads nothing", async () => {
     state.project = null;
-    expect(await ProjectFrame(PROJECT)).toBeNull();
+    await expect(ProjectFrame(PROJECT)).resolves.toBeNull();
     expect(state.asked).toEqual([]);
   });
 });

@@ -3,12 +3,8 @@ import { visitorAddress } from "@asym/auth/visitor-address";
 import { z } from "zod";
 
 import { quoteGiftProcessingFee } from "../fee-policy";
-import {
-  normalizeRequestHost,
-  verifyGuestChallenge,
-  type ChallengeVerdict,
-  type VerifyChallengeInput,
-} from "./challenge";
+import { normalizeRequestHost, verifyGuestChallenge } from "./challenge";
+import type { ChallengeVerdict, VerifyChallengeInput } from "./challenge";
 
 export type GuestRpcError = {
   code?: string;
@@ -161,8 +157,9 @@ function clientAddress(request: Request): string | null {
 }
 
 function refusal(error: GuestRpcError): Response {
-  if (error.code === "23505" && error.message === "idempotency_key_reused")
+  if (error.code === "23505" && error.message === "idempotency_key_reused") {
     return json(409, { error: "idempotency_key_reused" });
+  }
 
   if (error.code === "22023" && error.message === "amount_out_of_range") {
     const bounds = /between ([\d,]+) and ([\d,]+) cents/.exec(
@@ -179,12 +176,15 @@ function refusal(error: GuestRpcError): Response {
       : json(400, { error: "amount_out_of_range" });
   }
 
-  if (error.code === "22023")
+  if (error.code === "22023") {
     return INPUT_REFUSALS.has(error.message)
       ? json(400, { error: error.message })
       : invalid();
+  }
 
-  if (error.code === "42501" || error.code === "55000") return unavailable();
+  if (error.code === "42501" || error.code === "55000") {
+    return unavailable();
+  }
 
   return notStarted();
 }
@@ -275,12 +275,14 @@ const RECHECK = new Set([
 
 async function readings(
   deps: GuestIntakeDeps,
-  reads: Array<{ payment_intent: string; account: string }>,
+  reads: { payment_intent: string; account: string }[],
 ) {
   const answers = await Promise.all(
     reads.map(async (read) => {
       try {
-        if (!deps.readPayment) throw new Error("no provider reader");
+        if (!deps.readPayment) {
+          throw new Error("no provider reader");
+        }
 
         const reading = await deps.readPayment({
           account: read.account,
@@ -315,23 +317,33 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
   return async function POST(request: Request): Promise<Response> {
     const enabled = await settled(async () => deps.enabled());
 
-    if (!enabled) return unavailable();
+    if (!enabled) {
+      return unavailable();
+    }
 
     const ready = await settled(async () => ({
       secret: deps.challengeSecret()?.trim(),
       rpc: deps.rpc(),
     }));
 
-    if (!ready?.secret || !ready.rpc) return unavailable();
+    if (!ready?.secret || !ready.rpc) {
+      return unavailable();
+    }
+
     const { secret, rpc } = ready;
     const rawHost = request.headers.get("host");
     const expectedHost = normalizeRequestHost(rawHost);
 
-    if (!rawHost || !expectedHost) return challengeFailed();
+    if (!rawHost || !expectedHost) {
+      return challengeFailed();
+    }
+
     const host = rawHost.trim();
     const address = clientAddress(request);
 
-    if (!address) return unavailable();
+    if (!address) {
+      return unavailable();
+    }
 
     let raw: unknown;
 
@@ -343,7 +355,10 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
 
     const parsed = bodySchema.safeParse(raw);
 
-    if (!parsed.success) return invalid();
+    if (!parsed.success) {
+      return invalid();
+    }
+
     const body = parsed.data;
 
     const onOrganizationName = isOrganizationNameRequest(request);
@@ -352,11 +367,13 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
       onOrganizationName
         ? body.mode !== "guest" || body.surface !== "website"
         : body.mode !== "signed_in" || body.surface !== "donor_account"
-    )
+    ) {
       return invalid();
+    }
 
-    if (!body.challengeToken?.trim())
+    if (!body.challengeToken?.trim()) {
       return json(400, { error: "challenge_required" });
+    }
 
     const verdict = (await settled(() =>
       verify({
@@ -368,17 +385,21 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
       }),
     )) ?? { ok: false as const, reason: "unavailable" as const };
 
-    if (!verdict.ok)
+    if (!verdict.ok) {
       return verdict.reason === "unavailable"
         ? notStarted()
         : challengeFailed();
+    }
 
     let actor: GuestActor | null = null;
 
     if (!onOrganizationName) {
       const found = await sessionActor(deps, request);
 
-      if (found instanceof Response) return found;
+      if (found instanceof Response) {
+        return found;
+      }
+
       actor = found;
     }
 
@@ -415,18 +436,26 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
 
     const limited = (attempted: Awaited<ReturnType<typeof call>>) => {
       if (attempted.error) {
-        if (attempted.error.code === "42501") return unavailable();
+        if (attempted.error.code === "42501") {
+          return unavailable();
+        }
 
-        if (attempted.error.code === "22023") return refusal(attempted.error);
+        if (attempted.error.code === "22023") {
+          return refusal(attempted.error);
+        }
 
         return notStarted();
       }
 
       const limit = attemptSchema.safeParse(attempted.data);
 
-      if (!limit.success) return notStarted();
+      if (!limit.success) {
+        return notStarted();
+      }
 
-      if (limit.data.admitted) return null;
+      if (limit.data.admitted) {
+        return null;
+      }
 
       return Response.json(
         {
@@ -452,9 +481,11 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
 
       const limit = limited(attempted);
 
-      if (limit) return limit;
+      if (limit) {
+        return limit;
+      }
 
-      return call(rpc, "begin_line_gift", {
+      return await call(rpc, "begin_line_gift", {
         p_host: host,
         p_entry_surface: "website",
         p_client_key: body.key,
@@ -509,15 +540,20 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
       ) => {
         const answer = await step(name, extra);
 
-        return isNoDonorAccount(answer.error) ? noAccount() : answer;
+        return isNoDonorAccount(answer.error) ? await noAccount() : answer;
       };
 
       const attempted = await step("limit");
 
-      if (isNoDonorAccount(attempted.error)) return noAccount();
+      if (isNoDonorAccount(attempted.error)) {
+        return await noAccount();
+      }
+
       const limit = limited(attempted);
 
-      if (limit) return limit;
+      if (limit) {
+        return limit;
+      }
 
       const checkRepeat = async (): Promise<
         Response | "existing" | "clear"
@@ -532,20 +568,28 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
           parsed = asked.error ? null : repeatSchema.safeParse(asked.data);
         }
 
-        if (isNoDonorAccount(asked.error)) return noAccount();
+        if (isNoDonorAccount(asked.error)) {
+          return await noAccount();
+        }
 
         if (
           asked.error?.code === "42501" ||
           asked.error?.code === "22023" ||
           asked.error?.code === "55000"
-        )
+        ) {
           return refusal(asked.error);
+        }
 
-        if (!parsed?.success || parsed.data.state === "needs_provider")
+        if (!parsed?.success || parsed.data.state === "needs_provider") {
           return notStarted();
+        }
+
         const checked = parsed.data;
 
-        if (checked.state !== "paused") return checked.state;
+        if (checked.state !== "paused") {
+          return checked.state;
+        }
+
         const amountCents = giftCents + fee;
 
         return json(200, {
@@ -566,23 +610,35 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
           repeat_check: body.repeatDecision,
         });
 
-        if (decided instanceof Response) return decided;
-
-        if (!(decided.error && RECHECK.has(decided.error.message)))
+        if (decided instanceof Response) {
           return decided;
+        }
+
+        if (!(decided.error && RECHECK.has(decided.error.message))) {
+          return decided;
+        }
       }
 
       const checked = await checkRepeat();
 
-      if (checked instanceof Response) return checked;
+      if (checked instanceof Response) {
+        return checked;
+      }
 
-      if (checked === "existing") return begin("begin");
+      if (checked === "existing") {
+        return await begin("begin");
+      }
+
       const cleared = await begin("checked_begin", { repeat_check: "clear" });
 
-      if (cleared instanceof Response) return cleared;
-
-      if (!(cleared.error && RECHECK.has(cleared.error.message)))
+      if (cleared instanceof Response) {
         return cleared;
+      }
+
+      if (!(cleared.error && RECHECK.has(cleared.error.message))) {
+        return cleared;
+      }
+
       const again = await checkRepeat();
 
       return again instanceof Response ? again : notStarted();
@@ -592,22 +648,33 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
       ? await signedInGift(actor)
       : await guestGift();
 
-    if (begunOrRefused instanceof Response) return begunOrRefused;
+    if (begunOrRefused instanceof Response) {
+      return begunOrRefused;
+    }
+
     const begun = begunOrRefused;
 
-    if (begun.error) return refusal(begun.error);
+    if (begun.error) {
+      return refusal(begun.error);
+    }
+
     const intake = intakeSchema.safeParse(begun.data);
 
-    if (!intake.success) return notStarted();
+    if (!intake.success) {
+      return notStarted();
+    }
 
-    if (intake.data.gift_state === "paid")
+    if (intake.data.gift_state === "paid") {
       return json(409, { error: "gift_already_completed" });
+    }
 
-    if (intake.data.gift_state === "closed")
+    if (intake.data.gift_state === "closed") {
       return json(409, { error: "gift_closed" });
+    }
 
-    if (intake.data.gift_state === "unconfirmed")
+    if (intake.data.gift_state === "unconfirmed") {
       return json(409, { error: "payment_unconfirmed" });
+    }
 
     let paymentIntentId = intake.data.payment_intent;
 
@@ -619,7 +686,10 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
       paymentIntentId = sent?.paymentIntentId ?? null;
     }
 
-    if (!paymentIntentId) return notStarted();
+    if (!paymentIntentId) {
+      return notStarted();
+    }
+
     const account = intake.data.provider_account;
     const intentId = paymentIntentId;
 
@@ -627,7 +697,9 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
       deps.clientSecret({ account, paymentIntentId: intentId }),
     );
 
-    if (!clientSecret) return notStarted();
+    if (!clientSecret) {
+      return notStarted();
+    }
 
     return json(200, {
       intakeId: intake.data.donation_id,

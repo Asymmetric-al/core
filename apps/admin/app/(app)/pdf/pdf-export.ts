@@ -17,7 +17,9 @@ export function isUnlayerPdfExportBlocked(input: {
   engine: string;
   config: { account: { isConfigured: boolean } } | null;
 }): boolean {
-  if (input.engine !== "unlayer" || !input.config) return false;
+  if (input.engine !== "unlayer" || !input.config) {
+    return false;
+  }
 
   return !input.config.account.isConfigured;
 }

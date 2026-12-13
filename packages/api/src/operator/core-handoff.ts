@@ -52,7 +52,7 @@ const fail = (status: number) =>
     { status },
   );
 
-const bytea = (value: Buffer) => "\\x" + value.toString("hex");
+const bytea = (value: Buffer) => `\\x${value.toString("hex")}`;
 
 async function issueHandoff(
   client: HandoffClient,
@@ -67,12 +67,17 @@ async function issueHandoff(
 
   const before = await client.rpc("operator_handoff_target", args);
 
-  if (before.error) return fail(before.error.code === "42501" ? 403 : 503);
+  if (before.error) {
+    return fail(before.error.code === "42501" ? 403 : 503);
+  }
+
   const target = targetSchema.parse(before.data);
   const { email, surface } = target;
   const lease = await takeLinkIssuanceLease(email);
 
-  if (!lease) return fail(409);
+  if (!lease) {
+    return fail(409);
+  }
 
   try {
     let userId = target.user_id;
@@ -82,7 +87,9 @@ async function issueHandoff(
     if (input.kind === "invitation") {
       const selector = target.invitation_selector;
 
-      if (!selector) return fail(403);
+      if (!selector) {
+        return fail(403);
+      }
 
       if (!userId) {
         const token = await generateProviderToken("signup", email, null);
@@ -91,8 +98,10 @@ async function issueHandoff(
           !token ||
           token === "unavailable" ||
           token.email.toLowerCase() !== email
-        )
+        ) {
           return fail(503);
+        }
+
         userId = token.userId;
       }
 
@@ -104,7 +113,10 @@ async function issueHandoff(
           .digest(),
       );
     } else {
-      if (!userId) return fail(403);
+      if (!userId) {
+        return fail(403);
+      }
+
       const token = await generateProviderToken("recovery", email, null);
 
       if (
@@ -112,8 +124,10 @@ async function issueHandoff(
         token === "unavailable" ||
         token.userId !== userId ||
         token.email.toLowerCase() !== email
-      )
+      ) {
         return fail(503);
+      }
+
       credential = token.tokenHash;
     }
 
@@ -136,7 +150,10 @@ async function issueHandoff(
       p_invite_digest: innerDigest,
     });
 
-    if (finish.error) return fail(finish.error.code === "42501" ? 403 : 503);
+    if (finish.error) {
+      return fail(finish.error.code === "42501" ? 403 : 503);
+    }
+
     const { host } = issuedSchema.parse(finish.data);
 
     const app =
@@ -170,7 +187,10 @@ async function issueHandoff(
 
 export const POST = withOperatorOperation(
   async ({ sessionClient, request }) => {
-    if (!trustedMutationSource(request)) return fail(403);
+    if (!trustedMutationSource(request)) {
+      return fail(403);
+    }
+
     let body: unknown;
 
     try {
@@ -181,8 +201,10 @@ export const POST = withOperatorOperation(
 
     const input = inputSchema.safeParse(body);
 
-    if (!input.success) return fail(400);
+    if (!input.success) {
+      return fail(400);
+    }
 
-    return issueHandoff(sessionClient, input.data);
+    return await issueHandoff(sessionClient, input.data);
   },
 );

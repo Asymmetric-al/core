@@ -25,7 +25,9 @@ export interface ClearScopedBrowserStorageOptions {
 }
 
 function readBrowserStorage(kind: "local" | "session"): Storage | null {
-  if (typeof window === "undefined") return null;
+  if (typeof window === "undefined") {
+    return null;
+  }
 
   try {
     return kind === "local" ? window.localStorage : window.sessionStorage;
@@ -41,7 +43,9 @@ function listStorageKeys(storage: Storage): string[] {
     for (let i = 0; i < storage.length; i += 1) {
       const name = storage.key(i);
 
-      if (name !== null) keys.push(name);
+      if (name !== null) {
+        keys.push(name);
+      }
     }
   } catch {
     return keys;
@@ -59,7 +63,9 @@ function safeRemove(storage: Storage, key: string): void {
 }
 
 function parseJsonRecord(raw: string | null): Record<string, unknown> | null {
-  if (!raw) return null;
+  if (!raw) {
+    return null;
+  }
 
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -123,9 +129,9 @@ export function clearScopedBrowserStorage(
   const retiringOwner = options.owner ?? null;
 
   const liveOwner =
-    options.liveOwner !== undefined
-      ? options.liveOwner
-      : (readBrowserSessionSignal() ?? null);
+    options.liveOwner === undefined
+      ? (readBrowserSessionSignal() ?? null)
+      : options.liveOwner;
 
   const hasDifferentLiveSession =
     liveOwner !== null &&
@@ -160,7 +166,9 @@ export function clearScopedBrowserStorage(
 
         const entry = parseJsonRecord(raw);
 
-        if (!entry) continue;
+        if (!entry) {
+          continue;
+        }
 
         const legacySignedIn =
           entry.mode === undefined &&

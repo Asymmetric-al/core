@@ -55,6 +55,7 @@ describe("isOwnProfileImageUrl", () => {
   });
 
   const path = `/storage/v1/object/public/profiles/avatars/${T}/${U}/${F}`;
+
   it.each([
     ["another origin", `https://evil.example${path}`],
     ["a host extending the origin", `${ORIGIN}.evil.example${path}`],
@@ -70,6 +71,7 @@ describe("isOwnProfileImageUrl", () => {
   });
 
   const mine = `avatars/${T}/${U}`;
+
   it.each([
     [
       "another bucket",

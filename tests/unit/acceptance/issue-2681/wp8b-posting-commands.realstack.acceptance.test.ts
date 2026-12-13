@@ -31,10 +31,8 @@ import {
   claimEvent,
   uniqueEmail,
   worker,
-  type Contact,
-  type Line,
-  type Side,
 } from "./wp8a-rest1-harness";
+import type { Contact, Line, Side } from "./wp8a-rest1-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -227,10 +225,10 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT command_payload, result_summary FROM public.crm_command_logs WHERE tenant_id = $1 AND action = 'payments.legal_entity.set_tax_id'",
             [fx.A.tenant],
           )
-        ).rows as Array<{
+        ).rows as {
           command_payload: Record<string, unknown>;
           result_summary: Record<string, unknown>;
-        }>;
+        }[];
 
         expect(logs).toHaveLength(1);
         expect(Object.keys(logs[0]!.command_payload)).toEqual(["sha256"]);
@@ -327,7 +325,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT command_payload FROM public.crm_command_logs WHERE tenant_id = $1 AND action = 'contributions.auto_posting.set_enabled'",
             [fx.A.tenant],
           )
-        ).rows as Array<{ command_payload: Record<string, unknown> }>;
+        ).rows as { command_payload: Record<string, unknown> }[];
 
         expect(logs).toHaveLength(3);
 
@@ -438,7 +436,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT command_payload FROM public.crm_command_logs WHERE tenant_id = $1 AND action = 'contributions.staged_gift.review_allocations'",
             [fx.A.tenant],
           )
-        ).rows as Array<{ command_payload: Record<string, unknown> }>;
+        ).rows as { command_payload: Record<string, unknown> }[];
 
         expect(reviewLogs).toHaveLength(1);
         expect(Object.keys(reviewLogs[0]!.command_payload)).toEqual(["sha256"]);
@@ -1502,7 +1500,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const mig = readFileSync(
           "supabase/migrations/20261130051300_wp8b_2a_auto_posting_setting.sql",
-          "utf8",
+          "utf-8",
         );
 
         const down = mig.slice(mig.indexOf("-- Down"), mig.indexOf("\nBEGIN;"));
@@ -1615,7 +1613,7 @@ describe.skipIf(!ADMIN_URL)(
           {
             env,
             input: copySql,
-            encoding: "utf8",
+            encoding: "utf-8",
             shell: false,
             timeout: 15_000,
           },

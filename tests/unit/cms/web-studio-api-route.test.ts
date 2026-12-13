@@ -60,7 +60,7 @@ describe("writes to /web-studio/api", () => {
         expect(response.headers.get("content-type")).toContain(
           "application/json",
         );
-        expect(await response.json()).toEqual({
+        await expect(response.json()).resolves.toEqual({
           errors: [
             {
               message:
@@ -82,7 +82,7 @@ describe("writes to /web-studio/api", () => {
       const inner = handler();
       const response = await call(sameOriginWrites(inner), "PATCH", headers);
       expect(response.status).toBe(200);
-      expect(inner).toHaveBeenCalledTimes(1);
+      expect(inner).toHaveBeenCalledOnce();
     }
   });
 
@@ -130,13 +130,15 @@ describe("writes to /web-studio/api", () => {
       await call(sameOriginWrites(inner), method, {
         origin: "https://evil.example",
       });
-      expect(inner).toHaveBeenCalledTimes(1);
+      expect(inner).toHaveBeenCalledOnce();
     }
   });
 
-  const OVERRIDE_LOCK_SPELLING_TABLE: ReadonlyArray<
-    readonly [query: string, outcome: "refused" | "passed", why: string]
-  > = [
+  const OVERRIDE_LOCK_SPELLING_TABLE: readonly (readonly [
+    query: string,
+    outcome: "refused" | "passed",
+    why: string,
+  ])[] = [
     ["?overrideLock=true", "refused", "value true overrides lock"],
     ["?overrideLock=", "refused", "empty value is not exact false"],
     ["?overrideLock", "refused", "valueless key is not exact false"],
@@ -288,14 +290,14 @@ describe("writes to /web-studio/api", () => {
             "application/json",
           );
           expect(response.headers.get("cache-control"), label).toBe("no-store");
-          expect(await response.json(), label).toEqual({
+          await expect(response.json()).resolves.toEqual({
             errors: [{ message: OVERRIDE_LOCK_WRITE_MESSAGE }],
           });
           expect(inner, label).not.toHaveBeenCalled();
           expect(request.bodyUsed, label).toBe(false);
         } else {
           expect(response.status, label).toBe(200);
-          expect(inner, label).toHaveBeenCalledTimes(1);
+          expect(inner, label).toHaveBeenCalledOnce();
         }
       }
     },
@@ -324,7 +326,7 @@ describe("writes to /web-studio/api", () => {
       "createPayloadRequestFromWebRequest.js",
     );
 
-    const requestParserSource = readFileSync(requestParserPath, "utf8");
+    const requestParserSource = readFileSync(requestParserPath, "utf-8");
 
     const optionsMatch =
       /qs\.parse\(\s*queryToParse\s*,\s*(\{[\s\S]*?\})\s*\)/.exec(
@@ -334,7 +336,7 @@ describe("writes to /web-studio/api", () => {
     expect(optionsMatch, requestParserPath).not.toBeNull();
 
     const installedOptions = JSON.parse(
-      optionsMatch![1]!.replace(/([a-zA-Z0-9_]+)\s*:/g, '"$1":'),
+      optionsMatch![1]!.replaceAll(/([a-zA-Z0-9_]+)\s*:/g, '"$1":'),
     ) as {
       allowEmptyArrays: boolean;
       arrayLimit: number;
@@ -408,8 +410,10 @@ describe("writes to /web-studio/api", () => {
         ["%5B", "]"],
         ["[", "%5D"],
       ] as const) {
-        generated.push(`?${open}${variant}${close}=true`);
-        generated.push(`?${open}${variant}${close}=false`);
+        generated.push(
+          `?${open}${variant}${close}=true`,
+          `?${open}${variant}${close}=false`,
+        );
       }
     }
 
@@ -424,7 +428,7 @@ describe("writes to /web-studio/api", () => {
       const parsed = qs.parse(query, installedOptions);
 
       if (
-        !Object.prototype.hasOwnProperty.call(parsed, "overrideLock") ||
+        !Object.hasOwn(parsed, "overrideLock") ||
         parsed.overrideLock === "false"
       ) {
         continue;
@@ -451,7 +455,7 @@ describe("writes to /web-studio/api", () => {
         response.headers.get("cache-control"),
         `qs-esm pin for ${query}`,
       ).toBe("no-store");
-      expect(await response.json(), `qs-esm pin for ${query}`).toEqual({
+      await expect(response.json()).resolves.toEqual({
         errors: [{ message: OVERRIDE_LOCK_WRITE_MESSAGE }],
       });
       expect(inner, `qs-esm pin for ${query}`).not.toHaveBeenCalled();
@@ -476,7 +480,9 @@ describe("an anonymous refusal on a Web Studio REST call", () => {
       responseHeaders?: Headers;
     } = { context: {} };
 
-    if (refusal) markWebStudioRefusal(req, refusal);
+    if (refusal) {
+      markWebStudioRefusal(req, refusal);
+    }
 
     const result = webStudioRefusalAfterError({
       error,

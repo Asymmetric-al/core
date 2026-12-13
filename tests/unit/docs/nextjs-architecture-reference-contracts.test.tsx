@@ -10,12 +10,13 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { createElement, type ComponentType } from "react";
+import { createElement } from "react";
+import type { ComponentType } from "react";
 import ts from "typescript";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const root = "docs/ai/skills/nextjs-app-architecture/";
-const read = (file: string) => readFileSync(root + file, "utf8");
+const read = (file: string) => readFileSync(root + file, "utf-8");
 const load = createRequire(import.meta.url);
 
 function recipe<Props extends object>(
@@ -29,7 +30,10 @@ function recipe<Props extends object>(
     match[1].includes(`export function ${name}(`),
   );
 
-  if (!block) throw new Error(`Missing executable recipe: ${name}`);
+  if (!block) {
+    throw new Error(`Missing executable recipe: ${name}`);
+  }
+
   const exports: Record<string, unknown> = {};
 
   const compiled = ts.transpileModule(block[1], {
@@ -43,17 +47,22 @@ function recipe<Props extends object>(
     exports,
     fetch: options.fetch,
     require: (module: string) => {
-      if (module === "next/link") return { useLinkStatus: () => ({ pending }) };
+      if (module === "next/link") {
+        return { useLinkStatus: () => ({ pending }) };
+      }
 
-      if (module === "react" || module === "react/jsx-runtime")
+      if (module === "react" || module === "react/jsx-runtime") {
         return load(module);
+      }
+
       throw new Error(`Unexpected recipe import: ${module}`);
     },
   });
   const component = exports[name];
 
-  if (typeof component !== "function")
+  if (typeof component !== "function") {
     throw new Error(`Missing export: ${name}`);
+  }
 
   return component as ComponentType<Props>;
 }
@@ -125,7 +134,9 @@ describe("Next.js architecture executable reference contracts", () => {
     "shows accessible feedback when the Core route example fails: %s",
     async (failure) => {
       const fetcher = vi.fn<typeof fetch>(async () => {
-        if (failure === "network") throw new Error("Unavailable");
+        if (failure === "network") {
+          throw new Error("Unavailable");
+        }
 
         return new Response(null, { status: 403 });
       });
@@ -196,7 +207,9 @@ describe("Next.js architecture executable reference contracts", () => {
       ),
     ].find((match) => match[1].includes("export type ActionResult"));
 
-    if (!block) throw new Error("Missing ActionResult contract");
+    if (!block) {
+      throw new Error("Missing ActionResult contract");
+    }
 
     const source = `${block[1]}
       const empty: ActionResult = { ok: true };

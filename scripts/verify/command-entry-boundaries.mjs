@@ -226,7 +226,9 @@ export function eveOperatorOpeningExceptions(
         command.function.slice(0, command.function.indexOf("(")) === name,
     );
 
-    if (!target && !used && !sameName.length) continue;
+    if (!target && !used && !sameName.length) {
+      continue;
+    }
 
     if (
       !target ||
@@ -240,13 +242,14 @@ export function eveOperatorOpeningExceptions(
       target.public_execute ||
       !pinned?.reason?.trim() ||
       pinned.digest !== digest(target.body)
-    )
+    ) {
       failures.push({
         code: "COMMAND_EXCEPTION_UNREVIEWED",
         function: signature,
         detail:
           "Missing or changed Eve operator opening: the one postgres-owned SECURITY INVOKER plpgsql function of its name, which no API role may execute, with its reviewed body",
       });
+    }
   }
 
   return { failures };
@@ -292,13 +295,14 @@ export function ownMinistryExceptions(
       target.public_execute ||
       !pinned?.reason?.trim() ||
       pinned.digest !== digest(target.body)
-    )
+    ) {
       failures.push({
         code: "COMMAND_EXCEPTION_UNREVIEWED",
         function: signature,
         detail:
           "Missing or changed own-ministry helper: a postgres-owned SECURITY INVOKER plpgsql function that no API role may execute, with its reviewed body",
       });
+    }
   }
 
   for (const entry of entries) {
@@ -328,7 +332,9 @@ export function ownMinistryExceptions(
         detail:
           "Missing, stale, duplicate or changed own-ministry command, or one that does not open with tenant_guard.begin_human_command(<tenant>, NULL)",
       });
-    } else allowed.add(entry.function);
+    } else {
+      allowed.add(entry.function);
+    }
   }
 
   return { allowed, failures };
@@ -371,7 +377,9 @@ export function preMembershipExceptions(
         function: entry.function,
         detail: "Missing, stale, duplicate or changed pre-membership exception",
       });
-    } else allowed.add(entry.function);
+    } else {
+      allowed.add(entry.function);
+    }
   }
 
   return { allowed, failures };
@@ -382,15 +390,17 @@ export function protectedEntry(command, frame, outerBlockHasHandler) {
     command.language !== "plpgsql" ||
     !frame ||
     /:=|=|\bDEFAULT\b/i.test(frame.declarations)
-  )
+  ) {
     return false;
+  }
 
-  if (command.service_role)
+  if (command.service_role) {
     return (
       /^\s*PERFORM\s+tenant_guard\.enter\s*\(\s*(?:[a-z_][\w$]*|\$[1-9]\d*)\s*\)\s*;/i.test(
         frame.raw,
       ) && !outerBlockHasHandler(frame.main)
     );
+  }
 
   const capability =
     /^\s*(?:PERFORM\s+|[a-z_][\w$]*\s*:=\s*)tenant_guard\.begin_human_command\s*\(\s*(?:[a-z_][\w$]*|\$[1-9]\d*)\s*,\s*'([a-z][a-z0-9_.]+)'\s*\)\s*;/i.exec(
@@ -426,19 +436,21 @@ function splitTopLevelArgs(text) {
 
     if (ch === "'" || ch === '"') {
       const close = text.indexOf(ch, i + 1);
-      i = close < 0 ? text.length : close;
+      i = close === -1 ? text.length : close;
 
       while (text[i + 1] === ch) {
         const next = text.indexOf(ch, i + 2);
-        i = next < 0 ? text.length : next;
+        i = next === -1 ? text.length : next;
       }
 
       continue;
     }
 
-    if (ch === "(") depth += 1;
-    else if (ch === ")") depth -= 1;
-    else if (ch === "," && depth === 0) {
+    if (ch === "(") {
+      depth += 1;
+    } else if (ch === ")") {
+      depth -= 1;
+    } else if (ch === "," && depth === 0) {
       parts.push(text.slice(start, i));
       start = i + 1;
     }
@@ -446,7 +458,9 @@ function splitTopLevelArgs(text) {
 
   const tail = text.slice(start);
 
-  if (tail.trim()) parts.push(tail);
+  if (tail.trim()) {
+    parts.push(tail);
+  }
 
   return parts;
 }
@@ -454,8 +468,9 @@ function splitTopLevelArgs(text) {
 function unquoteIdentifier(raw) {
   const trimmed = raw.trim();
 
-  if (trimmed.startsWith('"') && trimmed.endsWith('"'))
+  if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
     return trimmed.slice(1, -1).replaceAll('""', '"').toLowerCase();
+  }
 
   return trimmed.toLowerCase();
 }
@@ -463,19 +478,23 @@ function unquoteIdentifier(raw) {
 export function parseWrapperParameters(signature) {
   const open = signature.indexOf("(");
   const close = signature.lastIndexOf(")");
-  const head = open < 0 ? signature : signature.slice(0, open);
+  const head = open === -1 ? signature : signature.slice(0, open);
   const dot = head.lastIndexOf(".");
 
   const wrapperShortName = unquoteIdentifier(
-    dot < 0 ? head : head.slice(dot + 1),
+    dot === -1 ? head : head.slice(dot + 1),
   );
 
-  if (open < 0 || close <= open)
+  if (open === -1 || close <= open) {
     return { namedParams: new Set(), paramCount: 0, wrapperShortName };
+  }
+
   const inner = signature.slice(open + 1, close).trim();
 
-  if (!inner)
+  if (!inner) {
     return { namedParams: new Set(), paramCount: 0, wrapperShortName };
+  }
+
   const namedParams = new Set();
   let paramCount = 0;
 
@@ -486,20 +505,31 @@ export function parseWrapperParameters(signature) {
       .replace(/\s+(?:DEFAULT|=)\s+[\s\S]*$/i, "")
       .trim();
 
-    if (!part) continue;
+    if (!part) {
+      continue;
+    }
+
     paramCount += 1;
 
     if (part.startsWith('"')) {
       const m = /^("(?:[^"]|"")+")\s+\S/.exec(part);
 
-      if (m) namedParams.add(unquoteIdentifier(m[1]));
+      if (m) {
+        namedParams.add(unquoteIdentifier(m[1]));
+      }
+
       continue;
     }
 
-    if (MULTI_WORD_SQL_TYPE.test(part)) continue;
+    if (MULTI_WORD_SQL_TYPE.test(part)) {
+      continue;
+    }
+
     const m = /^([A-Za-z_][A-Za-z0-9_$]*)\s+\S/.exec(part);
 
-    if (m) namedParams.add(m[1].toLowerCase());
+    if (m) {
+      namedParams.add(m[1].toLowerCase());
+    }
   }
 
   return { namedParams, paramCount, wrapperShortName };
@@ -513,19 +543,23 @@ function firstCallArgument(text, openIndex) {
 
     if (ch === "'" || ch === '"') {
       const close = text.indexOf(ch, i + 1);
-      i = close < 0 ? text.length : close;
+      i = close === -1 ? text.length : close;
 
       while (text[i + 1] === ch) {
         const next = text.indexOf(ch, i + 2);
-        i = next < 0 ? text.length : next;
+        i = next === -1 ? text.length : next;
       }
 
       continue;
     }
 
-    if (ch === "(") depth += 1;
-    else if (ch === ")") {
-      if (depth === 0) return text.slice(openIndex + 1, i).trim();
+    if (ch === "(") {
+      depth += 1;
+    } else if (ch === ")") {
+      if (depth === 0) {
+        return text.slice(openIndex + 1, i).trim();
+      }
+
       depth -= 1;
     } else if (ch === "," && depth === 0) {
       return text.slice(openIndex + 1, i).trim();
@@ -559,7 +593,7 @@ const QUOTED_KEYWORDS = new Set(
 );
 
 function normalizedBody(body, stripComments) {
-  return stripComments(String(body ?? ""), { blankStrings: true }).replace(
+  return stripComments(String(body ?? ""), { blankStrings: true }).replaceAll(
     /"((?:[^"]|"")+)"/g,
     (_quoted, name) =>
       /^[A-Za-z_][A-Za-z0-9_$]*$/.test(name) &&
@@ -570,32 +604,43 @@ function normalizedBody(body, stripComments) {
 }
 
 function isPlpgsqlBody(text, language) {
-  if (language) return String(language).toLowerCase() === "plpgsql";
+  if (language) {
+    return String(language).toLowerCase() === "plpgsql";
+  }
 
   return /^\s*(?:<<\s*\w+\s*>>\s*)?(?:DECLARE|BEGIN)\b/i.test(text);
 }
 
 function escapeRegExp(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return text.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function localNames(text) {
   const names = new Set();
 
-  for (const block of text.matchAll(/\bDECLARE\b([\s\S]*?)\bBEGIN\b/gi))
+  for (const block of text.matchAll(/\bDECLARE\b([\s\S]*?)\bBEGIN\b/gi)) {
     for (const part of block[1].split(";")) {
       const declared = new RegExp(`^\\s*(${IDENT})\\b`).exec(part);
 
-      if (declared) names.add(declared[1].toLowerCase());
+      if (declared) {
+        names.add(declared[1].toLowerCase());
+      }
     }
+  }
 
-  for (const label of text.matchAll(new RegExp(`<<\\s*(${IDENT})\\s*>>`, "g")))
+  for (const label of text.matchAll(
+    new RegExp(`<<\\s*(${IDENT})\\s*>>`, "g"),
+  )) {
     names.add(label[1].toLowerCase());
+  }
 
   for (const loop of text.matchAll(
     new RegExp(`\\bFOR\\s+(${IDENT}(?:\\s*,\\s*${IDENT})*)\\s+IN\\b`, "gi"),
-  ))
-    for (const name of loop[1].split(",")) names.add(name.trim().toLowerCase());
+  )) {
+    for (const name of loop[1].split(",")) {
+      names.add(name.trim().toLowerCase());
+    }
+  }
 
   return names;
 }
@@ -604,11 +649,14 @@ function closingParenthesis(text, open) {
   let depth = 0;
 
   for (let i = open; i < text.length; i += 1) {
-    if (text[i] === "(") depth += 1;
-    else if (text[i] === ")") {
+    if (text[i] === "(") {
+      depth += 1;
+    } else if (text[i] === ")") {
       depth -= 1;
 
-      if (depth === 0) return i;
+      if (depth === 0) {
+        return i;
+      }
     }
   }
 
@@ -643,12 +691,17 @@ function isPlainPredicate(text) {
   let depth = 0;
 
   for (const ch of text) {
-    if (ch === "(") depth += 1;
-    else if (ch === ")") {
+    if (ch === "(") {
+      depth += 1;
+    } else if (ch === ")") {
       depth -= 1;
 
-      if (depth < 0) return false;
-    } else if (ch === "," && depth === 0) return false;
+      if (depth < 0) {
+        return false;
+      }
+    } else if (ch === "," && depth === 0) {
+      return false;
+    }
   }
 
   return depth === 0 && !ANCHOR_PREDICATE_FORBIDDEN.test(text);
@@ -664,7 +717,9 @@ function isLookupAnchorStatement(statement, variable, scope) {
     "i",
   ).exec(statement.trim());
 
-  if (!match) return false;
+  if (!match) {
+    return false;
+  }
 
   const [
     ,
@@ -679,24 +734,36 @@ function isLookupAnchorStatement(statement, variable, scope) {
 
   const lookup = `${schemaRef.toLowerCase()}.${nameRef.toLowerCase()}`;
 
-  if (!WORKER_WRAPPER_ANCHOR_LOOKUPS.includes(lookup)) return false;
+  if (!WORKER_WRAPPER_ANCHOR_LOOKUPS.includes(lookup)) {
+    return false;
+  }
+
   const alias = aliasRef?.toLowerCase();
 
-  if (alias && ANCHOR_ALIAS_KEYWORDS.has(alias)) return false;
+  if (alias && ANCHOR_ALIAS_KEYWORDS.has(alias)) {
+    return false;
+  }
+
   const qualifier = qualifierRef.toLowerCase();
 
-  if (qualifier !== (alias ?? nameRef.toLowerCase())) return false;
+  if (qualifier !== (alias ?? nameRef.toLowerCase())) {
+    return false;
+  }
+
   const argument = argRef.toLowerCase();
 
-  if (!scope.namedParams.has(argument) || argument.includes("tenant"))
+  if (!scope.namedParams.has(argument) || argument.includes("tenant")) {
     return false;
+  }
 
   if (
     scope.namedParams.has(qualifier) ||
     scope.locals.has(qualifier) ||
     qualifier === scope.functionName
-  )
+  ) {
     return false;
+  }
+
   const column = columnRef.toLowerCase();
 
   if (
@@ -704,8 +771,9 @@ function isLookupAnchorStatement(statement, variable, scope) {
     scope.namedParams.has(column) ||
     scope.locals.has(column) ||
     column === scope.functionName
-  )
+  ) {
     return false;
+  }
 
   return predicate === undefined || isPlainPredicate(predicate);
 }
@@ -714,8 +782,9 @@ function isAnchorStatement(statement, variable, scope) {
   if (
     !scope.namedParams.has("p_expected_tenant_id") &&
     isLookupAnchorStatement(statement, variable, scope)
-  )
+  ) {
     return true;
+  }
 
   const into = variable
     ? `\\s+INTO\\s+(?:STRICT\\s+)?${escapeRegExp(variable)}`
@@ -726,30 +795,39 @@ function isAnchorStatement(statement, variable, scope) {
     "i",
   ).exec(statement.trim());
 
-  if (!match) return false;
+  if (!match) {
+    return false;
+  }
+
   const [, qualifierRef, columnRef, relation, aliasRef, predicate] = match;
   const qualifier = qualifierRef.toLowerCase();
   const column = columnRef.toLowerCase();
   const alias = aliasRef?.toLowerCase();
 
-  if (alias && ANCHOR_ALIAS_KEYWORDS.has(alias)) return false;
+  if (alias && ANCHOR_ALIAS_KEYWORDS.has(alias)) {
+    return false;
+  }
 
-  if (qualifier !== (alias ?? relation.toLowerCase())) return false;
+  if (qualifier !== (alias ?? relation.toLowerCase())) {
+    return false;
+  }
 
   if (
     scope.namedParams.has(qualifier) ||
     scope.locals.has(qualifier) ||
     qualifier === scope.functionName
-  )
+  ) {
     return false;
+  }
 
   if (
     ["null", "true", "false"].includes(column) ||
     scope.namedParams.has(column) ||
     scope.locals.has(column) ||
     column === scope.functionName
-  )
+  ) {
     return false;
+  }
 
   if (scope.namedParams.has("p_expected_tenant_id")) {
     const row = escapeRegExp(qualifier);
@@ -771,8 +849,9 @@ function isAnchorStatement(statement, variable, scope) {
       input === variable ||
       !(scope.namedParams.has(input) || scope.locals.has(input)) ||
       /\bOR\b/i.test(predicate)
-    )
+    ) {
       return false;
+    }
   }
 
   return isPlainPredicate(predicate);
@@ -785,10 +864,15 @@ function statementAround(text, index) {
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i];
 
-    if (ch === "(") depth += 1;
-    else if (ch === ")") depth -= 1;
-    else if (ch === ";" && depth === 0) {
-      if (i >= index) return text.slice(start, i);
+    if (ch === "(") {
+      depth += 1;
+    } else if (ch === ")") {
+      depth -= 1;
+    } else if (ch === ";" && depth === 0) {
+      if (i >= index) {
+        return text.slice(start, i);
+      }
+
       start = i + 1;
     }
   }
@@ -802,8 +886,9 @@ function isScalarAnchorRead(argument, scope) {
   while (
     inner.startsWith("(") &&
     closingParenthesis(inner, 0) === inner.length - 1
-  )
+  ) {
     inner = inner.slice(1, -1).trim();
+  }
 
   return isAnchorStatement(inner, null, scope);
 }
@@ -844,8 +929,9 @@ function isVariableAnchorRead(variable, text, scope) {
     declaredDefault.test(text) ||
     declaredWithValue ||
     otherWrites.test(text)
-  )
+  ) {
     return false;
+  }
 
   const intoTargets = [
     ...text.matchAll(
@@ -856,15 +942,20 @@ function isVariableAnchorRead(variable, text, scope) {
     ),
   ];
 
-  if (intoTargets.length !== 1) return false;
+  if (intoTargets.length !== 1) {
+    return false;
+  }
+
   const statement = statementAround(text, intoTargets[0].index);
 
   for (const select of statement.matchAll(/\bSELECT\b/gi)) {
-    if (!STATEMENT_BOUNDARY_BEFORE.test(statement.slice(0, select.index)))
+    if (!STATEMENT_BOUNDARY_BEFORE.test(statement.slice(0, select.index))) {
       continue;
+    }
 
-    if (isAnchorStatement(statement.slice(select.index), variable, scope))
+    if (isAnchorStatement(statement.slice(select.index), variable, scope)) {
       return true;
+    }
   }
 
   return false;
@@ -884,11 +975,16 @@ export function workerWrapperPassesTenantArg(
   stripComments,
   language,
 ) {
-  if (WORKER_WRAPPER_TENANT_ARG_EXCEPTIONS.includes(signature)) return false;
+  if (WORKER_WRAPPER_TENANT_ARG_EXCEPTIONS.includes(signature)) {
+    return false;
+  }
+
   const { namedParams, wrapperShortName } = parseWrapperParameters(signature);
 
   for (const name of namedParams) {
-    if (name.includes("tenant") && name !== "p_expected_tenant_id") return true;
+    if (name.includes("tenant") && name !== "p_expected_tenant_id") {
+      return true;
+    }
   }
 
   const text = normalizedBody(body, stripComments);
@@ -897,25 +993,35 @@ export function workerWrapperPassesTenantArg(
     namedParams.has("p_expected_tenant_id") &&
     ((text.match(/\bp_expected_tenant_id\b/gi) ?? []).length !== 1 ||
       /\$\d+/.test(text))
-  )
+  ) {
     return true;
+  }
 
-  if (/#\s*variable_conflict\b/i.test(text)) return true;
+  if (/#\s*variable_conflict\b/i.test(text)) {
+    return true;
+  }
 
-  for (const block of text.matchAll(/\bDECLARE\b([\s\S]*?)\bBEGIN\b/gi))
-    if (/\bALIAS\b/i.test(block[1])) return true;
+  for (const block of text.matchAll(/\bDECLARE\b([\s\S]*?)\bBEGIN\b/gi)) {
+    if (/\bALIAS\b/i.test(block[1])) {
+      return true;
+    }
+  }
 
   if (
     new RegExp(`tenant_guard\\s*\\.\\s*${QUOTED_NAME_SENTINEL}`, "i").test(text)
-  )
+  ) {
     return true;
+  }
 
   const callRe =
     /(?:^|[^A-Za-z0-9_$."])tenant_guard\s*\.\s*[A-Za-z_][A-Za-z0-9_$]*\s*\(/gi;
 
   const calls = [...text.matchAll(callRe)];
 
-  if (calls.length === 0) return true;
+  if (calls.length === 0) {
+    return true;
+  }
+
   const plpgsql = isPlpgsqlBody(text, language);
 
   const scope = {
@@ -928,9 +1034,13 @@ export function workerWrapperPassesTenantArg(
     const openIndex = match.index + match[0].length - 1;
     const firstArg = firstCallArgument(text, openIndex);
 
-    if (!firstArg) return true;
+    if (!firstArg) {
+      return true;
+    }
 
-    if (isScalarAnchorRead(firstArg, scope)) continue;
+    if (isScalarAnchorRead(firstArg, scope)) {
+      continue;
+    }
 
     const variable = new RegExp(`^${IDENT}$`).test(firstArg)
       ? firstArg.toLowerCase()
@@ -941,8 +1051,9 @@ export function workerWrapperPassesTenantArg(
       !variable ||
       namedParams.has(variable) ||
       !isVariableAnchorRead(variable, text, scope)
-    )
+    ) {
       return true;
+    }
   }
 
   return false;
@@ -991,21 +1102,26 @@ export function workerWrapperHasWrite(
   language,
   searchPath,
 ) {
-  const text = normalizedBody(body, stripComments).replace(
+  const text = normalizedBody(body, stripComments).replaceAll(
     /\bFOR\s+(?:NO\s+KEY\s+UPDATE|UPDATE|KEY\s+SHARE|SHARE)\b(?:\s+OF\s+[\w\s,]+?)?(?:\s+(?:NOWAIT|SKIP\s+LOCKED))?/gi,
     " ",
   );
 
-  if (WRAPPER_STATEMENT_RE.test(text)) return true;
+  if (WRAPPER_STATEMENT_RE.test(text)) {
+    return true;
+  }
 
   if (
     new RegExp(`${QUOTED_NAME_SENTINEL}+\\s*(?:\\.\\s*${IDENT}\\s*)?\\(`).test(
       text,
     )
-  )
+  ) {
     return true;
+  }
 
-  if (!isPlpgsqlBody(text, language) && /\bINTO\b/i.test(text)) return true;
+  if (!isPlpgsqlBody(text, language) && /\bINTO\b/i.test(text)) {
+    return true;
+  }
 
   const callRe =
     /(?<![A-Za-z0-9_$.:])(?:([A-Za-z_][A-Za-z0-9_$]*)\s*\.\s*)?([A-Za-z_][A-Za-z0-9_$]*)\s*\(/g;
@@ -1013,25 +1129,34 @@ export function workerWrapperHasWrite(
   for (const match of text.matchAll(callRe)) {
     const before = text.slice(0, match.index).trimEnd();
 
-    if (before.endsWith("::")) continue;
+    if (before.endsWith("::")) {
+      continue;
+    }
+
     const schema = match[1]?.toLowerCase() ?? null;
     const name = match[2].toLowerCase();
 
-    if (schema === "tenant_guard") continue;
+    if (schema === "tenant_guard") {
+      continue;
+    }
 
     if (
       schema !== null &&
       WORKER_WRAPPER_ANCHOR_LOOKUPS.includes(`${schema}.${name}`)
-    )
+    ) {
       continue;
+    }
 
-    if (schema === null && WRAPPER_NON_CALL_WORDS.has(name)) continue;
+    if (schema === null && WRAPPER_NON_CALL_WORDS.has(name)) {
+      continue;
+    }
 
     if (
       ((schema === null && searchPath === '""') || schema === "pg_catalog") &&
       WRAPPER_READ_ONLY_FUNCTIONS.has(name)
-    )
+    ) {
       continue;
+    }
 
     return true;
   }

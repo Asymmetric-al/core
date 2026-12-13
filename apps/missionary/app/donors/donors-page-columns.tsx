@@ -6,10 +6,8 @@ import {
   AvatarImage,
 } from "@asym/ui/components/shadcn/avatar";
 import { Badge } from "@asym/ui/components/shadcn/badge";
-import {
-  type ColumnDef,
-  DataTableColumnHeader,
-} from "@asym/ui/components/shadcn/data-table";
+import { DataTableColumnHeader } from "@asym/ui/components/shadcn/data-table";
+import type { ColumnDef } from "@asym/ui/components/shadcn/data-table";
 import { cn } from "@asym/ui/lib/utils";
 import { format } from "date-fns";
 import { ChevronRight } from "lucide-react";

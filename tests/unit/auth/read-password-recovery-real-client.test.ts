@@ -90,8 +90,9 @@ function withRecoverySession(alg: "ES256" | "HS256") {
 function provider(answer: (url: string) => Response | Promise<Response>) {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: RequestInfo | URL) =>
-      answer(input instanceof Request ? input.url : String(input)),
+    vi.fn(
+      async (input: RequestInfo | URL) =>
+        await answer(input instanceof Request ? input.url : String(input)),
     ),
   );
 }

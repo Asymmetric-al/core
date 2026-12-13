@@ -9,8 +9,8 @@ import {
 } from "../../../../packages/lib/monitoring/sentry-policy";
 
 const sdk = vi.hoisted(() => ({
-  inits: [] as Array<Record<string, unknown>>,
-  replays: [] as Array<{ name: string; options: Record<string, unknown> }>,
+  inits: [] as Record<string, unknown>[],
+  replays: [] as { name: string; options: Record<string, unknown> }[],
   installed: [] as string[],
 }));
 
@@ -76,7 +76,7 @@ async function initOptions(app: keyof typeof APPS, basePath = "") {
 }
 
 function integrationNames(options: Record<string, unknown>) {
-  return (options.integrations as Array<{ name: string }>).map(
+  return (options.integrations as { name: string }[]).map(
     (integration) => integration.name,
   );
 }

@@ -39,10 +39,13 @@ function fakeFetch(...replies: Reply[]) {
     calls.push({ url, init });
     const reply = replies[calls.length - 1];
 
-    if (reply === undefined)
+    if (reply === undefined) {
       throw new Error(`unexpected request ${calls.length}: ${url}`);
+    }
 
-    if (reply instanceof Error) throw reply;
+    if (reply instanceof Error) {
+      throw reply;
+    }
 
     return typeof reply === "function" ? reply() : reply;
   });
@@ -299,7 +302,7 @@ describe("transient retries", () => {
     });
 
     await rejection(github.pull(1));
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl).toHaveBeenCalledOnce();
   });
 
   it("backs off exponentially with half-range jitter", async () => {
@@ -340,7 +343,7 @@ describe("transient retries", () => {
   it("does not retry a 404 read", async () => {
     const { github, fetchImpl } = client([status(404, "missing"), json({})]);
     await rejection(github.pull(1));
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl).toHaveBeenCalledOnce();
   });
 
   it("does not retry a 422 read and reports the status and response detail", async () => {
@@ -353,7 +356,7 @@ describe("transient retries", () => {
     expect([
       error.status,
       error.rateLimited,
-      /Validation Failed/.test(error.message),
+      error.message.includes("Validation Failed"),
       fetchImpl.mock.calls.length,
     ]).toEqual([422, false, true, 1]);
   });
@@ -394,7 +397,7 @@ describe("transient retries", () => {
     const error = await rejection(github.pull(2));
     expect([
       error instanceof GitHubError,
-      /unavailable/.test(error.message),
+      error.message.includes("unavailable"),
       error.cause,
       error.outcome,
       fetchImpl.mock.calls.length,

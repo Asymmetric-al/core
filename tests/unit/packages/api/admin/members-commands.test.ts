@@ -478,14 +478,14 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
     );
 
     expect(conflict.status).toBe(409);
-    expect(await conflict.json()).toMatchObject({
+    await expect(conflict.json()).resolves.toMatchObject({
       code: "CONCURRENT_MODIFICATION",
     });
   });
 
   it("R13: marks invite responses private/no-store for browser and CDN and never writes raw verifier or link to logs, Sentry, or error bodies", async () => {
-    const sentinelSelector = "r13sel" + "a".repeat(26);
-    const sentinelVerifier = "r13ver" + "b".repeat(37);
+    const sentinelSelector = `r13sel${"a".repeat(26)}`;
+    const sentinelVerifier = `r13ver${"b".repeat(37)}`;
     const sentinelLink = `/invite/${sentinelSelector}#${sentinelVerifier}`;
 
     const consoleSpies = [
@@ -606,9 +606,11 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
 
       expect(serializedDiagnostics).not.toContain(sentinelVerifier);
       expect(serializedDiagnostics).not.toContain(sentinelLink);
-      expect(h.captureError).toHaveBeenCalledTimes(1);
+      expect(h.captureError).toHaveBeenCalledOnce();
     } finally {
-      for (const spy of consoleSpies) spy.mockRestore();
+      for (const spy of consoleSpies) {
+        spy.mockRestore();
+      }
     }
   });
 });
@@ -647,13 +649,14 @@ describe.each([
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
     });
     afterEach(() => vi.unstubAllEnvs());
+
     it("queues only IDs and never returns a credential for an emailed invitation", async () => {
       rpc.mockResolvedValue({
         data: { ...summary, outcome: "queued", dispatch_id: TARGET_ROW },
         error: null,
       });
       const response = await invite();
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         invitation: summary,
         delivery: "queued",
       });
@@ -670,9 +673,10 @@ describe.each([
         }),
       );
     });
+
     it("shows the mapped issuer handoff once and never dispatches it", async () => {
-      const selector = "s".repeat(32),
-        verifier = "v".repeat(43);
+      const selector = "s".repeat(32);
+      const verifier = "v".repeat(43);
 
       rpc
         .mockResolvedValueOnce({
@@ -694,12 +698,13 @@ describe.each([
         copy.handoffUrl ===
           `https://staff.asymmetric.al${value ? "/admin" : ""}/invite/${selector}#${verifier}`,
       ).toBe(true);
-      expect(await (await invite()).json()).toEqual({
+      await expect((await invite()).json()).resolves.toEqual({
         invitation: summary,
         delivery: "already_issued",
       });
       expect(h.dispatch).not.toHaveBeenCalled();
     });
+
     it.each(["42501", "55000", "XX000"])(
       "returns no handoff or database detail on refusal %s",
       async (code) => {
@@ -709,7 +714,7 @@ describe.each([
         });
         const answer = await invite();
         expect(answer.status).toBeGreaterThanOrEqual(400);
-        expect(await answer.json()).toEqual({
+        await expect(answer.json()).resolves.toEqual({
           requestId: expect.any(String),
           error:
             "Could not create the invitation. Check pending invitations before trying again.",
@@ -829,11 +834,11 @@ describe("AL-2676: GET /api/admin/members/invitations expand-only reader and rol
     );
 
     expect(res.status).toBe(200);
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledOnce();
     expect(rpc).toHaveBeenCalledWith("tenant_membership_invitations_list", {
       p_tenant_id: TENANT,
     });
-    expect(await res.json()).toEqual({
+    await expect(res.json()).resolves.toEqual({
       invitations: [
         expect.objectContaining({
           id: INV_ID,
@@ -916,7 +921,7 @@ describe("AL-2676: GET /api/admin/members/invitations expand-only reader and rol
     );
 
     expect(res.status).toBe(403);
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledOnce();
     expect(rpc).toHaveBeenCalledWith("tenant_membership_invitations_list", {
       p_tenant_id: TENANT,
     });

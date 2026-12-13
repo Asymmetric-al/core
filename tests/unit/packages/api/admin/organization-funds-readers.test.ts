@@ -79,14 +79,14 @@ async function getSummary(request: NextRequest): Promise<Response> {
   const { GET } =
     await import("../../../../../packages/api/src/admin/funds/summary");
 
-  return GET(request);
+  return await GET(request);
 }
 
 async function getGifts(request: NextRequest): Promise<Response> {
   const { GET } =
     await import("../../../../../packages/api/src/admin/funds/gifts");
 
-  return GET(request);
+  return await GET(request);
 }
 
 function makeAuthContext(
@@ -197,7 +197,7 @@ describe("AL-2681 WP8d PR 2: the Reports organization-funds filter", () => {
       donorCount: 2,
     });
     expect(rowFor(report.rows, ORG_BUILDING)).toMatchObject({
-      amountCents: 10000,
+      amountCents: 10_000,
       giftCount: 1,
       donorCount: 1,
     });
@@ -294,7 +294,7 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
     });
     expect(building).toMatchObject({
       restrictionClass: "purpose_restricted",
-      netGivingCents: 10000,
+      netGivingCents: 10_000,
       awaitingReview: { giftCount: 0, amountCents: 0 },
     });
     expect(mercy).toMatchObject({
@@ -317,7 +317,7 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
     expect(response.status).toBe(200);
     const body = (await response.json()) as { funds: SummaryFund[] };
     expect(body.funds.map((fund) => fund.id)).toEqual([OTHER_ORG_FUND]);
-    expect(body.funds[0]?.netGivingCents).toBe(99900 + 77700);
+    expect(body.funds[0]?.netGivingCents).toBe(99_900 + 77_700);
   });
 
   it.each([
@@ -459,7 +459,7 @@ describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the 
       "the Building Fund: a moved legacy gift, not the zeroed posted line",
       ORG_BUILDING,
       () => [LEGACY_MOVED.id as string],
-      { giftCount: 1, netGivingCents: 10000, currencies: ["usd"] },
+      { giftCount: 1, netGivingCents: 10_000, currencies: ["usd"] },
       true,
     ],
     [
@@ -545,7 +545,7 @@ describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the 
         "dddddddd-0000-4000-8000-0000000000b9",
       ].sort(),
     );
-    expect(body.netGivingCents).toBe(99900 + 77700);
+    expect(body.netGivingCents).toBe(99_900 + 77_700);
   });
 
   it("refuses a malformed fund id with 400", async () => {

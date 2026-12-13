@@ -9,8 +9,8 @@ import {
   freezeRendererQualificationCharter,
   loadCandidateWorkPacket,
   verifyRendererQualificationCharter,
-  type FrozenRendererQualificationCharter,
 } from "../../../../packages/api/src/generated-documents/renderer-qualification";
+import type { FrozenRendererQualificationCharter } from "../../../../packages/api/src/generated-documents/renderer-qualification";
 
 type MutableRecord = Record<string, unknown>;
 

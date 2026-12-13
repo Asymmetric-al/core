@@ -1,10 +1,8 @@
 "use client";
 
 import { WEB_STUDIO_SEGMENT } from "@asym/auth/web-studio";
-import {
-  DocumentScopeProvider,
-  type DocumentScope,
-} from "@asym/database/document-scope";
+import { DocumentScopeProvider } from "@asym/database/document-scope";
+import type { DocumentScope } from "@asym/database/document-scope";
 import { createContext, useContext } from "react";
 
 import { installWebStudioDocumentFetch } from "./web-studio-document-fetch";

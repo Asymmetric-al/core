@@ -38,10 +38,12 @@ type ActivityItem = {
 const fixture = vi.hoisted(() => ({
   pathname: "/web-studio",
   items: [] as ActivityItem[],
-  collections: undefined as Array<{ slug: string }> | undefined,
+  collections: undefined as { slug: string }[] | undefined,
   serverFunctionMissing: false,
   getPreference: vi.fn(async (key: string): Promise<unknown> => {
-    if (key === "web-studio.navCollapsed") return { collapsed: false };
+    if (key === "web-studio.navCollapsed") {
+      return { collapsed: false };
+    }
 
     if (key === "web-studio.pages.recent") {
       return [
@@ -321,7 +323,7 @@ it.each([
     expect(screen.queryByText("Recent")).toBeNull();
     expectAbsent(container, STORED_TITLE);
     expectAbsent(container, "Quarterly update");
-    expect(fixture.serverFunction).toHaveBeenCalledTimes(1);
+    expect(fixture.serverFunction).toHaveBeenCalledOnce();
   },
 );
 

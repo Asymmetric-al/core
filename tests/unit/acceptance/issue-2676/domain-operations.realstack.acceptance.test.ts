@@ -23,10 +23,12 @@ describe.skipIf(!ADMIN_URL)(
     const id = fixtureIds();
     const email = "operator-handoff-target@fixture.org";
     const invite = randomUUID();
-    const host = "website-" + randomUUID() + ".org";
+    const host = `website-${randomUUID()}.org`;
     const call = asRole(db, id);
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
+
     afterEach(() => db.query("rollback"));
     beforeEach(async () => {
       await db.query("begin");
@@ -123,6 +125,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toBe("42501");
       }
     });
+
     it("refuses non-operators, AAL1, wrong tenants, inactive invitations and mail-ready recoveries", async () => {
       for (const [sub, aal] of [
         ["UDEV", "aal2"],
@@ -159,6 +162,7 @@ describe.skipIf(!ADMIN_URL)(
           .code,
       ).toBe("42501");
     });
+
     it.each(["recovery", "invitation"])(
       "issues a 15-minute Core %s for a custom-home organization",
       async (kind) => {
@@ -184,6 +188,7 @@ describe.skipIf(!ADMIN_URL)(
         );
       },
     );
+
     it.each(["recovery", "invitation"])(
       "replaces and redeems a %s only once and audits the target",
       async (kind) => {
@@ -218,8 +223,10 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(audit.rowCount).toBe(2);
 
-        for (const row of audit.rows)
+        for (const row of audit.rows) {
           expect(row.details).toEqual({ kind, expires_at: expect.any(String) });
+        }
+
         await db.query("set local role service_role");
 
         const press = async (selector: string) =>
@@ -230,11 +237,12 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].status;
 
-        expect(await press("a".repeat(43))).toBe("refused");
-        expect(await press("b".repeat(43))).toBe("redeemed");
-        expect(await press("b".repeat(43))).toBe("replayed");
+        await expect(press("a".repeat(43))).resolves.toBe("refused");
+        await expect(press("b".repeat(43))).resolves.toBe("redeemed");
+        await expect(press("b".repeat(43))).resolves.toBe("replayed");
       },
     );
+
     it("records health once for the observed attached generation", async () => {
       const row = (
         await db.query(

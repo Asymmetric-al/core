@@ -4,12 +4,12 @@ import {
   canTransitionStagedGift,
   rejectRetiredCrmPostingRetry,
   stageGiftFromStripeDonation,
-  type StagedGiftRow,
 } from "../../../../packages/api/src/giving/staged-gifts";
+import type { StagedGiftRow } from "../../../../packages/api/src/giving/staged-gifts";
 
 const gift: StagedGiftRow = {
   allocationStatus: "single_allocation",
-  amount: 12345,
+  amount: 12_345,
   crmOutboundJobId: null,
   crmPostStatus: "not_required",
   currency: "usd",

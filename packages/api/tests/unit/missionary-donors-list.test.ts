@@ -14,7 +14,7 @@ const manifest = JSON.parse(
       import.meta.dirname,
       "../../../../docs/security/field-policies/manifest.json",
     ),
-    "utf8",
+    "utf-8",
   ),
 ) as {
   record_types: {
@@ -60,9 +60,9 @@ const anonDonor = {
   tags: ["major-donor"],
   type: "Individual",
   status: "Active",
-  total_given: 50000,
+  total_given: 50_000,
   last_gift_date: "2026-07-01",
-  last_gift_amount: 10000,
+  last_gift_amount: 10_000,
   frequency: "Monthly",
   score: 90,
   has_active_pledge: true,
@@ -189,8 +189,8 @@ const pledges = [
     created_at: "2026-01-01",
     end_date: "2041-03-04",
     next_payment_date: "2040-02-03",
-    total_paid: 424242,
-    total_expected: 515151,
+    total_paid: 424_242,
+    total_expected: 515_151,
     payments_completed: 6060,
     payments_remaining: 7070,
     payment_method: "Sensitive Anonymous ACH",
@@ -561,14 +561,14 @@ type FakeQueryResult = {
 };
 
 class FakeSupabaseQuery {
-  readonly operations: Array<{
+  readonly operations: {
     method: string;
     column?: string;
     value?: unknown;
     values?: unknown[];
     from?: number;
     to?: number;
-  }> = [];
+  }[] = [];
 
   constructor(
     readonly table: string,

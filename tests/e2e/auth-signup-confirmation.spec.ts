@@ -36,7 +36,7 @@ test.beforeAll(async () => {
   }
 });
 
-const authCookie = (cookies: Array<{ name: string }>) =>
+const authCookie = (cookies: { name: string }[]) =>
   cookies.some((cookie) => /^sb-.+-auth-token(\.\d+)?$/.test(cookie.name));
 
 test("a new address registers only after arriving from the organization's website, by Core's mailed link, and lands signed in", async ({
@@ -48,10 +48,16 @@ test("a new address registers only after arriving from the organization's websit
   );
   test.skip(!env, "Needs a local Supabase stack.");
 
-  if (!env) return;
+  if (!env) {
+    return;
+  }
+
   const baseURL = testInfo.project.use.baseURL;
 
-  if (!baseURL) throw new Error("The donor project has no base URL.");
+  if (!baseURL) {
+    throw new Error("The donor project has no base URL.");
+  }
+
   const origin = new URL(baseURL).origin;
 
   const email = uniqueTestEmail("wp1-4-signup");
@@ -115,6 +121,8 @@ test("a new address registers only after arriving from the organization's websit
     await pressing.close();
     const userId = await findUserIdByEmail(env, email);
 
-    if (userId) await deleteUser(env, userId);
+    if (userId) {
+      await deleteUser(env, userId);
+    }
   }
 });

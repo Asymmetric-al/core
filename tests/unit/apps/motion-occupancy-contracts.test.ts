@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 const REPO_ROOT = join(__dirname, "..", "..", "..");
 
 function readRepo(...parts: string[]): string {
-  return readFileSync(join(REPO_ROOT, ...parts), "utf8");
+  return readFileSync(join(REPO_ROOT, ...parts), "utf-8");
 }
 
 function matchPair(
@@ -28,11 +28,14 @@ function matchPair(
   for (let index = openIndex; index < source.length; index += 1) {
     const char = source[index];
 
-    if (char === open) depth += 1;
-    else if (char === close) {
+    if (char === open) {
+      depth += 1;
+    } else if (char === close) {
       depth -= 1;
 
-      if (depth === 0) return index;
+      if (depth === 0) {
+        return index;
+      }
     }
   }
 
@@ -42,18 +45,18 @@ function matchPair(
 function extractFunction(source: string, name: string): string {
   const fnStart = source.indexOf(`function ${name}`);
   const constStart = source.indexOf(`const ${name} =`);
-  const start = fnStart >= 0 ? fnStart : constStart;
+  const start = fnStart === -1 ? constStart : fnStart;
   expect(start, `missing function ${name}`).toBeGreaterThan(-1);
 
   let bodyStart: number;
 
-  if (fnStart >= 0) {
+  if (fnStart === -1) {
+    const arrow = source.indexOf("=>", start);
+    bodyStart = source.indexOf("{", arrow);
+  } else {
     const parenStart = source.indexOf("(", start);
     const parenEnd = matchPair(source, parenStart, "(", ")");
     bodyStart = source.indexOf("{", parenEnd);
-  } else {
-    const arrow = source.indexOf("=>", start);
-    bodyStart = source.indexOf("{", arrow);
   }
 
   const bodyEnd = matchPair(source, bodyStart, "{", "}");

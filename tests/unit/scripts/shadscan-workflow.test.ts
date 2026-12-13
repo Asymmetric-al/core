@@ -6,13 +6,10 @@ import {
   truthy,
   unwrapExpression,
   usesStatusFunction,
-  type ExprValue,
 } from "../helpers/github-expression";
-import {
-  loadWorkflowDocument,
-  type WorkflowJob,
-  type WorkflowStep,
-} from "../helpers/workflow-yaml";
+import type { ExprValue } from "../helpers/github-expression";
+import { loadWorkflowDocument } from "../helpers/workflow-yaml";
+import type { WorkflowJob, WorkflowStep } from "../helpers/workflow-yaml";
 
 const HEAD = "0123456789abcdef0123456789abcdef01234567";
 const MERGE = "fedcba9876543210fedcba9876543210fedcba98";
@@ -89,7 +86,10 @@ const matches = (step: WorkflowStep, key: string) =>
 // The runner's reading of a step condition: one without a status function
 // runs only while every earlier step succeeded, as if it began `success() &&`.
 function stepCondition(step: WorkflowStep): string {
-  if (step.if === undefined) return "success()";
+  if (step.if === undefined) {
+    return "success()";
+  }
+
   const source = unwrapExpression(String(step.if));
 
   return usesStatusFunction(parseExpression(source))
@@ -132,35 +132,45 @@ function simulate(
     const id = typeof step.id === "string" ? step.id : null;
 
     if (!shouldRun) {
-      if (id) outcomes[id] = "skipped";
+      if (id) {
+        outcomes[id] = "skipped";
+      }
+
       continue;
     }
 
     ran.push(name);
 
     if (cancelledDuring !== undefined && matches(step, cancelledDuring)) {
-      if (id) outcomes[id] = "cancelled";
+      if (id) {
+        outcomes[id] = "cancelled";
+      }
+
       cancelled = true;
       continue;
     }
 
     const fails = failing.some((key) => matches(step, key));
 
-    if (id) outcomes[id] = fails ? "failure" : "success";
+    if (id) {
+      outcomes[id] = fails ? "failure" : "success";
+    }
 
-    if (fails) failed = true;
+    if (fails) {
+      failed = true;
+    }
   }
 
   return { ran, failed, cancelled, outcomes };
 }
 
 const publishScores = (step: WorkflowStep) =>
-  /node scripts\/shadscan-publish\.mjs "\$RUNNER_TEMP\/shadscan"/.test(
-    run(step),
+  run(step).includes(
+    'node scripts/shadscan-publish.mjs "$RUNNER_TEMP/shadscan"',
   );
 
 const publishUnavailable = (step: WorkflowStep) =>
-  /node scripts\/shadscan-publish\.mjs --unavailable/.test(run(step));
+  run(step).includes("node scripts/shadscan-publish.mjs --unavailable");
 
 describe("Shadscan reporting workflow", () => {
   it.each(["develop", "stack"])(
@@ -259,7 +269,7 @@ describe("Shadscan reporting workflow", () => {
     expect(audit["continue-on-error"]).toBeUndefined();
     expect(audit.if).toBeUndefined();
     expect(
-      steps().filter((step) => /shadscan:audit/.test(run(step))),
+      steps().filter((step) => run(step).includes("shadscan:audit")),
     ).toHaveLength(1);
     expect(steps().indexOf(install)).toBeLessThan(steps().indexOf(audit));
   });
@@ -398,10 +408,12 @@ describe("Shadscan reporting workflow", () => {
     for (const step of [
       stepWith(publishScores, publishJob),
       stepWith(publishUnavailable, publishJob),
-    ])
+    ]) {
       expect((step.env as Record<string, unknown>).GH_TOKEN).toBe(
         "${{ github.token }}",
       );
+    }
+
     expect(job.permissions).toEqual({
       contents: "read",
       issues: "write",
@@ -456,7 +468,8 @@ describe("CI keeps Shadscan off the required path", () => {
     const integrity = (jobs.integrity?.steps ?? []) as WorkflowStep[];
     expect(integrity.length).toBeGreaterThan(0);
 
-    for (const step of integrity)
+    for (const step of integrity) {
       expect(JSON.stringify(step)).not.toMatch(/shadscan/i);
+    }
   });
 });

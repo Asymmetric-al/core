@@ -1,6 +1,7 @@
 "use client";
 
-import { useDonationMetrics, type ChartDataPoint } from "@asym/lib/hooks";
+import { useDonationMetrics } from "@asym/lib/hooks";
+import type { ChartDataPoint } from "@asym/lib/hooks";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
@@ -78,7 +79,11 @@ function MetricTile({
               {amount}
             </h3>
           </div>
-          {change !== undefined ? (
+          {change === undefined ? (
+            <p className="min-w-0 truncate text-xs text-muted-foreground">
+              No prior-period comparison
+            </p>
+          ) : (
             <div className="flex min-w-0 items-center gap-1">
               <Badge variant="secondary">
                 {trend === "up" ? "+" : ""}
@@ -88,10 +93,6 @@ function MetricTile({
                 vs prior
               </span>
             </div>
-          ) : (
-            <p className="min-w-0 truncate text-xs text-muted-foreground">
-              No prior-period comparison
-            </p>
           )}
         </div>
         <div className="flex-1 min-w-15 relative overflow-hidden">

@@ -74,7 +74,7 @@ describe("Core shared theme discovery", () => {
     const expectedTokens = new Set<string>();
 
     const theme = postcss.parse(
-      readFileSync(path.join(root, "packages/ui/styles/globals.css"), "utf8"),
+      readFileSync(path.join(root, "packages/ui/styles/globals.css"), "utf-8"),
     );
 
     theme.walkAtRules(
@@ -89,8 +89,9 @@ describe("Core shared theme discovery", () => {
             prop.startsWith("--color-") &&
             value !== "initial" &&
             !prop.includes("*")
-          )
+          ) {
             expectedTokens.add(prop.slice("--color-".length));
+          }
         });
       },
     );
@@ -166,7 +167,7 @@ describe("Core shared theme discovery", () => {
 
   it("preserves generated CSS when moving source directives or re-exporting the shared theme", async () => {
     const sharedFile = path.join(root, "packages/ui/styles/globals.css");
-    const shared = readFileSync(sharedFile, "utf8");
+    const shared = readFileSync(sharedFile, "utf-8");
 
     const sourceLines = shared
       .split("\n")
@@ -181,19 +182,19 @@ describe("Core shared theme discovery", () => {
         `${sourceLines.join("\n")}\n@custom-variant dark`,
       );
 
-    expect(await compileStylesheet(sharedFile, shared)).toBe(
+    await expect(compileStylesheet(sharedFile, shared)).resolves.toBe(
       await compileStylesheet(sharedFile, beforeRelocation),
     );
 
     const missionaryFile = path.join(root, "apps/missionary/app/globals.css");
-    const missionary = readFileSync(missionaryFile, "utf8");
+    const missionary = readFileSync(missionaryFile, "utf-8");
 
     const directImport = missionary.replace(
       "@asym/missionary/styles.css",
       "@asym/ui/styles/globals.css",
     );
 
-    expect(await compileStylesheet(missionaryFile, missionary)).toBe(
+    await expect(compileStylesheet(missionaryFile, missionary)).resolves.toBe(
       await compileStylesheet(missionaryFile, directImport),
     );
   }, 60_000);
@@ -201,16 +202,16 @@ describe("Core shared theme discovery", () => {
   it("keeps the missionary stylesheet as a re-export of the actual shared theme", () => {
     const css = readFileSync(
       path.join(root, "packages/missionary/styles.css"),
-      "utf8",
+      "utf-8",
     );
 
-    expect(css.replace(/\/\*[\s\S]*?\*\//g, "").trim()).toBe(
+    expect(css.replaceAll(/\/\*[\s\S]*?\*\//g, "").trim()).toBe(
       '@import "@asym/ui/styles/globals.css";',
     );
 
     const app = readFileSync(
       path.join(root, "apps/missionary/app/globals.css"),
-      "utf8",
+      "utf-8",
     );
 
     expect(app).toContain('@import "@asym/missionary/styles.css";');

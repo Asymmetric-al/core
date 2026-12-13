@@ -106,13 +106,15 @@ afterEach(() => {
   emitChanges.clear();
   vi.unstubAllGlobals();
 
-  if (scrollDescriptor)
+  if (scrollDescriptor) {
     Object.defineProperty(
       HTMLElement.prototype,
       "scrollIntoView",
       scrollDescriptor,
     );
-  else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  } else {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  }
 });
 
 describe("Task partner selection", () => {
@@ -278,7 +280,7 @@ describe("Task partner selection", () => {
     fireEvent.change(await screen.findByPlaceholderText("Search partners..."), {
       target: { value: "missing partner" },
     });
-    expect(await screen.findByText("No partners found.")).toBeTruthy();
+    await expect(screen.findByText("No partners found.")).resolves.toBeTruthy();
   });
 
   it("searches email and allows deselecting the current partner", async () => {

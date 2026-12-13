@@ -154,7 +154,7 @@ function expectSecretAbsent(html = document.body.innerHTML) {
 
 function expectNothingLeaked() {
   for (const leak of leaks) {
-    expect(leak.replace(/\s/g, "").toUpperCase()).not.toContain(secret);
+    expect(leak.replaceAll(/\s/g, "").toUpperCase()).not.toContain(secret);
   }
 
   const caches = JSON.stringify({
@@ -193,9 +193,9 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
   it("offers enrolment, and never says verified, when there is no verified factor", async () => {
     mfa.readFactorState.mockResolvedValue({ kind: "enrol" });
     render(<OperatorAreaClient />);
-    expect(
-      await screen.findByRole("button", { name: "Set up an authenticator" }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("button", { name: "Set up an authenticator" }),
+    ).resolves.toBeTruthy();
     expect(document.body.textContent).not.toContain(VERIFIED);
     expect(mfa.startEnrolment).not.toHaveBeenCalled();
   });
@@ -275,7 +275,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Verify and continue" }),
     );
-    expect(await screen.findByText(VERIFIED)).toBeTruthy();
+    await expect(screen.findByText(VERIFIED)).resolves.toBeTruthy();
     expect(mfa.verifyCode).toHaveBeenCalledWith("new-factor", "123456");
     expect(mfa.readFactorState).toHaveBeenCalledTimes(2);
     expectSecretAbsent();
@@ -298,7 +298,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
     await openEnrolment();
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await waitFor(() =>
-      expect(session.signOutClientSession).toHaveBeenCalledTimes(1),
+      expect(session.signOutClientSession).toHaveBeenCalledOnce(),
     );
     expectSecretAbsent(session.domAtSignOut);
     expectNothingLeaked();
@@ -324,11 +324,11 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Set up an authenticator" }),
     );
-    expect(
-      await screen.findByText(
+    await expect(
+      screen.findByText(
         "Two-step sign-in is switched off for this project. Ask the release owner to switch on TOTP.",
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
   });
 
   it("asks for the code when a verified factor exists below aal2, and sends one request for two clicks and two Enters", async () => {
@@ -337,7 +337,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
       factorIds: ["v1"],
     });
     render(<OperatorAreaClient />);
-    expect(await screen.findByText("Enter your code")).toBeTruthy();
+    await expect(screen.findByText("Enter your code")).resolves.toBeTruthy();
     expect(
       screen.getByText(
         "Open your authenticator app and enter the current 6-digit code.",
@@ -359,15 +359,15 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
     fireEvent.click(verify);
     fireEvent.submit(form);
     fireEvent.submit(form);
-    expect(mfa.verifyCode).toHaveBeenCalledTimes(1);
+    expect(mfa.verifyCode).toHaveBeenCalledOnce();
     expect(mfa.verifyCode).toHaveBeenCalledWith("v1", "654321");
     mfa.readFactorState.mockResolvedValue({
       kind: "area",
       factors: [factorRow("v1", "Authenticator 1")],
     });
     await act(async () => pending.resolve({ ok: true }));
-    expect(await screen.findByText(VERIFIED)).toBeTruthy();
-    expect(mfa.verifyCode).toHaveBeenCalledTimes(1);
+    await expect(screen.findByText(VERIFIED)).resolves.toBeTruthy();
+    expect(mfa.verifyCode).toHaveBeenCalledOnce();
   });
 
   it("tries each verified authenticator in turn until one accepts the code", async () => {
@@ -395,7 +395,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
       factors: [factorRow("v1", "A"), factorRow("v2", "B")],
     });
     fireEvent.click(screen.getByRole("button", { name: "Verify" }));
-    expect(await screen.findByText(VERIFIED)).toBeTruthy();
+    await expect(screen.findByText(VERIFIED)).resolves.toBeTruthy();
     expect(mfa.verifyCode.mock.calls).toEqual([
       ["v1", "111111"],
       ["v2", "111111"],
@@ -422,11 +422,11 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
       mismatch: false,
     });
     fireEvent.click(screen.getByRole("button", { name: "Verify" }));
-    expect(
-      await screen.findByText(
+    await expect(
+      screen.findByText(
         "Your network changed during verification. Enter a new code.",
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     await typeCode(field, "000001");
     mfa.verifyCode.mockResolvedValueOnce({
       ok: false,
@@ -437,7 +437,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
     const reads = mfa.readFactorState.mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: "Verify" }));
     await waitFor(() =>
-      expect(mfa.readFactorState.mock.calls.length).toBe(reads + 1),
+      expect(mfa.readFactorState).toHaveBeenCalledTimes(reads + 1),
     );
   });
 
@@ -464,7 +464,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
       factors: [factorRow("v1", "Authenticator 2026-11-20 10:00:00 UTC")],
     });
     render(<OperatorAreaClient />);
-    expect(await screen.findByText(VERIFIED)).toBeTruthy();
+    await expect(screen.findByText(VERIFIED)).resolves.toBeTruthy();
     expect(
       screen.getByText("Authenticator 2026-11-20 10:00:00 UTC"),
     ).toBeTruthy();
@@ -508,11 +508,11 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
   it("shows the database's refusal, never verified, with a way to sign out", async () => {
     mfa.readFactorState.mockResolvedValue({ kind: "refused" });
     render(<OperatorAreaClient />);
-    expect(await screen.findByText(REFUSED)).toBeTruthy();
+    await expect(screen.findByText(REFUSED)).resolves.toBeTruthy();
     expect(document.body.textContent).not.toContain(VERIFIED);
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await waitFor(() =>
-      expect(session.signOutClientSession).toHaveBeenCalledTimes(1),
+      expect(session.signOutClientSession).toHaveBeenCalledOnce(),
     );
   });
 
@@ -522,9 +522,9 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
       message: "Something went wrong. Try again.",
     });
     render(<OperatorAreaClient />);
-    expect(
-      await screen.findByText("Something went wrong. Try again."),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("Something went wrong. Try again."),
+    ).resolves.toBeTruthy();
     expect(document.body.textContent).not.toContain(VERIFIED);
   });
 
@@ -595,8 +595,8 @@ describe("AL-2675 WP2c part 2a, fix round: the operator area's screens", () => {
       mismatch: false,
     });
     fireEvent.click(screen.getByRole("button", { name: "Verify" }));
-    expect(await screen.findByText(RATE_LIMITED)).toBeTruthy();
-    expect(mfa.verifyCode).toHaveBeenCalledTimes(1);
+    await expect(screen.findByText(RATE_LIMITED)).resolves.toBeTruthy();
+    expect(mfa.verifyCode).toHaveBeenCalledOnce();
   });
 
   it("R4: shows the wrong-code text when every authenticator refuses the code", async () => {
@@ -614,7 +614,7 @@ describe("AL-2675 WP2c part 2a, fix round: the operator area's screens", () => {
       mismatch: true,
     });
     fireEvent.click(screen.getByRole("button", { name: "Verify" }));
-    expect(await screen.findByText(MISMATCH)).toBeTruthy();
+    await expect(screen.findByText(MISMATCH)).resolves.toBeTruthy();
     expect(mfa.verifyCode).toHaveBeenCalledTimes(2);
   });
 
@@ -632,9 +632,9 @@ describe("AL-2675 WP2c part 2a, fix round: the operator area's screens", () => {
     );
     await waitFor(() => expect(mfa.readFactorState).toHaveBeenCalledTimes(2));
     await waitFor(() => expectSecretAbsent());
-    expect(
-      await screen.findByRole("button", { name: "Set up an authenticator" }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("button", { name: "Set up an authenticator" }),
+    ).resolves.toBeTruthy();
     expectNothingLeaked();
   });
 
@@ -672,7 +672,7 @@ describe("AL-2675 WP2c part 2a, fix round: the operator area's screens", () => {
     );
     expect(screen.queryByText("Laptop")).toBeNull();
     expect(screen.queryAllByRole("button", { name: /^Remove / })).toEqual([]);
-    expect(mfa.removeFactor).toHaveBeenCalledTimes(1);
+    expect(mfa.removeFactor).toHaveBeenCalledOnce();
   });
 
   it("B2: says so when a removal did not happen, and offers the controls again", async () => {
@@ -684,7 +684,7 @@ describe("AL-2675 WP2c part 2a, fix round: the operator area's screens", () => {
       mismatch: false,
     });
     await confirmRemovalOf("Laptop");
-    expect(await screen.findByText(GENERIC)).toBeTruthy();
+    await expect(screen.findByText(GENERIC)).resolves.toBeTruthy();
     expect(screen.getAllByRole("button", { name: /^Remove / })).toHaveLength(2);
     expect(screen.getByText("Laptop")).toBeTruthy();
   });
@@ -706,7 +706,7 @@ describe("AL-2675 WP2c part 2a, fix round: the operator area's screens", () => {
       nextList.resolve({ kind: "area", factors: [factorRow("v1", "Phone")] }),
     );
     expect(screen.queryByText("Laptop")).toBeNull();
-    expect(mfa.removeFactor).toHaveBeenCalledTimes(1);
+    expect(mfa.removeFactor).toHaveBeenCalledOnce();
   });
 
   it("B3: keeps the key hidden and says so when Cancel could not remove the pending factor", async () => {
@@ -718,7 +718,7 @@ describe("AL-2675 WP2c part 2a, fix round: the operator area's screens", () => {
       mismatch: false,
     });
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(await screen.findByText(GENERIC)).toBeTruthy();
+    await expect(screen.findByText(GENERIC)).resolves.toBeTruthy();
     expectSecretAbsent();
     expect(
       screen.getByRole("button", { name: "Set up an authenticator" }),
@@ -737,7 +737,7 @@ describe("AL-2675 WP2c part 2a, fix round: the operator area's screens", () => {
     const firstVerify = deferred<unknown>();
     mfa.verifyCode.mockReturnValueOnce(firstVerify.promise);
     fireEvent.click(screen.getByRole("button", { name: "Verify" }));
-    expect(mfa.verifyCode).toHaveBeenCalledTimes(1);
+    expect(mfa.verifyCode).toHaveBeenCalledOnce();
     const signingOut = deferred<{ ok: true; redirected: true }>();
     session.signOutClientSession.mockReturnValueOnce(signingOut.promise);
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
@@ -750,7 +750,7 @@ describe("AL-2675 WP2c part 2a, fix round: the operator area's screens", () => {
         mismatch: true,
       }),
     );
-    expect(mfa.verifyCode).toHaveBeenCalledTimes(1);
+    expect(mfa.verifyCode).toHaveBeenCalledOnce();
   });
 
   it("B5: shows the screen again when sign-out finishes without leaving the page", async () => {
@@ -763,11 +763,11 @@ describe("AL-2675 WP2c part 2a, fix round: the operator area's screens", () => {
     await screen.findByRole("button", { name: "Set up an authenticator" });
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await waitFor(() =>
-      expect(session.signOutClientSession).toHaveBeenCalledTimes(1),
+      expect(session.signOutClientSession).toHaveBeenCalledOnce(),
     );
-    expect(
-      await screen.findByRole("button", { name: "Set up an authenticator" }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("button", { name: "Set up an authenticator" }),
+    ).resolves.toBeTruthy();
     expect(
       (screen.getByRole("button", { name: "Sign out" }) as HTMLButtonElement)
         .disabled,
@@ -815,7 +815,7 @@ describe("AL-2675 WP2c part 2a, closing list: the operator area's screens", () =
       fresh.resolve({ kind: "area", factors: [factorRow("v2", "Laptop")] }),
     );
     expect(screen.queryByText("Phone")).toBeNull();
-    expect(mfa.removeFactor).toHaveBeenCalledTimes(1);
+    expect(mfa.removeFactor).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -842,7 +842,7 @@ describe("AL-2675 WP2c part 2a, closing list: the operator area's screens", () =
       );
       fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
       await act(async () => verify.resolve(answer));
-      expect(mfa.readFactorState).toHaveBeenCalledTimes(1);
+      expect(mfa.readFactorState).toHaveBeenCalledOnce();
     },
   );
 
@@ -859,7 +859,7 @@ describe("AL-2675 WP2c part 2a, closing list: the operator area's screens", () =
     );
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await act(async () => verify.resolve({ ok: true }));
-    expect(mfa.readFactorState).toHaveBeenCalledTimes(1);
+    expect(mfa.readFactorState).toHaveBeenCalledOnce();
   });
 
   it("F10: after a failed sign-out, a challenge whose panel is gone goes on to no other authenticator", async () => {
@@ -879,7 +879,7 @@ describe("AL-2675 WP2c part 2a, closing list: the operator area's screens", () =
       redirected: false,
     });
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
-    expect(await screen.findByText("Enter your code")).toBeTruthy();
+    await expect(screen.findByText("Enter your code")).resolves.toBeTruthy();
     mfa.verifyCode.mockResolvedValue({
       ok: false,
       message: MISMATCH,
@@ -894,7 +894,7 @@ describe("AL-2675 WP2c part 2a, closing list: the operator area's screens", () =
         mismatch: true,
       }),
     );
-    expect(mfa.verifyCode).toHaveBeenCalledTimes(1);
+    expect(mfa.verifyCode).toHaveBeenCalledOnce();
   });
 
   it("F11: keeps an open second enrolment's key and QR when the list is read again", async () => {
@@ -930,7 +930,7 @@ describe("AL-2675 WP2c part 2a, closing list: the operator area's screens", () =
       mismatch: false,
     });
     await confirmRemovalOf("Phone");
-    expect(await screen.findByText(GENERIC)).toBeTruthy();
+    await expect(screen.findByText(GENERIC)).resolves.toBeTruthy();
     await act(async () =>
       earlier.resolve({ kind: "area", factors: TWO_FACTORS() }),
     );

@@ -25,7 +25,7 @@ it("WP7 1e fix round F6: no second ask starts while the first is still under way
     document.dispatchEvent(new Event("visibilitychange"));
     window.dispatchEvent(new Event("focus"));
   });
-  expect(ask).toHaveBeenCalledTimes(1);
+  expect(ask).toHaveBeenCalledOnce();
   await act(async () => {
     finish();
     await Promise.resolve();

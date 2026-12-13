@@ -15,10 +15,10 @@ const { state } = vi.hoisted(() => ({
     auth: null as unknown,
     service: null as unknown,
     scopes: [] as unknown[],
-    sessionCalls: [] as Array<{
+    sessionCalls: [] as {
       name: string;
       args: Record<string, unknown>;
-    }>,
+    }[],
     replies: {} as Record<string, { data: unknown; error: unknown }>,
   },
 }));
@@ -55,7 +55,7 @@ vi.mock("@asym/database/supabase/server", () => ({
           return Promise.resolve(reply);
         }
 
-        const filters: Array<[string, unknown]> = [];
+        const filters: [string, unknown][] = [];
         let pageFrom: number | null = null;
         let pageTo: number | null = null;
 
@@ -64,8 +64,8 @@ vi.mock("@asym/database/supabase/server", () => ({
             return reply;
           }
 
-          let rows = (reply.data as Array<Record<string, unknown>>).filter(
-            (row) => filters.every(([col, val]) => row[col] === val),
+          let rows = (reply.data as Record<string, unknown>[]).filter((row) =>
+            filters.every(([col, val]) => row[col] === val),
           );
 
           if (pageFrom !== null && pageTo !== null) {
@@ -157,7 +157,7 @@ const storedEmail = {
   minimum_severity: "low",
   rich_detail_enabled: false,
   destination_key: "platform-owners",
-  dedupe_window_seconds: 21600,
+  dedupe_window_seconds: 21_600,
   max_attempts: 3,
   retry_base_seconds: 60,
   policy_version: 2,
@@ -184,7 +184,7 @@ const onlyOwnEmail = {
   policyVersion: 2,
 };
 
-function emailRows(body: { channels: Array<Record<string, unknown>> }) {
+function emailRows(body: { channels: Record<string, unknown>[] }) {
   return body.channels.filter((row) => row.channel === "email");
 }
 
@@ -400,7 +400,7 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
     expect(response.status).toBe(200);
 
     const body = (await response.json()) as {
-      channels: Array<Record<string, unknown>>;
+      channels: Record<string, unknown>[];
     };
 
     expect(body.channels).toEqual([
@@ -436,7 +436,7 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
 
     const saved = (await channel.json()) as {
       requestId: string;
-      channels: Array<Record<string, unknown>>;
+      channels: Record<string, unknown>[];
     };
 
     const { requestId } = saved;
@@ -531,7 +531,7 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
   });
 
   it("pages tenant_member_directory past 1,000 rows so no eligible admin recipient is dropped", async () => {
-    const manyAdmins = Array.from({ length: 1_050 }, (_, index) => {
+    const manyAdmins = Array.from({ length: 1050 }, (_, index) => {
       const hex = (index + 1).toString(16).padStart(12, "0");
 
       return {
@@ -553,11 +553,11 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
     expect(response.status).toBe(200);
 
     const body = (await response.json()) as {
-      recipients: Array<{ profileId: string; email: string }>;
+      recipients: { profileId: string; email: string }[];
     };
 
-    expect(body.recipients).toHaveLength(1_050);
-    expect(body.recipients[1_049]?.email).toBe("admin-1050@example.test");
+    expect(body.recipients).toHaveLength(1050);
+    expect(body.recipients[1049]?.email).toBe("admin-1050@example.test");
   });
 });
 

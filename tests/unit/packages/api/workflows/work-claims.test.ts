@@ -81,7 +81,7 @@ describe("workflow work claims migration", () => {
       "../../../../../supabase/migrations/20260611181000_workflow_work_claims.sql",
       import.meta.url,
     ),
-    "utf8",
+    "utf-8",
   );
 
   it("allows only one active claim per tenant-scoped work item", () => {

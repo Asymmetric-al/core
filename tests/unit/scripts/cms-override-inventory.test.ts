@@ -266,7 +266,7 @@ describe("#2839 item 1 (WP6 rest, pull request 2): what the gate missed", () => 
   it("states its limits in cms-runtime.md", () => {
     const doc = readFileSync(
       path.join(process.cwd(), "docs/guides/architecture/cms-runtime.md"),
-      "utf8",
+      "utf-8",
     );
 
     const section = doc.slice(

@@ -14,10 +14,8 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // nuqs is installed in the admin workspace, not hoisted to the repo root.
-import {
-  NuqsTestingAdapter,
-  type OnUrlUpdateFunction,
-} from "../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
+import { NuqsTestingAdapter } from "../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
+import type { OnUrlUpdateFunction } from "../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 
 import type { ReactElement, ReactNode } from "react";
 
@@ -94,7 +92,7 @@ function renderWithUrl(
 }
 
 function readRepoFile(path: string) {
-  return readFileSync(join(repoRoot, path), "utf8");
+  return readFileSync(join(repoRoot, path), "utf-8");
 }
 
 function createReport(
@@ -103,7 +101,7 @@ function createReport(
   return {
     completeness: {
       complete: true,
-      donationLimit: 50000,
+      donationLimit: 50_000,
       includedGiftCount: 35,
     },
     audit: {
@@ -113,7 +111,7 @@ function createReport(
     filters: { dateFrom: null, dateTo: null, search: null },
     rows: [
       {
-        amountCents: 500000,
+        amountCents: 500_000,
         donorCount: 12,
         giftCount: 20,
         id: "fund_water",
@@ -123,7 +121,7 @@ function createReport(
         status: null,
       },
       {
-        amountCents: 300000,
+        amountCents: 300_000,
         donorCount: 9,
         giftCount: 15,
         id: "fund_food",
@@ -135,7 +133,7 @@ function createReport(
     ],
     slice: "funds",
     totals: {
-      amountCents: 800000,
+      amountCents: 800_000,
       donorCount: 21,
       giftCount: 35,
       rowCount: 2,
@@ -215,8 +213,8 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
         report={createReport({
           completeness: {
             complete: false,
-            donationLimit: 50000,
-            includedGiftCount: 50000,
+            donationLimit: 50_000,
+            includedGiftCount: 50_000,
           },
         })}
       />,
@@ -620,7 +618,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
 
   it("says when the charts leave smaller funds out", () => {
     const rows = Array.from({ length: 10 }, (_, index) => ({
-      amountCents: (10 - index) * 10000,
+      amountCents: (10 - index) * 10_000,
       donorCount: 1,
       giftCount: 1,
       id: `fund_${index}`,
@@ -638,7 +636,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
         report={createReport({
           rows,
           totals: {
-            amountCents: 550000,
+            amountCents: 550_000,
             donorCount: 10,
             giftCount: 10,
             rowCount: 10,
@@ -647,7 +645,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
       />,
     );
 
-    expect(view.getAllByText(/Top 8 of 10 funds/).length).toBe(2);
+    expect(view.getAllByText(/Top 8 of 10 funds/)).toHaveLength(2);
   });
 
   it("renders a loading state with no fabricated KPI numbers", () => {
@@ -697,7 +695,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     );
 
     view.getByRole("button", { name: "Retry" }).click();
-    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(onRetry).toHaveBeenCalledOnce();
   });
 
   it("renders an honest empty state when there is no completed giving", () => {
@@ -789,7 +787,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
         expect.stringContaining("Top fund: Clean Water Initiative"),
       ),
     );
-    expect(await within(dialog).findByText("Copied")).toBeTruthy();
+    await expect(within(dialog).findByText("Copied")).resolves.toBeTruthy();
   });
 
   it("offers no summary while there is no giving to summarize", () => {
@@ -928,7 +926,7 @@ it("keeps capped and unknown completeness warnings in copied giving summaries", 
   report.completeness = {
     ...report.completeness,
     complete: false,
-    donationLimit: 50000,
+    donationLimit: 50_000,
   };
   expect(buildGivingSummaryText(report)).toContain(
     "Incomplete report: totals cover only the most recent 50,000 gifts in this period.",

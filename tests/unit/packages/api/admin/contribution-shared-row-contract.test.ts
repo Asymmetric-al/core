@@ -193,10 +193,10 @@ describe("admin/contribution-shared/row-contract", () => {
   });
 
   it.each([
-    [7_500, 7_500, "partial_refund", "completed"],
-    [7_500, 8_000, "partial_refund", "completed"],
+    [7500, 7500, "partial_refund", "completed"],
+    [7500, 8000, "partial_refund", "completed"],
     [15_000, 10_000, "refunded", "refunded"],
-    [7_500, 0, "none", "completed"],
+    [7500, 0, "none", "completed"],
   ] as const)(
     "uses the original charge for refund truth with corrected %i and refunded %i",
     (amount, refunded, refundState, paymentStatus) => {
@@ -282,8 +282,9 @@ describe("admin/contribution-shared/row-contract", () => {
     });
 
     expect(formatSharedContributionAmount(25_000, "USD")).toBe("$250.00");
-    expect(formatSharedContributionAmount(1_234_56, "USD")).toBe("$1,234.56");
+    expect(formatSharedContributionAmount(123_456, "USD")).toBe("$1,234.56");
   });
+
   it("keeps receipt suppression available without changing the status column", () => {
     const build = (receipt_status: string | null) =>
       buildSharedContributionRowFields({
@@ -318,7 +319,7 @@ describe("admin/contribution-shared/row-contract", () => {
 
   it("marks posted balances as net of refunds only when requested while keeping the original refund basis", () => {
     const base = {
-      donation: makeDonation({ amount: 6_500, refund_amount: 1_500 }),
+      donation: makeDonation({ amount: 6500, refund_amount: 1500 }),
       donor: null,
       profile: null,
       fund: null,
@@ -337,8 +338,8 @@ describe("admin/contribution-shared/row-contract", () => {
     });
 
     expect(posted.amountNetOfRefunds).toBe(true);
-    expect(posted.amountCents).toBe(6_500);
-    expect(posted.refundedAmountCents).toBe(1_500);
+    expect(posted.amountCents).toBe(6500);
+    expect(posted.refundedAmountCents).toBe(1500);
     expect(posted.refundState).toBe("partial_refund");
     expect(posted.paymentStatus).toBe("completed");
   });

@@ -70,7 +70,7 @@ it("WP7 1e, issue 2835 point 5: a link whose page load the notice paused asks fo
   fixture.hasMore = true;
   const { rerender } = render(<OpenPartnerFromLink />);
   await new Promise((resolve) => setTimeout(resolve, 10));
-  expect(fixture.loadMore).toHaveBeenCalledTimes(1);
+  expect(fixture.loadMore).toHaveBeenCalledOnce();
   fixture.notSetUp = true;
   rerender(<OpenPartnerFromLink />);
   fixture.notSetUp = false;

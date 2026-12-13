@@ -160,10 +160,15 @@ type Snapshot =
 async function readSnapshot(client: OperatorMfaClient): Promise<Snapshot> {
   const listed = await client.auth.mfa.listFactors();
 
-  if (listed.error || !listed.data) return { error: listed.error };
+  if (listed.error || !listed.data) {
+    return { error: listed.error };
+  }
+
   const level = await client.auth.mfa.getAuthenticatorAssuranceLevel();
 
-  if (level.error || !level.data) return { error: level.error };
+  if (level.error || !level.data) {
+    return { error: level.error };
+  }
 
   const verified = listed.data.all
     .filter(
@@ -193,23 +198,34 @@ export async function confirmOperatorSession(
   } = await client.auth.getUser();
 
   if (userError) {
-    if (!providerDidNotAnswer(userError)) return false;
+    if (!providerDidNotAnswer(userError)) {
+      return false;
+    }
+
     throw new Error(
       `The signed-in user could not be read (status ${userError.status ?? "none"}, code ${userError.code ?? "none"}).`,
     );
   }
 
-  if (!user) return false;
+  if (!user) {
+    return false;
+  }
+
   const { data, error } = await client.rpc("platform_operator_session");
 
   if (error) {
-    if (error.code === "42501") return false;
+    if (error.code === "42501") {
+      return false;
+    }
+
     throw new Error(
       `The platform operator check failed: ${error.message ?? error.code ?? "no detail"}`,
     );
   }
 
-  if (data === null || typeof data !== "object") return false;
+  if (data === null || typeof data !== "object") {
+    return false;
+  }
 
   return (data as { operator_id?: unknown }).operator_id === user.id;
 }
@@ -254,16 +270,24 @@ function isWholeRow(
 }
 
 function historyRow(value: unknown): PlatformHistoryRow | null {
-  if (value === null || typeof value !== "object") return null;
+  if (value === null || typeof value !== "object") {
+    return null;
+  }
+
   const record = value as Record<string, unknown>;
 
-  if (record.tenant_id !== null) return null;
+  if (record.tenant_id !== null) {
+    return null;
+  }
+
   const row: Partial<Record<HistoryField, string>> = {};
 
   for (const field of HISTORY_FIELDS) {
     const text = record[PLATFORM_HISTORY_COLUMNS[field]];
 
-    if (typeof text === "string") row[field] = text;
+    if (typeof text === "string") {
+      row[field] = text;
+    }
   }
 
   return isWholeRow(row) ? row : null;
@@ -282,13 +306,19 @@ export async function readPlatformHistory(
       return error.code === "42501" ? { kind: "refused" } : { kind: "failed" };
     }
 
-    if (!Array.isArray(data)) return { kind: "failed" };
+    if (!Array.isArray(data)) {
+      return { kind: "failed" };
+    }
+
     const rows: PlatformHistoryRow[] = [];
 
     for (const value of data) {
       const row = historyRow(value);
 
-      if (!row) return { kind: "failed" };
+      if (!row) {
+        return { kind: "failed" };
+      }
+
       rows.push(row);
     }
 
@@ -304,18 +334,27 @@ export async function readFactorState(
   try {
     let current = await readSnapshot(client);
 
-    if ("error" in current) return failedState(current.error);
+    if ("error" in current) {
+      return failedState(current.error);
+    }
 
     if (current.verified.length === 0 && current.level === "aal2") {
       const refreshed = await client.auth.refreshSession();
 
-      if (refreshed.error) return failedState(refreshed.error);
+      if (refreshed.error) {
+        return failedState(refreshed.error);
+      }
+
       current = await readSnapshot(client);
 
-      if ("error" in current) return failedState(current.error);
+      if ("error" in current) {
+        return failedState(current.error);
+      }
     }
 
-    if (current.verified.length === 0) return { kind: "enrol" };
+    if (current.verified.length === 0) {
+      return { kind: "enrol" };
+    }
 
     if (current.level !== "aal2") {
       return {
@@ -397,7 +436,10 @@ export async function judgeCode(
       code,
     });
 
-    if (!error) return { outcome: { ok: true }, judged: true };
+    if (!error) {
+      return { outcome: { ok: true }, judged: true };
+    }
+
     const status = error.status;
 
     const unjudged =
@@ -425,11 +467,16 @@ export async function removeFactor(
   try {
     const removed = await client.auth.mfa.unenroll({ factorId });
 
-    if (removed.error) return operatorMfaFailure(removed.error);
+    if (removed.error) {
+      return operatorMfaFailure(removed.error);
+    }
+
     deleted = true;
     const refreshed = await client.auth.refreshSession();
 
-    if (refreshed.error) return { ...REMOVED_BUT_NOT_REFRESHED };
+    if (refreshed.error) {
+      return { ...REMOVED_BUT_NOT_REFRESHED };
+    }
 
     return { ok: true };
   } catch {

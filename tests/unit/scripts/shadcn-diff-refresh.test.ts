@@ -47,8 +47,10 @@ describe("targeted shadcn review refresh", () => {
     expect(result.status, result.stderr).toBe(0);
     const hash = (file: string) => sourceHash(`${file}\n`);
 
-    for (const entry of input.baseline.proofSources)
+    for (const entry of input.baseline.proofSources) {
       entry.sha256 = hash(entry.path);
+    }
+
     input.baseline.protectedSources[0]!.localSha256 = hash(support);
     input.baseline.localOnly[0]!.localSha256 = hash(`packages/ui/${adapter}`);
     input.baseline.files.find((entry) => entry.path === registry)!.localSha256 =
@@ -61,6 +63,7 @@ describe("targeted shadcn review refresh", () => {
   });
 
   const diffRequest = `add button --diff ${registry}`;
+
   it("refreshes just the canonical diff and all its owning previews through the pinned CLI", () => {
     const result = input.run([
       "--refresh-diffs",
@@ -84,7 +87,7 @@ describe("targeted shadcn review refresh", () => {
     expect(JSON.parse(input.read())).toEqual(input.baseline);
     expect(input.read()).toBe(input.serialize());
     expect(
-      readFileSync(input.calls, "utf8")
+      readFileSync(input.calls, "utf-8")
         .trim()
         .split("\n")
         .filter((request) => request.startsWith("add "))
@@ -95,12 +98,13 @@ describe("targeted shadcn review refresh", () => {
   it.each(["transport", "inventory", "owner"])(
     "leaves the original bytes on %s failure",
     (failure) => {
-      if (failure === "transport") delete input.responses[diffRequest];
-      else if (failure === "inventory")
+      if (failure === "transport") {
+        delete input.responses[diffRequest];
+      } else if (failure === "inventory") {
         input.responses["add dialog --dry-run"] = input.responses[
           "add dialog --dry-run"
         ]!.replace("overwrite", "create");
-      else {
+      } else {
         input.baseline.files.find((entry) => entry.path === registry)!.owners =
           ["button"];
         input.reset();

@@ -1,9 +1,7 @@
 "use client";
 
-import {
-  DocumentScopeProvider,
-  type DocumentScope,
-} from "@asym/database/document-scope";
+import { DocumentScopeProvider } from "@asym/database/document-scope";
+import type { DocumentScope } from "@asym/database/document-scope";
 
 import { PathSegmentBoundary } from "./tenant-navigation";
 

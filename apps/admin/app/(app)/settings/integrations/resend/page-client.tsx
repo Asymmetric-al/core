@@ -5,18 +5,16 @@ import {
   resendConnectionStateAnswerSchema,
   resendConnectRefusalSchema,
   resendDisconnectAnswerSchema,
-  type ResendConnectionStateAnswer,
 } from "@asym/api/email/resend-answers";
+import type { ResendConnectionStateAnswer } from "@asym/api/email/resend-answers";
 import { ownApiFetch } from "@asym/database/own-api";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import {
-  toResendConnectPayload,
-  type ResendConnectFormValues,
-} from "./resend-form-schema";
+import { toResendConnectPayload } from "./resend-form-schema";
+import type { ResendConnectFormValues } from "./resend-form-schema";
 import {
   ResendConnectedView,
   ResendDisconnectedView,
@@ -41,10 +39,8 @@ import {
 } from "@/features/mission-control/route-answer";
 import { writeTestSend } from "@/features/mission-control/test-send-answer";
 import { UnconfirmedWriteAlert } from "@/features/mission-control/unconfirmed-write-alert";
-import {
-  useRereadAfterUnknown,
-  type ReadSource,
-} from "@/features/mission-control/use-reread-after-unknown";
+import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
+import type { ReadSource } from "@/features/mission-control/use-reread-after-unknown";
 
 const CONNECTION_KEY = ["admin", "email", "resend-connection"] as const;
 const TEST_SEND_KEY = ["admin", "email", "resend-test-send"] as const;
@@ -111,8 +107,8 @@ async function readConnection(): Promise<ConnectionRead> {
     );
 
     return { ok: true, data };
-  } catch (caught) {
-    return { ok: false, error: failureText(caught, UNREAD_SETTINGS) };
+  } catch (error) {
+    return { ok: false, error: failureText(error, UNREAD_SETTINGS) };
   }
 }
 
@@ -185,7 +181,10 @@ export default function ResendSettingsPage() {
   > | null>(null);
 
   const applyRead = (seq: number, read: ConnectionRead) => {
-    if (seq < appliedRead.current) return false;
+    if (seq < appliedRead.current) {
+      return false;
+    }
+
     appliedRead.current = seq;
 
     if (!read.ok) {
@@ -217,9 +216,14 @@ export default function ResendSettingsPage() {
       },
     },
     (things, stored) => {
-      if (!things.includes("connect") || !stored?.connected) return;
+      if (!things.includes("connect") || !stored?.connected) {
+        return;
+      }
 
-      if (!(stored.persisted ?? true)) return;
+      if (!(stored.persisted ?? true)) {
+        return;
+      }
+
       setStoredSender({
         fromEmail: stored.defaultFromEmail ?? "",
         fromName: stored.defaultFromName ?? "",
@@ -297,10 +301,10 @@ export default function ResendSettingsPage() {
               "This environment cannot persist the connection yet, so the key remains available only until refresh.",
           });
         }
-      } catch (caught) {
-        const message = failureText(caught, "Failed to connect");
+      } catch (error) {
+        const message = failureText(error, "Failed to connect");
 
-        if (isUnknownOutcome(caught)) {
+        if (isUnknownOutcome(error)) {
           setPreviousConnection(null);
           setConnection((prev) => ({
             ...prev,
@@ -311,14 +315,14 @@ export default function ResendSettingsPage() {
           toast.error("Resend may have been connected", {
             description: message,
           });
-          reread.afterWriteError(caught, "connect");
+          reread.afterWriteError(error, "connect");
 
           return;
         }
 
         const refusal =
-          caught instanceof RefusedWrite
-            ? resendConnectRefusalSchema.safeParse(caught.payload)
+          error instanceof RefusedWrite
+            ? resendConnectRefusalSchema.safeParse(error.payload)
             : null;
 
         setConnection((prev) => ({
@@ -355,15 +359,15 @@ export default function ResendSettingsPage() {
         toast.success("Test email sent!", {
           description: `Check ${value.testEmail} for the test email`,
         });
-      } catch (caught) {
-        if (isUnknownOutcome(caught)) {
-          testSend.afterWriteError(caught);
+      } catch (error) {
+        if (isUnknownOutcome(error)) {
+          testSend.afterWriteError(error);
           setTestStatus("idle");
 
           return;
         }
 
-        setTestError(failureText(caught, "Failed to send test email"));
+        setTestError(failureText(error, "Failed to send test email"));
         setTestStatus("error");
       }
     },
@@ -374,7 +378,9 @@ export default function ResendSettingsPage() {
     const seq = ++readSeq.current;
     const applied = beginMountRead();
     void readConnection().then((read) => {
-      if (!active) return;
+      if (!active) {
+        return;
+      }
 
       if (read.ok) {
         connectForm.reset({
@@ -395,7 +401,9 @@ export default function ResendSettingsPage() {
   }, [connectForm]);
 
   useEffect(() => {
-    if (storedSender) connectForm.reset({ apiKey: "", ...storedSender });
+    if (storedSender) {
+      connectForm.reset({ apiKey: "", ...storedSender });
+    }
   }, [connectForm, storedSender]);
 
   const handleDisconnect = async (): Promise<boolean> => {
@@ -428,14 +436,14 @@ export default function ResendSettingsPage() {
       toast.info("Resend disconnected");
 
       return true;
-    } catch (caught) {
-      const message = failureText(caught, "Unable to disconnect Resend.");
+    } catch (error) {
+      const message = failureText(error, "Unable to disconnect Resend.");
 
-      if (isUnknownOutcome(caught)) {
+      if (isUnknownOutcome(error)) {
         toast.error("Resend may have been disconnected", {
           description: message,
         });
-        reread.afterWriteError(caught, "disconnect");
+        reread.afterWriteError(error, "disconnect");
       } else {
         toast.error("Disconnect failed", { description: message });
       }

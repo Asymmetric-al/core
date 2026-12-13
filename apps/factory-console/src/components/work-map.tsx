@@ -57,7 +57,9 @@ function laneTitle(lane: Lane) {
 
 /** Why a lane with a run has no node states, or null when it has them. */
 function missingDetail(lane: Lane, engineReason: string | null) {
-  if (!lane.runId || lane.detail) return null;
+  if (!lane.runId || lane.detail) {
+    return null;
+  }
 
   return (
     lane.detailError ??
@@ -69,7 +71,9 @@ function missingDetail(lane: Lane, engineReason: string | null) {
 function modelText(role: StepRole) {
   const model = role.timing?.model;
 
-  if (!model) return "model not reported";
+  if (!model) {
+    return "model not reported";
+  }
 
   return role.timing?.effort
     ? `model ${model} · effort ${role.timing.effort}`
@@ -120,7 +124,9 @@ export function WorkMap({ loading }: { loading: boolean }) {
           onValueChange={(next) => {
             const chosen = next[0];
 
-            if (chosen === "lanes" || chosen === "list") setView(chosen);
+            if (chosen === "lanes" || chosen === "list") {
+              setView(chosen);
+            }
           }}
         >
           <ToggleGroupItem value="lanes">
@@ -213,13 +219,14 @@ function MapBody({
     everyLane,
   );
 
-  if (!total)
+  if (!total) {
     return (
       <EmptyNote>
         No issue has a live or pending round. Admitted issues appear here when
         their round is claimed or queued.
       </EmptyNote>
     );
+  }
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -406,11 +413,17 @@ function Returned({ value }: { value: NonNullable<Lane["returnedFrom"]> }) {
 }
 
 function stepTone(step: RoundStep) {
-  if (step.state === "running") return "border-info";
+  if (step.state === "running") {
+    return "border-info";
+  }
 
-  if (step.state === "failed") return "border-destructive";
+  if (step.state === "failed") {
+    return "border-destructive";
+  }
 
-  if (!step.planned) return "border-dashed text-muted-foreground";
+  if (!step.planned) {
+    return "border-dashed text-muted-foreground";
+  }
 
   return "";
 }
@@ -474,7 +487,9 @@ function StepCard({ step }: { step: RoundStep }) {
 }
 
 function StepTimes({ step }: { step: RoundStep }) {
-  if (!step.startedAt && !step.endedAt) return null;
+  if (!step.startedAt && !step.endedAt) {
+    return null;
+  }
 
   return (
     <p className="text-xs text-muted-foreground">
@@ -515,7 +530,7 @@ function RoleLine({ role }: { role: StepRole }) {
       {timing?.startedAt ? (
         <p className="break-words text-xs text-muted-foreground">
           Started <When value={timing.startedAt} />
-          {running !== null ? ` · running for ${duration(running)}` : ""}
+          {running === null ? "" : ` · running for ${duration(running)}`}
         </p>
       ) : null}
       {timing?.endedAt ? (
@@ -587,7 +602,7 @@ function RoleSentence({
   return (
     <>
       {` ${role.name}, node ${role.node}`}
-      {role.state !== stepState ? `, ${STATE_WORD[role.state]}` : ""}
+      {role.state === stepState ? "" : `, ${STATE_WORD[role.state]}`}
       {`, ${modelText(role)}`}
       {timing?.startedAt ? (
         <>

@@ -11,7 +11,7 @@ export default defineConfig({
   timeout: 45_000,
   // Keep the full four-project browser matrix within a bounded suite budget.
   globalTimeout: 600_000,
-  expect: { timeout: 5_000 },
+  expect: { timeout: 5000 },
   fullyParallel: true,
   workers: 2,
   retries: 0,
@@ -78,6 +78,6 @@ export default defineConfig({
     url: "http://127.0.0.1:5198",
     reuseExistingServer: false,
     timeout: 60_000,
-    gracefulShutdown: { signal: "SIGTERM", timeout: 5_000 },
+    gracefulShutdown: { signal: "SIGTERM", timeout: 5000 },
   },
 });

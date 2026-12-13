@@ -162,7 +162,9 @@ function assertDb(
   error: { message?: string; code?: string } | null | undefined,
   operation: string,
 ): void {
-  if (!error) return;
+  if (!error) {
+    return;
+  }
 
   if (
     error.code === "23505" &&
@@ -478,7 +480,10 @@ async function conversationLabelsById(): Promise<Map<string, SupportLabel[]>> {
     const conversationId = String(join.conversation_id);
     const label = labelMap.get(String(join.label_id));
 
-    if (!label) continue;
+    if (!label) {
+      continue;
+    }
+
     const current = byConversation.get(conversationId) ?? [];
     current.push(label);
     byConversation.set(conversationId, current);
@@ -495,7 +500,9 @@ function normalizeConversationSubject(value: unknown): string {
 }
 
 function toContactRef(value: unknown): SupportConversation["contact"] {
-  if (value === null || value === undefined) return null;
+  if (value === null || value === undefined) {
+    return null;
+  }
 
   return {
     ...EMPTY_SUPPORT_CONTACT_REF,
@@ -550,7 +557,9 @@ function toConversation(
 async function hydrateConversation(
   row: SupabaseRow | null,
 ): Promise<SupportConversation | null> {
-  if (!row) return null;
+  if (!row) {
+    return null;
+  }
 
   const [snapshot, labelsById] = await Promise.all([
     tenantSnapshot(),
@@ -565,7 +574,9 @@ async function getConversationOrThrow(
 ): Promise<SupportConversation> {
   const conversation = await supabaseSupportHubAdapter.conversations.get(id);
 
-  if (!conversation) throw new Error(`Unknown conversation: ${id}`);
+  if (!conversation) {
+    throw new Error(`Unknown conversation: ${id}`);
+  }
 
   return conversation;
 }
@@ -678,7 +689,9 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
             .join(" ")
             .toLowerCase();
 
-          if (!haystack.includes(needle)) return false;
+          if (!haystack.includes(needle)) {
+            return false;
+          }
         }
 
         if (filter.labelSlugs && filter.labelSlugs.length > 0) {
@@ -691,7 +704,9 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
       });
     },
     async get(id) {
-      return hydrateConversation(await oneRow("support_conversations", id));
+      return await hydrateConversation(
+        await oneRow("support_conversations", id),
+      );
     },
     async listMessages(conversationId) {
       const pageSize = 1000;
@@ -717,7 +732,9 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
 
       const messages = messagesDesc.reverse();
 
-      if (messages.length === 0) return [];
+      if (messages.length === 0) {
+        return [];
+      }
 
       const messageIds = messages.map((row) => String(row.id));
       const attachmentRows: SupabaseRow[] = [];
@@ -815,7 +832,7 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
 
       assertDb(error, "support_assignments.insert");
 
-      return getConversationOrThrow(input.conversationId);
+      return await getConversationOrThrow(input.conversationId);
     },
     async setStatus(input: SetConversationStatusInput) {
       const stamp = nowIso();
@@ -829,14 +846,14 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
 
       await updateById("support_conversations", input.conversationId, patch);
 
-      return getConversationOrThrow(input.conversationId);
+      return await getConversationOrThrow(input.conversationId);
     },
     async setPriority(input: SetConversationPriorityInput) {
       await updateById("support_conversations", input.conversationId, {
         priority: input.priority,
       });
 
-      return getConversationOrThrow(input.conversationId);
+      return await getConversationOrThrow(input.conversationId);
     },
     async snooze(input: SnoozeConversationInput) {
       await updateById("support_conversations", input.conversationId, {
@@ -844,7 +861,7 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
         snoozed_until: input.snoozedUntil,
       });
 
-      return getConversationOrThrow(input.conversationId);
+      return await getConversationOrThrow(input.conversationId);
     },
     async unsnooze(input: UnsnoozeConversationInput) {
       const conversation = await getConversationOrThrow(input.conversationId);
@@ -854,7 +871,7 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
         snoozed_until: null,
       });
 
-      return getConversationOrThrow(input.conversationId);
+      return await getConversationOrThrow(input.conversationId);
     },
     async toggleLabel(input: ToggleConversationLabelInput) {
       const conversation = await getConversationOrThrow(input.conversationId);
@@ -891,7 +908,7 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
 
       await updateById("support_conversations", input.conversationId, {});
 
-      return getConversationOrThrow(input.conversationId);
+      return await getConversationOrThrow(input.conversationId);
     },
   },
   messages: {

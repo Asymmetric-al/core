@@ -34,8 +34,9 @@ const labels = {
 };
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function fixture() {
@@ -74,7 +75,7 @@ function fixture() {
 function artifactFixture() {
   const base = fixture();
   const { receipt, ...identity } = base.request.cleanup;
-  const content = Buffer.from(JSON.stringify(receipt, null, 2) + "\n");
+  const content = Buffer.from(`${JSON.stringify(receipt, null, 2)}\n`);
 
   const file = path.join(
     base.trusted.artifactsDir,
@@ -137,7 +138,10 @@ function dockerTransport(steps: DockerStep[]) {
           return;
         }
 
-        if (step.interrupted) child.kill();
+        if (step.interrupted) {
+          child.kill();
+        }
+
         child.stdout.end(step.stdout ?? "");
         child.stderr.end();
         child.emit(
@@ -352,7 +356,7 @@ it.each([
       { ...request, ...changed },
       { ...request, cleanup: { ...request.cleanup, ...changed } },
     ]) {
-      expect(await reconcile(invalid)).toMatchObject({
+      await expect(reconcile(invalid)).resolves.toMatchObject({
         ok: false,
         cleanupConfirmed: false,
         reusable: false,
@@ -510,7 +514,9 @@ it.each(["missing", "directory", "symlink", "round-symlink", "root-symlink"])(
     } else {
       rmSync(file);
 
-      if (kind === "directory") mkdirSync(file);
+      if (kind === "directory") {
+        mkdirSync(file);
+      }
 
       if (kind === "symlink") {
         const target = path.join(root, "original-receipt.json");

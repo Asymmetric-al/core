@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const repoRoot = path.resolve(__dirname, "..", "..");
 
 const bannedApiRouteImports = [
@@ -209,7 +209,7 @@ export function collectRetiredTwentyRuntimeViolations() {
   return files.flatMap((filePath) =>
     collectRetiredTwentyRuntimeViolationsFromSource(
       toRepoRelative(filePath),
-      readFileSync(filePath, "utf8"),
+      readFileSync(filePath, "utf-8"),
     ),
   );
 }
@@ -279,7 +279,7 @@ function statExists(targetPath) {
 
 function collectViolations(filePath, bannedPatterns) {
   const relativePath = toRepoRelative(filePath);
-  const lines = readFileSync(filePath, "utf8").split(/\r?\n/);
+  const lines = readFileSync(filePath, "utf-8").split(/\r?\n/);
   const violations = [];
 
   for (const [index, line] of lines.entries()) {
@@ -340,7 +340,7 @@ function collectAppSupabaseViolations(filePath) {
 
   return collectAppSupabaseViolationsFromSource(
     relativePath,
-    readFileSync(filePath, "utf8"),
+    readFileSync(filePath, "utf-8"),
   );
 }
 
@@ -377,7 +377,7 @@ function runDataBoundaryCheck() {
   const browserClientViolations = productSourceFiles.flatMap((filePath) =>
     collectBrowserClientViolationsFromSource(
       toRepoRelative(filePath),
-      readFileSync(filePath, "utf8"),
+      readFileSync(filePath, "utf-8"),
     ),
   );
 
@@ -458,7 +458,7 @@ function runDataBoundaryCheck() {
 
 const isDirectExecution =
   process.argv[1] !== undefined &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  path.resolve(process.argv[1]) === import.meta.filename;
 
 if (isDirectExecution) {
   runDataBoundaryCheck();

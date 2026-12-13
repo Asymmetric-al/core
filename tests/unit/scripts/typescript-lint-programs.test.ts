@@ -137,7 +137,10 @@ function nearestConfig(directory: string) {
   while (current.startsWith(root)) {
     const config = path.join(current, "tsconfig.json");
 
-    if (existsSync(config)) return toRepoPath(config);
+    if (existsSync(config)) {
+      return toRepoPath(config);
+    }
+
     current = path.dirname(current);
   }
 
@@ -152,8 +155,9 @@ function parseDiagnostics(stdout: string): Diagnostic[] {
     report === null ||
     !("diagnostics" in report) ||
     !Array.isArray(report.diagnostics)
-  )
+  ) {
     throw new Error(`Unexpected launcher report: ${stdout}`);
+  }
 
   return report.diagnostics.map((item: unknown): Diagnostic => {
     if (
@@ -163,8 +167,9 @@ function parseDiagnostics(stdout: string): Diagnostic[] {
       !("filename" in item) ||
       typeof item.code !== "string" ||
       typeof item.filename !== "string"
-    )
+    ) {
       throw new Error(`Unexpected diagnostic: ${JSON.stringify(item)}`);
+    }
 
     const message =
       "message" in item && typeof item.message === "string" ? item.message : "";
@@ -184,10 +189,11 @@ describe("central-test lint-context programs", () => {
       lintContext,
     );
 
-    for (const control of controls)
+    for (const control of controls) {
       expect(nearestConfig(control.directory), control.directory).toBe(
         control.program,
       );
+    }
   });
 
   describe("typed controls", () => {
@@ -227,16 +233,21 @@ describe("central-test lint-context programs", () => {
         ...twins.flatMap(({ passing, failing }) => [passing, failing]),
       ]);
 
-      if (audit === undefined) delete process.env.CORE_LINT_AUDIT_PENDING;
-      else process.env.CORE_LINT_AUDIT_PENDING = audit;
+      if (audit === undefined) {
+        delete process.env.CORE_LINT_AUDIT_PENDING;
+      } else {
+        process.env.CORE_LINT_AUDIT_PENDING = audit;
+      }
+
       output = result.output;
       status = result.status;
       diagnostics = parseDiagnostics(result.stdout);
     }, timeout);
 
     afterAll(() => {
-      for (const { control, directory } of twins)
+      for (const { control, directory } of twins) {
         removeFixture(path.join(root, control.directory), directory);
+      }
     });
 
     it("reports findings and no tool failure", () => {
@@ -248,7 +259,9 @@ describe("central-test lint-context programs", () => {
       (_program, control) => {
         const pair = twins.find((twin) => twin.control === control);
 
-        if (!pair) throw new Error(`No twins for ${control.program}`);
+        if (!pair) {
+          throw new Error(`No twins for ${control.program}`);
+        }
 
         const of = (file: string) =>
           diagnostics

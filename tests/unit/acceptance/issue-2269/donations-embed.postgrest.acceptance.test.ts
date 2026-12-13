@@ -200,17 +200,18 @@ describe.skipIf(!LIVE)("#2269 live PostgREST (P)", () => {
        -- D-18, AL-2678 WP5 rest 2a. each fixture donor names its Party through the Party writer, as every donor writer must before party_id becomes NOT NULL (r5b).
        insert into public.donors (id, tenant_id, party_id, profile_id, giving_preferences) values ($7, $1, public.donor_party_for_insert($1, $2, null, null), $2, '{"defaultAnonymousToRecipient": false}'), ($8, $1, public.donor_party_for_insert($1, null, null, null), null, '{}');
        insert into public.account_links (tenant_id, user_id, party_id, linked_via) select tenant_id, profile_id, party_id, 'profile_backfill' from public.donors where id = $7 union all select tenant_id, profile_id, party_id, 'profile_backfill' from public.missionaries where id in ($5, $6);
-       insert into public.donations (id, tenant_id, donor_id, missionary_id, amount) values ($9, $1, $7, $5, 1000), ($10, $1, $8, $5, 2000);`.replace(
+       insert into public.donations (id, tenant_id, donor_id, missionary_id, amount) values ($9, $1, $7, $5, 1000), ($10, $1, $8, $5, 2000);`.replaceAll(
         /\$(\d+)/g,
         (_m, i: string) => `'${v[Number(i) - 1]}'`,
       ),
     );
   });
+
   afterAll(async () => {
     await s.db.query(
       `delete from public.donations where tenant_id = $1; delete from public.giving_target_entity_locks where tenant_id = $1; delete from public.account_links where tenant_id = $1; delete from public.donors where tenant_id = $1;
        delete from public.missionaries where tenant_id = $1; delete from public.parties where tenant_id = $1; delete from authz.memberships where tenant_id = $1; delete from auth.users where id in ($2, $3, $4);
-       delete from public.profiles where id in ($2, $3, $4); delete from public.legal_entities where tenant_id=$1; delete from public.tenants where id = $1;`.replace(
+       delete from public.profiles where id in ($2, $3, $4); delete from public.legal_entities where tenant_id=$1; delete from public.tenants where id = $1;`.replaceAll(
         /\$(\d+)/g,
         (_m, i: string) => `'${[TA, PD, PM, PM2][Number(i) - 1]}'`,
       ),

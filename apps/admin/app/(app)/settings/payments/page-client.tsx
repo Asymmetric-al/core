@@ -4,9 +4,11 @@ import {
   paymentAccountsAnswerSchema,
   paymentOnboardingReceiptSchema,
   paymentTaxIdAnswerSchema,
-  type PaymentAccountsAnswer,
-  type PaymentBindingStatus,
-  type PaymentLegalEntity,
+} from "@asym/api/admin/payment-accounts/answer";
+import type {
+  PaymentAccountsAnswer,
+  PaymentBindingStatus,
+  PaymentLegalEntity,
 } from "@asym/api/admin/payment-accounts/answer";
 import { loadDocument } from "@asym/database/document-reload";
 import { ownApiFetch } from "@asym/database/own-api";
@@ -48,8 +50,8 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type FormEvent,
 } from "react";
+import type { FormEvent } from "react";
 import { toast } from "sonner";
 
 import {
@@ -85,7 +87,9 @@ const heldKey = (act: HeldAct, entityId: string) => `${act}:${entityId}`;
 function without<T>(record: Record<string, T>, ids: Iterable<string>) {
   const next = { ...record };
 
-  for (const id of ids) delete next[id];
+  for (const id of ids) {
+    delete next[id];
+  }
 
   return next;
 }
@@ -93,8 +97,11 @@ function without<T>(record: Record<string, T>, ids: Iterable<string>) {
 function toggled(set: ReadonlySet<string>, id: string, on: boolean) {
   const next = new Set(set);
 
-  if (on) next.add(id);
-  else next.delete(id);
+  if (on) {
+    next.add(id);
+  } else {
+    next.delete(id);
+  }
 
   return next;
 }
@@ -143,21 +150,25 @@ async function fetchPaymentAccounts(): Promise<FetchPaymentAccountsResult> {
     );
 
     return { ok: true, data };
-  } catch (caught) {
-    return { ok: false, error: failureText(caught, UNREAD_ACCOUNTS) };
+  } catch (error) {
+    return { ok: false, error: failureText(error, UNREAD_ACCOUNTS) };
   }
 }
 
 function statusBadgeVariant(
   status: BindingStatus | null,
 ): "default" | "secondary" | "destructive" | "outline" {
-  if (status === "active") return "default";
+  if (status === "active") {
+    return "default";
+  }
 
   if (status === "restricted" || status === "disconnected") {
     return "destructive";
   }
 
-  if (status === "pending") return "secondary";
+  if (status === "pending") {
+    return "secondary";
+  }
 
   return "outline";
 }
@@ -196,7 +207,10 @@ export default function PaymentAccountsPage() {
     seq: number,
     result: FetchPaymentAccountsResult,
   ) => {
-    if (seq < appliedRead.current) return false;
+    if (seq < appliedRead.current) {
+      return false;
+    }
+
     appliedRead.current = seq;
     setLoading(false);
 
@@ -265,7 +279,9 @@ export default function PaymentAccountsPage() {
     const seq = ++readSeq.current;
     const applied = beginMountRead();
     void fetchPaymentAccounts().then((result) => {
-      if (active) applied(applyAccountsResult(seq, result));
+      if (active) {
+        applied(applyAccountsResult(seq, result));
+      }
     });
 
     return () => {
@@ -311,18 +327,18 @@ export default function PaymentAccountsPage() {
       );
 
       loadDocument(answer.onboardingUrl);
-    } catch (caught) {
-      if (isUnknownOutcome(caught)) {
+    } catch (error) {
+      if (isUnknownOutcome(error)) {
         toast.error("Stripe onboarding may have started", {
-          description: caught.message,
+          description: error.message,
         });
-        reread.afterWriteError(caught, heldKey("onboarding", entity.id));
+        reread.afterWriteError(error, heldKey("onboarding", entity.id));
 
         return;
       }
 
       toast.error("Unable to start Stripe onboarding", {
-        description: failureText(caught, "Request failed."),
+        description: failureText(error, "Request failed."),
       });
     } finally {
       setSubmittingIds((prev) => toggled(prev, entity.id, false));
@@ -381,12 +397,14 @@ export default function PaymentAccountsPage() {
         description: `Updated receipt tax identifier for ${entity.legal_name}.`,
       });
       void readAccounts().then(({ applied }) => {
-        if (applied) dropDrafts([entity.id], { [entity.id]: taxId });
+        if (applied) {
+          dropDrafts([entity.id], { [entity.id]: taxId });
+        }
       });
-    } catch (caught) {
-      const message = failureText(caught, "Request failed.");
+    } catch (error) {
+      const message = failureText(error, "Request failed.");
 
-      if (isUnknownOutcome(caught)) {
+      if (isUnknownOutcome(error)) {
         toast.error("Tax identifier may have been saved", {
           description: message,
         });
@@ -394,7 +412,7 @@ export default function PaymentAccountsPage() {
           ...unconfirmedTaxIds.current,
           [entity.id]: taxId,
         };
-        reread.afterWriteError(caught, heldKey("taxId", entity.id));
+        reread.afterWriteError(error, heldKey("taxId", entity.id));
 
         return;
       }
@@ -467,7 +485,7 @@ export default function PaymentAccountsPage() {
           </Alert>
         ) : (
           <>
-            {!configured ? (
+            {configured ? null : (
               <Alert>
                 <AlertTriangle aria-hidden="true" className="size-4" />
                 <AlertTitle>Stripe Connect not configured</AlertTitle>
@@ -476,7 +494,7 @@ export default function PaymentAccountsPage() {
                   a connected Stripe account.
                 </AlertDescription>
               </Alert>
-            ) : null}
+            )}
 
             <div className="flex items-center justify-between gap-4">
               <div className="flex items-center gap-2 text-sm text-muted-foreground">

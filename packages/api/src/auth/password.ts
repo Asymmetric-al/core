@@ -25,8 +25,10 @@ import {
   clearSignInAccount,
   settleSignInAttempt,
   takeSignInAttempt,
-  type SignInOutcome,
-  type SignInReservation,
+} from "../identity/sign-in-limits";
+import type {
+  SignInOutcome,
+  SignInReservation,
 } from "../identity/sign-in-limits";
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 
@@ -118,9 +120,11 @@ function passwordSaveWitness() {
       const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
       const url = request ? request.url : String(input);
 
-      if (method === "PUT" && PASSWORD_SAVE_PATH.test(url)) witness.sent = true;
+      if (method === "PUT" && PASSWORD_SAVE_PATH.test(url)) {
+        witness.sent = true;
+      }
 
-      return fetch(input, init);
+      return await fetch(input, init);
     }) as typeof fetch,
   };
 
@@ -140,17 +144,22 @@ function parsedRefusal({ name, status }: ProviderError): boolean {
 }
 
 function refusalOfSave(error: ProviderError): Refusal {
-  if (providerUnavailable(error)) return REFUSALS.unavailable;
+  if (providerUnavailable(error)) {
+    return REFUSALS.unavailable;
+  }
 
   if (
     error.status === 401 ||
     error.status === 403 ||
     error.name === "AuthSessionMissingError" ||
     error.code === "session_not_found"
-  )
+  ) {
     return REFUSALS.signedOut;
+  }
 
-  if (error.code === "same_password") return REFUSALS.same;
+  if (error.code === "same_password") {
+    return REFUSALS.same;
+  }
 
   return REFUSALS.notAccepted;
 }
@@ -175,17 +184,27 @@ async function readChange(request: Request): Promise<PasswordChange | Refusal> {
 
   const next = readPassword(fields.newPassword);
 
-  if (!next) return REFUSALS.invalid;
+  if (!next) {
+    return REFUSALS.invalid;
+  }
 
-  if (next.length < PASSWORD_MIN_LENGTH) return REFUSALS.short;
+  if (next.length < PASSWORD_MIN_LENGTH) {
+    return REFUSALS.short;
+  }
 
-  if (fields.currentPassword === undefined || fields.currentPassword === null)
+  if (fields.currentPassword === undefined || fields.currentPassword === null) {
     return { current: null, next };
+  }
+
   const current = readPassword(fields.currentPassword);
 
-  if (!current) return REFUSALS.currentRequired;
+  if (!current) {
+    return REFUSALS.currentRequired;
+  }
 
-  if (current === next) return REFUSALS.same;
+  if (current === next) {
+    return REFUSALS.same;
+  }
 
   return { current, next };
 }
@@ -209,7 +228,10 @@ export async function checkCurrentPassword(
 ): Promise<Refusal | null> {
   const address = signInClientAddress(request);
 
-  if (!address) return REFUSALS.unavailable;
+  if (!address) {
+    return REFUSALS.unavailable;
+  }
+
   const key = { account: signInAccountKey(email), address };
   let reservation: SignInReservation | null;
 
@@ -221,7 +243,9 @@ export async function checkCurrentPassword(
     return REFUSALS.unavailable;
   }
 
-  if (!reservation) return REFUSALS.limited;
+  if (!reservation) {
+    return REFUSALS.limited;
+  }
 
   const verifier = createAnonymousClient({
     fetch: visitorForwardingFetch(visitorAddress(request)),
@@ -297,8 +321,9 @@ async function endRecoverySession(
     () => false,
   );
 
-  if (!ended)
+  if (!ended) {
     await endSession(supabase, recoveryToken, "recovery_session_not_revoked");
+  }
 }
 
 async function replaceRecoverySession(
@@ -325,29 +350,38 @@ async function replaceRecoverySession(
     const signedIn = await fresh.auth.signInWithPassword({ email, password });
     session = signedIn.data.session;
 
-    if (signedIn.error || !session) throw signedIn.error;
+    if (signedIn.error || !session) {
+      throw signedIn.error;
+    }
 
     const { error } = await supabase.auth.setSession({
       access_token: session.access_token,
       refresh_token: session.refresh_token,
     });
 
-    if (error) throw error;
+    if (error) {
+      throw error;
+    }
   } catch {
     console.error("[auth] recovery_session_not_replaced");
 
-    if (session)
+    if (session) {
       await endSession(
         fresh,
         session.access_token,
         "recovery_fresh_session_not_ended",
       );
+    }
+
     await endRecoverySession(supabase, recoveryToken);
 
     return;
   }
 
-  if (!recoveryToken) return;
+  if (!recoveryToken) {
+    return;
+  }
+
   await endSession(fresh, recoveryToken, "recovery_session_not_revoked");
 }
 
@@ -382,7 +416,9 @@ async function endSession(
     try {
       const { error } = await client.auth.admin.signOut(accessToken, "local");
 
-      if (!error || alreadyEnded(error)) return;
+      if (!error || alreadyEnded(error)) {
+        return;
+      }
     } catch {
       continue;
     }
@@ -408,7 +444,9 @@ async function recordPasswordChange(userId: string): Promise<boolean> {
 }
 
 async function clearAfterRecovery(email: string | undefined): Promise<void> {
-  if (!email) return;
+  if (!email) {
+    return;
+  }
 
   try {
     await clearSignInAccount(signInAccountKey(email));
@@ -420,10 +458,15 @@ async function clearAfterRecovery(email: string | undefined): Promise<void> {
 export async function POST(request: Request) {
   const refusal = refuseUnlessCoreName(request);
 
-  if (refusal) return refusal;
+  if (refusal) {
+    return refusal;
+  }
+
   const change = await readChange(request);
 
-  if ("status" in change) return refuse(change);
+  if ("status" in change) {
+    return refuse(change);
+  }
 
   const witness = passwordSaveWitness();
   const keySet = keySetWatch(witness.fetch);
@@ -434,16 +477,20 @@ export async function POST(request: Request) {
     supabase = await createClient(null, { fetch: keySet.fetch });
     const { data, error } = await supabase.auth.getUser();
 
-    if (error && error.name !== "AuthSessionMissingError")
+    if (error && error.name !== "AuthSessionMissingError") {
       return refuse(
         providerUnavailable(error) ? REFUSALS.unavailable : REFUSALS.signedOut,
       );
+    }
+
     person = data.user;
   } catch {
     return refuse(REFUSALS.unavailable);
   }
 
-  if (!person) return refuse(REFUSALS.signedOut);
+  if (!person) {
+    return refuse(REFUSALS.signedOut);
+  }
 
   let recoveryToken: string | null = null;
 
@@ -465,9 +512,13 @@ export async function POST(request: Request) {
       return refuse(REFUSALS.unavailable);
     }
 
-    if (!unused) return refuse(REFUSALS.currentRequired);
+    if (!unused) {
+      return refuse(REFUSALS.currentRequired);
+    }
   } else {
-    if (!person.email) return refuse(REFUSALS.signedOut);
+    if (!person.email) {
+      return refuse(REFUSALS.signedOut);
+    }
 
     const refusal = await checkCurrentPassword(
       request,
@@ -476,7 +527,9 @@ export async function POST(request: Request) {
       change.current,
     );
 
-    if (refusal) return refuse(refusal);
+    if (refusal) {
+      return refuse(refusal);
+    }
   }
 
   const unconfirmed =
@@ -487,14 +540,17 @@ export async function POST(request: Request) {
       password: change.next,
     });
 
-    if (error)
+    if (error) {
       return refuse(
         witness.sent && !parsedRefusal(error)
           ? unconfirmed
           : refusalOfSave(error),
       );
+    }
 
-    if (data.user?.id !== person.id) return refuse(unconfirmed);
+    if (data.user?.id !== person.id) {
+      return refuse(unconfirmed);
+    }
   } catch {
     return refuse(witness.sent ? unconfirmed : REFUSALS.unavailable);
   }
@@ -504,7 +560,7 @@ export async function POST(request: Request) {
   if (change.current === null) {
     await clearAfterRecovery(person.email);
 
-    if (recorded)
+    if (recorded) {
       await replaceRecoverySession(
         supabase,
         person.email,
@@ -512,7 +568,9 @@ export async function POST(request: Request) {
         recoveryToken,
         visitorAddress(request),
       );
-    else await endRecoverySession(supabase, recoveryToken);
+    } else {
+      await endRecoverySession(supabase, recoveryToken);
+    }
   }
 
   return recorded ? noStoreJson({ ok: true }) : refuse(unconfirmed);

@@ -9,8 +9,8 @@ import {
   retentionOrg,
   runSummary,
   serviceClient,
-  type LaneOrg,
 } from "./eve-retention-lane-harness";
+import type { LaneOrg } from "./eve-retention-lane-harness";
 import { loadEveGovernanceAdminView } from "../../../../packages/api/src/eve/governance/store";
 import { loadEveRetentionAdminView } from "../../../../packages/api/src/eve/retention/store";
 

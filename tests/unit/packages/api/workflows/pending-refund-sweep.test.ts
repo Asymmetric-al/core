@@ -30,7 +30,7 @@ vi.mock("../../../../../packages/api/src/identity/sign-in-limits", () => ({
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/store",
   () => ({
-    REFUND_CLAIM_SWEEP_MIN_AGE_MS: 900000,
+    REFUND_CLAIM_SWEEP_MIN_AGE_MS: 900_000,
     listLegacyRefundsForReview: state.page,
     adoptLegacyRefundForReview: state.adopt,
   }),
@@ -45,7 +45,7 @@ import { sweepAgedPendingContributionRefunds } from "../../../../../packages/api
 import { dispatchRecoveryScan } from "../../../../../packages/api/src/workflows/functions/dispatch-recovery-scan";
 
 async function oneTick() {
-  return new InngestTestEngine({ function: dispatchRecoveryScan })
+  return await new InngestTestEngine({ function: dispatchRecoveryScan })
     .execute()
     .catch((error: unknown) => ({ result: undefined, error }));
 }
@@ -57,7 +57,7 @@ beforeEach(() => {
   state.adopt.mockReset().mockResolvedValue(true);
   state.reconcile.mockReset();
   state.reconcileClaimed.mockReset();
-  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockReturnValue(undefined);
 });
 
 describe("dispatch recovery and retirement of legacy refunds", () => {
@@ -72,7 +72,9 @@ describe("dispatch recovery and retirement of legacy refunds", () => {
       .mockResolvedValueOnce([unknown])
       .mockResolvedValue([]);
     state.adopt.mockImplementation(async ({ attempt }) => {
-      if (attempt.id !== unknown.id) throw new Error("row unavailable");
+      if (attempt.id !== unknown.id) {
+        throw new Error("row unavailable");
+      }
 
       return true;
     });
@@ -84,7 +86,7 @@ describe("dispatch recovery and retirement of legacy refunds", () => {
 
     const { result } = await oneTick();
     uuid.mockRestore();
-    expect(state.scan).toHaveBeenCalledTimes(1);
+    expect(state.scan).toHaveBeenCalledOnce();
     expect(state.page.mock.calls.map(([input]) => input.afterId)).toEqual([
       start,
       "24",
@@ -102,15 +104,17 @@ describe("dispatch recovery and retirement of legacy refunds", () => {
     expect(state.reconcileClaimed).not.toHaveBeenCalled();
     expect(state.clients).toBe(1);
   });
+
   it("propagates dispatch failure while preserving a completed refund handoff", async () => {
     state.scan.mockRejectedValue(new Error("ledger read failed"));
     state.page.mockResolvedValueOnce([{ id: "last" }]);
     const { error } = await oneTick();
-    expect(state.adopt).toHaveBeenCalledTimes(1);
+    expect(state.adopt).toHaveBeenCalledOnce();
     expect(String((error as Error)?.message ?? error)).toContain(
       "ledger read failed",
     );
   });
+
   it("returns the dispatch result when the refund ledger cannot be read", async () => {
     state.page.mockRejectedValueOnce(new Error("database unavailable"));
     const { result } = await oneTick();
@@ -120,6 +124,7 @@ describe("dispatch recovery and retirement of legacy refunds", () => {
     });
     expect(state.adopt).not.toHaveBeenCalled();
   });
+
   it("leaves a concurrent refund decision with its current holder", async () => {
     state.page.mockResolvedValueOnce([{ id: "changed" }]);
     state.adopt.mockResolvedValue(false);
@@ -203,7 +208,7 @@ describe("a bounded legacy refund sweep per tick", () => {
     let clock = 1_000_000;
     vi.spyOn(Date, "now").mockImplementation(() => clock);
     state.adopt.mockImplementation(async () => {
-      clock += 1_000;
+      clock += 1000;
 
       return true;
     });
@@ -256,7 +261,9 @@ describe("a bounded legacy refund sweep per tick", () => {
         .map((id) => ({ id })),
     );
     state.adopt.mockImplementation(async ({ attempt }) => {
-      if (attempt.id !== "0040") throw new Error("row unavailable");
+      if (attempt.id !== "0040") {
+        throw new Error("row unavailable");
+      }
 
       return true;
     });

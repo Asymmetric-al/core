@@ -13,10 +13,7 @@ import {
 
 import { encodeMcpHeader, mcpToolHeaders } from "../lib/mcp-http-headers.mjs";
 
-const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 
 const MCP_URL = "https://mcp.reui.io";
 const REGISTRY_URL = "https://reui.io/r/{style}/{name}.json";
@@ -54,7 +51,7 @@ const REQUIRED_TOOLS = [
 
 function read(root, relative) {
   try {
-    return readFileSync(path.join(root, relative), "utf8");
+    return readFileSync(path.join(root, relative), "utf-8");
   } catch {
     return undefined;
   }
@@ -73,10 +70,13 @@ function skillFiles(directory) {
     .flatMap((entry) => {
       const name = path.join(directory, entry.name);
 
-      if (entry.isDirectory()) return skillFiles(name);
+      if (entry.isDirectory()) {
+        return skillFiles(name);
+      }
 
-      if (!entry.isFile())
+      if (!entry.isFile()) {
         throw new Error("Skill entries must be regular files");
+      }
 
       return [name];
     })
@@ -88,10 +88,15 @@ function mirrorsMatch(root) {
     const canonical = path.join(root, "docs/ai/skills/reui");
     const files = skillFiles(canonical);
 
-    if (!files.includes(path.join(canonical, "SKILL.md"))) return false;
+    if (!files.includes(path.join(canonical, "SKILL.md"))) {
+      return false;
+    }
+
     const skill = read(root, "docs/ai/skills/reui/SKILL.md");
 
-    if (!/^name:\s*reui\s*$/m.test(skill ?? "")) return false;
+    if (!/^name:\s*reui\s*$/m.test(skill ?? "")) {
+      return false;
+    }
 
     const manifest = readJson(
       root,
@@ -112,13 +117,16 @@ function mirrorsMatch(root) {
       const destination = path.join(root, mirror, "skills/reui");
       const mirrored = skillFiles(destination);
 
-      if (files.length !== mirrored.length) return false;
+      if (files.length !== mirrored.length) {
+        return false;
+      }
 
       for (let index = 0; index < files.length; index++) {
         const relative = path.relative(canonical, files[index]);
 
-        if (path.relative(destination, mirrored[index]) !== relative)
+        if (path.relative(destination, mirrored[index]) !== relative) {
           return false;
+        }
 
         if (!readFileSync(files[index]).equals(readFileSync(mirrored[index]))) {
           return false;
@@ -191,7 +199,9 @@ function localChecks(root) {
 function nativeFetch() {
   // Node 24.5+ supports the same proxy variables that Bun honors. Keep
   // compatibility with older Node releases when no proxy is configured.
-  if (http.setGlobalProxyFromEnv) http.setGlobalProxyFromEnv();
+  if (http.setGlobalProxyFromEnv) {
+    http.setGlobalProxyFromEnv();
+  }
 
   return globalThis.fetch;
 }
@@ -220,7 +230,9 @@ function rpcMessage(text, id, optional = false) {
 
   const message = messages.find((item) => item?.id === id);
 
-  if (!message && optional) return undefined;
+  if (!message && optional) {
+    return undefined;
+  }
 
   if (!message || message.jsonrpc !== "2.0") {
     throw new Error("MCP response did not match the request");
@@ -251,7 +263,10 @@ async function readRpc(response, id) {
   // rejections from legacy endpoints. Successful representations must be typed.
   const reader = response.body?.getReader();
 
-  if (!reader) throw new Error("MCP returned an empty response");
+  if (!reader) {
+    throw new Error("MCP returned an empty response");
+  }
+
   const decoder = new TextDecoder();
   let pending = "";
   let bytes = 0;
@@ -261,27 +276,38 @@ async function readRpc(response, id) {
       const { done, value } = await reader.read();
       bytes += value?.byteLength ?? 0;
 
-      if (bytes > 4 * 1024 * 1024)
+      if (bytes > 4 * 1024 * 1024) {
         throw new Error("MCP response exceeds the byte limit");
+      }
+
       pending += decoder.decode(value, { stream: !done });
 
       if (!sse) {
-        if (done) return rpcMessage(pending, id);
+        if (done) {
+          return rpcMessage(pending, id);
+        }
+
         continue;
       }
 
       const events = pending.split(/\r?\n\r?\n/);
       pending = events.pop();
 
-      if (done && pending.trim()) events.push(pending);
+      if (done && pending.trim()) {
+        events.push(pending);
+      }
 
       for (const event of events) {
         const result = rpcMessage(event, id, true);
 
-        if (result !== undefined) return result;
+        if (result !== undefined) {
+          return result;
+        }
       }
 
-      if (done) throw new Error("MCP response did not match the request");
+      if (done) {
+        throw new Error("MCP response did not match the request");
+      }
     }
   } finally {
     await reader.cancel().catch(() => {});
@@ -289,10 +315,14 @@ async function readRpc(response, id) {
 }
 
 function toolValue(result, name) {
-  if (result?.isError) throw new Error(`${name} returned an MCP tool error`);
+  if (result?.isError) {
+    throw new Error(`${name} returned an MCP tool error`);
+  }
 
   for (const content of result?.content ?? []) {
-    if (content.type !== "text") continue;
+    if (content.type !== "text") {
+      continue;
+    }
 
     try {
       return JSON.parse(content.text);
@@ -337,9 +367,13 @@ async function liveChecks(key, fetchImpl) {
     const headers = { ...baseHeaders };
     const modern = MCP_MODERN_VERSIONS.includes(protocol);
 
-    if (session && !modern) headers["Mcp-Session-Id"] = session;
+    if (session && !modern) {
+      headers["Mcp-Session-Id"] = session;
+    }
 
-    if (protocol) headers["MCP-Protocol-Version"] = protocol;
+    if (protocol) {
+      headers["MCP-Protocol-Version"] = protocol;
+    }
 
     if (modern) {
       headers["Mcp-Method"] = method;
@@ -381,9 +415,13 @@ async function liveChecks(key, fetchImpl) {
       throw new McpHttpError(method, response.status);
     }
 
-    if (!modern) session = response.headers.get("Mcp-Session-Id") ?? session;
+    if (!modern) {
+      session = response.headers.get("Mcp-Session-Id") ?? session;
+    }
 
-    if (notification) return;
+    if (notification) {
+      return;
+    }
 
     return readRpc(response, requestId);
   }
@@ -422,8 +460,10 @@ async function liveChecks(key, fetchImpl) {
 
   const missing = REQUIRED_TOOLS.filter((name) => !available.has(name));
 
-  if (missing.length)
+  if (missing.length) {
     throw new Error(`MCP missing capabilities: ${missing.join(", ")}`);
+  }
+
   const context = await call("get_project_context");
 
   if (!["pro", "ultimate"].includes(context.plan)) {
@@ -453,7 +493,9 @@ async function liveChecks(key, fetchImpl) {
       /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(item.name),
   );
 
-  if (!block) throw new Error("MCP search returned no usable Pro Card block");
+  if (!block) {
+    throw new Error("MCP search returned no usable Pro Card block");
+  }
 
   const component = await call("get_component", {
     name: "data-grid",
@@ -481,7 +523,10 @@ async function liveChecks(key, fetchImpl) {
     signal: AbortSignal.timeout(15_000),
   });
 
-  if (!response.ok) throw new Error(`Paid registry HTTP ${response.status}`);
+  if (!response.ok) {
+    throw new Error(`Paid registry HTTP ${response.status}`);
+  }
+
   let item;
 
   try {
@@ -562,16 +607,15 @@ async function main() {
 
     const result = await verifyReui({ live: args.includes("--live") });
 
-    for (const check of result.checks) console.log(`[reui] PASS ${check}`);
+    for (const check of result.checks) {
+      console.log(`[reui] PASS ${check}`);
+    }
   } catch (error) {
     console.error(`[reui] FAIL ${error.message}`);
     process.exitCode = 1;
   }
 }
 
-if (
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-) {
+if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
   await main();
 }

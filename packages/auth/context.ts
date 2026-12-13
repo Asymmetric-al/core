@@ -6,7 +6,8 @@ import {
 } from "@asym/database/session-cookie";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { createServerClient, parseCookieHeader } from "@supabase/ssr";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { cookies, headers } from "next/headers";
 import { unstable_rethrow } from "next/navigation";
 import { connection } from "next/server";
@@ -22,8 +23,8 @@ import {
   getE2EAuthCookieNameForRequest,
   isE2EAuthBypassEnabled,
   parseE2EAuthCookieValue,
-  type E2EAuthSession,
 } from "./e2e-auth";
+import type { E2EAuthSession } from "./e2e-auth";
 import {
   OrganizationNamesReadError,
   readOrganizationNames,
@@ -34,8 +35,8 @@ import {
   hasMembershipClass,
   hasRole,
   hasTenantAdministratorMembership,
-  type AuthMembership,
 } from "./permissions";
+import type { AuthMembership } from "./permissions";
 import {
   readActiveAssignments,
   resolveActiveAssignment,
@@ -63,8 +64,8 @@ import {
   SCOPE_GENERATION_HEADER,
   SCOPE_REFUSED_HEADER,
   TENANT_HEADER,
-  type NameTenantState,
 } from "./request-headers";
+import type { NameTenantState } from "./request-headers";
 
 import type { Capability } from "./capabilities/registry";
 
@@ -155,10 +156,15 @@ async function createAuthContextClient(
   try {
     const cookieStore = await cookies();
 
-    if (!request) await connection();
+    if (!request) {
+      await connection();
+    }
+
     const policy = sessionCookiePolicyForHeaders(await headers());
 
-    if (!policy) return null;
+    if (!policy) {
+      return null;
+    }
 
     return createServerClient(
       url,
@@ -189,7 +195,9 @@ async function createAuthContextClient(
 
     const policy = sessionCookiePolicyForRequest(request);
 
-    if (!policy) return null;
+    if (!policy) {
+      return null;
+    }
 
     return createServerClient(
       url,
@@ -257,7 +265,10 @@ async function getE2EAuthBypassContext(
   request: Request | undefined,
   narrowing: AssignmentNarrowing,
 ): Promise<AuthContext | null> {
-  if (narrowing.nameRefused) return null;
+  if (narrowing.nameRefused) {
+    return null;
+  }
+
   const e2eSession = await readE2EBypassSession(request);
 
   if (!e2eSession) {
@@ -293,7 +304,9 @@ async function getE2EAuthBypassContext(
 
     selected = result.ok ? result.assignment : null;
 
-    if (!result.ok) denial = result.reason;
+    if (!result.ok) {
+      denial = result.reason;
+    }
   } else {
     const pool =
       narrowing.nameTenantId === null
@@ -375,15 +388,15 @@ interface AssignmentNarrowing {
 function selection(narrowing: AssignmentNarrowing, roleClass: RoleClass) {
   return {
     roleClass,
-    ...(narrowing.proposedAssignmentId !== undefined
-      ? { proposedAssignmentId: narrowing.proposedAssignmentId }
-      : {}),
-    ...(narrowing.expectedTenantId !== undefined
-      ? { expectedTenantId: narrowing.expectedTenantId }
-      : {}),
-    ...(narrowing.nameTenantId !== null
-      ? { nameTenantId: narrowing.nameTenantId }
-      : {}),
+    ...(narrowing.proposedAssignmentId === undefined
+      ? {}
+      : { proposedAssignmentId: narrowing.proposedAssignmentId }),
+    ...(narrowing.expectedTenantId === undefined
+      ? {}
+      : { expectedTenantId: narrowing.expectedTenantId }),
+    ...(narrowing.nameTenantId === null
+      ? {}
+      : { nameTenantId: narrowing.nameTenantId }),
   };
 }
 
@@ -436,7 +449,10 @@ async function readGenerationClaim(
     return { refused: true, conflict: false };
   }
 
-  if (generation.kind !== "valid") return { refused: false, conflict: false };
+  if (generation.kind !== "valid") {
+    return { refused: false, conflict: false };
+  }
+
   const claim = await readRequestHeader(request, SCOPE_GENERATION_HEADER);
 
   const conflict =
@@ -514,8 +530,9 @@ function classifyMissingUser(
   answer: { error: unknown },
   bearerToken: string | null,
 ) {
-  if (providerDidNotAnswer(answer.error) && !cannotBeAToken(bearerToken))
+  if (providerDidNotAnswer(answer.error) && !cannotBeAToken(bearerToken)) {
     return "unavailable";
+  }
 
   if (
     "rejected" in answer ||
@@ -524,8 +541,9 @@ function classifyMissingUser(
         answer.error instanceof Error &&
         answer.error.name === "AuthSessionMissingError"
       ))
-  )
+  ) {
     return "signed_out";
+  }
 
   return "absent";
 }
@@ -541,7 +559,11 @@ export async function getAuthContext(
   const supabase = await createAuthContextClient(request);
 
   if (!supabase) {
-    return resolveUnauthenticatedOrE2EContext(bearerToken, request, narrowing);
+    return await resolveUnauthenticatedOrE2EContext(
+      bearerToken,
+      request,
+      narrowing,
+    );
   }
 
   const answer = await supabase.auth
@@ -556,11 +578,19 @@ export async function getAuthContext(
   if (userError || !user) {
     const kind = classifyMissingUser(answer, bearerToken);
 
-    if (kind === "unavailable") throw new SessionUnavailableError();
+    if (kind === "unavailable") {
+      throw new SessionUnavailableError();
+    }
 
-    if (kind === "signed_out") return createUnauthenticatedContext();
+    if (kind === "signed_out") {
+      return createUnauthenticatedContext();
+    }
 
-    return resolveUnauthenticatedOrE2EContext(bearerToken, request, narrowing);
+    return await resolveUnauthenticatedOrE2EContext(
+      bearerToken,
+      request,
+      narrowing,
+    );
   }
 
   const email = typeof user.email === "string" ? user.email : null;
@@ -671,9 +701,12 @@ export async function getSignedInAssignments(): Promise<SignedInAssignments> {
   if (supabase && user && !error) {
     const [read, organizationNames] = await Promise.all([
       readActiveAssignments(user.id, createRpcAssignmentReader(supabase)),
-      readOrganizationNames(supabase).catch((cause: unknown) => {
-        if (cause instanceof OrganizationNamesReadError) return null;
-        throw cause;
+      readOrganizationNames(supabase).catch((error_: unknown) => {
+        if (error_ instanceof OrganizationNamesReadError) {
+          return null;
+        }
+
+        throw error_;
       }),
     ]);
 
@@ -689,7 +722,10 @@ export async function getSignedInAssignments(): Promise<SignedInAssignments> {
 
   const kind = classifyMissingUser(answer, null);
 
-  if (kind !== "absent") return { kind };
+  if (kind !== "absent") {
+    return { kind };
+  }
+
   const e2eSession = await readE2EBypassSession(undefined);
 
   return e2eSession
@@ -730,7 +766,10 @@ export function contextCapabilities(
       isTenantAdmin: membership.isTenantAdmin === true,
     });
   } catch (error) {
-    if (error instanceof CapabilityResolutionError) return [];
+    if (error instanceof CapabilityResolutionError) {
+      return [];
+    }
+
     throw error;
   }
 }
@@ -746,7 +785,9 @@ export function membershipHasCapability(
   membership: AuthMembership,
   capability: Capability,
 ): boolean {
-  if (!membership.isActive) return false;
+  if (!membership.isActive) {
+    return false;
+  }
 
   try {
     return resolveAssignmentCapabilities({
@@ -757,7 +798,10 @@ export function membershipHasCapability(
       isTenantAdmin: membership.isTenantAdmin === true,
     }).includes(capability);
   } catch (error) {
-    if (error instanceof CapabilityResolutionError) return false;
+    if (error instanceof CapabilityResolutionError) {
+      return false;
+    }
+
     throw error;
   }
 }

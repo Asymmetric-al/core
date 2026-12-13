@@ -20,8 +20,9 @@ const roots: string[] = [];
 afterEach(() => {
   vi.unstubAllEnvs();
 
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function validConfig(): Json {
@@ -95,7 +96,7 @@ describe("validateConfig", () => {
     ["an array", []],
     ["a string", "core-factory.json"],
   ])("refuses %s as a configuration", (_label, config) => {
-    expect(() => validateConfig(config)).toThrowError(
+    expect(() => validateConfig(config)).toThrow(
       /^Invalid factory configuration$/,
     );
   });
@@ -190,7 +191,7 @@ describe("validateConfig", () => {
       (c: Json) => (c.defaultEndState = "DONE"),
     ],
   ])("refuses %s", (_label, field, change) => {
-    expect(() => validateConfig(withChange(change))).toThrowError(
+    expect(() => validateConfig(withChange(change))).toThrow(
       new RegExp(`^Invalid factory configuration: ${field}$`),
     );
   });
@@ -217,7 +218,7 @@ describe("validateConfig", () => {
       value.defaultEndState = "DONE";
     });
 
-    expect(() => validateConfig(config)).toThrowError(
+    expect(() => validateConfig(config)).toThrow(
       /^Invalid factory configuration: executor, defaultEndState$/,
     );
   });
@@ -262,7 +263,7 @@ describe("reviewProviders", () => {
       validateConfig(
         withChange((value) => (value.reviewProviders = providers)),
       ),
-    ).toThrowError(/^Invalid factory configuration: reviewProviders$/);
+    ).toThrow(/^Invalid factory configuration: reviewProviders$/);
   });
 });
 
@@ -334,7 +335,7 @@ describe("loadConfig", () => {
       }),
     );
 
-    expect(() => loadConfig(file)).toThrowError(
+    expect(() => loadConfig(file)).toThrow(
       /^Invalid factory configuration: version$/,
     );
   });

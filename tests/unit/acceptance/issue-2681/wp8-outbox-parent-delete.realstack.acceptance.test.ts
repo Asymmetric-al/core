@@ -25,6 +25,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function donationKeys() {
@@ -91,7 +92,7 @@ describe.skipIf(!ADMIN_URL)(
         const replacement = swapped.find((key) => key.name === tenant);
         expect(replacement?.definition).toMatch(/ON DELETE CASCADE NOT VALID$/);
         await db.query(validate);
-        expect(await donationKeys()).toEqual(
+        await expect(donationKeys()).resolves.toEqual(
           before.map((key) =>
             key.name === tenant ? { ...key, oid: replacement?.oid } : key,
           ),

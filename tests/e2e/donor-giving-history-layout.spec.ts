@@ -8,7 +8,7 @@ const donations = ["Paid", "Received", "Processing", "Failed", "Refunded"].map(
   (status, index) => ({
     id: `history-layout-gift-${index}`,
     date: `${year}-01-15T10:00:00`,
-    amount: index === 0 ? 1_234.56 : 25,
+    amount: index === 0 ? 1234.56 : 25,
     status,
     type: "Recurring",
     method: "Card",
@@ -108,7 +108,7 @@ for (const viewport of [
           }),
         ).toBeVisible();
         await expect(
-          page.getByText("Paid in " + year).locator(".."),
+          page.getByText(`Paid in ${year}`).locator(".."),
         ).toContainText("$1,234.56");
         await expect(
           page.getByText(

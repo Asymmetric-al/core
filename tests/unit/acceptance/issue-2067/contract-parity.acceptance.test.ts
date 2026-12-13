@@ -87,8 +87,8 @@ const RESOLVE_EXTS = [
 
 interface NormalizedFunction {
   name: string;
-  args: Array<{ name: string; type: string }>;
-  columns: Array<{ name: string; type: string }>;
+  args: { name: string; type: string }[];
+  columns: { name: string; type: string }[];
 }
 
 const TYPE_ALIASES: Record<string, string> = {
@@ -101,7 +101,7 @@ const TYPE_ALIASES: Record<string, string> = {
 const ident = (value: unknown) =>
   String(value ?? "")
     .trim()
-    .replace(/\s+/g, " ")
+    .replaceAll(/\s+/g, " ")
     .toLowerCase();
 
 const typeName = (value: unknown) => {
@@ -111,7 +111,7 @@ const typeName = (value: unknown) => {
 };
 
 function normalize(raw: unknown): NormalizedFunction[] {
-  const entries: Array<[string | undefined, unknown]> = Array.isArray(raw)
+  const entries: [string | undefined, unknown][] = Array.isArray(raw)
     ? raw.map((fn) => [undefined, fn])
     : raw && typeof raw === "object"
       ? Object.entries(raw as Record<string, unknown>)
@@ -154,7 +154,9 @@ function specifiers(source: string): string[] {
   ];
 
   for (const pattern of patterns) {
-    for (const match of source.matchAll(pattern)) out.push(match[1] as string);
+    for (const match of source.matchAll(pattern)) {
+      out.push(match[1] as string);
+    }
   }
 
   return out;
@@ -199,7 +201,7 @@ function productionSources(): string[] {
     ],
     {
       cwd: REPO_ROOT,
-      encoding: "utf8",
+      encoding: "utf-8",
       maxBuffer: 64 * 1024 * 1024,
     },
   )
@@ -216,7 +218,7 @@ function productionSources(): string[] {
 function importsIntoTests(relative: string): string[] {
   const file = path.join(REPO_ROOT, relative);
 
-  return specifiers(readFileSync(file, "utf8"))
+  return specifiers(readFileSync(file, "utf-8"))
     .filter((specifier) => {
       const target = resolveLocal(file, specifier);
 
@@ -229,7 +231,9 @@ function resolveFile(target: string): string | undefined {
   for (const ext of RESOLVE_EXTS) {
     const candidate = `${target}${ext}`;
 
-    if (existsSync(candidate) && SOURCE_EXT.test(candidate)) return candidate;
+    if (existsSync(candidate) && SOURCE_EXT.test(candidate)) {
+      return candidate;
+    }
   }
 
   // `./x.js` written for a `./x.ts` source.
@@ -247,13 +251,18 @@ function transitiveTestImports(entry: string): string[] {
   while (queue.length > 0) {
     const file = queue.shift() as string;
 
-    if (seen.has(file)) continue;
+    if (seen.has(file)) {
+      continue;
+    }
+
     seen.add(file);
 
-    for (const specifier of specifiers(readFileSync(file, "utf8"))) {
+    for (const specifier of specifiers(readFileSync(file, "utf-8"))) {
       const target = resolveLocal(file, specifier);
 
-      if (target === undefined) continue;
+      if (target === undefined) {
+        continue;
+      }
 
       if (intoTests(target)) {
         hits.push(`${path.relative(REPO_ROOT, file)} -> ${specifier}`);

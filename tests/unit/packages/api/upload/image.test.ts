@@ -9,10 +9,10 @@ import {
   isProfileImageType,
   matchesImageSignature,
   parseUploadPurpose,
-  type ProfileImageType,
 } from "../../../../../packages/api/src/upload/image";
+import type { ProfileImageType } from "../../../../../packages/api/src/upload/image";
 
-const bytes = (...values: Array<number | string>) =>
+const bytes = (...values: (number | string)[]) =>
   new Uint8Array(
     values.flatMap((value) =>
       typeof value === "string" ? [...Buffer.from(value, "latin1")] : [value],
@@ -21,14 +21,14 @@ const bytes = (...values: Array<number | string>) =>
 
 const VALID: Record<ProfileImageType, Uint8Array[]> = {
   "image/jpeg": [bytes(0xff, 0xd8, 0xff, 0xe0), bytes(0xff, 0xd8, 0xff, 0xdb)],
-  "image/png": [bytes(0x89, "PNG\r\n\x1a\n", 0, 0, 0, 0x0d)],
+  "image/png": [bytes(0x89, "PNG\r\n\u001A\n", 0, 0, 0, 0x0d)],
   "image/gif": [bytes("GIF87a"), bytes("GIF89a", 1, 0)],
   "image/webp": [bytes("RIFF", 0x24, 0, 0, 0, "WEBPVP8 ")],
 };
 
 const INVALID: Record<ProfileImageType, Uint8Array[]> = {
-  "image/jpeg": [bytes(0xff, 0xd8, 0xfe), bytes(0x89, "PNG\r\n\x1a\n")],
-  "image/png": [bytes(0x89, "PNG\r\n\x1a"), bytes(0x89, "PNX\r\n\x1a\n")],
+  "image/jpeg": [bytes(0xff, 0xd8, 0xfe), bytes(0x89, "PNG\r\n\u001A\n")],
+  "image/png": [bytes(0x89, "PNG\r\n\u001A"), bytes(0x89, "PNX\r\n\u001A\n")],
   "image/gif": [bytes("GIF88a"), bytes("gif89a")],
   "image/webp": [bytes("RIFF", 0, 0, 0, 0, "WAVE"), bytes("RIFX0000WEBP")],
 };
@@ -90,7 +90,9 @@ describe("#2308 C14 key and extension helpers (B)", () => {
   });
 
   it("accepts only the four image types", () => {
-    for (const type of TYPES) expect(isProfileImageType(type)).toBe(true);
+    for (const type of TYPES) {
+      expect(isProfileImageType(type)).toBe(true);
+    }
 
     for (const type of [
       "",

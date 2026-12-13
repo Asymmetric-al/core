@@ -83,17 +83,21 @@ function resolveProductCompilation({
     branch === "production" ||
     baseBranch === "production" ||
     event === "workflow_dispatch"
-  )
+  ) {
     return [...BUILD_APPS];
+  }
 
-  if (event === "push" && branch === "develop") return [];
+  if (event === "push" && branch === "develop") {
+    return [];
+  }
 
   if (
     event !== "pull_request" ||
     baseBranch !== "develop" ||
     !Array.isArray(changedFiles)
-  )
+  ) {
     return [...BUILD_APPS];
+  }
 
   const apps = new Set();
 
@@ -114,18 +118,26 @@ function resolveProductCompilation({
         file,
       );
 
-    if (shared) return [...BUILD_APPS];
+    if (shared) {
+      return [...BUILD_APPS];
+    }
 
-    if (app && BUILD_CONFIG.test(file)) apps.add(app);
+    if (app && BUILD_CONFIG.test(file)) {
+      apps.add(app);
+    }
   }
 
   return BUILD_APPS.filter((app) => apps.has(app));
 }
 
 function resolveOperatorCompilation({ event, baseBranch, changedFiles }) {
-  if (event !== "pull_request" || baseBranch !== "develop") return [];
+  if (event !== "pull_request" || baseBranch !== "develop") {
+    return [];
+  }
 
-  if (!Array.isArray(changedFiles)) return [...OPERATOR_BUILD_APPS];
+  if (!Array.isArray(changedFiles)) {
+    return [...OPERATOR_BUILD_APPS];
+  }
 
   return OPERATOR_BUILD_APPS.filter((app) => {
     const inputs = [
@@ -164,7 +176,7 @@ function compilationAppOf(file) {
 export function readWorkspaceDependencyDirs(appDirectory, rootDir = REPO_ROOT) {
   const readManifest = (directory) =>
     JSON.parse(
-      readFileSync(path.join(rootDir, directory, "package.json"), "utf8"),
+      readFileSync(path.join(rootDir, directory, "package.json"), "utf-8"),
     );
 
   const workspaceDirectories = new Map(
@@ -188,7 +200,7 @@ export function readWorkspaceDependencyDirs(appDirectory, rootDir = REPO_ROOT) {
       "dependencies",
       "peerDependencies",
       "optionalDependencies",
-    ])
+    ]) {
       for (const [name, specifier] of Object.entries(manifest[field] ?? {})) {
         const directory = workspaceDirectories.get(name);
 
@@ -196,11 +208,14 @@ export function readWorkspaceDependencyDirs(appDirectory, rootDir = REPO_ROOT) {
           !String(specifier).startsWith("workspace:") ||
           !directory ||
           found.has(directory)
-        )
+        ) {
           continue;
+        }
+
         found.add(directory);
         pending.push(directory);
       }
+    }
   }
 
   return [...found].sort();
@@ -218,7 +233,7 @@ export function readCompilationChanges({
     const git = (args) =>
       execFileSync("git", args, {
         cwd,
-        encoding: "utf8",
+        encoding: "utf-8",
         stdio: ["ignore", "pipe", "pipe"],
       }).split("\0");
 
@@ -234,8 +249,10 @@ export function readCompilationChanges({
     const changes = [git(diff(`${base}...${head}`))];
 
     if (includeWorkingTree) {
-      changes.push(git(diff("HEAD")));
-      changes.push(git(["ls-files", "-z", "--others", "--exclude-standard"]));
+      changes.push(
+        git(diff("HEAD")),
+        git(["ls-files", "-z", "--others", "--exclude-standard"]),
+      );
     }
 
     return [...new Set(changes.flat().filter(Boolean))];
@@ -245,7 +262,9 @@ export function readCompilationChanges({
 }
 
 export function validateCiGate({ results, buildRequested }) {
-  if (typeof buildRequested !== "boolean") return false;
+  if (typeof buildRequested !== "boolean") {
+    return false;
+  }
 
   if (
     ![
@@ -257,8 +276,9 @@ export function validateCiGate({ results, buildRequested }) {
       "unit",
       "acceptance",
     ].every((key) => results[key] === "success")
-  )
+  ) {
     return false;
+  }
 
   return (
     results.build === "success" ||
@@ -279,8 +299,9 @@ export function parseBuildSelection(text = "[]") {
     !Array.isArray(apps) ||
     apps.length === 0 ||
     apps.some((app) => !COMPILATION_APPS.includes(app))
-  )
+  ) {
     throw new Error("Invalid compilation app selection");
+  }
 
   return apps;
 }
@@ -295,7 +316,9 @@ function main() {
         shell: false,
       });
 
-      if (result.error || result.status !== 0) return result.status ?? 1;
+      if (result.error || result.status !== 0) {
+        return result.status ?? 1;
+      }
     }
 
     return 0;
@@ -331,8 +354,10 @@ function main() {
 
   const output = `requested=${apps.length > 0}\napps=${JSON.stringify(apps)}\n`;
 
-  if (process.env.GITHUB_OUTPUT)
+  if (process.env.GITHUB_OUTPUT) {
     appendFileSync(process.env.GITHUB_OUTPUT, output);
+  }
+
   console.log(
     `Compilation plan: ${apps.join(", ") || "none (development feedback checks only)"}`,
   );
@@ -340,5 +365,9 @@ function main() {
   return 0;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
   process.exitCode = main();
+}

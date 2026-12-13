@@ -16,8 +16,9 @@ import { scratchTargets } from "../../../scripts/archon-factory/pack/.shared/rou
 const roots: string[] = [];
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 describe("scratch directories for read-only checks", () => {

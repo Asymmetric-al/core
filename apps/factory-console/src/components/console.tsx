@@ -39,13 +39,8 @@ import { Overview } from "./overview";
 import { Performance } from "./performance";
 import { RunDialog } from "./run-detail";
 import { Runs } from "./runs";
-import {
-  Ago,
-  ConsoleContext,
-  ErrorNote,
-  When,
-  type ConsoleContextValue,
-} from "./shared";
+import { Ago, ConsoleContext, ErrorNote, When } from "./shared";
+import type { ConsoleContextValue } from "./shared";
 import { WorkMap } from "./work-map";
 import { consoleScope } from "../lib/contracts";
 
@@ -67,7 +62,7 @@ export function Console(props: ConsoleProps) {
         defaultOptions: {
           queries: {
             retry: false,
-            staleTime: 5_000,
+            staleTime: 5000,
             gcTime: 300_000,
             refetchOnWindowFocus: true,
           },
@@ -177,7 +172,10 @@ function Workspace({ scope, identity, fixtureLabel }: ConsoleProps) {
   const now = useClock();
 
   const selectTab = useCallback((next: string) => {
-    if (!TABS.some(([id]) => id === next)) return;
+    if (!TABS.some(([id]) => id === next)) {
+      return;
+    }
+
     window.history.replaceState(null, "", `#${next}`);
     window.dispatchEvent(new HashChangeEvent("hashchange"));
   }, []);
@@ -187,10 +185,12 @@ function Workspace({ scope, identity, fixtureLabel }: ConsoleProps) {
     queryFn: async (): Promise<Observed> => {
       const current = await api<Snapshot>(`snapshot?offset=${offset}`);
 
-      if (consoleScope(current.identity) !== scope)
+      if (consoleScope(current.identity) !== scope) {
         throw new Error(
           "Console identity changed. Reload the page before acting.",
         );
+      }
+
       const observed = { ...current, receivedAt: Date.now() };
       setLastGood({ snapshot: observed, offset });
 
@@ -220,15 +220,15 @@ function Workspace({ scope, identity, fixtureLabel }: ConsoleProps) {
           ? "Paused"
           : "Live";
 
-  const authorityReason = !snapshot
-    ? "No current observation has been read yet."
-    : query.isError
+  const authorityReason = snapshot
+    ? query.isError
       ? "The latest read failed; refresh before acting."
       : stale
         ? "The observation is stale; refresh before acting."
         : snapshot.factory.state === "unavailable"
           ? "Factory state is unavailable, so no control can be confirmed."
-          : null;
+          : null
+    : "No current observation has been read yet.";
 
   const connectionDescription =
     snapshot?.factory.state === "unavailable" &&

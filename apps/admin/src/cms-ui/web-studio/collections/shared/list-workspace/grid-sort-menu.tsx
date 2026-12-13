@@ -56,13 +56,17 @@ export function GridSortMenu<TData extends object>({
 }) {
   const isMobile = useIsMobile();
 
-  if (!isMobile) return null;
+  if (!isMobile) {
+    return null;
+  }
 
   const columns = table
     .getAllLeafColumns()
     .filter((column) => column.getCanSort() && column.getIsVisible());
 
-  if (columns.length === 0) return null;
+  if (columns.length === 0) {
+    return null;
+  }
 
   const currentColumn = defaultSort?.active
     ? undefined
@@ -143,7 +147,10 @@ export function GridSortMenu<TData extends object>({
           <DropdownMenuRadioGroup
             value={order}
             onValueChange={(value: string) => {
-              if (!currentColumn) return;
+              if (!currentColumn) {
+                return;
+              }
+
               sortBy(currentColumn.id, value === ORDER_DESCENDING);
             }}
           >

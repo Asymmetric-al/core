@@ -89,7 +89,7 @@ function notificationConfig(
     minimumSeverity: "high",
     richDetailEnabled: false,
     destinationKey: "discord:ops-primary",
-    dedupeWindowSeconds: 3_600,
+    dedupeWindowSeconds: 3600,
     maxAttempts: 3,
     retryBaseSeconds: 60,
     policyVersion: 7,
@@ -252,7 +252,7 @@ describe("Eve notification runtime sweep", () => {
   });
 
   it("late item 3: a sweep with failed claims leaves one warning an operator can find, with the count and the record ids and no reason; a sweep without failures stays quiet", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
 
     try {
       mocks.claimDueRecords.mockResolvedValueOnce({
@@ -272,7 +272,7 @@ describe("Eve notification runtime sweep", () => {
 
       await runEveNotificationSweep();
 
-      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledOnce();
       const line = String(warn.mock.calls[0]![0]);
       expect(line).toContain("[eve/notifications]");
       expect(line).toContain("2");
@@ -306,7 +306,7 @@ describe("Eve notification runtime sweep", () => {
     await expect(runEveNotificationSweep()).rejects.toThrow(
       "permission denied for function claim_eve_notification_record",
     );
-    expect(mocks.deliverRecord).toHaveBeenCalledTimes(1);
+    expect(mocks.deliverRecord).toHaveBeenCalledOnce();
   });
 
   it("AL-2681 late finding 6: a send the provider accepted but the store could not record is never marked for a retry, so it is not sent again; it counts as a failure of the sweep", async () => {
@@ -353,7 +353,7 @@ describe("Eve notification runtime sweep", () => {
 
     await runEveNotificationSweep();
 
-    expect(mocks.deliverRecord).toHaveBeenCalledTimes(1);
+    expect(mocks.deliverRecord).toHaveBeenCalledOnce();
     expect(mocks.deliverRecord.mock.calls[0]![0]).not.toHaveProperty("now");
   });
 

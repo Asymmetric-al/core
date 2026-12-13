@@ -51,7 +51,9 @@ const NAMED = {
 function byline(content: string) {
   const row = screen.getByText(content).closest("div.flex.gap-3");
 
-  if (!row) throw new Error(`no comment row for ${content}`);
+  if (!row) {
+    throw new Error(`no comment row for ${content}`);
+  }
 
   return {
     name: row.querySelector("span.font-semibold")?.textContent ?? "",

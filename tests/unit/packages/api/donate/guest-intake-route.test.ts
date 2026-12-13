@@ -11,7 +11,7 @@ const env = vi.hoisted(() => ({
 
 const admin = vi.hoisted(() => ({
   made: 0,
-  calls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
+  calls: [] as { fn: string; args: Record<string, unknown> }[],
 }));
 
 const provider = vi.hoisted(() => ({
@@ -30,11 +30,12 @@ vi.mock("@asym/database/supabase/admin", () => ({
         rpc: async (fn: string, args: Record<string, unknown>) => {
           admin.calls.push({ fn, args });
 
-          if (fn === "take_intake_attempt")
+          if (fn === "take_intake_attempt") {
             return {
               data: { admitted: true, retry_after_seconds: null },
               error: null,
             };
+          }
 
           return {
             data: {
@@ -150,13 +151,13 @@ describe("AL-2681 PR 2b: the intake route on the donor app (ruling W8-R17's serv
     session.error = { name: "AuthApiError", status: 429 };
     await expect(sessionGiver()).rejects.toThrow("Session unavailable");
     session.error = { name: "AuthSessionMissingError", status: 400 };
-    expect(await sessionGiver()).toBeNull();
+    await expect(sessionGiver()).resolves.toBeNull();
   });
 
   it("with the switch off it answers 503 giving_unavailable before any client is made", async () => {
     const res = await POST(giftRequest());
     expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({ error: "giving_unavailable" });
+    await expect(res.json()).resolves.toEqual({ error: "giving_unavailable" });
     expect(admin.made).toBe(0);
     expect(provider.sendFirstPayment).not.toHaveBeenCalled();
   });
@@ -166,7 +167,7 @@ describe("AL-2681 PR 2b: the intake route on the donor app (ruling W8-R17's serv
     vi.stubEnv("GUEST_GIVING_ENABLED", "true");
     const res = await POST(giftRequest());
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({
+    await expect(res.json()).resolves.toEqual({
       intakeId: "33333333-3333-4333-8333-333333333333",
       clientSecret: "pi_route1_secret_x",
       connectedAccountId: "acct_route1",
@@ -203,11 +204,15 @@ describe("AL-2681 WP8c fix round R1: a protected deployment with Cloudflare's pu
       env.serverEnv.GUEST_GIVING_ENABLED = true;
       vi.stubEnv("GUEST_GIVING_ENABLED", "true");
 
-      for (const [name, value] of Object.entries(target))
+      for (const [name, value] of Object.entries(target)) {
         vi.stubEnv(name, value);
+      }
+
       const res = await POST(giftRequest());
       expect(res.status).toBe(503);
-      expect(await res.json()).toEqual({ error: "giving_unavailable" });
+      await expect(res.json()).resolves.toEqual({
+        error: "giving_unavailable",
+      });
       expect(fetch).not.toHaveBeenCalled();
       expect(admin.made).toBe(0);
     },

@@ -127,7 +127,10 @@ function qualifyShownMoney(
   let total = 0;
 
   for (const d of donations) {
-    if (d.status !== "completed" || giftTime(d) < shownStart) continue;
+    if (d.status !== "completed" || giftTime(d) < shownStart) {
+      continue;
+    }
+
     shown = true;
     total += d.amount;
 
@@ -201,7 +204,10 @@ function aggregateByMonth(
   }
 
   donations.forEach((d) => {
-    if (d.status !== "completed") return;
+    if (d.status !== "completed") {
+      return;
+    }
+
     const date = giftTime(d);
     const key = localMonthKey(date);
     const entry = monthMap.get(key);
@@ -210,15 +216,20 @@ function aggregateByMonth(
       const amount = Number(d.amount);
 
       switch (d.donation_type) {
-        case "recurring":
+        case "recurring": {
           entry.recurring += amount;
           break;
-        case "one_time":
+        }
+
+        case "one_time": {
           entry.oneTime += amount;
           break;
-        case "offline":
+        }
+
+        case "offline": {
           entry.offline += amount;
           break;
+        }
       }
     }
   });
@@ -334,7 +345,9 @@ export function useDonationMetrics(
           { signal: controller.signal },
         );
 
-        if (!isMounted) return;
+        if (!isMounted) {
+          return;
+        }
 
         if (!response.ok) {
           const refusal: unknown =
@@ -350,7 +363,9 @@ export function useDonationMetrics(
 
         const result = await response.json();
 
-        if (!isMounted) return;
+        if (!isMounted) {
+          return;
+        }
 
         if (result.error) {
           throw new Error(result.error);
@@ -368,13 +383,17 @@ export function useDonationMetrics(
             typeof result.currency === "string" || result.currency === null,
         });
         dispatch({ type: "settled", error: null });
-      } catch (e) {
-        if (!isMounted) return;
+      } catch (error_) {
+        if (!isMounted) {
+          return;
+        }
 
         dispatch({
           type: "settled",
           error:
-            e instanceof Error ? e : new Error("Failed to fetch donations"),
+            error_ instanceof Error
+              ? error_
+              : new Error("Failed to fetch donations"),
         });
       }
     };

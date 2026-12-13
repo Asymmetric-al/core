@@ -30,8 +30,10 @@ function dispatch(
   grid.append(target);
   document.body.append(grid);
 
-  if (prevented)
+  if (prevented) {
     target.addEventListener("keydown", (event) => event.preventDefault());
+  }
+
   grid.addEventListener("keydown", (event) =>
     handleDataGridKeyboardCommand(event, state),
   );
@@ -49,7 +51,7 @@ function dispatch(
 }
 
 describe("DataGrid editing command ownership", () => {
-  for (const tag of ["input", "textarea", "select"])
+  for (const tag of ["input", "textarea", "select"]) {
     for (const [key, options] of [
       ["Delete", {}],
       ["c", { ctrlKey: true }],
@@ -70,6 +72,7 @@ describe("DataGrid editing command ownership", () => {
         expect(event.defaultPrevented).toBe(false);
       });
     }
+  }
 
   it("keeps Delete in a descendant of contenteditable", () => {
     const editor = document.createElement("div");
@@ -92,6 +95,7 @@ describe("DataGrid editing command ownership", () => {
     );
     expect(state.handleDeleteRows).not.toHaveBeenCalled();
   });
+
   it("respects a child handler that already claimed the event", () => {
     const { state } = dispatch(
       document.createElement("div"),
@@ -102,11 +106,13 @@ describe("DataGrid editing command ownership", () => {
 
     expect(state.handleDeleteRows).not.toHaveBeenCalled();
   });
+
   it("continues deleting selected rows from grid display cells", () => {
     const { state, event } = dispatch(document.createElement("div"), "Delete");
     expect(state.handleDeleteRows).toHaveBeenCalledOnce();
     expect(event.defaultPrevented).toBe(true);
   });
+
   it("continues copying grid selections outside editors", () => {
     const { state, event } = dispatch(document.createElement("div"), "c", {
       ctrlKey: true,

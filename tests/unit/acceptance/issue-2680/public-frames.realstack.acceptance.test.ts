@@ -100,11 +100,13 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("begin");
       seeded = await seedAdmission(db, id);
 
-      for (const key of WORKER_KEYS)
+      for (const key of WORKER_KEYS) {
         await db.query(
           "update public.parties set display_name = $2, public_alias = $3 where id = $1",
           [id.parties[key], `Legal ${key}`, `Alias ${key}`],
         );
+      }
+
       await db.query(
         `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
          values ($1, $2, 'Legal sensitive', 'Alias sensitive', 'sensitive', 'manual', false)`,
@@ -244,8 +246,10 @@ describe.skipIf(!ADMIN_URL)(
         },
       };
 
-      for (const [key, page] of Object.entries(extra))
+      for (const [key, page] of Object.entries(extra)) {
         pages[key] = await insertRelease(db, id, page);
+      }
+
       Object.assign(pages, seeded.releases);
 
       await db.query("savepoint seed");
@@ -256,7 +260,7 @@ describe.skipIf(!ADMIN_URL)(
         ["restricted", id.workers.restricted],
         ["highRisk", id.workers.highRisk],
         ["sensitive", sensitive.worker],
-      ] as const)
+      ] as const) {
         await db.query(
           `insert into public.ministry_profile_revisions
              (tenant_id, ministry_assignment_id, author_user_id, story, tagline, display_name, review_state)
@@ -270,6 +274,7 @@ describe.skipIf(!ADMIN_URL)(
             `Profile name of ${key}`,
           ],
         );
+      }
 
       const post = (
         postId: string,
@@ -347,7 +352,9 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("savepoint read");
 
       try {
-        if (role) await db.query(`set local role ${role}`);
+        if (role) {
+          await db.query(`set local role ${role}`);
+        }
 
         return (await db.query<T>(sql, params)).rows;
       } finally {
@@ -417,8 +424,9 @@ describe.skipIf(!ADMIN_URL)(
       it("reads the same frame to authenticated and service_role", async () => {
         const anon = await worker(...onA("/w-ok"));
 
-        for (const role of ["authenticated", "service_role"])
-          expect(await worker(...onA("/w-ok"), role), role).toEqual(anon);
+        for (const role of ["authenticated", "service_role"]) {
+          await expect(worker(...onA("/w-ok"), role)).resolves.toEqual(anon);
+        }
       });
 
       it("never reads a partners-only, draft, unapproved or withheld update, another worker's, or one of the same worker ID in another organization", async () => {
@@ -447,7 +455,7 @@ describe.skipIf(!ADMIN_URL)(
             [id.workers.ok],
           );
           await db.query("set local session_replication_role = origin");
-          expect(await worker(...onA("/w-ok"))).toEqual([
+          await expect(worker(...onA("/w-ok"))).resolves.toEqual([
             expect.objectContaining({
               worker_id: id.workers.ok,
               name: null,
@@ -464,7 +472,7 @@ describe.skipIf(!ADMIN_URL)(
       ] as const)(
         "a %s worker on a link-only page reads the alias alone, no tagline or story, and no update",
         async (key, path) => {
-          expect(await worker(...onA(path))).toEqual([
+          await expect(worker(...onA(path))).resolves.toEqual([
             {
               worker_id: id.workers[key],
               name: `Alias ${key}`,
@@ -493,7 +501,7 @@ describe.skipIf(!ADMIN_URL)(
             [id.parties.restricted],
           );
           await db.query("set local session_replication_role = origin");
-          expect(await worker(...onA("/w-restricted-link"))).toEqual([
+          await expect(worker(...onA("/w-restricted-link"))).resolves.toEqual([
             {
               worker_id: id.workers.restricted,
               name: null,
@@ -507,7 +515,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it("a sensitive worker's listed page reads the whole frame: the alias, the approved tagline and story, and the approved public update", async () => {
-        expect(await worker(...onA("/w-sensitive"))).toEqual([
+        await expect(worker(...onA("/w-sensitive"))).resolves.toEqual([
           {
             worker_id: sensitive.worker,
             name: "Alias sensitive",
@@ -531,8 +539,9 @@ describe.skipIf(!ADMIN_URL)(
           "/w-highrisk-listed",
           "/w-dnp",
           "/w-unreviewed",
-        ])
-          expect(await worker(...onA(path)), path).toEqual([]);
+        ]) {
+          await expect(worker(...onA(path))).resolves.toEqual([]);
+        }
       });
 
       it("a worker whose Party row is missing, written past the foreign key, reads nothing on either frame", async () => {
@@ -566,12 +575,12 @@ describe.skipIf(!ADMIN_URL)(
           };
 
           await db.query("set local session_replication_role = origin");
-          expect(
-            await worker(id.hosts.a, "/w-no-party", own["/w-no-party"]),
-          ).toEqual([]);
-          expect(
-            await project(id.hosts.a, "/p-no-party", own["/p-no-party"]),
-          ).toEqual([]);
+          await expect(
+            worker(id.hosts.a, "/w-no-party", own["/w-no-party"]),
+          ).resolves.toEqual([]);
+          await expect(
+            project(id.hosts.a, "/p-no-party", own["/p-no-party"]),
+          ).resolves.toEqual([]);
         });
       });
 
@@ -607,7 +616,7 @@ describe.skipIf(!ADMIN_URL)(
             "update public.parties set security_level = 'restricted' where id = $1",
             [id.parties.ok],
           );
-          expect(await worker(...onA("/w-ok"))).toEqual([]);
+          await expect(worker(...onA("/w-ok"))).resolves.toEqual([]);
         });
       });
 
@@ -617,7 +626,9 @@ describe.skipIf(!ADMIN_URL)(
             "update public.parties set do_not_publish = true where id = $1",
             [id.parties.restricted],
           );
-          expect(await worker(...onA("/w-restricted-link"))).toEqual([]);
+          await expect(worker(...onA("/w-restricted-link"))).resolves.toEqual(
+            [],
+          );
         });
       });
 
@@ -636,17 +647,17 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it("a project page, a standard page and a refused page read no worker frame", async () => {
-        for (const path of ["/p-open", "/about-us", "/", "/withdrawn"])
-          expect(
-            await worker(id.hosts.a, path, pages[path] ?? randomUUID()),
-            path,
-          ).toEqual([]);
+        for (const path of ["/p-open", "/about-us", "/", "/withdrawn"]) {
+          await expect(
+            worker(id.hosts.a, path, pages[path] ?? randomUUID()),
+          ).resolves.toEqual([]);
+        }
       });
     });
 
     describe("the project frame", () => {
       it("reads an organization fund's ID, name and public note", async () => {
-        expect(await project(...onA("/p-open"))).toEqual([
+        await expect(project(...onA("/p-open"))).resolves.toEqual([
           {
             fund_id: id.funds.open,
             name: "Open",
@@ -661,7 +672,7 @@ describe.skipIf(!ADMIN_URL)(
       ] as const)(
         "names a %s worker's fund as checkout does, by the worker's published name, never by its staff-written name, which here holds the person's name, and reads no note",
         async (_label, path, key) => {
-          expect(await project(...onA(path))).toEqual([
+          await expect(project(...onA(path))).resolves.toEqual([
             {
               fund_id: key === "ok" ? id.funds.worker : sensitive.fund,
               name: `Alias ${key}`,
@@ -713,10 +724,10 @@ describe.skipIf(!ADMIN_URL)(
             [id.parties.ok],
           );
           await db.query("set local session_replication_role = origin");
-          expect(await project(...onA("/p-worker"))).toEqual([
+          await expect(project(...onA("/p-worker"))).resolves.toEqual([
             { fund_id: id.funds.worker, name: "Alias ok", public_note: null },
           ]);
-          expect(await worker(...onA("/w-ok"))).toEqual([
+          await expect(worker(...onA("/w-ok"))).resolves.toEqual([
             {
               worker_id: id.workers.ok,
               name: "Alias ok",
@@ -732,7 +743,7 @@ describe.skipIf(!ADMIN_URL)(
             [id.parties.ok],
           );
           await db.query("set local session_replication_role = origin");
-          expect(await project(...onA("/p-worker"))).toEqual([
+          await expect(project(...onA("/p-worker"))).resolves.toEqual([
             { fund_id: id.funds.worker, name: "Project", public_note: null },
           ]);
           expect((await worker(...onA("/w-ok")))[0]!.name).toBeNull();
@@ -745,7 +756,7 @@ describe.skipIf(!ADMIN_URL)(
       ] as const)(
         "a %s worker's fund on a link-only page reads that worker's alias for its name and no note",
         async (key, path) => {
-          expect(await project(...onA(path))).toEqual([
+          await expect(project(...onA(path))).resolves.toEqual([
             {
               fund_id: id.funds[`${key}Worker`],
               name: `Alias ${key}`,
@@ -763,7 +774,7 @@ describe.skipIf(!ADMIN_URL)(
             [id.parties.restricted],
           );
           await db.query("set local session_replication_role = origin");
-          expect(await project(...onA("/p-restricted-link"))).toEqual([
+          await expect(project(...onA("/p-restricted-link"))).resolves.toEqual([
             {
               fund_id: id.funds.restrictedWorker,
               name: "Project",
@@ -779,12 +790,13 @@ describe.skipIf(!ADMIN_URL)(
           "/p-highrisk-listed",
           "/p-dnp",
           "/p-unreviewed",
-        ])
-          expect(await project(...onA(path)), path).toEqual([]);
+        ]) {
+          await expect(project(...onA(path))).resolves.toEqual([]);
+        }
       });
 
       it("an inactive project fund that is not the organization's own keeps admission's rule and reads its frame, while checkout takes no gift to it", async () => {
-        expect(await project(...onA("/p-project-closed"))).toEqual([
+        await expect(project(...onA("/p-project-closed"))).resolves.toEqual([
           {
             fund_id: id.funds.projectClosed,
             name: "Closed project",
@@ -799,11 +811,15 @@ describe.skipIf(!ADMIN_URL)(
             "anon",
           );
 
-        expect(await checkout({ fund_id: id.funds.open })).toHaveLength(1);
-        expect(await checkout({ missionary_id: id.workers.ok })).toHaveLength(
-          1,
-        );
-        expect(await checkout({ fund_id: id.funds.projectClosed })).toEqual([]);
+        await expect(
+          checkout({ fund_id: id.funds.open }),
+        ).resolves.toHaveLength(1);
+        await expect(
+          checkout({ missionary_id: id.workers.ok }),
+        ).resolves.toHaveLength(1);
+        await expect(
+          checkout({ fund_id: id.funds.projectClosed }),
+        ).resolves.toEqual([]);
       });
 
       it("closing an organization fund reads nothing on the next call", async () => {
@@ -812,16 +828,16 @@ describe.skipIf(!ADMIN_URL)(
             "update public.funds set is_active = false where id = $1",
             [id.funds.open],
           );
-          expect(await project(...onA("/p-open"))).toEqual([]);
+          await expect(project(...onA("/p-open"))).resolves.toEqual([]);
         });
       });
 
       it("a worker page, a standard page and a refused page read no project frame", async () => {
-        for (const path of ["/w-ok", "/about-us", "/", "/p-closed"])
-          expect(
-            await project(id.hosts.a, path, pages[path] ?? randomUUID()),
-            path,
-          ).toEqual([]);
+        for (const path of ["/w-ok", "/about-us", "/", "/p-closed"]) {
+          await expect(
+            project(id.hosts.a, path, pages[path] ?? randomUUID()),
+          ).resolves.toEqual([]);
+        }
       });
     });
 
@@ -848,8 +864,10 @@ describe.skipIf(!ADMIN_URL)(
             [id.hosts.a, path, null],
             [null, path, release],
             [id.hosts.a, null, release],
-          ] as const)
-            expect(await frame(...args), JSON.stringify(args)).toEqual([]);
+          ] as const) {
+            await expect(frame(...args)).resolves.toEqual([]);
+          }
+
           await within(async () => {
             await db.query(
               `update public.site_release_heads
@@ -857,7 +875,7 @@ describe.skipIf(!ADMIN_URL)(
                 where tenant_id = $1 and site_id = $2 and path = $3`,
               [id.TA, id.sites.a, path],
             );
-            expect(await frame(...onA(path))).toEqual([]);
+            await expect(frame(...onA(path))).resolves.toEqual([]);
           });
         },
       );
@@ -870,14 +888,14 @@ describe.skipIf(!ADMIN_URL)(
               "update public.sites set is_default = false, status = 'inactive' where id = $1",
               [id.sites.a],
             );
-            expect(await frame(...onA(path))).toEqual([]);
+            await expect(frame(...onA(path))).resolves.toEqual([]);
           });
           await within(async () => {
             await db.query(
               "update public.tenants set status = 'suspended' where id = $1",
               [id.TA],
             );
-            expect(await frame(...onA(path))).toEqual([]);
+            await expect(frame(...onA(path))).resolves.toEqual([]);
           });
         },
       );
@@ -889,7 +907,9 @@ describe.skipIf(!ADMIN_URL)(
             (row) => row.worker_id,
           ),
         ).toEqual([id.workers.foreign]);
-        expect(await worker(id.hosts.a, "/w-foreign", release)).toEqual([]);
+        await expect(
+          worker(id.hosts.a, "/w-foreign", release),
+        ).resolves.toEqual([]);
       });
 
       it("each frame answers exactly when admission answers that release for a page of its family, over every name and path, with its own, another and no release", async () => {
@@ -946,19 +966,21 @@ describe.skipIf(!ADMIN_URL)(
               row.project !== (row.admits && kind(row.release) === "project"),
           ),
         ).toEqual([]);
-        expect(rows.filter((row) => row.worker).length).toBe(5);
-        expect(rows.filter((row) => row.project).length).toBe(6);
+        expect(rows.filter((row) => row.worker)).toHaveLength(5);
+        expect(rows.filter((row) => row.project)).toHaveLength(6);
       }, 180_000);
 
       it("no legal name, care description or money reaches either frame, on any name, for any page", async () => {
         await db.query("savepoint legal");
         await db.query("set local session_replication_role = replica");
 
-        for (const key of ["restricted", "highRisk"] as const)
+        for (const key of ["restricted", "highRisk"] as const) {
           await db.query(
             "insert into private.party_restricted (party_id, tenant_id, legal_name) values ($1, $2, $3)",
             [id.parties[key], id.TA, `Legal name of ${key}`],
           );
+        }
+
         await db.query("set local session_replication_role = origin");
 
         try {
@@ -999,8 +1021,8 @@ describe.skipIf(!ADMIN_URL)(
       ])(
         "%s is a stable definer owned by postgres, with an empty search path and exactly its projection",
         async (signature, result) => {
-          expect(
-            await read(
+          await expect(
+            read(
               `select pg_get_userbyid(p.proowner) as owner, p.prosecdef as definer,
                       p.provolatile as volatility, p.proconfig as config,
                       pg_get_function_identity_arguments(p.oid) as args,
@@ -1008,7 +1030,7 @@ describe.skipIf(!ADMIN_URL)(
                  from pg_proc p where p.oid = $1::regprocedure`,
               [signature],
             ),
-          ).toEqual([
+          ).resolves.toEqual([
             {
               owner: "postgres",
               definer: true,
@@ -1108,7 +1130,7 @@ describe.skipIf(!ADMIN_URL)(
           ["public_worker_frames.name", "contact"],
           ["public_worker_frames.updates", "public"],
           ["public_project_frames.name", "contact"],
-        ])
+        ]) {
           expect(flags(key), key).toEqual({
             mission_control: `--- ${category}`,
             donor: `--- ${category}`,
@@ -1116,6 +1138,7 @@ describe.skipIf(!ADMIN_URL)(
             public: `v-- ${category}`,
             export: `--- ${category}`,
           });
+        }
       });
     });
   },

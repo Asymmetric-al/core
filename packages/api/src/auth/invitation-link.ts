@@ -7,10 +7,11 @@ import {
 } from "@asym/database/app-base-path";
 
 import { generateProviderToken } from "./auth-links";
-import { invitationMail, readAuthSender, type AuthSender } from "./auth-mail";
-import {
-  type InvitationMailReason,
-  type InvitationRefusalCode,
+import { invitationMail, readAuthSender } from "./auth-mail";
+import type { AuthSender } from "./auth-mail";
+import type {
+  InvitationMailReason,
+  InvitationRefusalCode,
 } from "./invitation-delivery";
 import { linkOrigin } from "./link-request";
 import {
@@ -21,11 +22,8 @@ import {
 } from "./link-seal";
 import { endUnsentLink, mailNotSent } from "./unsent-link";
 import { typedMailbox } from "../email/address";
-import {
-  deliverAuthMail,
-  refuseAuthMail,
-  type AuthMailRequest,
-} from "../identity/auth-mail-store";
+import { deliverAuthMail, refuseAuthMail } from "../identity/auth-mail-store";
+import type { AuthMailRequest } from "../identity/auth-mail-store";
 import {
   admitLinkRecipient,
   extendLinkIssuanceLease,
@@ -86,14 +84,19 @@ export async function readyToInvite(
   tenantId: string,
   _role: "staff" | "missionary",
 ): Promise<{ sender: AuthSender } | InvitationRefusal> {
-  if (isOrganizationNameRequest(request))
+  if (isOrganizationNameRequest(request)) {
     return refuseInvitation(404, INVITATION_SENDER_REFUSALS.organizationName);
+  }
+
   const sender = await readInvitationSender(tenantId);
 
-  if (sender === "unavailable")
+  if (sender === "unavailable") {
     return refuseInvitation(503, INVITATION_SENDER_REFUSALS.unavailable);
+  }
 
-  if (!sender) return refuseInvitation(503, INVITATION_SENDER_REFUSALS.unready);
+  if (!sender) {
+    return refuseInvitation(503, INVITATION_SENDER_REFUSALS.unready);
+  }
 
   return { sender };
 }
@@ -121,11 +124,11 @@ const refusedFor = (outcome: {
   status: string;
   consent: { reason?: string | null };
 }): InvitationMailReason =>
-  outcome.status !== "suppressed"
-    ? "unavailable"
-    : outcome.consent.reason === "do_not_contact"
+  outcome.status === "suppressed"
+    ? outcome.consent.reason === "do_not_contact"
       ? "do_not_contact"
-      : "suppressed";
+      : "suppressed"
+    : "unavailable";
 
 function lifetimeOf(expiresAt: string): number {
   const left = Math.floor((Date.parse(expiresAt) - Date.now()) / 1000);
@@ -141,10 +144,16 @@ export async function mailInvitationLink(
   const surface = delivery.role === "staff" ? "staff" : "missionary";
   const lifetimeSeconds = lifetimeOf(delivery.invitation.expiresAt);
 
-  if (lifetimeSeconds < 60) return "unavailable";
+  if (lifetimeSeconds < 60) {
+    return "unavailable";
+  }
+
   const mailbox = typedMailbox(delivery.email);
 
-  if (!mailbox) return "unavailable";
+  if (!mailbox) {
+    return "unavailable";
+  }
+
   const anchor = { selector: delivery.invitation.selector };
 
   const request: AuthMailRequest = {
@@ -157,7 +166,9 @@ export async function mailInvitationLink(
   try {
     const refused = await refuseAuthMail(request, anchor);
 
-    if (refused) return refusedFor(refused);
+    if (refused) {
+      return refusedFor(refused);
+    }
 
     if (
       !(await admitLinkRecipient(
@@ -166,11 +177,15 @@ export async function mailInvitationLink(
         "invitation",
         delivery.email,
       ))
-    )
+    ) {
       return "unavailable";
+    }
+
     const lease = await takeLinkIssuanceLease(delivery.email);
 
-    if (!lease) return "unavailable";
+    if (!lease) {
+      return "unavailable";
+    }
 
     try {
       const login = await generateProviderToken(
@@ -179,7 +194,10 @@ export async function mailInvitationLink(
         delivery.visitor,
       );
 
-      if (login === "unavailable") return "unavailable";
+      if (login === "unavailable") {
+        return "unavailable";
+      }
+
       const { selector, verifier } = newLinkSecrets();
 
       const link = {
@@ -212,7 +230,9 @@ export async function mailInvitationLink(
         lifetimeSeconds,
       });
 
-      if (!issued) return "unavailable";
+      if (!issued) {
+        return "unavailable";
+      }
 
       if (delivery.dispatch && issued.host !== delivery.dispatch.host) {
         await endUnsentLink(link, "invitation");
@@ -220,11 +240,11 @@ export async function mailInvitationLink(
         return "unavailable";
       }
 
-      const base = !isServeUnderPathsEnabled()
-        ? ""
-        : surface === "staff"
+      const base = isServeUnderPathsEnabled()
+        ? surface === "staff"
           ? APP_BASE_PATHS.admin
-          : APP_BASE_PATHS.missionary;
+          : APP_BASE_PATHS.missionary
+        : "";
 
       const url = `${linkOrigin(issued.host)}${base}/${delivery.dispatch ? "invite" : "auth/link"}/${selector}#v1.${verifier}`;
       let asked = false;
@@ -236,8 +256,10 @@ export async function mailInvitationLink(
             lease,
             SEND_LEASE_SECONDS,
           ))
-        )
+        ) {
           return "unavailable";
+        }
+
         asked = true;
 
         const mailed = await deliverAuthMail(
@@ -246,13 +268,19 @@ export async function mailInvitationLink(
           anchor,
         );
 
-        if (mailed.status === "sent") return "sent";
+        if (mailed.status === "sent") {
+          return "sent";
+        }
 
-        if (mailNotSent(mailed)) await endUnsentLink(link, "invitation");
+        if (mailNotSent(mailed)) {
+          await endUnsentLink(link, "invitation");
+        }
 
         return refusedFor(mailed);
       } finally {
-        if (!asked) await endUnsentLink(link, "invitation");
+        if (!asked) {
+          await endUnsentLink(link, "invitation");
+        }
       }
     } finally {
       try {

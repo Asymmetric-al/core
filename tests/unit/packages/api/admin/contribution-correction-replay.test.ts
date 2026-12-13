@@ -52,7 +52,7 @@ async function correctWith(
   const choice = options.choice ?? "email";
   const actionType = options.actionType ?? "amount_correction";
 
-  return applyContributionCorrection({
+  return await applyContributionCorrection({
     supabaseAdmin: stub(state),
     tenantId: TENANT_ID,
     contributionId: DONATION_ID,

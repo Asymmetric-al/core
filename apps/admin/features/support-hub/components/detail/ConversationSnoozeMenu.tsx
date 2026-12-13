@@ -34,9 +34,9 @@ export function ConversationSnoozeMenu({
 }: {
   conversation: SupportConversation;
 }) {
-  const nowIso = useSupportNow(),
-    snooze = useSnoozeSupportConversation(),
-    unsnooze = useUnsnoozeSupportConversation();
+  const nowIso = useSupportNow();
+  const snooze = useSnoozeSupportConversation();
+  const unsnooze = useUnsnoozeSupportConversation();
 
   const [open, setOpen] = React.useState(false);
   const request = useSupportSnoozeMenuRequest();
@@ -45,8 +45,10 @@ export function ConversationSnoozeMenu({
 
   const snoozedLabel =
     isSnoozed && conversation.snoozedUntil
-      ? "Snoozed until " +
-        formatSnoozeTime(conversation.snoozedUntil, new Date(nowIso))
+      ? `Snoozed until ${formatSnoozeTime(
+          conversation.snoozedUntil,
+          new Date(nowIso),
+        )}`
       : null;
 
   const failure = (error: unknown) =>
@@ -62,7 +64,9 @@ export function ConversationSnoozeMenu({
       onOpenChange={(next) => {
         setOpen(next);
 
-        if (!next) request?.clear();
+        if (!next) {
+          request?.clear();
+        }
       }}
     >
       <DropdownMenuTrigger

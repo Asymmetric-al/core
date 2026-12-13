@@ -26,7 +26,7 @@ export type FailureTriage = {
 };
 
 export const compactSelect = (select: string) =>
-  select.replace(/\s+/g, " ").trim();
+  select.replaceAll(/\s+/g, " ").trim();
 
 /**
  * An entry explains a failure when the file, table and PostgREST code agree,
@@ -36,18 +36,26 @@ export const compactSelect = (select: string) =>
  * failure of the same select.
  */
 function matches(entry: KnownSelectDefect, failure: SelectFailure): boolean {
-  if (entry.code !== failure.code) return false;
+  if (entry.code !== failure.code) {
+    return false;
+  }
 
-  if (entry.match.trim() === "" || entry.message.trim() === "") return false;
+  if (entry.match.trim() === "" || entry.message.trim() === "") {
+    return false;
+  }
 
-  if (!failure.message.includes(entry.message)) return false;
+  if (!failure.message.includes(entry.message)) {
+    return false;
+  }
 
   const site = failure.sites.find(
     (candidate) =>
       candidate.file === entry.file && candidate.table === entry.table,
   );
 
-  if (!site) return false;
+  if (!site) {
+    return false;
+  }
 
   return (
     compactSelect(site.select ?? "").includes(entry.match) ||
@@ -71,7 +79,9 @@ export function triageFailures(
   for (const entry of entries) {
     const matched = failures.filter((failure) => matches(entry, failure));
 
-    if (matched.length === 0) triage.stale.push(entry);
+    if (matched.length === 0) {
+      triage.stale.push(entry);
+    }
 
     if (matched.length > 1) {
       tooBroad.add(entry);
@@ -82,11 +92,15 @@ export function triageFailures(
   for (const failure of failures) {
     const explaining = entries.filter((entry) => matches(entry, failure));
 
-    if (explaining.some((entry) => tooBroad.has(entry))) continue;
+    if (explaining.some((entry) => tooBroad.has(entry))) {
+      continue;
+    }
 
-    if (explaining.length === 1)
+    if (explaining.length === 1) {
       triage.known.push({ entry: explaining[0]!, failure });
-    else triage.unexpected.push(failure);
+    } else {
+      triage.unexpected.push(failure);
+    }
   }
 
   return triage;
@@ -115,8 +129,11 @@ export async function verifySessionSelects(
   for (const { failure } of triage.known) {
     const error = await runAsUser(failure.sites[0]!);
 
-    if (error) failures.push({ sites: failure.sites, ...error });
-    else verified.push(failure.sites);
+    if (error) {
+      failures.push({ sites: failure.sites, ...error });
+    } else {
+      verified.push(failure.sites);
+    }
   }
 
   return {

@@ -59,9 +59,14 @@ function answersAt(answers: Record<string, Answer | Answer[]>) {
     const url = String(input);
     const answer = answers[url];
 
-    if (answer === undefined) return notFoundPage();
+    if (answer === undefined) {
+      return notFoundPage();
+    }
 
-    if (!Array.isArray(answer)) return json(answer);
+    if (!Array.isArray(answer)) {
+      return json(answer);
+    }
+
     const index = seen.get(url) ?? 0;
     seen.set(url, index + 1);
 
@@ -76,7 +81,9 @@ function vercelThen(
   return vi.fn(async (input: URL | RequestInfo, init?: RequestInit) => {
     const url = new URL(String(input));
 
-    if (url.host !== "api.vercel.com") return deployments(input, init);
+    if (url.host !== "api.vercel.com") {
+      return await deployments(input, init);
+    }
 
     const body = await call(
       `${url.pathname}${url.search}`,
@@ -132,7 +139,7 @@ describe("runCli hands its request and sleep to every step that calls out", () =
   });
 
   it("release.yml gives the register step the admin bypass secret, and no other secret", () => {
-    const workflow = readFileSync(".github/workflows/release.yml", "utf8");
+    const workflow = readFileSync(".github/workflows/release.yml", "utf-8");
 
     const step = workflow.slice(
       workflow.indexOf("- name: Register job functions"),
@@ -202,7 +209,7 @@ describe("runCli hands its request and sleep to every step that calls out", () =
       `https://${PRODUCTION_HOSTS.admin}/api/health/migrations`,
     ]);
     expect(calls.filter((c) => c.path.includes("/promote/"))).toHaveLength(1);
-    expect(sleep).toHaveBeenCalledTimes(1);
+    expect(sleep).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -460,6 +467,7 @@ describe("production release selection and registration under paths", () => {
       expect(request).not.toHaveBeenCalled();
     },
   );
+
   it("registers on the admin project under its prefix", async () => {
     const url = "https://admin.asymmetric.al/admin/api/inngest";
     const request = answersAt({ [url]: { status: 200, body: {} } });
@@ -472,6 +480,7 @@ describe("production release selection and registration under paths", () => {
     expect(urlsOf(request)).toEqual([url]);
     expect(request.mock.calls[0][1]?.method).toBe("PUT");
   });
+
   it.each(["preflight", "deploy"])(
     "%s without a token still stops on the token when the switch is unset",
     async (step) => {
@@ -485,7 +494,7 @@ describe("production release selection and registration under paths", () => {
 });
 
 describe("with the switch off the production steps read today's addresses", () => {
-  const OFF: Array<[string, Record<string, string>]> = [
+  const OFF: [string, Record<string, string>][] = [
     ["unset", {}],
     ["empty", { CORE_SERVE_UNDER_PATHS: "" }],
     ["0", { CORE_SERVE_UNDER_PATHS: "0" }],
@@ -722,7 +731,7 @@ describe("release state convergence", () => {
         const prefix = mode === "1" && app !== "donor" ? `/${app}` : "";
         const url = `https://${PRODUCTION_HOSTS[app]}${prefix}/api/health/migrations`;
 
-        if (states[index] !== "unreadable")
+        if (states[index] !== "unreadable") {
           answers[url] = healthy({
             release: {
               commit:
@@ -733,6 +742,7 @@ describe("release state convergence", () => {
               serveUnderPaths: states[index],
             },
           });
+        }
       }
 
       const request = answersAt(answers);
@@ -741,7 +751,7 @@ describe("release state convergence", () => {
         listChangedFiles: (live: string) =>
           live === sha ? [] : ["apps/donor/app/page.tsx"],
       });
-      expect(request.mock.calls).toHaveLength(3);
+      expect(request).toHaveBeenCalledTimes(3);
 
       for (const [index, app] of releaseApps.entries()) {
         expect(request.mock.calls[index][1]?.headers).toMatchObject({
@@ -754,8 +764,9 @@ describe("release state convergence", () => {
           `serveUnderPaths=${states[index] ?? "absent"}`,
         );
 
-        if (states[index] !== "unreadable")
+        if (states[index] !== "unreadable") {
           expect(logs[index]).toContain(`dpl_${app}`);
+        }
       }
     },
   );
@@ -807,7 +818,7 @@ describe("release state convergence", () => {
       if (reason) {
         const error = await run.then(
           () => null,
-          (err: Error) => err,
+          (error_: Error) => error_,
         );
 
         expect(error?.message).toMatch(/^promotion stopped part way:/);
@@ -892,7 +903,10 @@ describe("release state convergence", () => {
           (app, i) => url.host === `${app}-${i + 1}.vercel.app`,
         );
 
-        if (staged >= 0) return answer(`dpl_${staged + 1}`);
+        if (staged !== -1) {
+          return answer(`dpl_${staged + 1}`);
+        }
+
         const app = releaseApps.find((a) => PRODUCTION_HOSTS[a] === url.host)!;
 
         const live =
@@ -953,7 +967,7 @@ describe("release state convergence", () => {
         sleep: noSleep,
       }).then(
         () => null,
-        (err: Error) => err,
+        (error_: Error) => error_,
       );
 
       const id = `dpl_${releaseApps.indexOf(first) + 1}`;
@@ -1016,7 +1030,7 @@ describe("release state convergence", () => {
 });
 
 it("passes the configured state to deployment steps and each existing bypass to plan", () => {
-  const source = readFileSync(".github/workflows/release.yml", "utf8");
+  const source = readFileSync(".github/workflows/release.yml", "utf-8");
 
   const job = source.slice(
     source.indexOf("    timeout-minutes: 150"),
@@ -1032,8 +1046,9 @@ it("passes the configured state to deployment steps and each existing bypass to 
     job.indexOf(" run: node scripts/release/vercel-release.mjs plan"),
   );
 
-  for (const name of Object.values(BYPASS_SECRETS))
-    expect(plan).toContain(name + ": ${{ secrets." + name + " }}");
+  for (const name of Object.values(BYPASS_SECRETS)) {
+    expect(plan).toContain(`${name}: \${{ secrets.${name} }}`);
+  }
 });
 
 it("exits 1 with a sanitized part-way recovery instruction on the CLI", () => {
@@ -1059,12 +1074,12 @@ it("exits 1 with a sanitized part-way recovery instruction on the CLI", () => {
     process.execPath,
     [
       "--import",
-      "data:text/javascript," + encodeURIComponent(preload),
+      `data:text/javascript,${encodeURIComponent(preload)}`,
       "scripts/release/vercel-release.mjs",
       "deploy",
     ],
     {
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         RELEASE_APPS: "admin",
         RELEASE_SHA: sha,

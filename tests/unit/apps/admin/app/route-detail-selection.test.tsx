@@ -40,7 +40,9 @@ const queries = vi.hoisted(() => ({
 function navigate(search: string) {
   route.search = search;
 
-  for (const listener of route.listeners) listener();
+  for (const listener of route.listeners) {
+    listener();
+  }
 }
 
 vi.mock("next/navigation", async () => {
@@ -712,7 +714,7 @@ describe("route-owned detail selection", () => {
       );
 
       freshDetail.donor.phone = "+1 555 0100";
-      freshDetail.support.lifetimeGivingCents = 12500;
+      freshDetail.support.lifetimeGivingCents = 12_500;
       queries.detail.mockReturnValue({
         data: freshDetail,
         dataUpdatedAt: 2000,

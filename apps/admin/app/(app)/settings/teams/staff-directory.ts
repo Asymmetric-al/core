@@ -1,7 +1,5 @@
-import {
-  membershipInvitationListSchema,
-  type MembershipInvitationSummary,
-} from "@asym/api/admin/members/invitation-answer";
+import { membershipInvitationListSchema } from "@asym/api/admin/members/invitation-answer";
+import type { MembershipInvitationSummary } from "@asym/api/admin/members/invitation-answer";
 import { directoryUsersAnswerSchema } from "@asym/api/admin/users-answer";
 import { ownApiFetch } from "@asym/database/own-api";
 import { z } from "zod";
@@ -43,7 +41,10 @@ export interface RouteRefusal {
 export function readRouteRefusal(payload: unknown): RouteRefusal {
   const parsed = routeRefusalSchema.safeParse(payload);
 
-  if (!parsed.success) return { error: null, code: null };
+  if (!parsed.success) {
+    return { error: null, code: null };
+  }
+
   const { error, code } = parsed.data;
 
   return { error: error?.trim() ? error : null, code: code ?? null };
@@ -53,10 +54,10 @@ export function routeErrorText(payload: unknown): string | null {
   return readRouteRefusal(payload).error;
 }
 
-export const STAFF_SUBROLE_OPTIONS: ReadonlyArray<{
+export const STAFF_SUBROLE_OPTIONS: readonly {
   value: StaffSubroleValue;
   label: string;
-}> = [
+}[] = [
   { value: "development", label: "Fundraising" },
   { value: "finance", label: "Finance" },
   { value: "hr", label: "HR" },
@@ -90,7 +91,9 @@ export function memberRowKey(account: StaffAccount): string {
 }
 
 export function staffSubroleLabel(subrole: string | null | undefined): string {
-  if (!subrole) return "Staff";
+  if (!subrole) {
+    return "Staff";
+  }
 
   return STAFF_SUBROLE_DISPLAY[subrole] ?? subrole;
 }
@@ -141,19 +144,26 @@ export async function loadStaffAccounts(
       headers: { Accept: "application/json" },
     });
 
-    if (!response.ok) throw new Error("Could not load members.");
+    if (!response.ok) {
+      throw new Error("Could not load members.");
+    }
 
     const parsed = directoryUsersAnswerSchema.safeParse(
       await response.json().catch(() => null),
     );
 
-    if (!parsed.success) throw new Error("Could not load members.");
+    if (!parsed.success) {
+      throw new Error("Could not load members.");
+    }
+
     const { users } = parsed.data;
     accounts.push(
       ...users.filter((account) => DISPLAYED_MEMBER_ROLES.has(account.role)),
     );
 
-    if (users.length < 100) break;
+    if (users.length < 100) {
+      break;
+    }
   }
 
   return [
@@ -172,13 +182,17 @@ export async function loadPendingInvitations(
     headers: { Accept: "application/json" },
   });
 
-  if (!response.ok) throw new Error("Could not load invitations.");
+  if (!response.ok) {
+    throw new Error("Could not load invitations.");
+  }
 
   const parsed = membershipInvitationListSchema.safeParse(
     await response.json().catch(() => null),
   );
 
-  if (!parsed.success) throw new Error("Could not load invitations.");
+  if (!parsed.success) {
+    throw new Error("Could not load invitations.");
+  }
 
   return parsed.data.invitations;
 }

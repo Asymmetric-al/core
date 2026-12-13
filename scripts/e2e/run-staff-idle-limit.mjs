@@ -4,10 +4,7 @@ import { existsSync, readdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const repoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+const repoRoot = path.resolve(import.meta.dirname, "../..");
 
 const ANSWER_LIMIT_MS = 300_000;
 const SPEC = "tests/e2e/staff-idle-limit.spec.ts";
@@ -15,8 +12,8 @@ const TASKKILL_NOT_FOUND = 128;
 
 export function runnerPorts(env = process.env) {
   return {
-    stub: Number(env.STAFF_IDLE_E2E_STUB_PORT || 24397),
-    admin: Number(env.STAFF_IDLE_E2E_ADMIN_PORT || 24452),
+    stub: Number(env.STAFF_IDLE_E2E_STUB_PORT || 24_397),
+    admin: Number(env.STAFF_IDLE_E2E_ADMIN_PORT || 24_452),
   };
 }
 
@@ -76,17 +73,20 @@ export function stopTree(
     runSync = (command, args, options) => spawnSync(command, args, options),
   } = {},
 ) {
-  if (child.exitCode !== null || child.signalCode !== null) return null;
+  if (child.exitCode !== null || child.signalCode !== null) {
+    return null;
+  }
 
   if (platform === "win32") {
     const result = runSync(
       "taskkill",
       ["/pid", String(child.pid), "/T", "/F"],
-      { encoding: "utf8" },
+      { encoding: "utf-8" },
     );
 
-    if (result.status === 0 || result.status === TASKKILL_NOT_FOUND)
+    if (result.status === 0 || result.status === TASKKILL_NOT_FOUND) {
       return null;
+    }
 
     const reason =
       result.error?.message ||
@@ -101,7 +101,9 @@ export function stopTree(
 
     return null;
   } catch (error) {
-    if (error?.code === "ESRCH") return null;
+    if (error?.code === "ESRCH") {
+      return null;
+    }
 
     return `could not stop process group ${child.pid}: ${error?.message ?? error}`;
   }
@@ -109,11 +111,15 @@ export function stopTree(
 
 /** @param {string} nextDir */
 export function clearBuildOutput(nextDir) {
-  if (!existsSync(nextDir)) return;
+  if (!existsSync(nextDir)) {
+    return;
+  }
 
-  for (const entry of readdirSync(nextDir))
-    if (entry !== "dev")
+  for (const entry of readdirSync(nextDir)) {
+    if (entry !== "dev") {
       rmSync(path.join(nextDir, entry), { recursive: true, force: true });
+    }
+  }
 }
 
 function run(args, env) {
@@ -131,7 +137,9 @@ async function answers(url, child) {
   const until = Date.now() + ANSWER_LIMIT_MS;
 
   while (Date.now() < until) {
-    if (child.exitCode !== null || child.signalCode !== null) return false;
+    if (child.exitCode !== null || child.signalCode !== null) {
+      return false;
+    }
 
     try {
       await fetch(url, {
@@ -141,7 +149,7 @@ async function answers(url, child) {
 
       return true;
     } catch {
-      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      await new Promise((resolve) => setTimeout(resolve, 1000));
     }
   }
 
@@ -168,17 +176,21 @@ async function main(args) {
     return stopped;
   };
 
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
     process.once(signal, () => {
       stopAll();
       process.exit(1);
     });
+  }
+
   let code = 1;
 
   try {
     code = await serveAndTest(args, ports, env, children);
   } finally {
-    if (!stopAll() && code === 0) code = 1;
+    if (!stopAll() && code === 0) {
+      code = 1;
+    }
   }
 
   return code;
@@ -220,7 +232,9 @@ async function serveAndTest(args, ports, env, children) {
     env,
   );
 
-  if (built !== 0) return built;
+  if (built !== 0) {
+    return built;
+  }
 
   const server = start(
     [
@@ -257,8 +271,7 @@ async function serveAndTest(args, ports, env, children) {
 }
 
 const invokedDirectly =
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename;
 
 if (invokedDirectly) {
   const args = process.argv.slice(2);

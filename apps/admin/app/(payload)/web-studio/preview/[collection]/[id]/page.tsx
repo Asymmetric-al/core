@@ -1,10 +1,8 @@
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { redirectInTenant } from "@asym/auth/tenant-server";
 import { renderPublicCmsPageContent } from "@asym/lib/cms/public-page-renderer";
-import {
-  renderPublicBlocks,
-  type PublicBlockSurface,
-} from "@asym/ui/components/public/blocks";
+import { renderPublicBlocks } from "@asym/ui/components/public/blocks";
+import type { PublicBlockSurface } from "@asym/ui/components/public/blocks";
 import {
   Alert,
   AlertDescription,
@@ -67,7 +65,7 @@ export default async function WebStudioAuthenticatedPreviewPage({
   const auth = await executeAuthStrategies({ headers: headerStore, payload });
 
   if (!auth.user) {
-    return redirectInTenant(
+    return await redirectInTenant(
       `/login?next=${encodeURIComponent(
         `/web-studio/preview/${collection}/${id}`,
       )}`,

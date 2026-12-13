@@ -1,4 +1,5 @@
-import { logSupportActivity, type SupportActivityVerb } from "./activity-log";
+import { logSupportActivity } from "./activity-log";
+import type { SupportActivityVerb } from "./activity-log";
 import {
   applyMergeVariables,
   buildMergeVariableContext,
@@ -296,7 +297,9 @@ export async function runSupportMacro({
       failed: status === "failed",
     });
 
-    if (status === "failed" && stopOnError) break;
+    if (status === "failed" && stopOnError) {
+      break;
+    }
   }
 
   return {

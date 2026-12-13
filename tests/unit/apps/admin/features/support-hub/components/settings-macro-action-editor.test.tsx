@@ -11,16 +11,16 @@ import {
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  createDraftRows,
-  type DraftRow,
-} from "../../../../../../../apps/admin/features/support-hub/components/settings/draft-rows";
+import { createDraftRows } from "../../../../../../../apps/admin/features/support-hub/components/settings/draft-rows";
+import type { DraftRow } from "../../../../../../../apps/admin/features/support-hub/components/settings/draft-rows";
 import { MacroActionEditor } from "../../../../../../../apps/admin/features/support-hub/components/settings/macros/MacroActionEditor";
 import {
   AgentBridge,
   getAgentBridge,
-  type AgentBridgeHandle,
-  type AgentPermission,
+} from "../../../../../../../packages/ui/components/primitives/agent-bridge";
+import type {
+  AgentBridgeHandle,
+  AgentPermission,
 } from "../../../../../../../packages/ui/components/primitives/agent-bridge";
 
 import type { SupportMacroAction } from "../../../../../../../apps/admin/features/support-hub/types";
@@ -151,7 +151,7 @@ describe("Macro action editor", () => {
     expect(onChange).not.toHaveBeenCalled();
     fireEvent.keyDown(handle, { key: " " });
 
-    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledOnce();
     const next = onChange.mock.calls[0]![0];
     expect(next).toHaveLength(3);
     expect(next[0]).toBe(rows[1]);
@@ -415,7 +415,9 @@ describe("Macro action editor for an agent", () => {
   const itemsOf = async (bridge: AgentBridgeHandle) => {
     const found = await bridge.query({ within: "Macro actions" });
 
-    if (!Array.isArray(found)) throw new Error(found.error);
+    if (!Array.isArray(found)) {
+      throw new Error(found.error);
+    }
 
     return found[0]?.items;
   };
@@ -446,7 +448,7 @@ describe("Macro action editor for an agent", () => {
     );
     const bridge = await getAgentBridge();
 
-    expect(await itemsOf(bridge)).toEqual([
+    await expect(itemsOf(bridge)).resolves.toEqual([
       { value: "initial-draft-0", label: "Action 1: Add label Urgent" },
       { value: "initial-draft-1", label: "Action 2: Add label Billing" },
       { value: "initial-draft-2", label: "Action 3: Snooze" },
@@ -474,10 +476,10 @@ describe("Macro action editor for an agent", () => {
 
     const byLabel = await run(bridge, ["Action 2: Add label Billing", 0]);
     expect(byLabel.ok, byLabel.error?.message).toBe(true);
-    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledOnce();
     expect(onChange).toHaveBeenLastCalledWith([rows[1], rows[0], rows[2]]);
     expect(labelsShown()).toEqual(["Billing", "Urgent"]);
-    expect(await itemsOf(bridge)).toEqual([
+    await expect(itemsOf(bridge)).resolves.toEqual([
       { value: rows[1]!.id, label: "Action 1: Add label Billing" },
       { value: rows[0]!.id, label: "Action 2: Add label Urgent" },
       { value: rows[2]!.id, label: "Action 3: Snooze" },

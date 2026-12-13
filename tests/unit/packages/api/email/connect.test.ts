@@ -243,11 +243,11 @@ describe("api/email/connect", () => {
         }),
       );
 
-      expect(upsertTenantEmailSettingsMock).toHaveBeenCalledTimes(1);
+      expect(upsertTenantEmailSettingsMock).toHaveBeenCalledOnce();
       expect(upsertTenantEmailSettingsMock).toHaveBeenCalledWith(
         expect.not.objectContaining({ inboundDomainProven: expect.anything() }),
       );
-      expect(recordVerifiedProviderFactsMock).toHaveBeenCalledTimes(1);
+      expect(recordVerifiedProviderFactsMock).toHaveBeenCalledOnce();
       expect(recordVerifiedProviderFactsMock).toHaveBeenCalledWith(
         expect.objectContaining({
           facts: expect.objectContaining({ inboundDomainProven: proven }),

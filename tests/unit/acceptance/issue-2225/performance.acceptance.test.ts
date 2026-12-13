@@ -8,7 +8,7 @@ import { PERF, loadSpec, read, runOne, sha256 } from "./harness";
 
 const [HOME, LOGIN] = [/^Public page LCP/, /^Login page LCP/];
 const url = "http://app.test/_next/static/chunks/main-abc.js";
-const HEAD = "8b030b53e4e966cfb0f3ed6c3281fd742f6ae5e2135dfac2d9724317682a88b3";
+const HEAD = "36852bd489daea8db8ced7bfc4760a8f104d299f7946a9035c1542955b38e0c7";
 const ASSET = { url, cacheControl: "public, max-age=31536000, immutable" };
 
 describe("#2225 C4 perf budgets", () => {
@@ -66,8 +66,10 @@ describe("#2225 C4 perf budgets", () => {
     const spec = loadSpec(PERF);
     expect(spec.tests).toHaveLength(5);
 
-    for (const t of spec.tests)
-      expect(t.describes.join(), t.title).toMatch(/@perf/);
+    for (const t of spec.tests) {
+      expect(t.describes.join(","), t.title).toMatch(/@perf/);
+    }
+
     const head = read(PERF).slice(0, read(PERF).indexOf("test.describe("));
     expect(sha256(head), "thresholds + 3 s window").toBe(HEAD);
     expect(read(PERF)).toContain("expect(loginLoadTime).toBeLessThan(5000);");
@@ -84,8 +86,10 @@ describe("#2225 C4 perf budgets", () => {
   it("§2 docs (guard): the living docs still name the suites and no replaced title", () => {
     const docs = read("docs/ci.md") + read("docs/ai/rules/testing.md");
 
-    for (const cmd of ["test:perf", "test:e2e:smoke", "Support Hub smoke"])
+    for (const cmd of ["test:perf", "test:e2e:smoke", "Support Hub smoke"]) {
       expect(docs).toContain(cmd);
+    }
+
     expect(docs).not.toMatch(
       /Login to dashboard|Static assets should|hashes raw webhook/,
     );

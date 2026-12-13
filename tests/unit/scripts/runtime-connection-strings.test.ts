@@ -213,7 +213,7 @@ describe("runtime connection-string check (WP1 exit)", () => {
       if (args[1] === "/v1/env") {
         return JSON.stringify({
           data: [],
-          pagination: { count: 20, next: 1700000000000, prev: null },
+          pagination: { count: 20, next: 1_700_000_000_000, prev: null },
         });
       }
 
@@ -228,7 +228,7 @@ describe("runtime connection-string check (WP1 exit)", () => {
               type: "sensitive",
             },
           ],
-          pagination: { count: 1, next: null, prev: 1700000000000 },
+          pagination: { count: 1, next: null, prev: 1_700_000_000_000 },
         });
       }
 
@@ -269,7 +269,7 @@ describe("runtime connection-string check (WP1 exit)", () => {
       if (args[1]?.startsWith("/v1/env")) {
         return JSON.stringify({
           data: [],
-          pagination: { count: 20, next: 1700000000000, prev: null },
+          pagination: { count: 20, next: 1_700_000_000_000, prev: null },
         });
       }
 
@@ -287,21 +287,21 @@ describe("runtime connection-string check (WP1 exit)", () => {
       if (args[1] === "/v1/env") {
         return JSON.stringify({
           data: [],
-          pagination: { count: 20, next: 1700000000000, prev: null },
+          pagination: { count: 20, next: 1_700_000_000_000, prev: null },
         });
       }
 
       if (args[1] === "/v1/env?until=1700000000000") {
         return JSON.stringify({
           data: [],
-          pagination: { count: 20, next: 1699999990000, prev: null },
+          pagination: { count: 20, next: 1_699_999_990_000, prev: null },
         });
       }
 
       if (args[1] === "/v1/env?until=1699999990000") {
         return JSON.stringify({
           data: [],
-          pagination: { count: 20, next: 1700000000000, prev: null },
+          pagination: { count: 20, next: 1_700_000_000_000, prev: null },
         });
       }
 
@@ -315,7 +315,7 @@ describe("runtime connection-string check (WP1 exit)", () => {
       }),
     ).toThrow(/repeated cursor|did not advance/i);
 
-    let counter = 1700000000000;
+    let counter = 1_700_000_000_000;
     let sharedCalls = 0;
 
     const unboundedRun = vi.fn((_command: string, args: string[]) => {
@@ -450,7 +450,7 @@ describe("runtime connection-string check (WP1 exit)", () => {
               decrypted: decryptedMarker,
             },
           ],
-          pagination: { count: 1, next: 1700000000000, prev: null },
+          pagination: { count: 1, next: 1_700_000_000_000, prev: null },
         });
       }
 
@@ -519,21 +519,21 @@ describe("runtime connection-string check (WP1 exit)", () => {
 process.stderr.write(${JSON.stringify(stderrMarker)} + "\\n");
 process.exit(7);
 `,
-        "utf8",
+        "utf-8",
       );
 
       if (process.platform === "win32") {
         writeFileSync(
           path.join(dir, "vercel.cmd"),
           `@echo off\r\n"${process.execPath}" "${fakeVercelScript}" %*\r\n`,
-          "utf8",
+          "utf-8",
         );
       } else {
         const fakeVercel = path.join(dir, "vercel");
         writeFileSync(
           fakeVercel,
           `#!/usr/bin/env sh\nexec "${process.execPath}" "${fakeVercelScript}" "$@"\n`,
-          "utf8",
+          "utf-8",
         );
         chmodSync(fakeVercel, 0o755);
       }
@@ -542,7 +542,7 @@ process.exit(7);
         process.execPath,
         [path.resolve("scripts/verify/runtime-connection-strings.mjs")],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
           env: {
             ...process.env,
             PATH: `${dir}${path.delimiter}${process.env.PATH ?? ""}`,
@@ -566,7 +566,7 @@ process.exit(7);
       (project) => project.key === "admin",
     )!.projectId;
 
-    const badBodies: Array<[string, unknown]> = [
+    const badBodies: [string, unknown][] = [
       ["missing pagination", { data: [] }],
       ["pagination without next", { data: [], pagination: { count: 0 } }],
       ["empty string next", { data: [], pagination: { count: 0, next: "" } }],
@@ -624,7 +624,11 @@ process.exit(7);
               projectId: [adminId],
             },
           ],
-          pagination: { count: 1, prev: 1700000000000, next: 1700000000000 },
+          pagination: {
+            count: 1,
+            prev: 1_700_000_000_000,
+            next: 1_700_000_000_000,
+          },
         });
       }
 
@@ -693,7 +697,7 @@ process.exit(7);
   it("fails closed when a shared or project variable entry has no non-empty string key", () => {
     const secretMarker = "SECRET_UNREADABLE_ENTRY_VALUE_F1";
 
-    const badEntries: Array<[string, unknown]> = [
+    const badEntries: [string, unknown][] = [
       ["null entry", null],
       ["missing key", { id: "env_missing_key", value: secretMarker }],
       ["empty key", { id: "env_empty_key", key: "", value: secretMarker }],
@@ -779,7 +783,7 @@ process.exit(7);
       pagination: { count: 0, prev: null, next: null },
     });
 
-    const failingProjectBodies: Array<[string, unknown, RegExp]> = [
+    const failingProjectBodies: [string, unknown, RegExp][] = [
       [
         "hiddenProductionEnvCount > 0",
         { envs: [], hiddenProductionEnvCount: 2 },
@@ -794,7 +798,7 @@ process.exit(7);
         "non-null pagination.next",
         {
           envs: [],
-          pagination: { count: 20, next: 1700000000000, prev: null },
+          pagination: { count: 20, next: 1_700_000_000_000, prev: null },
         },
         /truncated project variables for admin.*pagination\.next/i,
       ],
@@ -874,7 +878,7 @@ process.exit(7);
         .toThrow(expectedPattern);
     }
 
-    const completeProjectBodies: Array<[string, unknown]> = [
+    const completeProjectBodies: [string, unknown][] = [
       [
         "live shape with entries, hiddenProductionEnvCount 0, no pagination",
         {
@@ -911,7 +915,7 @@ process.exit(7);
               target: ["production"],
             },
           ],
-          pagination: { count: 1, next: null, prev: 1700000000000 },
+          pagination: { count: 1, next: null, prev: 1_700_000_000_000 },
         },
       ],
     ];

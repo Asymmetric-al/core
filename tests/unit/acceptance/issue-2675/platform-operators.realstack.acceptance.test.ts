@@ -47,6 +47,7 @@ describe.skipIf(!ADMIN_URL)(
     const as = asRole(db, new Proxy({}, { get: (_t, k: string) => id[k] }));
 
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     /** One check = one transaction: OP is on the list, PERSON is not. */
@@ -75,7 +76,7 @@ describe.skipIf(!ADMIN_URL)(
 
     /** Owner, rights, search path and EXECUTE grantees other than the owner. */
     async function shape(signature: string) {
-      return one(
+      return await one(
         `select p.proowner::regrole::text as owner, p.prosecdef as definer, p.proconfig as config,
                 pg_get_function_result(p.oid) as result,
                 array(select case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end
@@ -110,7 +111,7 @@ describe.skipIf(!ADMIN_URL)(
           column_grants: [],
         });
 
-        for (const role of ["anon", "authenticated", "service_role"])
+        for (const role of ["anon", "authenticated", "service_role"]) {
           for (const sql of [
             "select * from authz.platform_operators",
             "insert into authz.platform_operators (user_id, added_by, reason) select id, 'x', 'x' from auth.users limit 1",
@@ -119,6 +120,7 @@ describe.skipIf(!ADMIN_URL)(
             const out = await as(role, { sub: "OP", aal: "aal2" }, sql);
             expect([role, sql, out.code]).toEqual([role, sql, "42501"]);
           }
+        }
       }));
 
     it("a login on the list cannot be deleted while it is there", () =>
@@ -178,7 +180,9 @@ describe.skipIf(!ADMIN_URL)(
 
     it("the read function is a postgres-owned definer in public with an empty search path, for signed-in users only", () =>
       tx(async () => {
-        expect(await shape("public.caller_is_platform_operator()")).toEqual({
+        await expect(
+          shape("public.caller_is_platform_operator()"),
+        ).resolves.toEqual({
           owner: "postgres",
           definer: true,
           config: ['search_path=""'],
@@ -192,7 +196,7 @@ describe.skipIf(!ADMIN_URL)(
         for (const fn of [
           "public.platform_operator_session()",
           "platform.operator_session()",
-        ])
+        ]) {
           for (const aal of ["aal1", "aal2"]) {
             const out = await as(
               "authenticated",
@@ -207,6 +211,7 @@ describe.skipIf(!ADMIN_URL)(
               NOT_OPERATOR,
             ]);
           }
+        }
       }));
 
     it("the shared check refuses an operator whose session has no second factor", () =>
@@ -281,7 +286,9 @@ describe.skipIf(!ADMIN_URL)(
 
     it("caller_on_operator_list keeps stage 1's signature, owner and grants, and reads the list for the session caller", () =>
       tx(async () => {
-        expect(await shape("platform.caller_on_operator_list()")).toEqual({
+        await expect(
+          shape("platform.caller_on_operator_list()"),
+        ).resolves.toEqual({
           owner: "postgres",
           definer: false,
           config: ['search_path=""'],
@@ -307,14 +314,16 @@ describe.skipIf(!ADMIN_URL)(
 
     it("the shared check names nothing in auth, and the command and its wrapper follow the platform convention", () =>
       tx(async () => {
-        expect(await shape("platform.operator_session()")).toEqual({
+        await expect(shape("platform.operator_session()")).resolves.toEqual({
           owner: "postgres",
           definer: true,
           config: ['search_path=""'],
           result: "jsonb",
           grantees: ["authenticated"],
         });
-        expect(await shape("public.platform_operator_session()")).toEqual({
+        await expect(
+          shape("public.platform_operator_session()"),
+        ).resolves.toEqual({
           owner: "postgres",
           definer: false,
           config: ['search_path=""'],

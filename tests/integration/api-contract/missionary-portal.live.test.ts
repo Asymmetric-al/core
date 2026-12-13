@@ -13,8 +13,8 @@ import {
   removeTenantFixture,
   SEED_USER_A,
   TENANT_A,
-  type TenantFixture,
 } from "./fixtures";
+import type { TenantFixture } from "./fixtures";
 import { adminDatabase, describeLive, userClient } from "./live-stack";
 import {
   getMissionaryPortalSnapshot,
@@ -102,8 +102,9 @@ describeLive("missionary portal reads stay inside their tenant", (stack) => {
     expect(aDonorIds.some((id) => strings.has(id))).toBe(true);
     expect(aTaskIds.some((id) => strings.has(id))).toBe(true);
 
-    for (const id of [b.donorId, b.taskId, b.missionaryId, b.userId])
+    for (const id of [b.donorId, b.taskId, b.missionaryId, b.userId]) {
       expect(strings.has(id), `tenant B id ${id} in A's snapshot`).toBe(false);
+    }
   });
 
   it("returns tenant B's snapshot with B's donor and task and nothing of A's", async () => {

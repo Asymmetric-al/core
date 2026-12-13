@@ -32,19 +32,29 @@ export function ProgressCell<TData extends RowData>({
   size = "md",
 }: ProgressCellProps<TData>) {
   const percentage = useMemo(() => {
-    if (value === null || value === undefined) return 0;
+    if (value === null || value === undefined) {
+      return 0;
+    }
 
     return Math.min(100, Math.max(0, (value / max) * 100));
   }, [value, max]);
 
   const resolvedVariant = useMemo(() => {
-    if (variant !== "default") return variant;
+    if (variant !== "default") {
+      return variant;
+    }
 
-    if (percentage >= 80) return "success";
+    if (percentage >= 80) {
+      return "success";
+    }
 
-    if (percentage >= 50) return "warning";
+    if (percentage >= 50) {
+      return "warning";
+    }
 
-    if (percentage < 30) return "destructive";
+    if (percentage < 30) {
+      return "destructive";
+    }
 
     return "default";
   }, [percentage, variant]);

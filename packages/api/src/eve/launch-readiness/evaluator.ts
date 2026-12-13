@@ -13,8 +13,8 @@ import type {
   EveLaunchTarget,
 } from "./types";
 
-const MAX_MANIFEST_LIFETIME_MS = 24 * 60 * 60 * 1_000;
-const MAX_EVIDENCE_LIFETIME_MS = 24 * 60 * 60 * 1_000;
+const MAX_MANIFEST_LIFETIME_MS = 24 * 60 * 60 * 1000;
+const MAX_EVIDENCE_LIFETIME_MS = 24 * 60 * 60 * 1000;
 
 function sameTarget(left: EveLaunchTarget, right: EveLaunchTarget): boolean {
   return (

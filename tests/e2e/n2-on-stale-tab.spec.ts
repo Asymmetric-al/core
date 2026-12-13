@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import {
   bumpGeneration,
@@ -25,8 +26,8 @@ import {
   staffRow,
   TA,
   TB,
-  type OwnApiCall,
 } from "./helpers/n2-on";
+import type { OwnApiCall } from "./helpers/n2-on";
 import { judgeStaleCalls } from "./helpers/n2-on-judge";
 
 test.skip(!proofReady(), "run through `bun run test:e2e:n2-on`");

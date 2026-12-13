@@ -73,10 +73,7 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => {
   };
 });
 
-const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../../..",
-);
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 
 const SCRIPT_PATH = path.join(
   REPO_ROOT,
@@ -109,7 +106,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 
   for (const key of Object.keys(process.env)) {
-    if (!(key in savedEnv)) delete process.env[key];
+    if (!(key in savedEnv)) {
+      delete process.env[key];
+    }
   }
 
   Object.assign(process.env, savedEnv);
@@ -139,7 +138,9 @@ describe("#2066 command seam — env comes from deps, not the process", () => {
 
   it("stops the line on a production target named only in deps.env", async () => {
     for (const key of Object.keys(process.env)) {
-      if (key.startsWith("VERCEL_")) delete process.env[key];
+      if (key.startsWith("VERCEL_")) {
+        delete process.env[key];
+      }
     }
 
     const exitCode = await runDocumentCutoverCommand({
@@ -184,13 +185,16 @@ describe("#2067 approval path — owners from allowlist.json, never allowedOwner
     const allowlist = JSON.parse(
       readFileSync(
         path.join(REPO_ROOT, "docs/ops/document-cutover/allowlist.json"),
-        "utf8",
+        "utf-8",
       ),
-    ) as { owners: Array<{ id: string; role: string }> };
+    ) as { owners: { id: string; role: string }[] };
 
     const [owner] = allowlist.owners;
 
-    if (!owner) throw new Error("allowlist.json lists no owner");
+    if (!owner) {
+      throw new Error("allowlist.json lists no owner");
+    }
+
     approvalCalls.authorizations = [];
     const store = new InMemoryDocumentCutoverProofStore();
 
@@ -211,7 +215,7 @@ describe("#2067 approval path — owners from allowlist.json, never allowedOwner
     });
 
     expect(exitCode).not.toBe(0);
-    expect(await store.list()).toHaveLength(1);
+    await expect(store.list()).resolves.toHaveLength(1);
     expect(approvalCalls.authorizations).toEqual([
       { owners: allowlist.owners },
     ]);
@@ -276,7 +280,7 @@ describe("#2066 command seam — script entry point", () => {
   it("still runs the command when the script is executed directly (--help exits 0)", () => {
     const result = spawnSync("bun", [SCRIPT_PATH, "--help"], {
       cwd: REPO_ROOT,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: { PATH: process.env.PATH, HOME: process.env.HOME },
     });
 

@@ -22,10 +22,13 @@ const created: string[] = [];
 const linked: string[] = [];
 
 afterEach(() => {
-  for (const link of linked.splice(0)) rmSync(link, { force: true });
+  for (const link of linked.splice(0)) {
+    rmSync(link, { force: true });
+  }
 
-  for (const dir of created.splice(0))
+  for (const dir of created.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // The root manifest as the CLI and Bun see it; each case changes one part.
@@ -105,7 +108,10 @@ function lock(change: (value: Lock) => void = () => {}) {
 
   change(value);
 
-  return JSON.stringify(value, null, 2).replace(/\n(\s*)([}\]])/g, ",\n$1$2");
+  return JSON.stringify(value, null, 2).replaceAll(
+    /\n(\s*)([}\]])/g,
+    ",\n$1$2",
+  );
 }
 
 describe("what the shadcn CLI resolves through the root manifest", () => {
@@ -118,10 +124,11 @@ describe("what the shadcn CLI resolves through the root manifest", () => {
       }),
       manifest({ dependencies: { next: "16.5.0", pg: "8.20.0" } }),
       manifest({ version: "0.2.0", engines: { bun: "1.4.4" } }),
-    ])
+    ]) {
       expect(shadcnResolutionChanged("package.json", manifest(), after)).toBe(
         false,
       );
+    }
   });
 
   it("selects a change to the shadcn entry, package manager, workspaces, resolution or an unknown key", () => {
@@ -133,10 +140,11 @@ describe("what the shadcn CLI resolves through the root manifest", () => {
       manifest({ overrides: { zod: "4.0.0" } }),
       manifest({ patchedDependencies: { "cn@0.2.4": "x.patch" } }),
       manifest({ imports: { "#x": "./x.js" } }),
-    ])
+    ]) {
       expect(shadcnResolutionChanged("package.json", manifest(), after)).toBe(
         true,
       );
+    }
   });
 
   it("selects when it cannot tell", () => {
@@ -176,10 +184,11 @@ describe("what the shadcn CLI resolves through bun.lock", () => {
           vitest: "4.1.0",
         };
       },
-    ])
+    ]) {
       expect(shadcnResolutionChanged("bun.lock", lock(), lock(change))).toBe(
         false,
       );
+    }
   });
 
   it("selects a change to shadcn, its dependency tree, the UI workspace or resolution settings", () => {
@@ -216,10 +225,11 @@ describe("what the shadcn CLI resolves through bun.lock", () => {
       (value: Lock) => {
         value.lockfileVersion = 2;
       },
-    ])
+    ]) {
       expect(shadcnResolutionChanged("bun.lock", lock(), lock(change))).toBe(
         true,
       );
+    }
   });
 
   it("selects when it cannot tell", () => {
@@ -237,10 +247,10 @@ describe("what the shadcn CLI resolves through bun.lock", () => {
   });
 
   it("reads this repository's bun.lock", () => {
-    const text = readFileSync("bun.lock", "utf8");
+    const text = readFileSync("bun.lock", "utf-8");
 
     const edit = (key: string, index: number, value: string) => {
-      const parsed = JSON.parse(text.replace(/,(\s*[}\]])/g, "$1"));
+      const parsed = JSON.parse(text.replaceAll(/,(\s*[}\]])/g, "$1"));
       parsed.packages[key][index] = value;
 
       return JSON.stringify(parsed, null, 2);
@@ -274,7 +284,7 @@ describe("the tsconfig extends chain the CLI follows", () => {
         "tooling/typescript-config/base.json",
       ]),
     );
-    const baseline = JSON.parse(readFileSync(SHADCN_REVIEW_BASELINE, "utf8"));
+    const baseline = JSON.parse(readFileSync(SHADCN_REVIEW_BASELINE, "utf-8"));
     expect(shadcnDiffInputs(baseline)).toEqual(
       expect.arrayContaining(chain as string[]),
     );

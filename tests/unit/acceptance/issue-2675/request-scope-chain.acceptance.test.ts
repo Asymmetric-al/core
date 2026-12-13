@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createE2EAuthCookieValue,
   E2E_AUTH_COOKIE_NAME,
-  type E2EAuthMembership,
 } from "../../../../packages/auth/e2e-auth";
+import type { E2EAuthMembership } from "../../../../packages/auth/e2e-auth";
 
 /**
  * WP2b acceptance (plan 12, WP2; AL-2675; council round 1 on slice B, SB9):
@@ -88,7 +88,7 @@ const savedEnv = Object.fromEntries(
 
 /** Every request that left for Supabase's Data API, with its headers. */
 let sessionRows: E2EAuthMembership[] = [];
-const dataApi: Array<{ url: string; headers: Headers }> = [];
+const dataApi: { url: string; headers: Headers }[] = [];
 
 beforeEach(() => {
   Object.assign(process.env, {
@@ -112,16 +112,19 @@ beforeEach(() => {
       if (headers.get("authorization") === "Bearer verified-unit-session") {
         const path = new URL(url).pathname;
 
-        if (path === "/auth/v1/user")
+        if (path === "/auth/v1/user") {
           return Response.json({
             id: USER,
             aud: "authenticated",
             email: "staff@example.test",
           });
+        }
 
-        if (path === "/rest/v1/profiles") return Response.json({ id: USER });
+        if (path === "/rest/v1/profiles") {
+          return Response.json({ id: USER });
+        }
 
-        if (path === "/rest/v1/rpc/current_user_assignments")
+        if (path === "/rest/v1/rpc/current_user_assignments") {
           return Response.json(
             sessionRows.map((row) => ({
               id: row.id,
@@ -133,6 +136,7 @@ beforeEach(() => {
               updated_at: "2026-11-01T00:00:00Z",
             })),
           );
+        }
       }
 
       if (url.startsWith(`${SUPABASE_URL}/rest/v1/`)) {
@@ -151,8 +155,11 @@ afterEach(() => {
   vi.resetModules();
 
   for (const key of ENV_KEYS) {
-    if (savedEnv[key] === undefined) delete process.env[key];
-    else process.env[key] = savedEnv[key];
+    if (savedEnv[key] === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = savedEnv[key];
+    }
   }
 });
 
@@ -164,7 +171,7 @@ async function listUsers(
   sessionRows = memberships;
   const { GET } = await import("../../../../packages/api/src/admin/users");
 
-  return GET(
+  return await GET(
     new NextRequest("http://localhost:3030/api/admin/users", {
       headers: {
         ...scopeHeaders,
@@ -304,7 +311,7 @@ describe("Eve governance operator route", () => {
 
     const identity = await identityCookie([IN_SECOND]);
 
-    return PATCH(
+    return await PATCH(
       new NextRequest("http://localhost:3030/api/eve/governance", {
         method: "PATCH",
         headers: {

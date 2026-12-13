@@ -273,11 +273,11 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     expect(response.headers.get("cache-control")).toBe("no-store");
 
     const body = (await response.json()) as {
-      domains: Array<{
+      domains: {
         host: string;
         pointing: { visible: boolean; records: unknown[] };
         reviewUrl: string | null;
-      }>;
+      }[];
     };
 
     const claimed = body.domains.find(
@@ -454,7 +454,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
 
     expect(partialBody.ok).toBe(false);
     expect(partialBody.missingProof).toBe("https");
-    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    expect(h.workerRecordCheck).toHaveBeenCalledOnce();
     expect(h.workerRecordCheck).toHaveBeenLastCalledWith(
       expect.objectContaining({
         observations: [
@@ -533,7 +533,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     );
 
     expect((await wwwRes.json()).ok).toBe(false);
-    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    expect(h.workerRecordCheck).toHaveBeenCalledOnce();
     expect(h.workerRecordCheck).toHaveBeenLastCalledWith(
       expect.objectContaining({
         generation: 31,
@@ -550,7 +550,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     );
 
     expect((await apexRes.json()).ok).toBe(true);
-    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    expect(h.workerRecordCheck).toHaveBeenCalledOnce();
     expect(h.workerRecordCheck.mock.calls[0]![0]).toMatchObject({
       generation: 30,
       observations: [
@@ -565,7 +565,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     const controlToken = `asym-verify=${"f".repeat(64)}`;
 
     const controlSha = createHash("sha256")
-      .update(controlToken, "utf8")
+      .update(controlToken, "utf-8")
       .digest("hex");
 
     const rpc = vi.fn(async (fn: string) => {
@@ -746,7 +746,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     const controlToken = `asym-verify=${"e".repeat(64)}`;
 
     const controlSha = createHash("sha256")
-      .update(controlToken, "utf8")
+      .update(controlToken, "utf-8")
       .digest("hex");
 
     const rpc = vi.fn(async (fn: string) => {
@@ -980,15 +980,15 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     );
 
     expect(proofRes.status).toBe(200);
-    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    expect(h.workerRecordCheck).toHaveBeenCalledOnce();
 
     const checkArg = h.workerRecordCheck.mock.calls[0]![0] as {
       observedAt: string;
-      observations: Array<{
+      observations: {
         proofStep: string;
         passed: boolean;
         evidence: Record<string, unknown>;
-      }>;
+      }[];
     };
 
     expect(checkArg.observedAt).toBe(ISSUED_START);
@@ -1191,8 +1191,8 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     expect(res.status).toBe(200);
 
     const body = (await res.json()) as {
-      domains: Array<{ host: string }>;
-      attempts: Array<{ id: string }>;
+      domains: { host: string }[];
+      attempts: { id: string }[];
       omitted_rows?: { domains: number; attempts: number };
     };
 
@@ -1250,7 +1250,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
 
     expect(failRoutingRes.status).toBe(200);
     expect((await failRoutingRes.json()).ok).toBe(false);
-    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    expect(h.workerRecordCheck).toHaveBeenCalledOnce();
     expect(h.workerRecordCheck).toHaveBeenLastCalledWith(
       expect.objectContaining({
         generation: 55,
@@ -1282,7 +1282,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
 
     expect(failHttpsRes.status).toBe(200);
     expect((await failHttpsRes.json()).ok).toBe(false);
-    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    expect(h.workerRecordCheck).toHaveBeenCalledOnce();
     expect(h.workerRecordCheck).toHaveBeenLastCalledWith(
       expect.objectContaining({
         generation: 55,
@@ -1330,7 +1330,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
 
     expect(okRes.status).toBe(200);
     expect((await okRes.json()).ok).toBe(true);
-    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    expect(h.workerRecordCheck).toHaveBeenCalledOnce();
     expect(h.workerRecordCheck).toHaveBeenLastCalledWith(
       expect.objectContaining({
         generation: 55,
@@ -1627,7 +1627,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     expect(res.status).toBe(200);
 
     const body = (await res.json()) as {
-      domains: Array<{ host: string; expected_project: string }>;
+      domains: { host: string; expected_project: string }[];
       omitted_rows: { domains: number; attempts: number };
     };
 

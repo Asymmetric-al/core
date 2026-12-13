@@ -126,7 +126,10 @@ export function carriesNameGeneration(normalizedPathname: string): boolean {
 }
 
 export function resolveDonorPath(pathname: string): ResolvedDonorPath | null {
-  if (/%2f/i.test(pathname)) return null;
+  if (/%2f/i.test(pathname)) {
+    return null;
+  }
+
   let decoded: string;
 
   try {
@@ -146,7 +149,10 @@ export function resolveDonorPath(pathname: string): ResolvedDonorPath | null {
   }
 
   if (decoded.includes(SEGMENTS_MARKER)) {
-    if (!pathname.includes(SEGMENTS_MARKER)) return null;
+    if (!pathname.includes(SEGMENTS_MARKER)) {
+      return null;
+    }
+
     const idx = decoded.indexOf(SEGMENTS_MARKER);
     const pagePart = decoded.slice(0, idx);
     const rest = decoded.slice(idx + SEGMENTS_MARKER.length);
@@ -180,13 +186,18 @@ export function resolveDonorPath(pathname: string): ResolvedDonorPath | null {
 
     const mapped = denormalizeTransportPagePath(pagePart);
 
-    if (matchesDashboardPrefix(mapped) !== null) return null;
+    if (matchesDashboardPrefix(mapped) !== null) {
+      return null;
+    }
 
     return { pathname: mapped, transport: "segment" };
   }
 
   if (decoded.endsWith(NEXT_RSC_SUFFIX)) {
-    if (!pathname.endsWith(NEXT_RSC_SUFFIX)) return null;
+    if (!pathname.endsWith(NEXT_RSC_SUFFIX)) {
+      return null;
+    }
+
     const pagePart = decoded.slice(0, -NEXT_RSC_SUFFIX.length);
 
     if (
@@ -200,7 +211,9 @@ export function resolveDonorPath(pathname: string): ResolvedDonorPath | null {
 
     const mapped = denormalizeTransportPagePath(pagePart);
 
-    if (matchesDashboardPrefix(mapped) !== null) return null;
+    if (matchesDashboardPrefix(mapped) !== null) {
+      return null;
+    }
 
     return { pathname: mapped, transport: "rsc" };
   }
@@ -264,7 +277,9 @@ export function classifyDonorPath(
   normalizedPathname: string,
   givingOpen = isGuestGivingOpen(),
 ): DonorPathClass {
-  if (givingOpen && isGivingPath(normalizedPathname)) return "giving";
+  if (givingOpen && isGivingPath(normalizedPathname)) {
+    return "giving";
+  }
 
   if (
     DONOR_ACCOUNT_ROOTS.some((root) => matchesRoot(normalizedPathname, root))

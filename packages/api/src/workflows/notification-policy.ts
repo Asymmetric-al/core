@@ -105,13 +105,16 @@ export interface WorkflowNotificationCounts {
  * once per row and reuse the same decisions for both display and counting.
  */
 export function countWorkflowNotifications(
-  decisions: Array<Pick<WorkflowNotificationDecision, "level">>,
+  decisions: Pick<WorkflowNotificationDecision, "level">[],
 ): WorkflowNotificationCounts {
   const counts: WorkflowNotificationCounts = { urgent: 0, visible: 0 };
 
   for (const decision of decisions) {
-    if (decision.level === "urgent") counts.urgent += 1;
-    else counts.visible += 1;
+    if (decision.level === "urgent") {
+      counts.urgent += 1;
+    } else {
+      counts.visible += 1;
+    }
   }
 
   return counts;

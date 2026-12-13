@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 const root = path.resolve(import.meta.dirname, "..");
 const shared = path.resolve(root, "../../packages/ui");
-const read = (file: string) => readFileSync(path.join(root, file), "utf8");
+const read = (file: string) => readFileSync(path.join(root, file), "utf-8");
 
 function sources(directory: string): string[] {
   return readdirSync(path.join(root, directory), {
@@ -13,7 +13,9 @@ function sources(directory: string): string[] {
   }).flatMap((entry) => {
     const file = `${directory}/${entry.name}`;
 
-    if (entry.isDirectory()) return sources(file);
+    if (entry.isDirectory()) {
+      return sources(file);
+    }
 
     return /\.tsx?$/.test(entry.name) ? [file] : [];
   });
@@ -30,7 +32,9 @@ function sharedFile(from: string, specifier: string): string | null {
       ? path.resolve(path.dirname(from), specifier)
       : null;
 
-  if (!base) return null;
+  if (!base) {
+    return null;
+  }
 
   return (
     [
@@ -58,18 +62,25 @@ function sharedModules(entries: string[]): string[] {
   const queue = entries.map((file) => path.join(root, file));
 
   for (let file = queue.pop(); file; file = queue.pop()) {
-    if (!/\.tsx?$/.test(file)) continue;
+    if (!/\.tsx?$/.test(file)) {
+      continue;
+    }
 
-    for (const specifier of specifiers(readFileSync(file, "utf8"))) {
+    for (const specifier of specifiers(readFileSync(file, "utf-8"))) {
       const target = sharedFile(file, specifier);
 
       if (!target) {
-        if (specifier.startsWith("@asym/ui"))
+        if (specifier.startsWith("@asym/ui")) {
           throw new Error(`${specifier} (from ${file}) did not resolve`);
+        }
+
         continue;
       }
 
-      if (seen.has(target)) continue;
+      if (seen.has(target)) {
+        continue;
+      }
+
       seen.add(target);
       queue.push(target);
     }
@@ -149,8 +160,10 @@ describe("deliberate omissions of the private operator Console", () => {
       ),
     ).toEqual([]);
 
-    for (const file of files)
+    for (const file of files) {
       expect(read(file), file).not.toMatch(/\bToaster\b|\btoast\s*[.(]|sonner/);
+    }
+
     // The inline channel that replaces it: a polite live receipt.
     expect(read("src/components/controls.tsx")).toMatch(
       /export function ReceiptView[\s\S]{0,200}aria-live="polite"/,
@@ -168,7 +181,7 @@ describe("deliberate omissions of the private operator Console", () => {
     expect(
       modules.filter((file) =>
         /["']sonner["']|\btoast\s*[.(]/.test(
-          readFileSync(path.join(shared, file), "utf8"),
+          readFileSync(path.join(shared, file), "utf-8"),
         ),
       ),
     ).toEqual([]);

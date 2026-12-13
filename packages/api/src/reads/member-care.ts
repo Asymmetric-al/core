@@ -214,14 +214,21 @@ function toQueryError(
 
 function toPriority(value: string | null | undefined): MemberCarePriority {
   switch (value) {
-    case "crisis":
+    case "crisis": {
       return "Crisis";
-    case "at_risk":
+    }
+
+    case "at_risk": {
       return "At Risk";
-    case "needs_attention":
+    }
+
+    case "needs_attention": {
       return "Needs Attention";
-    default:
+    }
+
+    default: {
       return "Healthy";
+    }
   }
 }
 
@@ -270,22 +277,37 @@ function toActivityType(
   value: string | null | undefined,
 ): MemberCareActivityType {
   switch (value) {
-    case "video_call":
+    case "video_call": {
       return "Video Call";
-    case "in_person_visit":
+    }
+
+    case "in_person_visit": {
       return "In-Person Visit";
-    case "pastoral_note":
+    }
+
+    case "pastoral_note": {
       return "Pastoral Note";
-    case "care_plan_update":
+    }
+
+    case "care_plan_update": {
       return "Care Plan Update";
-    case "crisis_intervention":
+    }
+
+    case "crisis_intervention": {
       return "Crisis Intervention";
-    case "birthday":
+    }
+
+    case "birthday": {
       return "Birthday";
-    case "prayer_request":
+    }
+
+    case "prayer_request": {
       return "Prayer Request";
-    default:
+    }
+
+    default: {
       return "Check-in";
+    }
   }
 }
 

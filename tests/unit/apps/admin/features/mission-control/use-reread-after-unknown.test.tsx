@@ -25,7 +25,7 @@ const UNKNOWN = new UnknownOutcomeError("The change may have been made.");
 type Read = { isSuccess: boolean; data?: unknown };
 
 function reads() {
-  const answers: Array<(read: Read) => void> = [];
+  const answers: ((read: Read) => void)[] = [];
 
   const refetch = vi.fn(
     () =>
@@ -77,7 +77,7 @@ describe("one rule A for every screen: a write whose outcome is unknown is held 
     const after = mount("remount", second.refetch);
 
     expect(after.result.current.unavailable).toBe(true);
-    expect(second.refetch).toHaveBeenCalledTimes(1);
+    expect(second.refetch).toHaveBeenCalledOnce();
     await second.answer(0, true);
     expect(after.result.current.unavailable).toBe(false);
   });
@@ -185,7 +185,7 @@ describe("one rule A for every screen: a write whose outcome is unknown is held 
       ),
     );
 
-    await waitFor(() => expect(open.refetch).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(open.refetch).toHaveBeenCalledOnce());
     expect(closed.refetch).not.toHaveBeenCalled();
     expect(view.result.current.held("gift-a")).toBe(true);
     await open.answer(0, true);
@@ -230,7 +230,7 @@ describe("one rule A for every screen: a write whose outcome is unknown is held 
   });
 
   it("a write made while the first read is still loading is released only by a read that began after it", async () => {
-    const answers: Array<(value: unknown) => void> = [];
+    const answers: ((value: unknown) => void)[] = [];
 
     const queryFn = vi.fn(
       () => new Promise((resolve) => answers.push(resolve)),
@@ -253,7 +253,7 @@ describe("one rule A for every screen: a write whose outcome is unknown is held 
       },
     );
 
-    await waitFor(() => expect(queryFn).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(queryFn).toHaveBeenCalledOnce());
 
     act(() => result.current.afterWriteError(UNKNOWN));
     await act(async () => answers[0]!({ stored: "before the write" }));

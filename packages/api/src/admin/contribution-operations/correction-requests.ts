@@ -3,8 +3,10 @@ import { DONOR_RELINK_DECISION_UNSUPPORTED_MESSAGE } from "./answers";
 import {
   assertCanDecideCorrectionRequest,
   resolveCorrectionApprovalPolicy,
-  type CorrectionApprovalPolicy,
-  type CorrectionApprovalPolicyRow,
+} from "./approval-policy";
+import type {
+  CorrectionApprovalPolicy,
+  CorrectionApprovalPolicyRow,
 } from "./approval-policy";
 import { parseContributionCommand } from "./command";
 import { loadContributionRefundAttempt, refundInProgress } from "./store";
@@ -261,7 +263,7 @@ async function appendDecisionAuditEvent(input: {
     );
   }
 
-  return appendAuditEvent(input.event);
+  return await appendAuditEvent(input.event);
 }
 
 export interface DecideCorrectionRequestInput {

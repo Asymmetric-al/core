@@ -37,9 +37,13 @@ if (!KNOWN.includes(mutation)) {
 }
 
 function reverseCanonicalize(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(reverseCanonicalize);
+  if (Array.isArray(value)) {
+    return value.map(reverseCanonicalize);
+  }
 
-  if (typeof value !== "object" || value === null) return value;
+  if (typeof value !== "object" || value === null) {
+    return value;
+  }
 
   return Object.fromEntries(
     Object.entries(value as Record<string, unknown>)

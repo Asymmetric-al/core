@@ -14,8 +14,9 @@ function folder() {
 }
 
 afterEach(() => {
-  for (const directory of directories.splice(0))
+  for (const directory of directories.splice(0)) {
     rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 const known = "test.lookup(uuid) EXECUTE";
@@ -28,7 +29,7 @@ function fragment(
   reasons: string[] = ["Added a guarded lookup."],
 ) {
   writeFileSync(
-    join(directory, name + ".json"),
+    join(directory, `${name}.json`),
     JSON.stringify({ entries, reasons }),
   );
 }
@@ -106,7 +107,7 @@ it.each([
   { label: "a blank grant", entries: [" "], error: /invalid catalog grant/ },
   {
     label: "an untrimmed grant",
-    entries: [other + " "],
+    entries: [`${other} `],
     error: /invalid catalog grant/,
   },
   {

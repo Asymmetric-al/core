@@ -52,7 +52,10 @@ function answer(status: number, headers: Record<string, string> = {}) {
 }
 
 function parseDsn(value: unknown): Dsn | null {
-  if (typeof value !== "string") return null;
+  if (typeof value !== "string") {
+    return null;
+  }
+
   let url: URL;
 
   try {
@@ -61,13 +64,20 @@ function parseDsn(value: unknown): Dsn | null {
     return null;
   }
 
-  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    return null;
+  }
 
-  if (!url.username || url.search || url.hash) return null;
+  if (!url.username || url.search || url.hash) {
+    return null;
+  }
+
   const segments = url.pathname.split("/").slice(1);
   const projectId = segments.pop() ?? "";
 
-  if (!/^\d+$/.test(projectId) || segments.includes("")) return null;
+  if (!/^\d+$/.test(projectId) || segments.includes("")) {
+    return null;
+  }
 
   return {
     protocol: url.protocol,
@@ -99,7 +109,10 @@ async function readBounded(request: Request): Promise<Bytes | null> {
     return null;
   }
 
-  if (!request.body) return new Uint8Array(0);
+  if (!request.body) {
+    return new Uint8Array(0);
+  }
+
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -107,7 +120,10 @@ async function readBounded(request: Request): Promise<Bytes | null> {
   for (;;) {
     const { done, value } = await reader.read();
 
-    if (done) break;
+    if (done) {
+      break;
+    }
+
     size += value.byteLength;
 
     if (size > ERROR_TUNNEL_MAX_BYTES) {
@@ -153,7 +169,9 @@ function envelopeHeader(body: Uint8Array): Record<string, unknown> | null {
 async function websiteNameAdmitted(request: NextRequest): Promise<boolean> {
   const host = requestHost(request);
 
-  if (!host) return false;
+  if (!host) {
+    return false;
+  }
 
   if (isPublicReleaseAdmissionOn()) {
     return (await admitPublicRequest(host, null)).kind === "admitted";
@@ -183,7 +201,9 @@ async function fromOwnPage(
     );
   }
 
-  if (!isServeUnderPathsEnabled()) return sameOriginReport(request);
+  if (!isServeUnderPathsEnabled()) {
+    return sameOriginReport(request);
+  }
 
   if (!carriesFrontStamp(request)) {
     return (
@@ -221,7 +241,9 @@ function passedOn(upstream: Response): Record<string, string> {
   for (const name of PASSED_ON_HEADERS) {
     const value = upstream.headers.get(name);
 
-    if (value !== null) headers[name] = value;
+    if (value !== null) {
+      headers[name] = value;
+    }
   }
 
   return headers;
@@ -245,21 +267,33 @@ async function forward(dsn: Dsn, body: Bytes): Promise<Response> {
 
   await upstream.body?.cancel().catch(() => undefined);
 
-  if (upstream.ok) return answer(200, passedOn(upstream));
+  if (upstream.ok) {
+    return answer(200, passedOn(upstream));
+  }
 
-  if (upstream.status === 429) return answer(429, passedOn(upstream));
+  if (upstream.status === 429) {
+    return answer(429, passedOn(upstream));
+  }
 
   return answer(502);
 }
 
 export function createErrorTunnel(app: AppSurface) {
   const handle: Handler = async (request) => {
-    if (request.method !== "POST") return answer(405, { allow: "POST" });
+    if (request.method !== "POST") {
+      return answer(405, { allow: "POST" });
+    }
+
     const configured = parseDsn(process.env.NEXT_PUBLIC_SENTRY_DSN);
 
-    if (!configured) return answer(404);
+    if (!configured) {
+      return answer(404);
+    }
 
-    if (!(await fromOwnPage(request, app))) return answer(403);
+    if (!(await fromOwnPage(request, app))) {
+      return answer(403);
+    }
+
     let body: Bytes | null;
 
     try {
@@ -268,15 +302,23 @@ export function createErrorTunnel(app: AppSurface) {
       return answer(400);
     }
 
-    if (body === null) return answer(413);
+    if (body === null) {
+      return answer(413);
+    }
+
     const header = envelopeHeader(body);
 
-    if (header === null) return answer(400);
+    if (header === null) {
+      return answer(400);
+    }
+
     const dsn = parseDsn(header.dsn);
 
-    if (!dsn || !sameDsn(dsn, configured)) return answer(403);
+    if (!dsn || !sameDsn(dsn, configured)) {
+      return answer(403);
+    }
 
-    return forward(configured, body);
+    return await forward(configured, body);
   };
 
   return {

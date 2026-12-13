@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 const read = (relativePath: string) =>
   readFileSync(
     fileURLToPath(new URL(`../../../${relativePath}`, import.meta.url)),
-    "utf8",
+    "utf-8",
   );
 
 const MIGRATIONS = "supabase/migrations";
@@ -14,7 +14,7 @@ const MIGRATIONS = "supabase/migrations";
 const DEFINITION =
   /FUNCTION public\.resolve_verified_host\(p_host text\)\s*RETURNS TABLE \(([^)]*)\)/g;
 
-function forwardMigrations(): Array<[string, string]> {
+function forwardMigrations(): [string, string][] {
   return readdirSync(
     fileURLToPath(new URL(`../../../${MIGRATIONS}`, import.meta.url)),
   )
@@ -23,7 +23,7 @@ function forwardMigrations(): Array<[string, string]> {
     .map((name): [string, string] => [name, read(`${MIGRATIONS}/${name}`)]);
 }
 
-function lastDefinition(migrations: Array<[string, string]>) {
+function lastDefinition(migrations: [string, string][]) {
   let last: { file: string; columns: string[] } | null = null;
 
   for (const [file, sql] of migrations) {

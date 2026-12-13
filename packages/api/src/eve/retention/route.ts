@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 
-import {
-  type EveRetentionAnswer,
-  type EveRetentionClearAnswer,
-  type EveRetentionExpiryAnswer,
-  type EveRetentionIncompleteRunAnswer,
-  incompleteRunMessage,
+import { incompleteRunMessage } from "./answer";
+import type {
+  EveRetentionAnswer,
+  EveRetentionClearAnswer,
+  EveRetentionExpiryAnswer,
+  EveRetentionIncompleteRunAnswer,
 } from "./answer";
 import {
   clearEveRetentionHold,
@@ -70,7 +70,7 @@ export const POST = withOperation(
           break;
         }
 
-        case "download_artifact":
+        case "download_artifact": {
           result = await createEveReplayDownload({
             auth,
             sessionClient,
@@ -79,6 +79,8 @@ export const POST = withOperation(
             ...mutation,
           });
           break;
+        }
+
         case "set_hold": {
           result = {
             holdId: await setEveRetentionHold({
@@ -118,7 +120,7 @@ export const POST = withOperation(
             ...mutation,
           });
 
-          if (run.failedSteps.length > 0)
+          if (run.failedSteps.length > 0) {
             return NextResponse.json(
               {
                 error: incompleteRunMessage(run.failedSteps),
@@ -127,6 +129,7 @@ export const POST = withOperation(
               } satisfies EveRetentionIncompleteRunAnswer,
               { status: 500 },
             );
+          }
 
           return NextResponse.json({
             result: run,

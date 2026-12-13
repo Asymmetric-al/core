@@ -6,12 +6,12 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
-  type Outcome,
   fixtureIds,
   fixtureSql,
   migration,
   read,
 } from "../issue-2675/harness";
+import type { Outcome } from "../issue-2675/harness";
 import { fixtureSessionId } from "../shared/provider-session";
 import {
   claim,
@@ -50,7 +50,10 @@ function downSqlFromMigration(file: string) {
   for (let i = start + 1; i < lines.length; i += 1) {
     const line = lines[i]!;
 
-    if (!line.startsWith("--")) break;
+    if (!line.startsWith("--")) {
+      break;
+    }
+
     sqlLines.push(line.replace(/^--\s?/, ""));
   }
 
@@ -97,6 +100,7 @@ describe.skipIf(!ADMIN_URL)(
     const OPERATOR: Who = { sub: "UOP", aal: "aal2" };
 
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     function fixture() {
@@ -345,7 +349,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         expect((await tenantState(id.TA!)).status).toBe("active");
-        expect(await statusAuditRows(id.TA!)).toEqual([]);
+        await expect(statusAuditRows(id.TA!)).resolves.toEqual([]);
       }));
 
     it("validates inputs (22023) and missing tenant (P0002) without mutating state", () =>
@@ -378,7 +382,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(missing.code).toBe("P0002");
         expect((await tenantState(id.TA!)).status).toBe("active");
-        expect(await statusAuditRows(id.TA!)).toEqual([]);
+        await expect(statusAuditRows(id.TA!)).resolves.toEqual([]);
       }));
 
     it("suspends an active tenant, cuts off staff/donor/missionary access while keeping Tenant B unaffected, handles idempotent no-op, and reactivates access", () =>
@@ -473,7 +477,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await tenantState(id.TA!)).updated_at.toISOString()).toBe(
           "2001-02-03T04:05:06.000Z",
         );
-        expect(await statusAuditRows(id.TA!)).toEqual([
+        await expect(statusAuditRows(id.TA!)).resolves.toEqual([
           {
             tenant_id: id.TA,
             user_id: id.UOP,
@@ -586,7 +590,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(gifts.rows).toEqual([{ id: id.donA }]);
         }
 
-        expect(await statusAuditRows(id.TA!)).toHaveLength(2);
+        await expect(statusAuditRows(id.TA!)).resolves.toHaveLength(2);
       }));
 
     it("refuses closing while active recurring pledges, unsettled staged gifts, pending correction requests, or pending refund attempts exist, ignores Tenant B obligations, and closes once cleared", () =>
@@ -831,7 +835,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         expect((await tenantState(id.TA!)).status).toBe("closed");
-        expect(await statusAuditRows(id.TA!)).toHaveLength(2);
+        await expect(statusAuditRows(id.TA!)).resolves.toHaveLength(2);
       }));
 
     async function expectClosure(tenant: string, allowed: boolean) {
@@ -868,15 +872,15 @@ describe.skipIf(!ADMIN_URL)(
           const { A } = await seedTwoTenants(db);
           const intake = await guardIntake(db, A);
           const pi = paymentIntent();
-          expect(await claim(db, intake.operationId)).toMatchObject({
+          await expect(claim(db, intake.operationId)).resolves.toMatchObject({
             outcome: "claimed",
           });
-          expect(
-            await report(db, intake.operationId, 1, {
+          await expect(
+            report(db, intake.operationId, 1, {
               result: "succeeded",
               provider_object_id: pi,
             }),
-          ).toMatchObject({ outcome: "linked" });
+          ).resolves.toMatchObject({ outcome: "linked" });
           expect(
             (
               await db.query(
@@ -927,11 +931,11 @@ describe.skipIf(!ADMIN_URL)(
           ).toBe(1);
 
           if (status !== "queued") {
-            expect(await claim(db, intake.operationId)).toMatchObject({
+            await expect(claim(db, intake.operationId)).resolves.toMatchObject({
               outcome: "claimed",
             });
-            expect(
-              await replica(
+            await expect(
+              replica(
                 db,
                 `update public.donation_saga_outbox set status=$2,
               lease_expires_at=case when $2='sending' then lease_expires_at end,
@@ -942,7 +946,7 @@ describe.skipIf(!ADMIN_URL)(
               where id=$1 returning status`,
                 [intake.operationId, status],
               ),
-            ).toEqual([{ status }]);
+            ).resolves.toEqual([{ status }]);
           }
 
           await expectClosure(id.TA!, true);
@@ -1006,14 +1010,14 @@ describe.skipIf(!ADMIN_URL)(
       "ignored",
     ])("checks a %s legacy Stripe event", (status) =>
       tx(async () => {
-        expect(
-          await replica(
+        await expect(
+          replica(
             db,
             `insert into public.stripe_raw_events(tenant_id,stripe_event_id,event_type,payload_sha256,processing_status)
           values ($1,$2,'refund.updated',repeat('a',64),$3) returning processing_status`,
             [id.TA, randomUUID(), status],
           ),
-        ).toEqual([{ processing_status: status }]);
+        ).resolves.toEqual([{ processing_status: status }]);
         await expectClosure(id.TB!, true);
         await expectClosure(id.TA!, ["processed", "ignored"].includes(status));
       }),

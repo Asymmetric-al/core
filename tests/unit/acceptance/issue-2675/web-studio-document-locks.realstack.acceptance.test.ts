@@ -82,7 +82,7 @@ describe.skipIf(!ADMIN_URL)(
       options: Record<string, unknown>,
     ) => Promise<unknown>;
 
-    const created: Array<[string, Doc]> = [];
+    const created: [string, Doc][] = [];
     let user: Record<string, unknown>;
     let documentOfB: Doc;
     // Round 2: two editors of A, an editor of B, and a document of A.
@@ -279,7 +279,7 @@ describe.skipIf(!ADMIN_URL)(
         returnLockStatus: true,
         updateLastEdited: true,
       });
-      expect(await locksOnDocumentOfB()).toBe(0);
+      await expect(locksOnDocumentOfB()).resolves.toBe(0);
     });
 
     it("the lock collection refuses a create through the API, as REST and GraphQL make it", async () => {
@@ -304,7 +304,7 @@ describe.skipIf(!ADMIN_URL)(
           () => "refused",
         );
 
-      expect(await locksOnDocumentOfB()).toBe(0);
+      await expect(locksOnDocumentOfB()).resolves.toBe(0);
       expect(attempt).toBe("refused");
       // The schema keeps the collection: removing it needs a Payload migration.
       expect(payload.collections["payload-locked-documents"]).toBeDefined();
@@ -319,7 +319,7 @@ describe.skipIf(!ADMIN_URL)(
           "select l.id, r.principal_links_id as user_id from cms.payload_locked_documents l join cms.payload_locked_documents_rels d on d.parent_id = l.id and d.navigation_id = $1 left join cms.payload_locked_documents_rels r on r.parent_id = l.id and r.path = 'user' order by l.id",
           [doc.id],
         )
-      ).rows as Array<{ id: string; user_id: string | null }>;
+      ).rows as { id: string; user_id: string | null }[];
 
     const formStateAs = async (person: Record<string, unknown>, doc: Doc) =>
       (await webStudioFormState({
@@ -370,8 +370,8 @@ describe.skipIf(!ADMIN_URL)(
       const result = await formStateAs(editorA2, documentOfA);
       expect(result.lockedState?.isLocked).toBe(true);
       expect(idOf(result.lockedState?.user)).toBe(idOf(editorA1.id));
-      expect(await locksOn(documentOfA)).toHaveLength(1);
-      expect(await locksSeenBy(editorA2, documentOfA)).toHaveLength(1);
+      await expect(locksOn(documentOfA)).resolves.toHaveLength(1);
+      await expect(locksSeenBy(editorA2, documentOfA)).resolves.toHaveLength(1);
     });
 
     it("a save against another person's live lock is refused, as Payload's REST save makes it", async () => {
@@ -399,9 +399,9 @@ describe.skipIf(!ADMIN_URL)(
 
     it("another organization neither sees, takes over nor releases the lock", async () => {
       const [lock] = await locksOn(documentOfA);
-      expect(await locksSeenBy(editorB, documentOfA)).toEqual([]);
-      expect(
-        await settled(
+      await expect(locksSeenBy(editorB, documentOfA)).resolves.toEqual([]);
+      await expect(
+        settled(
           payload.update({
             collection: LOCKS,
             id: lock!.id,
@@ -412,9 +412,9 @@ describe.skipIf(!ADMIN_URL)(
             user: editorB,
           }),
         ),
-      ).not.toBe("done");
-      expect(
-        await settled(
+      ).resolves.not.toBe("done");
+      await expect(
+        settled(
           payload.delete({
             collection: LOCKS,
             id: lock!.id,
@@ -422,7 +422,7 @@ describe.skipIf(!ADMIN_URL)(
             user: editorB,
           }),
         ),
-      ).not.toBe("done");
+      ).resolves.not.toBe("done");
       const rows = await locksOn(documentOfA);
       expect(rows).toHaveLength(1);
       expect(String(rows[0]!.user_id)).toBe(idOf(editorA1.id));
@@ -445,7 +445,7 @@ describe.skipIf(!ADMIN_URL)(
       const rows = await locksOn(documentOfA);
       expect(rows).toHaveLength(1);
       expect(String(rows[0]!.user_id)).toBe(idOf(editorA2.id));
-      expect(await locksOnDocumentOfB()).toBe(0);
+      await expect(locksOnDocumentOfB()).resolves.toBe(0);
     });
 
     it("leaving the document releases the lock, as Payload's edit view does on unmount", async () => {
@@ -456,7 +456,7 @@ describe.skipIf(!ADMIN_URL)(
         overrideAccess: false,
         user: editorA2,
       });
-      expect(await locksOn(documentOfA)).toEqual([]);
+      await expect(locksOn(documentOfA)).resolves.toEqual([]);
     });
 
     // Round 3 (CR6): an administrator of A. Reads and the lock stay in the
@@ -465,7 +465,7 @@ describe.skipIf(!ADMIN_URL)(
     it("an administrator of A writes no lock on a document of B (D-18: WP6 part 2b reads only in the selected organization, so the super administrator's case is the organization administrator's)", async () => {
       try {
         await formStateAs(adminOfA, documentOfB);
-        expect(await locksOnDocumentOfB()).toBe(0);
+        await expect(locksOnDocumentOfB()).resolves.toBe(0);
       } finally {
         // The next case starts from no lock, whatever happened here.
         await db.query(
@@ -508,7 +508,7 @@ describe.skipIf(!ADMIN_URL)(
         takeOver: refused,
         release: refused,
       });
-      expect(await locksOn(documentOfB)).toEqual(held);
+      await expect(locksOn(documentOfB)).resolves.toEqual(held);
 
       // B's editor still releases their own lock.
       await payload.delete({
@@ -517,7 +517,7 @@ describe.skipIf(!ADMIN_URL)(
         overrideAccess: false,
         user: editorB,
       });
-      expect(await locksOnDocumentOfB()).toBe(0);
+      await expect(locksOnDocumentOfB()).resolves.toBe(0);
     });
 
     describe("through the real routes, as a person of another organization", () => {
@@ -635,7 +635,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(response.status, method).toBeGreaterThanOrEqual(400);
         }
 
-        expect(await locksOn(documentOfA)).toEqual(before);
+        await expect(locksOn(documentOfA)).resolves.toEqual(before);
       });
 
       it("POST and GET to /web-studio/api/graphql through the REST catch-all answer 404 Route not found and touch no lock after WP6 part 2a retires GraphQL", async () => {
@@ -654,7 +654,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(postResponse.status).toBe(404);
-        expect(await postResponse.json()).toEqual({
+        await expect(postResponse.json()).resolves.toEqual({
           message: 'Route not found "/web-studio/api/graphql"',
         });
 
@@ -664,10 +664,10 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(getResponse.status).toBe(404);
-        expect(await getResponse.json()).toEqual({
+        await expect(getResponse.json()).resolves.toEqual({
           message: 'Route not found "/web-studio/api/graphql"',
         });
-        expect(await locksOn(documentOfA)).toEqual(before);
+        await expect(locksOn(documentOfA)).resolves.toEqual(before);
       });
 
       it("a second editor's same-origin PATCH and DELETE with ?overrideLock=true or ?[overrideLock]=true on a locked document get 403 and leave the stored row and lock unchanged", async () => {
@@ -813,7 +813,7 @@ describe.skipIf(!ADMIN_URL)(
               patchRes.headers.get("cache-control"),
               `PATCH ${query}`,
             ).toBe("no-store");
-            expect(await patchRes.json(), `PATCH ${query}`).toEqual({
+            await expect(patchRes.json()).resolves.toEqual({
               errors: [{ message: OVERRIDE_LOCK_WRITE_MESSAGE }],
             });
 
@@ -836,7 +836,7 @@ describe.skipIf(!ADMIN_URL)(
               deleteRes.headers.get("cache-control"),
               `DELETE ${query}`,
             ).toBe("no-store");
-            expect(await deleteRes.json(), `DELETE ${query}`).toEqual({
+            await expect(deleteRes.json()).resolves.toEqual({
               errors: [{ message: OVERRIDE_LOCK_WRITE_MESSAGE }],
             });
           }
@@ -846,12 +846,12 @@ describe.skipIf(!ADMIN_URL)(
             where: { id: { equals: lockedDoc.id } },
             overrideAccess: true,
           })) as unknown as {
-            docs: Array<{ id: string; label: string }>;
+            docs: { id: string; label: string }[];
           };
 
           expect(stored.docs).toHaveLength(1);
           expect(stored.docs[0]?.label).toBe(originalLabel);
-          expect(await locksOn(lockedDoc)).toEqual(locksBefore);
+          await expect(locksOn(lockedDoc)).resolves.toEqual(locksBefore);
         } finally {
           if (lockedDocId !== null) {
             await db

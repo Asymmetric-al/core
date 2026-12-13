@@ -128,7 +128,7 @@ describe("AL-2676 WP3a part 2b: operator tenant status route", () => {
 
   it("re-exports the canonical @asym/api operator tenant status POST handler", () => {
     expect(existsSync(NEXT_ROUTE_PATH)).toBe(true);
-    expect(readFileSync(NEXT_ROUTE_PATH, "utf8").trim()).toBe(
+    expect(readFileSync(NEXT_ROUTE_PATH, "utf-8").trim()).toBe(
       'export { POST } from "@asym/api/operator/tenant-status";',
     );
   });
@@ -179,7 +179,7 @@ describe("AL-2676 WP3a part 2b: operator tenant status route", () => {
     );
 
     expect(response.status).toBe(403);
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledOnce();
     expect(rpc).toHaveBeenCalledWith("platform_operator_session");
   });
 
@@ -192,7 +192,7 @@ describe("AL-2676 WP3a part 2b: operator tenant status route", () => {
     );
 
     expect(response.status).toBe(400);
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledOnce();
     expect(rpc).not.toHaveBeenCalledWith(
       "set_tenant_status",
       expect.anything(),
@@ -247,7 +247,7 @@ describe("AL-2676 WP3a part 2b: operator tenant status route", () => {
       p_status: "suspended",
       p_reason: "Compliance hold pending review",
     });
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       tenantId: TENANT_A,
       previousStatus: "active",
       status: "suspended",

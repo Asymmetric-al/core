@@ -65,7 +65,7 @@ async function createIssue(
 
   for (let page = 1; page <= 30; page += 1) {
     const existing = await githubRequest<
-      Array<{ body?: string; html_url?: string; number?: number }>
+      { body?: string; html_url?: string; number?: number }[]
     >({
       installationId: input.installationId,
       method: "GET",
@@ -78,7 +78,9 @@ async function createIssue(
       return { resourceId: String(match.number), resourceUrl: match.html_url };
     }
 
-    if (existing.body.length < 100) break;
+    if (existing.body.length < 100) {
+      break;
+    }
   }
 
   const created = await githubRequest<{ html_url?: string; number: number }>({
@@ -110,12 +112,16 @@ async function createBranch(
     method: "GET",
     path: `${root}/${pathPart(request.branch)}`,
   }).catch((error: unknown) => {
-    if (error instanceof GithubRequestError && error.status === 404)
+    if (error instanceof GithubRequestError && error.status === 404) {
       return null;
+    }
+
     throw error;
   });
 
-  if (existing) return { resourceId: request.branch };
+  if (existing) {
+    return { resourceId: request.branch };
+  }
 
   const base = await githubRequest<{ object: { sha: string } }>({
     installationId: input.installationId,
@@ -145,7 +151,7 @@ async function openPullRequest(
 
   if (request.changedPaths) {
     const compared = await githubRequest<{
-      files?: Array<{ filename?: string }>;
+      files?: { filename?: string }[];
     }>({
       installationId: input.installationId,
       method: "GET",
@@ -163,13 +169,13 @@ async function openPullRequest(
     }
   }
 
-  const existing = await githubRequest<
-    Array<{ html_url?: string; number: number }>
-  >({
-    installationId: input.installationId,
-    method: "GET",
-    path: `${pullsPath}?state=all&head=${pathPart(`${input.owner}:${request.branch}`)}&per_page=100`,
-  });
+  const existing = await githubRequest<{ html_url?: string; number: number }[]>(
+    {
+      installationId: input.installationId,
+      method: "GET",
+      path: `${pullsPath}?state=all&head=${pathPart(`${input.owner}:${request.branch}`)}&per_page=100`,
+    },
+  );
 
   if (existing.body[0]) {
     return {
@@ -214,7 +220,7 @@ async function pushSafeFix(
   const marker = `eve-operation:push_safe_fix:${input.runId}`;
 
   const priorCommits = await githubRequest<
-    Array<{ commit?: { message?: string }; html_url?: string; sha?: string }>
+    { commit?: { message?: string }; html_url?: string; sha?: string }[]
   >({
     installationId: input.installationId,
     method: "GET",
@@ -284,13 +290,19 @@ export async function performEveGithubOperation(input: EveGithubOperatorInput) {
   const request = input.request;
 
   switch (request.operation) {
-    case "create_issue":
-      return createIssue(input, request);
-    case "create_branch":
-      return createBranch(input, request);
-    case "open_pull_request":
-      return openPullRequest(input, request);
-    case "add_labels":
+    case "create_issue": {
+      return await createIssue(input, request);
+    }
+
+    case "create_branch": {
+      return await createBranch(input, request);
+    }
+
+    case "open_pull_request": {
+      return await openPullRequest(input, request);
+    }
+
+    case "add_labels": {
       await verifyIssue(input, request.issueNumber);
       await githubRequest({
         body: { labels: request.labels },
@@ -300,7 +312,9 @@ export async function performEveGithubOperation(input: EveGithubOperatorInput) {
       });
 
       return { resourceId: String(request.targetNumber) };
-    case "rerun_failed_workflow":
+    }
+
+    case "rerun_failed_workflow": {
       await verifyIssue(input, request.issueNumber);
 
       const workflow = await githubRequest<{ run_attempt?: number }>({
@@ -320,7 +334,9 @@ export async function performEveGithubOperation(input: EveGithubOperatorInput) {
       });
 
       return { resourceId: String(request.workflowRunId) };
-    case "update_pull_request":
+    }
+
+    case "update_pull_request": {
       await verifyIssue(input, request.issueNumber);
       await verifyPullRequestIssue(
         input,
@@ -335,7 +351,10 @@ export async function performEveGithubOperation(input: EveGithubOperatorInput) {
       });
 
       return { resourceId: String(request.pullRequestNumber) };
-    case "push_safe_fix":
-      return pushSafeFix(input, request);
+    }
+
+    case "push_safe_fix": {
+      return await pushSafeFix(input, request);
+    }
   }
 }

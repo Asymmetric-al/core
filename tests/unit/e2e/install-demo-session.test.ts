@@ -46,6 +46,7 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
       );
     },
   );
+
   it.each([
     { answer: { ok: true, role: "donor", bypass: true }, synthetic: true },
     { answer: { ok: true }, synthetic: false },
@@ -59,6 +60,7 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
       ).resolves.toEqual({ ok: true, status: 200, synthetic });
     },
   );
+
   it("installs no cookie a page script could read as a session, and one route: Core's session read on the app's own origin, by path (D-18, AL-2671 N6 PR 1: no page script reads a session or the profiles table)", async () => {
     vi.stubEnv("ASYM_E2E_REQUIRE_HERMETIC_SUPABASE", "1");
     vi.stubEnv("E2E_AUTH_BYPASS", "true");
@@ -70,15 +72,16 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
     ).resolves.toEqual({ ok: true, status: 200, synthetic: true });
 
     expect(fixture.addCookies).not.toHaveBeenCalled();
-    expect(fixture.route).toHaveBeenCalledTimes(1);
+    expect(fixture.route).toHaveBeenCalledOnce();
     const matches = fixture.route.mock.calls[0]![0] as (url: URL) => boolean;
-    expect(typeof matches).toBe("function");
+    expect(matches).toBeTypeOf("function");
 
     for (const address of [
       "http://127.0.0.1:3005/api/auth/session",
       "http://127.0.0.1:3005/api/auth/session?profile=1",
-    ])
+    ]) {
       expect(matches(new URL(address)), address).toBe(true);
+    }
 
     for (const address of [
       "http://localhost:3005/api/auth/session",
@@ -88,8 +91,9 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
       "http://127.0.0.1:3005/api/auth/session/other",
       "https://example.supabase.co/auth/v1/user",
       "https://example.supabase.co/rest/v1/profiles?user_id=eq.e2e-donor-user",
-    ])
+    ]) {
       expect(matches(new URL(address)), address).toBe(false);
+    }
   });
 
   it.each([
@@ -178,8 +182,10 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
       headers: { "cache-control": "private, no-store" },
     });
 
-    for (const method of ["POST", "PATCH", "DELETE"])
+    for (const method of ["POST", "PATCH", "DELETE"]) {
       await ask(method, "http://127.0.0.1:3005/api/auth/session");
+    }
+
     expect(abort).toHaveBeenCalledTimes(3);
     expect(fulfill).toHaveBeenCalledTimes(2);
   });

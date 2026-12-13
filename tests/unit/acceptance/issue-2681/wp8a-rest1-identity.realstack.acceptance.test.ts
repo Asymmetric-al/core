@@ -38,6 +38,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     const count = (rows: unknown[]) => rows.length;
@@ -107,7 +108,7 @@ describe.skipIf(!ADMIN_URL)(
           donor_id: donorId,
           holds: [],
         });
-        expect(await identityRows(db, fx.A.tenant)).toEqual(before);
+        await expect(identityRows(db, fx.A.tenant)).resolves.toEqual(before);
       }));
 
     it("row 270, signed in with no link and an unknown confirmed email: a new unclaimed Party and donor by the session's email, no link, no membership, no profile on the donor", () =>
@@ -155,7 +156,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const { outcome } = await pay(db, intake);
         expect(outcome).toMatchObject({ donor_id: donorId });
-        expect(await identityRows(db, fx.A.tenant)).toEqual(before);
+        await expect(identityRows(db, fx.A.tenant)).resolves.toEqual(before);
       }));
 
     it("row 272, signed in and linked: the gift on the linked Party's donor, no new Party, donor, link or membership; no email is compared", () =>
@@ -177,7 +178,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const { outcome } = await pay(db, intake);
         expect(outcome).toMatchObject({ donor_id: login.donor, holds: [] });
-        expect(await identityRows(db, fx.A.tenant)).toEqual(before);
+        await expect(identityRows(db, fx.A.tenant)).resolves.toEqual(before);
       }));
 
     it("row 273, linked to a Party with no donor: one donor on that Party named from parties.display_name, never the typed name, and one donor membership; no new Party or link", () =>
@@ -354,12 +355,12 @@ describe.skipIf(!ADMIN_URL)(
           "22023",
           "giver_email_missing",
         ]);
-        expect(await failEvent(db, event.id, 1)).toMatchObject({
+        await expect(failEvent(db, event.id, 1)).resolves.toMatchObject({
           outcome: "failed",
         });
-        expect(await identityRows(db, fx.A.tenant)).toEqual(before);
-        expect(await giftOf(db, intake.donationId)).toBeUndefined();
-        expect(await intakeRow(db, intake.donationId)).toMatchObject({
+        await expect(identityRows(db, fx.A.tenant)).resolves.toEqual(before);
+        await expect(giftOf(db, intake.donationId)).resolves.toBeUndefined();
+        await expect(intakeRow(db, intake.donationId)).resolves.toMatchObject({
           status: "pending",
           donor_id: null,
         });
@@ -372,7 +373,7 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.stripe_connect_events SET next_attempt_at = now() - interval '1 second' WHERE id = $1",
           [event.id],
         );
-        expect(await claimEvent(db, event.id)).toMatchObject({
+        await expect(claimEvent(db, event.id)).resolves.toMatchObject({
           outcome: "claimed",
           attempt: 2,
         });
@@ -396,8 +397,8 @@ describe.skipIf(!ADMIN_URL)(
           "22023",
           "giver_email_missing",
         ]);
-        expect(await identityRows(db, fx.A.tenant)).toEqual(before);
-        expect(await giftOf(db, intake.donationId)).toBeUndefined();
+        await expect(identityRows(db, fx.A.tenant)).resolves.toEqual(before);
+        await expect(giftOf(db, intake.donationId)).resolves.toBeUndefined();
       }));
 
     it("a replay writes no second Party: the same event again, and a second success event for the same PaymentIntent, change nothing", () =>
@@ -417,10 +418,10 @@ describe.skipIf(!ADMIN_URL)(
           amount: intake.amount,
         });
 
-        expect(await work(db, second.id)).toMatchObject({
+        await expect(work(db, second.id)).resolves.toMatchObject({
           outcome: "no_change",
         });
-        expect(await identityRows(db, fx.A.tenant)).toEqual(after);
+        await expect(identityRows(db, fx.A.tenant)).resolves.toEqual(after);
       }));
 
     it("a declined and an abandoned checkout leave no Party, donor, link or membership; neither writes the intake's donor or a gift (D-18, AL-2681 fix round F14: the two checkouts' own gifts are looked up, not a hold under the zero id)", () =>
@@ -437,7 +438,9 @@ describe.skipIf(!ADMIN_URL)(
           amount: declined.amount,
         });
 
-        expect(await work(db, failed.id)).toMatchObject({ status: "failed" });
+        await expect(work(db, failed.id)).resolves.toMatchObject({
+          status: "failed",
+        });
         const abandoned = await giftIntake(db, fx.A);
         await role(db, null);
         await db.query("SET LOCAL session_replication_role = replica");
@@ -456,11 +459,11 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
         expect(swept.rows[0]!.r).toMatchObject({ outcome: "abandoned" });
-        expect(await identityRows(db, fx.A.tenant)).toEqual(before);
+        await expect(identityRows(db, fx.A.tenant)).resolves.toEqual(before);
         expect((await intakeRow(db, declined.donationId)).donor_id).toBeNull();
         expect((await intakeRow(db, abandoned.donationId)).donor_id).toBeNull();
-        expect(await giftOf(db, declined.donationId)).toBeUndefined();
-        expect(await giftOf(db, abandoned.donationId)).toBeUndefined();
+        await expect(giftOf(db, declined.donationId)).resolves.toBeUndefined();
+        await expect(giftOf(db, abandoned.donationId)).resolves.toBeUndefined();
       }));
 
     it("F1: who gave is not on donations: the giver's login, its address and whether it was confirmed sit on the intake's sealed contact row, which anon, authenticated and service_role cannot read", () =>

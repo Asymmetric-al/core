@@ -71,9 +71,13 @@ vi.mock(
     >()),
     createRequestSessionClient: async () => ({
       from: (table: string) => {
-        if (table === "field_policies") return profileFieldPoliciesQuery();
+        if (table === "field_policies") {
+          return profileFieldPoliciesQuery();
+        }
 
-        if (table !== "profiles") throw new Error(`Unexpected table: ${table}`);
+        if (table !== "profiles") {
+          throw new Error(`Unexpected table: ${table}`);
+        }
 
         return {
           select: (columns: string) => {
@@ -482,7 +486,7 @@ describe("POST /api/profile/withdraw (WP7 2b)", () => {
   it("withdraws the missionary's own revision on their session token and mounts the thin missionary route", async () => {
     const routeSource = readFileSync(
       "apps/missionary/app/api/profile/withdraw/route.ts",
-      "utf8",
+      "utf-8",
     );
 
     expect(routeSource).toContain("@asym/api/profile/withdraw");
@@ -493,7 +497,7 @@ describe("POST /api/profile/withdraw (WP7 2b)", () => {
     const response = await POST(withdrawRequest({ revisionId: REVISION_ID }));
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
-    expect(await response.json()).toEqual({ success: true });
+    await expect(response.json()).resolves.toEqual({ success: true });
     expect(state.sessionRpc).toHaveBeenCalledWith(
       "withdraw_own_profile_revision",
       { p_tenant_id: TENANT_ID, p_revision_id: REVISION_ID },
@@ -531,7 +535,7 @@ describe("POST /api/profile/withdraw (WP7 2b)", () => {
     });
     const notSetUp = await POST(withdrawRequest({ revisionId: REVISION_ID }));
     expect(notSetUp.status).toBe(409);
-    expect(await notSetUp.json()).toMatchObject({
+    await expect(notSetUp.json()).resolves.toMatchObject({
       code: "WORKER_RECORD_NOT_SET_UP",
     });
 
@@ -563,7 +567,7 @@ describe("POST /api/profile/withdraw (WP7 2b)", () => {
       });
       const lost = await POST(withdrawRequest({ revisionId: REVISION_ID }));
       expect(lost.status, code || "empty").toBe(503);
-      expect(await lost.json(), code || "empty").toMatchObject({
+      await expect(lost.json()).resolves.toMatchObject({
         code: "UNCONFIRMED",
       });
     }
@@ -575,7 +579,7 @@ describe("POST /api/profile/withdraw (WP7 2b)", () => {
       });
       const failed = await POST(withdrawRequest({ revisionId: REVISION_ID }));
       expect(failed.status, code).toBe(500);
-      expect(await failed.json(), code).toMatchObject({
+      await expect(failed.json()).resolves.toMatchObject({
         error: expect.stringMatching(/Nothing was changed/i),
       });
     }

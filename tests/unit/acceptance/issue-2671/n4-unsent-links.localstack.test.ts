@@ -30,8 +30,8 @@ it.runIf(REQUIRED && !READY)(
 
 const h = vi.hoisted(() => ({
   jar: new Map<string, string>(),
-  tasks: [] as Array<() => Promise<void> | void>,
-  sent: [] as Array<{ to: string; text: string }>,
+  tasks: [] as (() => Promise<void> | void)[],
+  sent: [] as { to: string; text: string }[],
   withdraw: new Set<string>(),
   suppress: async (_tenant: string, _email: string): Promise<void> => {},
   messages: 0,
@@ -44,8 +44,11 @@ vi.mock("next/headers", () => ({
     get: (name: string) =>
       h.jar.has(name) ? { name, value: h.jar.get(name)! } : undefined,
     set: (name: string, value: string, options?: { maxAge?: number }) => {
-      if (!value || options?.maxAge === 0) h.jar.delete(name);
-      else h.jar.set(name, value);
+      if (!value || options?.maxAge === 0) {
+        h.jar.delete(name);
+      } else {
+        h.jar.set(name, value);
+      }
     },
   }),
 }));
@@ -106,10 +109,11 @@ vi.mock(
         mail: unknown,
         anchor: unknown,
       ) => {
-        if (h.withdraw.has(request.recipient.email))
+        if (h.withdraw.has(request.recipient.email)) {
           await h.suppress(request.tenantId, request.recipient.email);
+        }
 
-        return actual.deliverAuthMail(request, mail, anchor);
+        return await actual.deliverAuthMail(request, mail, anchor);
       },
     };
   },
@@ -205,7 +209,9 @@ describe.skipIf(!READY)(
 
       const id = rows[0]?.id as string | undefined;
 
-      if (id && !f.users.includes(id)) f.users.push(id);
+      if (id && !f.users.includes(id)) {
+        f.users.push(id);
+      }
     }
 
     async function staffMember(email: string) {
@@ -262,7 +268,9 @@ describe.skipIf(!READY)(
 
         expect(answer.status, await answer.clone().text()).toBe(200);
 
-        while (h.tasks.length) await h.tasks.shift()!();
+        while (h.tasks.length) {
+          await h.tasks.shift()!();
+        }
       } finally {
         vi.stubEnv("CORE_APP_BASE_PATH", "");
       }
@@ -273,7 +281,10 @@ describe.skipIf(!READY)(
       const verifier = randomBytes(32).toString("base64url");
 
       const digest = createHash("sha256")
-        .update(`asym-membership-invitation:v1:${selector}:${verifier}`, "utf8")
+        .update(
+          `asym-membership-invitation:v1:${selector}:${verifier}`,
+          "utf-8",
+        )
         .digest();
 
       const { rows } = await f.admin.query(
@@ -326,14 +337,16 @@ describe.skipIf(!READY)(
       async recovery(email) {
         const site = f.sites[f.tenantA];
 
-        if (!site)
+        if (!site) {
           throw new Error("the fixture holds no Site for organization A");
+        }
+
         const address = visitor();
         f.trackWindowKey(accountKey(email));
         f.trackWindowKey(address);
         f.trackLeaseAccount(email);
 
-        return issueRecovery({
+        return await issueRecovery({
           email,
           tenantId: f.tenantA,
           anchor: { site },
@@ -368,7 +381,10 @@ describe.skipIf(!READY)(
         expect(response.status).toBe(200);
         const body = await response.json();
 
-        while (h.tasks.length) await h.tasks.shift()!();
+        while (h.tasks.length) {
+          await h.tasks.shift()!();
+        }
+
         await trackLogin(email);
 
         return body;
@@ -412,12 +428,14 @@ describe.skipIf(!READY)(
       async (kind) => {
         const email = `n4-unsent-${kind}-${randomUUID()}@example.test`;
 
-        if (kind === "recovery") await staffMember(email);
+        if (kind === "recovery") {
+          await staffMember(email);
+        }
 
         h.withdraw.add(email);
 
         try {
-          expect(await asks[kind](email)).toEqual(firstAnswer[kind]());
+          await expect(asks[kind](email)).resolves.toEqual(firstAnswer[kind]());
         } finally {
           h.withdraw.delete(email);
         }
@@ -431,7 +449,7 @@ describe.skipIf(!READY)(
           "delete from public.email_suppressions where tenant_id = $1 and email = $2",
           [f.tenantA, email],
         );
-        expect(await asks[kind](email)).toEqual(secondAnswer[kind]());
+        await expect(asks[kind](email)).resolves.toEqual(secondAnswer[kind]());
         const mailed = mailedSelectors(email);
         expect(mailed).toHaveLength(1);
 
@@ -468,11 +486,12 @@ describe.skipIf(!READY)(
       for (const [kind, email] of [
         ["address_change_current", first.email],
         ["address_change_new", newEmail],
-      ] as const)
+      ] as const) {
         expect(
           (await records(kind, email)).map((record) => record.status),
           kind,
         ).toEqual(["replaced"]);
+      }
 
       await askToChange(second, newEmail);
       const mailed = mailedSelectors(newEmail);

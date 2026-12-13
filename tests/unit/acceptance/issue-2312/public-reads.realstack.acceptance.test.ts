@@ -53,7 +53,10 @@ describe.skipIf(!ADMIN_URL)(
     const KEYS =
       "A B UD1 UD2 UD3 SA SB M1 M2 D1 D2 D3 MA MB MN FA FB FN AA AB AN CA CB F1 F2 F3 FX FN2";
 
-    for (const k of KEYS.split(" ")) id[k] = randomUUID();
+    for (const k of KEYS.split(" ")) {
+      id[k] = randomUUID();
+    }
+
     const q = (k: string) => `'${id[k]}'`;
 
     /**
@@ -79,7 +82,7 @@ describe.skipIf(!ADMIN_URL)(
     insert into public.funds (id, tenant_id, name, legal_entity_id) values (:FA, :A, 'acc2312 A', :A), (:FB, :B, 'acc2312 B', :B);
     insert into public.assets (id, tenant_id, public_id, secure_url) values (:AA, :A, 'acc2312-a', 'https://x/a'), (:AB, :B, 'acc2312-b', 'https://x/b'), (:AN, null, 'acc2312-n', 'https://x/n');
     insert into public.campaigns (id, tenant_id, title, creator_donor_id, missionary_id) values (:CA, :A, 'acc2312 A', :D1, :MA), (:CB, :B, 'acc2312 B', :D3, :MB);
-    insert into public.follows (id, tenant_id, donor_id, missionary_id, ministry_assignment_id) values (:F1, :A, :D1, :M1, :MA), (:F2, :A, :D2, :M1, :MA), (:F3, :B, :D3, :M2, :MB), (:FX, :A, :D3, :M1, :MA), (:FN2, null, :D1, :M2, null);`.replace(
+    insert into public.follows (id, tenant_id, donor_id, missionary_id, ministry_assignment_id) values (:F1, :A, :D1, :M1, :MA), (:F2, :A, :D2, :M1, :MA), (:F3, :B, :D3, :M2, :MB), (:FX, :A, :D3, :M1, :MA), (:FN2, null, :D1, :M2, null);`.replaceAll(
         /:([A-Z]+\d?)\b/g,
         (_m, k: string) => q(k),
       );
@@ -107,7 +110,7 @@ describe.skipIf(!ADMIN_URL)(
       return spawnSync(
         process.env.PSQL_BIN?.trim() || "psql",
         [connection, "-X", "-q", "-v", "ON_ERROR_STOP=1", ...args],
-        { encoding: "utf8", env, input: sql },
+        { encoding: "utf-8", env, input: sql },
       );
     };
 
@@ -146,6 +149,7 @@ describe.skipIf(!ADMIN_URL)(
       db = new pg.Client({ connectionString: url });
       await db.connect();
     }, 600_000);
+
     afterAll(async () => {
       try {
         await db?.end();
@@ -227,10 +231,13 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("rollback to savepoint q");
 
         return { rows: r.rows as Record<string, unknown>[], code: null };
-      } catch (e) {
+      } catch (error) {
         await db.query("rollback to savepoint q");
 
-        return { rows: [], code: (e as { code?: string }).code ?? String(e) };
+        return {
+          rows: [],
+          code: (error as { code?: string }).code ?? String(error),
+        };
       }
     }
 
@@ -251,9 +258,10 @@ describe.skipIf(!ADMIN_URL)(
         ? "tenant_id = (SELECT authz.current_tenant_id()) AND (SELECT authz.assignment_is('missionary')) AND party_id IN (SELECT al.party_id FROM public.account_links AS al WHERE al.tenant_id = (SELECT authz.current_tenant_id()) AND al.user_id = (SELECT authz.current_user_id()))"
         : t === "follows"
           ? "tenant_id = (SELECT authz.current_tenant_id()) AND ((SELECT authz.staff_read()) OR ((SELECT authz.assignment_is('donor')) AND donor_id IN (SELECT d.id FROM public.donors AS d WHERE d.tenant_id = (SELECT authz.current_tenant_id()) AND d.party_id IN (SELECT al.party_id FROM public.account_links AS al WHERE al.tenant_id = (SELECT authz.current_tenant_id()) AND al.user_id = (SELECT authz.current_user_id())))))"
-          : "tenant_id = (SELECT authz.current_tenant_id()) AND ((SELECT authz.staff_read()))" +
-            // D-18 (AL-2676): the funds policy also hides the reserved fee-cover fund.
-            (t === "funds" ? " AND system_purpose IS NULL" : "");
+          : `tenant_id = (SELECT authz.current_tenant_id()) AND ((SELECT authz.staff_read()))${
+              // D-18 (AL-2676): the funds policy also hides the reserved fee-cover fund.
+              t === "funds" ? " AND system_purpose IS NULL" : ""
+            }`;
 
     const keyOf = (v: unknown) =>
       Object.keys(id).find((k) => id[k] === v) ?? String(v);
@@ -282,10 +290,10 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("release savepoint m");
 
         return null;
-      } catch (e) {
+      } catch (error) {
         await db.query("rollback to savepoint m");
 
-        return (e as Error).message;
+        return (error as Error).message;
       }
     }
 
@@ -343,7 +351,7 @@ describe.skipIf(!ADMIN_URL)(
           `grant select on table public.${t} to anon, authenticated`,
         );
 
-        for (const name of state[t] ?? [])
+        for (const name of state[t] ?? []) {
           await db.query(
             name === "public read"
               ? `create policy "public read" on public.${t} for select to anon using (true)`
@@ -351,6 +359,7 @@ describe.skipIf(!ADMIN_URL)(
                 ? `create policy "tanstack browser read" on public.${t} for select to anon, authenticated using (true)`
                 : `create policy "${name}" on public.${t} for select to authenticated using (true)`,
           );
+        }
       }
     }
 
@@ -510,7 +519,7 @@ describe.skipIf(!ADMIN_URL)(
               H.TABLES.map(async (t) => (await acl(t)).service_role ?? []),
             );
 
-            expect(await rerun()).toBeNull();
+            await expect(rerun()).resolves.toBeNull();
 
             const after = await Promise.all(
               H.TABLES.map(async (t) => (await acl(t)).service_role ?? []),
@@ -537,6 +546,7 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("criterion 2: floor behavior on the four tenant-floor tables", () => {
       const keys = (t: string) => ROWS[t]!.filter(Boolean) as string[];
+
       it.each(H.FLOOR_TABLES)("2: anon SELECT on public.%s raises 42501", (t) =>
         tx(async () =>
           expect(
@@ -544,6 +554,7 @@ describe.skipIf(!ADMIN_URL)(
           ).toBe("42501"),
         ),
       );
+
       it.each(H.FLOOR_TABLES)(
         "2: public.%s tenant-floor rows; #2364 missionaries join keys show only the caller's own record",
         (t) =>
@@ -566,28 +577,37 @@ describe.skipIf(!ADMIN_URL)(
               ).toBe("23502");
             }
 
-            expect(await sees(user("UD1", "A"), t, keys(t))).toEqual([]);
-            expect(await sees(user("UD3", "B"), t, keys(t))).toEqual([]);
+            await expect(sees(user("UD1", "A"), t, keys(t))).resolves.toEqual(
+              [],
+            );
+            await expect(sees(user("UD3", "B"), t, keys(t))).resolves.toEqual(
+              [],
+            );
 
             if (serverOnlyMissionaries(t)) {
-              expect(await sees(user("M1", "A"), t, keys(t))).toEqual(["MA"]);
-              expect(await sees(user("M2", "B"), t, keys(t))).toEqual(["MB"]);
+              await expect(sees(user("M1", "A"), t, keys(t))).resolves.toEqual([
+                "MA",
+              ]);
+              await expect(sees(user("M2", "B"), t, keys(t))).resolves.toEqual([
+                "MB",
+              ]);
             } else {
-              expect(await sees(user("SA", "A"), t, keys(t))).toEqual([
+              await expect(sees(user("SA", "A"), t, keys(t))).resolves.toEqual([
                 ROWS[t]![0],
               ]);
-              expect(await sees(user("SB", "B"), t, keys(t))).toEqual([
+              await expect(sees(user("SB", "B"), t, keys(t))).resolves.toEqual([
                 ROWS[t]![1],
               ]);
             }
           }),
       );
+
       it.each(H.FLOOR_TABLES)(
         "2: on public.%s no tenant, or a malformed tenant, sees 0 rows",
         (t) =>
           tx(async () => {
-            expect(await sees(user("UD1"), t, keys(t))).toEqual([]);
-            expect(await sees(user("SA"), t, keys(t))).toEqual([]);
+            await expect(sees(user("UD1"), t, keys(t))).resolves.toEqual([]);
+            await expect(sees(user("SA"), t, keys(t))).resolves.toEqual([]);
 
             // Amended by AL-2675 (record D-18): a malformed tenant arrives as
             // the request header and is refused with 22P02, not read as none.
@@ -599,6 +619,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(malformed.code).toBe("22P02");
           }),
       );
+
       it.each(H.FLOOR_TABLES)(
         "2: INSERT, UPDATE and DELETE on public.%s as authenticated raise 42501",
         (t) =>
@@ -610,10 +631,12 @@ describe.skipIf(!ADMIN_URL)(
               `insert into public.${t} default values`,
               `update public.${t} set tenant_id = tenant_id where id = ${row}`,
               `delete from public.${t} where id = ${row}`,
-            ])
+            ]) {
               expect((await as(who, s)).code, s).toBe("42501");
+            }
           }),
       );
+
       it.each(H.FLOOR_TABLES)(
         "2: service_role sees every fixture row of public.%s",
         (t) =>
@@ -621,15 +644,16 @@ describe.skipIf(!ADMIN_URL)(
             // The CI database may lack Supabase's default grants; the grant is
             // rolled back and only shows that RLS does not filter service_role.
             await db.query(`grant select on public.${t} to service_role`);
-            expect(await sees({ role: "service_role" }, t, keys(t))).toEqual(
-              keys(t).sort(),
-            );
+            await expect(
+              sees({ role: "service_role" }, t, keys(t)),
+            ).resolves.toEqual(keys(t).sort());
           }),
       );
     });
 
     describe("criterion 2b: follows own-or-staff", () => {
       const sorted = (ks: string[]) => [...ks].sort();
+
       it.each([
         [
           "D1 at tenant A sees exactly D1's follow (not D2's, not the cross-tenant-donor row)",
@@ -650,12 +674,14 @@ describe.skipIf(!ADMIN_URL)(
         ],
         ["D1 with tenant B sees 0 rows", user("UD1", "B"), []],
       ] as const)("2b: %s", (_n, who, expected) =>
-        tx(async () =>
-          expect(await sees(who, "follows", FOLLOWS)).toEqual(
-            sorted([...expected]),
-          ),
+        tx(
+          async () =>
+            await expect(sees(who, "follows", FOLLOWS)).resolves.toEqual(
+              sorted([...expected]),
+            ),
         ),
       );
+
       it("2b: anon SELECT on public.follows raises 42501", () =>
         tx(async () =>
           expect(
@@ -666,37 +692,42 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("criterion 3: live-name tolerance (migration re-run in a rolled-back transaction)", () => {
       const postState = async () => {
-        for (const t of H.TABLES)
+        for (const t of H.TABLES) {
           expect(
             (await policies(t)).map((p) => p.policyname),
             t,
           ).toEqual([H.policyName(t)]);
+        }
       };
 
       it('3 (i): all five carry "public read" (live state): succeeds, with criterion 1\'s post-state', () =>
         tx(async () => {
           await prepare(all(["public read"]));
-          expect(await rerun()).toBeNull();
+          await expect(rerun()).resolves.toBeNull();
           await postState();
 
-          for (const t of H.TABLES)
+          for (const t of H.TABLES) {
             expect((await acl(t)).anon ?? []).toEqual([]);
+          }
         }));
+
       it("3 (ii): develop's post-backlog state succeeds", () =>
         tx(async () => {
           await prepare(DEVELOP());
-          expect(await rerun()).toBeNull();
+          await expect(rerun()).resolves.toBeNull();
           await postState();
         }));
+
       it("3 (iii): both legacy names on one table succeeds", () =>
         tx(async () => {
           await prepare({
             ...DEVELOP(),
             missionaries: ["public read", "tanstack browser read"],
           });
-          expect(await rerun()).toBeNull();
+          await expect(rerun()).resolves.toBeNull();
           await postState();
         }));
+
       it('3 (iv): an extra policy "x" raises, naming the table and x', () =>
         tx(async () => {
           await prepare({
@@ -708,6 +739,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(err).toMatch(/funds/);
           expect(err).toMatch(/\bx\b/);
         }));
+
       it("3 (v): one table with no policy raises", () =>
         tx(async () => {
           await prepare({ ...DEVELOP(), assets: [] });
@@ -715,6 +747,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(err).not.toBeNull();
           expect(err).toMatch(/assets/);
         }));
+
       it("1/In 1.5 (addendum 1 item 2): the post-assert raises when a table is not FORCED", () =>
         tx(async () => {
           await prepare(DEVELOP());

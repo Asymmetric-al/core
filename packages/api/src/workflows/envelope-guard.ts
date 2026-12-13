@@ -1,9 +1,7 @@
 import { NonRetriableError } from "inngest";
 
-import {
-  workflowEventEnvelopeSchema,
-  type WorkflowEventEnvelope,
-} from "./events";
+import { workflowEventEnvelopeSchema } from "./events";
+import type { WorkflowEventEnvelope } from "./events";
 
 import type { ZodError } from "zod";
 

@@ -55,7 +55,7 @@ const row = (
   over: Partial<DonorPortalDonationRow>,
 ): DonorPortalDonationRow => ({
   id: "g1",
-  amount: 10300,
+  amount: 10_300,
   currency: "usd",
   status: "completed",
   donation_type: null,
@@ -93,20 +93,23 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
       "intake_format.eq.legacy_header,status.in.(processing,completed,failed,refunded)",
     );
 
-    for (const status of ["pending", "abandoned"])
+    for (const status of ["pending", "abandoned"]) {
       expect(isCountedIntake({ intake_format: "line_based", status })).toBe(
         false,
       );
+    }
 
-    for (const status of ["processing", "completed", "failed", "refunded"])
+    for (const status of ["processing", "completed", "failed", "refunded"]) {
       expect(isCountedIntake({ intake_format: "line_based", status })).toBe(
         true,
       );
+    }
 
-    for (const status of ["pending", "abandoned", "completed"])
+    for (const status of ["pending", "abandoned", "completed"]) {
       expect(isCountedIntake({ intake_format: "legacy_header", status })).toBe(
         true,
       );
+    }
   });
 
   it("a paid line-based gift waiting for review reads Received (not yet receipted) and is designated from its first donor line by the worker's public name; a posted one reads Paid; a declined one Failed; a legacy gift reads as before", () => {
@@ -119,7 +122,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
         missionary_id: "m1",
         worker_public_name: "Field Partner",
         is_fee_cover: false,
-        amount: 10000,
+        amount: 10_000,
       },
       {
         donation_id: "g1",
@@ -175,7 +178,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
   });
 
   function pagedRpc(pages: unknown[][]) {
-    const ranges: Array<[number, number]> = [];
+    const ranges: [number, number][] = [];
     const orders: string[] = [];
 
     const rpc = vi.fn(() => {
@@ -271,8 +274,8 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
           id: "received",
           intake_format: "line_based",
           staged_gift: { status: "needs_review" },
-          amount: 10300,
-          lines: fundLine("received", "f-received", 10300),
+          amount: 10_300,
+          lines: fundLine("received", "f-received", 10_300),
         }),
         row({
           id: "posted",
@@ -327,7 +330,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
           id: reversedId,
           intake_format: "line_based",
           staged_gift: { status: "posted" },
-          lines: [{ ...lineRow(reversedId, 1), amount: 10300 }],
+          lines: [{ ...lineRow(reversedId, 1), amount: 10_300 }],
         }),
         row({
           id: "paid",
@@ -453,7 +456,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
       donations: [
         row({
           id: "intake",
-          amount: 10000,
+          amount: 10_000,
           refund_amount: 1000,
           intake_format: "line_based",
           staged_gift: { status: "posted" },
@@ -480,7 +483,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
     });
 
     expect(built.donations[0]).toMatchObject({
-      amountCents: 10000,
+      amountCents: 10_000,
       refundedAmountCents: 1000,
       reversedAmountCents: 3000,
       status: "Paid",
@@ -511,10 +514,10 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
       feedPreferences: null,
       pledges: [],
       now: new Date("2026-11-27T12:00:00Z"),
-      donations: [4000, 10000].map((refund, i) =>
+      donations: [4000, 10_000].map((refund, i) =>
         row({
-          id: "intake-" + i,
-          amount: 10000,
+          id: `intake-${i}`,
+          amount: 10_000,
           refund_amount: refund,
           intake_format: "line_based",
           staged_gift: { status: "posted" },
@@ -525,7 +528,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
         {
           ...posted,
           donation_id: "outside-page",
-          refundedAmountCents: 10000,
+          refundedAmountCents: 10_000,
           posted_gift_id: "older-refund",
           effective_amount_cents: 0,
           recorded_outside_asym: false,
@@ -561,8 +564,8 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
 
     expect.soft(byId["older-refund"]).toMatchObject({
       status: "Refunded",
-      amountCents: 10000,
-      refundedAmountCents: 10000,
+      amountCents: 10_000,
+      refundedAmountCents: 10_000,
     });
     expect.soft(byId.import).toMatchObject({
       status: "Voided",
@@ -571,13 +574,13 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
     });
     expect.soft(byId["intake-0"]).toMatchObject({
       status: "Paid",
-      amountCents: 10000,
+      amountCents: 10_000,
       refundedAmountCents: 4000,
     });
     expect.soft(byId["intake-1"]).toMatchObject({
       status: "Refunded",
-      amountCents: 10000,
-      refundedAmountCents: 10000,
+      amountCents: 10_000,
+      refundedAmountCents: 10_000,
     });
     expect(built.summary).toMatchObject({
       yearToDateCents: 6000,
@@ -622,7 +625,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
           id: "received",
           intake_format: "line_based",
           staged_gift: { status: "needs_review" },
-          amount: 10300,
+          amount: 10_300,
           lines: [],
         }),
       ],

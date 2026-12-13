@@ -532,7 +532,9 @@ function replayedRemediationCycle(
     cycleOperationKey(request),
   );
 
-  if (!existingCycleId) return undefined;
+  if (!existingCycleId) {
+    return undefined;
+  }
 
   const existing = state.cycles.get(existingCycleId);
 
@@ -547,9 +549,14 @@ function replayedRemediationCycle(
 }
 
 function parseSubmissionOrdinal(ordinal: unknown): 0 | 1 | 2 {
-  if (ordinal === undefined) return 0;
+  if (ordinal === undefined) {
+    return 0;
+  }
 
-  if (ordinal === 0 || ordinal === 1 || ordinal === 2) return ordinal;
+  if (ordinal === 0 || ordinal === 1 || ordinal === 2) {
+    return ordinal;
+  }
+
   throw new QualificationHarnessError(
     "submission_invalid",
     "Submission ordinals are limited to the initial attempt and two remediation cycles.",
@@ -950,7 +957,7 @@ export async function recordHeldBackEvaluationAccess(
     evidence_digest: digestQualificationValue(payload),
   };
 
-  return appendHeldBackEvaluationAccess(input.store, record, request);
+  return await appendHeldBackEvaluationAccess(input.store, record, request);
 }
 
 export interface RecordRemediationCycleInput {
@@ -1048,7 +1055,9 @@ export async function recordRemediationCycle(
   requireCompatibleCharterIdentity(storeState(input.store), input.charter);
   const replay = replayedRemediationCycle(input.store, request);
 
-  if (replay) return replay;
+  if (replay) {
+    return replay;
+  }
 
   // Allowances are scoped to the exact charter digest: a reset contest starts
   // a fresh equal budget and prior-charter cycles never consume it.
@@ -1124,5 +1133,5 @@ export async function recordRemediationCycle(
     evidence_digest: digestQualificationValue(payload),
   };
 
-  return appendRemediationCycle(input.store, record, request);
+  return await appendRemediationCycle(input.store, record, request);
 }

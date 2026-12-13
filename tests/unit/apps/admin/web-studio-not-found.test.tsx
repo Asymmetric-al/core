@@ -60,7 +60,7 @@ it("renders one native Studio shell with both recovery exits", () => {
 
   const route = readFileSync(
     "apps/admin/app/(payload)/web-studio/[[...segments]]/not-found.tsx",
-    "utf8",
+    "utf-8",
   );
 
   expect(route).toContain("<WebStudioNotFoundView />");
@@ -71,8 +71,12 @@ it("renders one native Studio shell with both recovery exits", () => {
 it.each(["anonymous", "denied"])(
   "preserves Payload's no-shell fallback for %s access",
   (state) => {
-    if (state === "anonymous") fixture.user = null;
-    else fixture.canAccessAdmin = false;
+    if (state === "anonymous") {
+      fixture.user = null;
+    } else {
+      fixture.canAccessAdmin = false;
+    }
+
     render(<WebStudioNotFoundView />);
     expect(screen.getByText("Payload unavailable page")).toBeTruthy();
     expect(screen.queryByTestId("studio-shell")).toBeNull();

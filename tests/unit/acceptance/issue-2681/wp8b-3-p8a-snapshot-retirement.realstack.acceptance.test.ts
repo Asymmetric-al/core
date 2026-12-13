@@ -30,8 +30,8 @@ import {
   removeMailSides,
   serviceClient,
   setReceipt,
-  type MailSide,
 } from "./wp8b-3-p3-harness";
+import type { MailSide } from "./wp8b-3-p3-harness";
 import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "../../../../packages/api/src/admin/contribution-operations/catalog";
 import { decideContributionCorrectionRequest } from "../../../../packages/api/src/admin/contribution-operations/correction-requests";
 import { createContributionActionDependencies } from "../../../../packages/api/src/admin/contribution-operations/dependencies";
@@ -70,7 +70,9 @@ vi.mock("@supabase/ssr", async (importOriginal) => {
   const createServerClient = (...args: unknown[]) => {
     const who = signIn.as;
 
-    if (!who) return actual.createServerClient(...args);
+    if (!who) {
+      return actual.createServerClient(...args);
+    }
 
     return {
       auth: {
@@ -146,8 +148,9 @@ function adminRequestResolver() {
   const walk = (dir: string, rel: string) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (entry.isDirectory()) {
-        if (!entry.name.startsWith("_"))
+        if (!entry.name.startsWith("_")) {
           walk(path.join(dir, entry.name), `${rel}/${entry.name}`);
+        }
       } else if (/^(page|route)\.(tsx?|jsx?|mdx)$/.test(entry.name)) {
         entries.push(`${rel}/${entry.name.replace(/\.[^.]+$/, "")}`);
       }
@@ -197,19 +200,24 @@ async function adminRouter() {
 
     const redirect = getRedirectUrl(configured);
 
-    if (redirect) return { status: configured.status, location: redirect };
+    if (redirect) {
+      return { status: configured.status, location: redirect };
+    }
+
     let target = new URL(url);
 
     if (unstable_doesMiddlewareMatch({ config, url, headers, nextConfig })) {
       const answer = await proxy(new NextRequest(url, { headers }));
       const rewritten = answer.headers.get("x-middleware-rewrite");
 
-      if (rewritten) target = new URL(rewritten, url);
-      else if (answer.headers.get("x-middleware-next") !== "1")
+      if (rewritten) {
+        target = new URL(rewritten, url);
+      } else if (answer.headers.get("x-middleware-next") !== "1") {
         return {
           status: answer.status,
           location: answer.headers.get("location"),
         };
+      }
     }
 
     const rewrite = getRewrittenUrl(
@@ -255,27 +263,27 @@ describe("AL-2681 WP8b-3 P8a: retired snapshot route and live TS surface", () =>
 
     try {
       const send = await adminRouter();
-      expect(
-        await send(
+      await expect(
+        send(
           `${origin}/api/admin/contribution-operations/receipt-snapshots/${randomUUID()}/pdf`,
           cookie,
         ),
-      ).toEqual({ status: 404 });
+      ).resolves.toEqual({ status: 404 });
       expect(signIn.calls).toEqual(["getUser", "check_staff_session"]);
-      expect(
-        await send(
+      await expect(
+        send(
           `${origin}/api/admin/contributions/${randomUUID()}/receipt-file/pdf`,
           cookie,
         ),
-      ).toEqual({
+      ).resolves.toEqual({
         handler: "/api/admin/contributions/[contributionId]/receipt-file/pdf",
       });
-      expect(
-        await send(
+      await expect(
+        send(
           `${origin}/api/admin/contribution-operations/${randomUUID()}`,
           cookie,
         ),
-      ).toEqual({
+      ).resolves.toEqual({
         handler: "/api/admin/contribution-operations/[contributionId]",
       });
     } finally {
@@ -317,7 +325,7 @@ describe("AL-2681 WP8b-3 P8a: retired snapshot route and live TS surface", () =>
   it("removes the retired snapshot PDF route from runtime-map.md and deletes dead Email/PDF/Defer choice exports (N2/N3)", () => {
     const runtimeMap = readFileSync(
       path.join(ROOT, "docs/guides/architecture/runtime-map.md"),
-      "utf8",
+      "utf-8",
     );
 
     expect(runtimeMap).not.toContain("receipt-snapshots/[snapshotId]/pdf");
@@ -336,7 +344,7 @@ describe("AL-2681 WP8b-3 P8a: retired snapshot route and live TS surface", () =>
         ROOT,
         "apps/admin/app/(app)/contributions/receipt-delivery-model.ts",
       ),
-      "utf8",
+      "utf-8",
     );
 
     expect(deliveryModelSource).not.toContain(
@@ -529,10 +537,10 @@ describe.skipIf(!ADMIN_URL)(
           expect(replayed.idempotentReplay).toBe(true);
           expect(replayed.adjustmentId).toBe(first.adjustmentId);
           expect(replayed.receiptOutcome).toEqual(expectedOutcome);
-          expect(
-            await countRows("contribution_receipt_snapshots", s.tenant),
-          ).toBe(0);
-          expect(await countRows("email_send_logs", s.tenant)).toBe(0);
+          await expect(
+            countRows("contribution_receipt_snapshots", s.tenant),
+          ).resolves.toBe(0);
+          await expect(countRows("email_send_logs", s.tenant)).resolves.toBe(0);
           expect(mail.sendSpy).not.toHaveBeenCalled();
         } finally {
           mail.restore();
@@ -588,10 +596,10 @@ describe.skipIf(!ADMIN_URL)(
           });
         }
 
-        expect(
-          await countRows("contribution_receipt_snapshots", s.tenant),
-        ).toBe(0);
-        expect(await countRows("email_send_logs", s.tenant)).toBe(0);
+        await expect(
+          countRows("contribution_receipt_snapshots", s.tenant),
+        ).resolves.toBe(0);
+        await expect(countRows("email_send_logs", s.tenant)).resolves.toBe(0);
         expect(mail.sendSpy).not.toHaveBeenCalled();
       } finally {
         mail.restore();
@@ -673,10 +681,10 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(replayed.idempotentReplay).toBe(true);
         expect(queriedTables).not.toContain("contribution_receipt_snapshots");
-        expect(
-          await countRows("contribution_receipt_snapshots", s.tenant),
-        ).toBe(0);
-        expect(await countRows("email_send_logs", s.tenant)).toBe(0);
+        await expect(
+          countRows("contribution_receipt_snapshots", s.tenant),
+        ).resolves.toBe(0);
+        await expect(countRows("email_send_logs", s.tenant)).resolves.toBe(0);
         expect(mail.sendSpy).not.toHaveBeenCalled();
       } finally {
         mail.restore();

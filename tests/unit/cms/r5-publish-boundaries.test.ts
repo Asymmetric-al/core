@@ -51,7 +51,7 @@ function collectSourceFiles(dir: string, out: string[] = []): string[] {
 }
 
 function findFulfilBoundaryReferences(
-  entries: ReadonlyArray<{ rel: string; text: string }>,
+  entries: readonly { rel: string; text: string }[],
 ): {
   moduleImporters: string[];
   dbFunctionCallers: string[];
@@ -60,7 +60,9 @@ function findFulfilBoundaryReferences(
   const dbFunctionCallers: string[] = [];
 
   for (const { rel, text } of entries) {
-    if (rel === "packages/api/src/cms/publish/fulfil.ts") continue;
+    if (rel === "packages/api/src/cms/publish/fulfil.ts") {
+      continue;
+    }
 
     if (
       /from\s+["'][^"']*cms\/publish\/fulfil["']/.test(text) ||
@@ -85,17 +87,17 @@ describe("AL-2680 R5d and R5e boundaries", () => {
         repoRoot,
         "apps/admin/src/cms-ui/web-studio/media/document/MediaNativeEditView.tsx",
       ),
-      "utf8",
+      "utf-8",
     );
 
     const strategySource = readFileSync(
       path.join(repoRoot, "apps/admin/src/cms/auth/supabase-strategy.ts"),
-      "utf8",
+      "utf-8",
     );
 
     const linksSource = readFileSync(
       path.join(repoRoot, "apps/admin/src/cms/collections/principal-links.ts"),
-      "utf8",
+      "utf-8",
     );
 
     expect(viewSource).not.toMatch(/staffRole\s*===\s*["']development["']/);
@@ -148,7 +150,7 @@ describe("AL-2680 R5d and R5e boundaries", () => {
 
     const scanned = files.map((rel) => ({
       rel,
-      text: readFileSync(path.join(repoRoot, rel), "utf8"),
+      text: readFileSync(path.join(repoRoot, rel), "utf-8"),
     }));
 
     const actual = findFulfilBoundaryReferences(scanned);
@@ -187,7 +189,7 @@ describe("AL-2680 R5d and R5e boundaries", () => {
 
     const configText = readFileSync(
       path.join(repoRoot, "oxlint.config.mts"),
-      "utf8",
+      "utf-8",
     );
 
     expect(configText).toContain("@asym/api/cms/publish/fulfil");
@@ -210,7 +212,7 @@ describe("AL-2680 R5d and R5e boundaries", () => {
       "apps/admin/src/cms/publish-endpoints.ts",
       "apps/admin/src/cms/tenancy/core-session.ts",
     ]) {
-      const text = readFileSync(path.join(repoRoot, rel), "utf8");
+      const text = readFileSync(path.join(repoRoot, rel), "utf-8");
       expect(text, rel).not.toMatch(
         /\.from\(["'](?:site_release_heads|site_releases|publication_reach_defaults)["']\)/,
       );

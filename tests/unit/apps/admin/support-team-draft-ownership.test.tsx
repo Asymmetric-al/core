@@ -124,6 +124,7 @@ describe("support team draft ownership", () => {
       }),
     );
   });
+
   it("starts an empty new-team draft after leaving an edited record", async () => {
     const view = render(<TeamList />);
     fireEvent.click(view.getByRole("button", { name: "Edit Alpha" }));
@@ -134,6 +135,7 @@ describe("support team draft ownership", () => {
     fireEvent.click(view.getByRole("button", { name: "New team" }));
     expect(view.getByLabelText("Name")).toHaveProperty("value", "");
   });
+
   it("never sends an empty slug when a new team's name has no Latin letters", async () => {
     const view = render(<TeamList />);
     fireEvent.click(view.getByRole("button", { name: "New team" }));

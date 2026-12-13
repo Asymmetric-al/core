@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  runProviderOperation,
-  type ProviderOperationRpc,
-} from "../../../../../packages/api/src/donate/provider-operations/run";
+import { runProviderOperation } from "../../../../../packages/api/src/donate/provider-operations/run";
+import type { ProviderOperationRpc } from "../../../../../packages/api/src/donate/provider-operations/run";
 import { createStripePaymentAdapter } from "../../../../../packages/api/src/donate/provider-operations/stripe-adapter";
 import {
   answer,
@@ -11,12 +9,12 @@ import {
   succeed,
 } from "../../../../fixtures/stripe-provider-fake";
 
-const operation = "9c26777f-cd24-4440-abc0-9aa41af32afa",
-  intake = "e57f7d8e-5cf1-4e9f-8bc5-9385d2ad30b5";
+const operation = "9c26777f-cd24-4440-abc0-9aa41af32afa";
+const intake = "e57f7d8e-5cf1-4e9f-8bc5-9385d2ad30b5";
 
-const account = "acct_staffRefund",
-  pi = "pi_staffRefund",
-  refund = "re_staffRefund";
+const account = "acct_staffRefund";
+const pi = "pi_staffRefund";
+const refund = "re_staffRefund";
 
 const metadata = { asym_operation: operation, asym_intake: intake };
 
@@ -70,7 +68,7 @@ async function run(
       transport: fake.transport,
     }),
     operationId: operation,
-    budgetMs: 45000,
+    budgetMs: 45_000,
   });
 
   return { requests: fake.requests(), result, rpc };
@@ -88,13 +86,14 @@ describe("connected refund dispatch", () => {
       key: claim.idempotency_key,
       body: { payment_intent: pi, amount: "7000", metadata },
     });
-    expect(requests[0]!.timeout).toBeLessThan(45000);
+    expect(requests[0]!.timeout).toBeLessThan(45_000);
     expect(rpc).toHaveBeenLastCalledWith("record_provider_operation_result", {
       p_operation_id: operation,
       p_attempt: 1,
       p_result: { result: "succeeded", provider_object_id: refund },
     });
   });
+
   it.each([
     { livemode: true },
     { provider_account: "" },
@@ -108,6 +107,7 @@ describe("connected refund dispatch", () => {
   ])("refuses an invalid frozen claim before sending", async (over) => {
     expect((await run(over)).requests).toEqual([]);
   });
+
   it("holds an ambiguous answer for the original operation", async () => {
     const { rpc } = await run({}, { payment_intent: "pi_other" });
     expect(rpc).toHaveBeenLastCalledWith(
@@ -161,6 +161,7 @@ describe("reading a connected payment's refunds", () => {
     ).rejects.toThrow();
     expect(fake.requests()).toHaveLength(1);
   });
+
   it("accepts an untagged refund row with null metadata and normalizes it to an empty object", async () => {
     const untagged = {
       ...record,
@@ -190,6 +191,7 @@ describe("reading a connected payment's refunds", () => {
     expect(rows).toEqual([{ ...untagged, metadata: {} }, record]);
     expect(fake.requests()).toHaveLength(1);
   });
+
   it("refuses a conflicting response account even for an empty page", async () => {
     const fake = createStripeProviderFake();
     fake.script(
@@ -209,6 +211,7 @@ describe("reading a connected payment's refunds", () => {
       adapter.listRefunds!({ account, paymentIntent: pi, timeoutMs: 1000 }),
     ).rejects.toThrow();
   });
+
   it("times out a stalled second page without returning a partial answer", async () => {
     vi.useFakeTimers();
 
@@ -249,6 +252,7 @@ describe("reading a connected payment's refunds", () => {
       vi.useRealTimers();
     }
   });
+
   it("validates fake refund metadata in act() by rejecting scalars and defaulting omitted metadata to an empty object", async () => {
     const fake = createStripeProviderFake();
     fake.script(succeed(), succeed());
@@ -264,7 +268,7 @@ describe("reading a connected payment's refunds", () => {
       1000,
     );
 
-    expect(await omitted.toJSON()).toMatchObject({
+    await expect(omitted.toJSON()).resolves.toMatchObject({
       object: "refund",
       payment_intent: pi,
       amount: 7000,

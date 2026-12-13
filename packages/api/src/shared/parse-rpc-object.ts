@@ -1,7 +1,9 @@
 export function parseRpcObject<T extends Record<string, unknown>>(
   value: unknown,
 ): T | null {
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
 
   if (Array.isArray(value)) {
     const first = value[0];

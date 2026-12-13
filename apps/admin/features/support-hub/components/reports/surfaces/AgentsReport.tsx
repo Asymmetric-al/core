@@ -41,7 +41,7 @@ export function AgentsReport() {
 
   const { rootRef, ...reportStatus } = useReportStatus([series]);
 
-  if (reportStatus.isError || reportStatus.isLoading)
+  if (reportStatus.isError || reportStatus.isLoading) {
     return (
       <div ref={rootRef} className="flex flex-col gap-6">
         <ReportFilters
@@ -74,6 +74,7 @@ export function AgentsReport() {
         )}
       </div>
     );
+  }
 
   return (
     <div ref={rootRef} className="flex flex-col gap-6">

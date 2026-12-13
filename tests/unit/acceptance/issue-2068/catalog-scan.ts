@@ -20,7 +20,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
+  import.meta.dirname,
   "..",
   "..",
   "..",
@@ -166,7 +166,7 @@ export const ADDED_SECTION_FIELDS = [
 export const BASE_VIEW_VERSION = 1;
 
 export function readRepoFile(relativePath: string): string {
-  return readFileSync(path.join(REPO_ROOT, relativePath), "utf8");
+  return readFileSync(path.join(REPO_ROOT, relativePath), "utf-8");
 }
 
 export function git(args: string[]): {
@@ -176,11 +176,13 @@ export function git(args: string[]): {
 } {
   const result = spawnSync("git", args, {
     cwd: REPO_ROOT,
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer: 64 * 1024 * 1024,
   });
 
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw result.error;
+  }
 
   return {
     status: result.status ?? 1,
@@ -239,11 +241,17 @@ export function leafPaths(
 
 /** A different primitive of the same kind, so a mutation is one-field only. */
 export function mutatedLeaf(value: unknown): unknown {
-  if (typeof value === "boolean") return !value;
+  if (typeof value === "boolean") {
+    return !value;
+  }
 
-  if (typeof value === "number") return value + 1;
+  if (typeof value === "number") {
+    return value + 1;
+  }
 
-  if (typeof value === "string") return `${value}~mutated`;
+  if (typeof value === "string") {
+    return `${value}~mutated`;
+  }
 
   return "mutated";
 }

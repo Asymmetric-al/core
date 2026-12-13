@@ -41,29 +41,39 @@ function findElement(node: unknown, name: string): ReactElement | null {
     for (const child of node) {
       const found = findElement(child, name);
 
-      if (found) return found;
+      if (found) {
+        return found;
+      }
     }
 
     return null;
   }
 
-  if (!isValidElement(node)) return null;
+  if (!isValidElement(node)) {
+    return null;
+  }
 
-  if (nameOf(node) === name) return node;
+  if (nameOf(node) === name) {
+    return node;
+  }
 
   for (const value of Object.values(
     (node.props ?? {}) as Record<string, unknown>,
   )) {
     const found = findElement(value, name);
 
-    if (found) return found;
+    if (found) {
+      return found;
+    }
   }
 
   return null;
 }
 
 function expectComposed<T>(value: T | null, what: string): T {
-  if (!value) throw new Error(`app/layout.tsx no longer composes ${what}`);
+  if (!value) {
+    throw new Error(`app/layout.tsx no longer composes ${what}`);
+  }
 
   return value;
 }

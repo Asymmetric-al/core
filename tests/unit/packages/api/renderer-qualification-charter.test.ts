@@ -20,9 +20,11 @@ import {
   freezeRendererQualificationCharter,
   validateRendererQualificationCharterInput,
   verifyRendererQualificationCharter,
-  type FrozenRendererQualificationCharter,
-  type Phase18ContestFreezeInput,
-  type RendererQualificationCharterInput,
+} from "../../../../packages/api/src/generated-documents/renderer-qualification";
+import type {
+  FrozenRendererQualificationCharter,
+  Phase18ContestFreezeInput,
+  RendererQualificationCharterInput,
 } from "../../../../packages/api/src/generated-documents/renderer-qualification";
 
 function mutated(
@@ -422,8 +424,9 @@ describe("freezeRendererQualificationCharter", () => {
             (item) => item.case_id === "O01",
           )?.fixture;
 
-          if (!openFixture)
+          if (!openFixture) {
             throw new Error("O01 fixture missing from test data");
+          }
 
           input.held_back_corpus = input.held_back_corpus.map((item) =>
             item.case_id === "H12"
@@ -1338,28 +1341,27 @@ describe("verifyRendererQualificationCharter", () => {
   }
 
   it("catches field, collection, fixture, and role tampering", () => {
-    const mutations: Array<
-      (charter: FrozenRendererQualificationCharter) => void
-    > = [
-      (charter) => {
-        (charter.roles as { final_approver: string }).final_approver =
-          "operator-prince";
-      },
-      (charter) => {
-        (
-          charter.open_corpus[0].fixture as { facts_digest: string }
-        ).facts_digest = syntheticDigest("tampered");
-      },
-      (charter) => {
-        (charter.gates[0] as { pass_rule: string }).pass_rule = "relaxed";
-      },
-      (charter) => {
-        (charter.budgets[0] as { limit: number }).limit = 999_999;
-      },
-      (charter) => {
-        (charter as { charter_version: string }).charter_version = "1.0.1";
-      },
-    ];
+    const mutations: ((charter: FrozenRendererQualificationCharter) => void)[] =
+      [
+        (charter) => {
+          (charter.roles as { final_approver: string }).final_approver =
+            "operator-prince";
+        },
+        (charter) => {
+          (
+            charter.open_corpus[0].fixture as { facts_digest: string }
+          ).facts_digest = syntheticDigest("tampered");
+        },
+        (charter) => {
+          (charter.gates[0] as { pass_rule: string }).pass_rule = "relaxed";
+        },
+        (charter) => {
+          (charter.budgets[0] as { limit: number }).limit = 999_999;
+        },
+        (charter) => {
+          (charter as { charter_version: string }).charter_version = "1.0.1";
+        },
+      ];
 
     for (const mutate of mutations) {
       const result = verifyRendererQualificationCharter(tamper(mutate));
@@ -1591,7 +1593,9 @@ describe("protocol-fixed fields are pinned at freeze", () => {
         mutated((input) => {
           const duplicate = input.gates[0];
 
-          if (duplicate) input.gates = [...input.gates, duplicate];
+          if (duplicate) {
+            input.gates = [...input.gates, duplicate];
+          }
         }),
       ),
     ).toContain("gates_incomplete");
@@ -1601,7 +1605,9 @@ describe("protocol-fixed fields are pinned at freeze", () => {
         mutated((input) => {
           const duplicate = input.validators[0];
 
-          if (duplicate) input.validators = [...input.validators, duplicate];
+          if (duplicate) {
+            input.validators = [...input.validators, duplicate];
+          }
         }),
       ),
     ).toContain("validator_missing");

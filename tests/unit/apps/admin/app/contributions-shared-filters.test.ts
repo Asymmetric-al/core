@@ -26,7 +26,7 @@ function makeContribution(
   return {
     shared: {
       donationId: "00000000-0000-4000-8000-000000000001",
-      amountCents: 10000,
+      amountCents: 10_000,
       currencyCode: "USD",
       giftDate: "2026-05-30T00:00:00.000Z",
       donorId: "donor_1",
@@ -56,8 +56,8 @@ function makeContribution(
     donorPhone: null,
     donorLocation: null,
     organizationName: null,
-    amount: 10000,
-    amountGross: 10000,
+    amount: 10_000,
+    amountGross: 10_000,
     amountNet: null,
     amountFee: null,
     amountTaxDeductible: null,
@@ -279,7 +279,7 @@ describe("apps/admin/app/(app)/contributions/shared-filters", () => {
 
     const refunded = makeContribution({
       refundState: "refunded",
-      refundedAmountCents: 10000,
+      refundedAmountCents: 10_000,
     });
 
     const clean = makeContribution();
@@ -355,7 +355,7 @@ describe("apps/admin/app/(app)/contributions/shared-filters", () => {
       {
         paymentStatus: "refunded",
         refundState: "refunded",
-        refundedAmountCents: 10000,
+        refundedAmountCents: 10_000,
       },
       { status: "completed" },
     );
@@ -439,7 +439,7 @@ describe("apps/admin/app/(app)/contributions/shared-filters", () => {
         {
           paymentStatus: "refunded",
           refundState: "refunded",
-          refundedAmountCents: 10000,
+          refundedAmountCents: 10_000,
         },
         { status: "processing" },
       );

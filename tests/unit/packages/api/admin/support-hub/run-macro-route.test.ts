@@ -73,7 +73,9 @@ describe("POST /api/admin/support/conversations/[id]/run-macro", () => {
       {},
     );
 
-    if (!conversation) throw new Error("seed missing");
+    if (!conversation) {
+      throw new Error("seed missing");
+    }
 
     const macro = await inMemorySupportHubAdapter.macros.save({
       name: "Add internal note",

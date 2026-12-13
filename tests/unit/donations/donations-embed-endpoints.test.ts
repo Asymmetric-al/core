@@ -29,7 +29,7 @@ const s = vi.hoisted(() => ({
   tables: new Map<string, Row[]>(),
   requests: [] as URL[],
   methods: [] as string[],
-  rpcBodies: [] as Array<{ fn: string; body: Record<string, unknown> }>,
+  rpcBodies: [] as { fn: string; body: Record<string, unknown> }[],
   /** Makes every donations request fail with develop's real PGRST200 body. */
   failDonations: false,
   failLinks: false,
@@ -105,7 +105,7 @@ vi.mock("@asym/database/supabase/admin", () => {
         const values = rawVal
           .slice(4, -1)
           .split(",")
-          .map((v) => v.replace(/^"|"$/g, ""));
+          .map((v) => v.replaceAll(/^"|"$/g, ""));
 
         rows = rows.filter((row) => values.includes(String(row[param] ?? "")));
       } else if (
@@ -242,7 +242,7 @@ describe("#2269 REST /api/donations (U)", () => {
     expect(res.status).toBe(200);
 
     const body = (await res.json()) as {
-      donations: Array<Record<string, unknown>>;
+      donations: Record<string, unknown>[];
     };
 
     expect(body).toEqual({
@@ -295,7 +295,7 @@ describe("#2269 REST /api/donations (U)", () => {
 
     expect(cappedRes.status).toBe(200);
     expect(s.rpcBodies.at(-1)?.body).toEqual({
-      p_limit: 2147483647,
+      p_limit: 2_147_483_647,
       p_offset: 5,
     });
 
@@ -315,6 +315,6 @@ describe("#2269 REST /api/donations (U)", () => {
     s.auth = as("profile-d", "donor");
     const res = await GET(rest("GET"));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ donations: [] });
+    await expect(res.json()).resolves.toEqual({ donations: [] });
   });
 });

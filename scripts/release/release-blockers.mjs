@@ -30,7 +30,7 @@ function runGh(...input) {
   const args = Array.isArray(input[0]) ? input[0] : input[1];
 
   return spawnSync("gh", args, {
-    encoding: "utf8",
+    encoding: "utf-8",
     timeout: 30_000,
     env: { ...process.env, GH_HOST: RELEASE_HOST },
   });
@@ -106,7 +106,10 @@ export function queryReleaseBlockers({ run = runGh } = {}) {
     try {
       label = callGh(run, LABEL_ARGS);
     } catch (error) {
-      if (error.notFound) return { ok: false, reason: LABEL_MISSING };
+      if (error.notFound) {
+        return { ok: false, reason: LABEL_MISSING };
+      }
+
       throw error;
     }
 
@@ -168,6 +171,9 @@ export function assertNoReleaseBlockers({
 } = {}) {
   const verdict = evaluateReleaseBlockers(queryReleaseBlockers({ run }));
 
-  if (!verdict.allowed) throw new Error(verdict.message);
+  if (!verdict.allowed) {
+    throw new Error(verdict.message);
+  }
+
   log(`==> release blockers (${stage}): ${verdict.message}`);
 }

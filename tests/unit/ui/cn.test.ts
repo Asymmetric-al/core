@@ -1,4 +1,5 @@
-import { cn, type ClassValue } from "@asym/ui/lib/utils";
+import { cn } from "@asym/ui/lib/utils";
+import type { ClassValue } from "@asym/ui/lib/utils";
 import { describe, expect, it } from "vitest";
 
 describe("shared cn input contract", () => {

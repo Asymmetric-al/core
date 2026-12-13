@@ -69,7 +69,10 @@ vi.mock("@supabase/supabase-js", () => ({
           throw new Error("no admission read while the switch is off");
         }
 
-        if (fn !== "resolve_verified_host") throw new Error(fn);
+        if (fn !== "resolve_verified_host") {
+          throw new Error(fn);
+        }
+
         state.lookups.push(args.p_host);
         const answer = state.answer(args.p_host, state.lookups.length);
 

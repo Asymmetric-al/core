@@ -2,10 +2,8 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import {
-  evaluateIfCondition,
-  type WorkflowStep,
-} from "../helpers/workflow-yaml";
+import { evaluateIfCondition } from "../helpers/workflow-yaml";
+import type { WorkflowStep } from "../helpers/workflow-yaml";
 import {
   FORK_ONLY_SHA,
   loadPreviewWorkflow,
@@ -165,7 +163,7 @@ describe("qa smoke preview deployment workflow", () => {
 
   it("uses the shared Bun version and portable install backend", () => {
     const packageManager = (
-      JSON.parse(readFileSync("package.json", "utf8")) as {
+      JSON.parse(readFileSync("package.json", "utf-8")) as {
         packageManager: string;
       }
     ).packageManager;
@@ -275,7 +273,7 @@ describe("qa smoke preview deployment workflow", () => {
       .split(/\n  [a-z-]+:\n/)[0]!;
 
     const pinned = /^const PINNED_SUPABASE_CLI_VERSION = "([0-9.]*)";$/m.exec(
-      readFileSync("scripts/supabase-cli.mjs", "utf8"),
+      readFileSync("scripts/supabase-cli.mjs", "utf-8"),
     )?.[1];
 
     expect(pinned).toMatch(/^\d+\.\d+\.\d+$/);
@@ -303,7 +301,7 @@ describe("the project's CA in qa-smoke-preview-deploy.yml", () => {
   it("goes to every step that runs the release script", () => {
     const text = readFileSync(
       ".github/workflows/qa-smoke-preview-deploy.yml",
-      "utf8",
+      "utf-8",
     );
 
     const steps = text
@@ -312,10 +310,11 @@ describe("the project's CA in qa-smoke-preview-deploy.yml", () => {
 
     expect(steps.length).toBeGreaterThan(0);
 
-    for (const step of steps)
+    for (const step of steps) {
       expect(step, step.split("\n")[0]).toContain(
         "RELEASE_DATABASE_SSL_CA: ${{ secrets.RELEASE_DATABASE_SSL_CA }}",
       );
+    }
   });
 });
 
@@ -718,7 +717,7 @@ describe("preview-database Vercel gate, setup-step wiring and routing (AL-2671)"
       /\|&|&>>/,
     ];
 
-    const checkedSteps: Array<[string, WorkflowStep | undefined]> = [
+    const checkedSteps: [string, WorkflowStep | undefined][] = [
       ["Gate PR", deployStepByName("Gate PR")],
       ...previewSteps
         .filter((step) => typeof step.run === "string")

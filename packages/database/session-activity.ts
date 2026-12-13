@@ -15,10 +15,15 @@ function isTime(value: unknown): value is string {
 }
 
 export function staffDeadlinesOf(value: unknown): StaffDeadlines | null {
-  if (!value || typeof value !== "object") return null;
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+
   const { idleEndsAt, endsAt, checkedAt } = value as Record<string, unknown>;
 
-  if (!isTime(idleEndsAt) || !isTime(checkedAt)) return null;
+  if (!isTime(idleEndsAt) || !isTime(checkedAt)) {
+    return null;
+  }
 
   return { idleEndsAt, endsAt: isTime(endsAt) ? endsAt : null, checkedAt };
 }
@@ -26,7 +31,9 @@ export function staffDeadlinesOf(value: unknown): StaffDeadlines | null {
 export function readStaffDeadlines(headers: Headers): StaffDeadlines | null {
   const value = headers.get(STAFF_DEADLINES_HEADER);
 
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
 
   try {
     return staffDeadlinesOf(JSON.parse(value));

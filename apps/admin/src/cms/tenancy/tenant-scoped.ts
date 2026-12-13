@@ -7,7 +7,8 @@ import {
   collectReferences,
   idOf,
 } from "./reference-guard";
-import { refuse, type FieldRefusal } from "./refusal";
+import { refuse } from "./refusal";
+import type { FieldRefusal } from "./refusal";
 import { readEditingActor } from "../access/tenant-context";
 import { logCmsChangeAudit, logCmsDeleteAudit } from "../hooks/audit";
 import { isServicePortRequest } from "../ports/service-port";
@@ -70,7 +71,10 @@ export function discardSuppliedId(
   keepsServiceId: boolean,
 ): CollectionBeforeOperationHook {
   return ({ args, operation, req }) => {
-    if (operation !== "create") return args;
+    if (operation !== "create") {
+      return args;
+    }
+
     const data = (args as { data?: Record<string, unknown> }).data;
 
     if (
@@ -92,7 +96,10 @@ export const keepTenant: CollectionBeforeValidateHook = ({
   originalDoc,
   req,
 }) => {
-  if (!data) return data;
+  if (!data) {
+    return data;
+  }
+
   const actor = readEditingActor(req);
   const service = isServicePortRequest(req);
 
@@ -140,7 +147,7 @@ export function guardReferences(
 
     const original = originalDoc as Record<string, unknown> | undefined;
     const incoming = data as Record<string, unknown>;
-    const merged = { ...(original ?? {}), ...incoming };
+    const merged = { ...original, ...incoming };
 
     const tenantValue =
       operation === "create" ? incoming.tenant : original?.tenant;
@@ -191,7 +198,10 @@ function firstRefusalPerPath(refusals: FieldRefusal[]): FieldRefusal[] {
   const seen = new Set<string>();
 
   return refusals.filter((refusal) => {
-    if (seen.has(refusal.path)) return false;
+    if (seen.has(refusal.path)) {
+      return false;
+    }
+
     seen.add(refusal.path);
 
     return true;
@@ -203,7 +213,9 @@ async function assertDeleteAllowed(
   id: string | number,
   req: PayloadRequest,
 ): Promise<void> {
-  if (isServicePortRequest(req)) return;
+  if (isServicePortRequest(req)) {
+    return;
+  }
 
   if (!readEditingActor(req)) {
     throw new APIError(NO_ACTOR, 403);

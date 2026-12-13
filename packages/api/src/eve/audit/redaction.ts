@@ -3,7 +3,7 @@ const REDACTED = "[redacted]";
 const MAX_DEPTH = 6;
 const MAX_ARRAY_ITEMS = 50;
 const MAX_OBJECT_KEYS = 100;
-const MAX_STRING_LENGTH = 2_000;
+const MAX_STRING_LENGTH = 2000;
 
 const SENSITIVE_KEY_PATTERN =
   /(?:authorization|bearer|cookie|credential|password|secret|token|api.?key|private.?key|service.?role|otp|one.?time|passcode|verification.?code|cvv|cvc|card|routing|bank|account.?number|payment|email|phone|address|donor|customer|first.?name|last.?name|full.?name|raw.?reason|chain.?of.?thought|hidden.?reason|transcript|prompt|response|request.?body)/i;
@@ -11,7 +11,7 @@ const SENSITIVE_KEY_PATTERN =
 const AUTHORITATIVE_KEY_PATTERN =
   /^(?:actor|actorId|actor_id|identityMode|identity_mode|initiator|initiatorId|initiator_id|policy|result)$/i;
 
-const SECRET_VALUE_PATTERNS: Array<[RegExp, string]> = [
+const SECRET_VALUE_PATTERNS: [RegExp, string][] = [
   [
     /\b(password|secret|token|api.?key|private.?key|cookie|authorization)\s*[:=]\s*[^\s,;]+/gi,
     "$1: [redacted]",
@@ -27,7 +27,7 @@ const SECRET_VALUE_PATTERNS: Array<[RegExp, string]> = [
   [/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[redacted-email]"],
 ];
 
-const NUMBER_VALUE_PATTERNS: Array<[RegExp, string]> = [
+const NUMBER_VALUE_PATTERNS: [RegExp, string][] = [
   [/\+?\d(?:[(). -]*\d){9,14}\b/g, "[redacted-phone]"],
   [/\b(?:\d[ -]*?){13,19}\b/g, "[redacted-payment-number]"],
 ];
@@ -93,7 +93,7 @@ function sanitizeString(value: string): string {
 
 /** Redact a bounded artifact body without applying audit-summary truncation. */
 export function redactEveArtifactText(value: string): string {
-  const redactedLabels = value.replace(
+  const redactedLabels = value.replaceAll(
     SENSITIVE_TEXT_SECTION_PATTERN,
     `$1$2 ${REDACTED}`,
   );
@@ -141,8 +141,7 @@ function redactEveValue(
   );
 
   const messageObject =
-    redactMessageBodies &&
-    (insideMessages || Object.prototype.hasOwnProperty.call(value, "role"));
+    redactMessageBodies && (insideMessages || Object.hasOwn(value, "role"));
 
   return Object.fromEntries(
     entries.map(([key, childValue]) => [

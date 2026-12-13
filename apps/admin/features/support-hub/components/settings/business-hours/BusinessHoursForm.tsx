@@ -292,9 +292,11 @@ export function BusinessHoursForm({
                     <Input
                       id={`${holiday.id}-date`}
                       ref={(element) => {
-                        if (element)
+                        if (element) {
                           holidayDateRefs.current.set(holiday.id, element);
-                        else holidayDateRefs.current.delete(holiday.id);
+                        } else {
+                          holidayDateRefs.current.delete(holiday.id);
+                        }
                       }}
                       type="date"
                       value={holiday.date.slice(0, 10)}
@@ -336,9 +338,11 @@ export function BusinessHoursForm({
                     <Input
                       id={`${holiday.id}-name`}
                       ref={(element) => {
-                        if (element)
+                        if (element) {
                           holidayNameRefs.current.set(holiday.id, element);
-                        else holidayNameRefs.current.delete(holiday.id);
+                        } else {
+                          holidayNameRefs.current.delete(holiday.id);
+                        }
                       }}
                       placeholder="Holiday name"
                       value={holiday.label}
@@ -436,21 +440,30 @@ function businessHoursIssues(
 ): Record<string, string> {
   const errors: Record<string, string> = {};
 
-  if (!draft.name.trim()) errors["biz-name"] = "Enter a schedule name.";
+  if (!draft.name.trim()) {
+    errors["biz-name"] = "Enter a schedule name.";
+  }
 
-  if (!draft.timezone.trim()) errors["biz-tz"] = "Enter a timezone.";
+  if (!draft.timezone.trim()) {
+    errors["biz-tz"] = "Enter a timezone.";
+  }
+
   const validTime = (time: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
 
   for (const day of draft.schedule) {
-    if (!day.enabled) continue;
+    if (!day.enabled) {
+      continue;
+    }
 
-    if (!validTime(day.openTime))
+    if (!validTime(day.openTime)) {
       errors[`${day.day}-open`] = "Choose an opening time.";
+    }
 
-    if (!validTime(day.closeTime))
+    if (!validTime(day.closeTime)) {
       errors[`${day.day}-close`] = "Choose a closing time.";
-    else if (validTime(day.openTime) && day.closeTime <= day.openTime)
+    } else if (validTime(day.openTime) && day.closeTime <= day.openTime) {
       errors[`${day.day}-close`] = "Closing time must be after opening time.";
+    }
   }
 
   for (const holiday of draft.holidays) {
@@ -461,11 +474,13 @@ function businessHoursIssues(
       !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
       !Number.isFinite(parsed.getTime()) ||
       parsed.toISOString().slice(0, 10) !== date
-    )
+    ) {
       errors[`${holiday.id}-date`] = "Choose a valid holiday date.";
+    }
 
-    if (!holiday.label.trim())
+    if (!holiday.label.trim()) {
       errors[`${holiday.id}-name`] = "Enter a holiday name.";
+    }
   }
 
   return errors;
@@ -543,27 +558,36 @@ function reduceBusinessHoursDraft(
   action: BusinessHoursDraftAction,
 ): BusinessHoursDraft {
   switch (action.type) {
-    case "name":
+    case "name": {
       return { ...state, name: applyDraftValue(state.name, action.value) };
-    case "timezone":
+    }
+
+    case "timezone": {
       return {
         ...state,
         timezone: applyDraftValue(state.timezone, action.value),
       };
-    case "schedule":
+    }
+
+    case "schedule": {
       return {
         ...state,
         schedule: applyDraftValue(state.schedule, action.value),
       };
-    case "holidays":
+    }
+
+    case "holidays": {
       return {
         ...state,
         holidays: applyDraftValue(state.holidays, action.value),
       };
-    case "isDefault":
+    }
+
+    case "isDefault": {
       return {
         ...state,
         isDefault: applyDraftValue(state.isDefault, action.value),
       };
+    }
   }
 }

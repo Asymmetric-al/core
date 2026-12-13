@@ -19,7 +19,9 @@ vi.mock("@asym/database/own-api", () => ({
     if ((init?.method ?? "GET") === "GET") {
       answers.getCalls += 1;
 
-      if (answers.getHandler) return answers.getHandler(init);
+      if (answers.getHandler) {
+        return await answers.getHandler(init);
+      }
 
       return new Response(JSON.stringify(answers.getBody), {
         status: answers.getStatus,
@@ -77,8 +79,8 @@ function makeSnapshot(): DonorPortalSnapshot {
       stripeCustomerConfigured: false,
     },
     summary: {
-      yearToDateCents: 10000,
-      lifetimeGivenCents: 30000,
+      yearToDateCents: 10_000,
+      lifetimeGivenCents: 30_000,
       giftCount: 3,
       activeRecurringGiftCount: 1,
       supportedDesignationCount: 1,

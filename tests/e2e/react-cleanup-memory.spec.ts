@@ -32,31 +32,32 @@ test.beforeAll(async () => {
       temporaryDirectory,
       path.join(root, "tests/e2e/fixtures/react-cleanup-memory.tsx"),
     ],
-    { cwd: root, stdio: "pipe", timeout: 30000 },
+    { cwd: root, stdio: "pipe", timeout: 30_000 },
   );
-  javascript = await readFile(bundle, "utf8");
+  javascript = await readFile(bundle, "utf-8");
   const stylesheet = path.join(root, "packages/ui/styles/globals.css");
   css = (
     await postcss([tailwindPostcss({ base: root, optimize: false })]).process(
-      await readFile(stylesheet, "utf8"),
+      await readFile(stylesheet, "utf-8"),
       { from: stylesheet },
     )
   ).css;
 });
 
 test.afterAll(async () => {
-  if (temporaryDirectory)
+  if (temporaryDirectory) {
     await rm(temporaryDirectory, { recursive: true, force: true });
+  }
 });
 
-for (const width of [320, 1280])
-  for (const theme of ["light", "dark"] as const)
+for (const width of [320, 1280]) {
+  for (const theme of ["light", "dark"] as const) {
     for (const motion of ["reduce", "no-preference"] as const) {
       test(`memory feedback and pending delete focus at ${width}px in ${theme}, ${motion}`, async ({
         page,
       }, testInfo) => {
-        const errors: string[] = [],
-          requests: string[] = [];
+        const errors: string[] = [];
+        const requests: string[] = [];
 
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", (route) => {
@@ -98,11 +99,14 @@ for (const width of [320, 1280])
           Reflect.set(globalThis, "__MEMORY_VIEW__", view);
           Reflect.set(globalThis, "__MEMORY_REQUESTS__", []);
           globalThis.fetch = async (input, init) => {
-            if (String(input) !== "/api/admin/eve/admin-memory")
+            if (String(input) !== "/api/admin/eve/admin-memory") {
               throw new Error("Unexpected fixture request");
+            }
 
-            if (!init?.method)
+            if (!init?.method) {
               return Response.json(Reflect.get(globalThis, "__MEMORY_VIEW__"));
+            }
+
             Reflect.get(globalThis, "__MEMORY_REQUESTS__").push({
               method: init.method,
               body: JSON.parse(String(init.body)),
@@ -254,3 +258,5 @@ for (const width of [320, 1280])
         expect(requests).toEqual([]);
       });
     }
+  }
+}

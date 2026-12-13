@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
-  after: [] as Array<() => Promise<void> | void>,
+  after: [] as (() => Promise<void> | void)[],
   sender: vi.fn(),
   send: vi.fn(),
   token: vi.fn(),
@@ -95,7 +95,9 @@ function ask(body: unknown, headers: Record<string, string> = {}) {
 }
 
 async function settle() {
-  while (h.after.length) await h.after.shift()!();
+  while (h.after.length) {
+    await h.after.shift()!();
+  }
 }
 
 const logs: string[] = [];
@@ -119,8 +121,10 @@ beforeEach(() => {
     h.lease,
     h.release,
     h.extend,
-  ])
+  ]) {
     fn.mockReset();
+  }
+
   h.entry.mockResolvedValue({ siteId: SITE, tenantId: TENANT });
   h.extend.mockResolvedValue(true);
   h.admit.mockResolvedValue(true);
@@ -142,10 +146,11 @@ beforeEach(() => {
   }));
   h.issue.mockResolvedValue({ host: "a.example.test", expiresAt: "x" });
 
-  for (const level of ["log", "info", "warn", "error"] as const)
+  for (const level of ["log", "info", "warn", "error"] as const) {
     vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
       logs.push(args.map(String).join(" "));
     });
+  }
 });
 
 afterEach(() => {
@@ -166,7 +171,7 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
         ).status,
       ).toBe(404);
 
-      for (const role of ["staff", "missionary"])
+      for (const role of ["staff", "missionary"]) {
         expect(
           (
             await ask(
@@ -175,6 +180,7 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
             )
           ).status,
         ).toBe(404);
+      }
     }
 
     await settle();
@@ -338,8 +344,8 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
     const first = await ask({ email: "new@example.test" });
     const second = await ask({ email: "confirmed@example.test" });
     expect(first.status).toBe(200);
-    expect(await first.json()).toEqual(REGISTRATION_SENT);
-    expect(await second.json()).toEqual(REGISTRATION_SENT);
+    await expect(first.json()).resolves.toEqual(REGISTRATION_SENT);
+    await expect(second.json()).resolves.toEqual(REGISTRATION_SENT);
     await settle();
     expect(h.token).not.toHaveBeenCalled();
     expect(h.send).not.toHaveBeenCalled();
@@ -348,7 +354,7 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
     h.entry.mockResolvedValue(null);
     const unanchored = await ask({ email: "new@example.test" });
     expect(unanchored.status).toBe(200);
-    expect(await unanchored.json()).toEqual(REGISTRATION_SENT);
+    await expect(unanchored.json()).resolves.toEqual(REGISTRATION_SENT);
     await settle();
     expect(h.sole).not.toHaveBeenCalled();
     expect(h.sender).toHaveBeenCalledTimes(2);
@@ -359,7 +365,7 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
   it("refuses a body without an address with its own code, and holds the lease around the provider call and the send", async () => {
     const refused = await ask({ password: TYPED });
     expect(refused.status).toBe(400);
-    expect(await refused.json()).toMatchObject({
+    await expect(refused.json()).resolves.toMatchObject({
       code: "REGISTRATION_INVALID",
     });
     h.token.mockResolvedValue({

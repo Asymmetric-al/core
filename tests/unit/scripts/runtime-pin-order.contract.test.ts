@@ -7,9 +7,8 @@ import {
   loadWorkflowDocument,
   parseWorkflowSource,
   workflowJobs,
-  type WorkflowJob,
-  type WorkflowStep,
 } from "../helpers/workflow-yaml";
+import type { WorkflowJob, WorkflowStep } from "../helpers/workflow-yaml";
 
 const WORKFLOW_DIR = ".github/workflows";
 const RUNTIME_GUARD = "node scripts/verify/bun-version.mjs --runtime";
@@ -35,7 +34,10 @@ const isRuntimeGuard = (step: WorkflowStep) =>
   typeof step.run === "string" && step.run.trim() === RUNTIME_GUARD;
 
 function runsRepositoryCode(step: WorkflowStep): boolean {
-  if (typeof step.uses === "string") return step.uses.startsWith("./");
+  if (typeof step.uses === "string") {
+    return step.uses.startsWith("./");
+  }
+
   const run = typeof step.run === "string" ? step.run : "";
 
   return RUNTIME_COMMAND.test(run) || REPOSITORY_SCRIPT.test(run);
@@ -46,7 +48,9 @@ function lastIndex(
   test: (step: WorkflowStep) => boolean,
 ): number {
   for (let index = steps.length - 1; index >= 0; index -= 1) {
-    if (test(steps[index]!)) return index;
+    if (test(steps[index]!)) {
+      return index;
+    }
   }
 
   return -1;
@@ -63,7 +67,9 @@ function runtimeOrderProblems(job: WorkflowJob): string[] {
   const steps = allSteps(job);
   const cli = lastIndex(steps, isSupabaseCli);
 
-  if (cli < 0) return [];
+  if (cli < 0) {
+    return [];
+  }
 
   const problems: string[] = [];
   const bun = lastIndex(steps, isRepositoryBun);
@@ -108,7 +114,7 @@ function runtimeOrderProblems(job: WorkflowJob): string[] {
     (step, index) => index < guard && runsRepositoryCode(step),
   );
 
-  if (early >= 0) {
+  if (early !== -1) {
     problems.push(
       `${stepLabel(steps, early)} runs repository code before the runtime guard`,
     );
@@ -246,11 +252,11 @@ describe("the runtime order check", () => {
     expect(
       runtimeOrderProblems(
         job(
-          checkout +
-            cli +
-            bun +
-            `      - continue-on-error: true\n        run: ${RUNTIME_GUARD}\n` +
-            install,
+          `${
+            checkout + cli + bun
+          }      - continue-on-error: true\n        run: ${RUNTIME_GUARD}\n${
+            install
+          }`,
         ),
       ),
     ).toEqual([

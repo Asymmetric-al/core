@@ -48,7 +48,8 @@ const ESCAPES: Record<string, string> = {
   "'": "&#39;",
 };
 
-const escape = (value: string) => value.replace(/[&<>"']/g, (c) => ESCAPES[c]!);
+const escape = (value: string) =>
+  value.replaceAll(/[&<>"']/g, (c) => ESCAPES[c]!);
 
 function formHtml(form: DoorwayForm): string {
   const fields = [
@@ -56,8 +57,9 @@ function formHtml(form: DoorwayForm): string {
     `<input type="hidden" name="step" value="${escape(form.step)}">`,
   ];
 
-  if (form.verifier)
+  if (form.verifier) {
     fields.push(`<input type="hidden" name="verifier" id="verifier" value="">`);
+  }
 
   if (form.password) {
     const described = form.error
@@ -70,10 +72,11 @@ function formHtml(form: DoorwayForm): string {
     );
   }
 
-  if (form.error)
+  if (form.error) {
     fields.push(
       `<p id="${ERROR_ID}" class="error" role="alert">${escape(form.error)}</p>`,
     );
+  }
 
   return `<form method="post" action="${escape(form.action)}">${fields.join("")}<button type="submit">${escape(form.button)}</button></form>`;
 }
@@ -103,10 +106,14 @@ export function doorwayResponse(
   const headers = new Headers(DOORWAY_HEADERS);
   headers.set("Content-Security-Policy", doorwayPolicy(nonce));
 
-  for (const cookie of init.cookies ?? []) headers.append("Set-Cookie", cookie);
+  for (const cookie of init.cookies ?? []) {
+    headers.append("Set-Cookie", cookie);
+  }
 
-  if (view === null)
+  if (view === null) {
     return new Response(null, { status: init.status ?? 200, headers });
+  }
+
   headers.set("Content-Type", "text/html; charset=utf-8");
 
   return new Response(renderDoorway(view, nonce), {
@@ -122,7 +129,9 @@ export function doorwayRedirect(
   const headers = new Headers(DOORWAY_HEADERS);
   headers.set("Location", location);
 
-  for (const cookie of cookies) headers.append("Set-Cookie", cookie);
+  for (const cookie of cookies) {
+    headers.append("Set-Cookie", cookie);
+  }
 
   return new Response(null, { status: 303, headers });
 }

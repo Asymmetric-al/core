@@ -5,7 +5,7 @@ import {
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { type NativePreviewAnswer, type NativeRenderAnswer } from "./answers";
+import type { NativePreviewAnswer, NativeRenderAnswer } from "./answers";
 import {
   createCorePdfSecurityContext,
   createCorePdfStudioAdapter,

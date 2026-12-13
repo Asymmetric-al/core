@@ -1,13 +1,13 @@
 function serializeJsonLd(value: unknown): string {
-  return JSON.stringify(value).replace(/</g, "\\u003c");
+  return JSON.stringify(value).replaceAll("<", "\\u003c");
 }
 
 interface BreadcrumbJsonLdProps {
   origin: string;
-  items: Array<{
+  items: {
     name: string;
     href: string;
-  }>;
+  }[];
 }
 
 export function BreadcrumbJsonLd({ origin, items }: BreadcrumbJsonLdProps) {

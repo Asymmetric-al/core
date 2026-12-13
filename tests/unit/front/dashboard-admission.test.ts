@@ -47,7 +47,9 @@ vi.mock("@supabase/ssr", () => ({
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     rpc: (fn: string) => {
-      if (fn !== "resolve_verified_host") throw new Error(fn);
+      if (fn !== "resolve_verified_host") {
+        throw new Error(fn);
+      }
 
       return {
         abortSignal: async () => ({
@@ -221,7 +223,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
       missionaryKey,
     );
 
-    const cases: Array<[string, Record<string, string>]> = [
+    const cases: [string, Record<string, string>][] = [
       [
         "forged",
         {
@@ -557,7 +559,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
   });
 
   it("admits only staff listed paths, refusing unstamped GET/HEAD /api/cms/public/ after WP6 part 2a retires those routes, stripping client x-asym-front-* and keeping bypass", async () => {
-    const staffListed: Array<[string, string]> = [
+    const staffListed: [string, string][] = [
       ["GET", "/api/health/migrations"],
       ["GET", "/api/health/migrations/"],
       ["GET", "/%61pi/health/migrations"],
@@ -600,7 +602,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
       ).toBe("health-bypass");
     }
 
-    const staffRefused: Array<[string, string]> = [
+    const staffRefused: [string, string][] = [
       ["GET", "/api/cms/public/pages/home"],
       ["HEAD", "/api/cms/public/navigation"],
       ["GET", "/api/cms/public/x"],
@@ -772,7 +774,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
     );
 
     expect(foreignOrigin.status).toBe(403);
-    expect(await foreignOrigin.json()).toEqual({
+    await expect(foreignOrigin.json()).resolves.toEqual({
       error: "Mutation origin not accepted.",
     });
 
@@ -790,7 +792,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
     );
 
     expect(studioForeign.status).toBe(403);
-    expect(await studioForeign.json()).toEqual({
+    await expect(studioForeign.json()).resolves.toEqual({
       errors: [
         {
           message:
@@ -801,9 +803,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
   });
 
   it("logs FRONT_STAMP_KEY once per process without its value when switch is ON and the key is invalid", async () => {
-    const errorSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const errorSpy = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     const shortSecret = `short-${randomBytes(6).toString("hex")}`;
     vi.stubEnv("FRONT_STAMP_KEY", shortSecret);
@@ -813,11 +813,11 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
     const logged = errorSpy.mock.calls.map((args) => args.join(" ")).join("\n");
     expect(logged).toContain("FRONT_STAMP_KEY");
     expect(logged).not.toContain(shortSecret);
-    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy).toHaveBeenCalledOnce();
 
     const second = await adminModule.proxy(adminRequest("/donors"));
     expect(second.status).toBe(403);
-    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy).toHaveBeenCalledOnce();
     errorSpy.mockRestore();
   });
 });

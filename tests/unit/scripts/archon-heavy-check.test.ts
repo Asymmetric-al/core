@@ -13,8 +13,9 @@ import { runHeavyCheck } from "../../../scripts/archon-factory/pack/.shared/heav
 const roots: string[] = [];
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 const setup = () => {
@@ -22,7 +23,7 @@ const setup = () => {
   roots.push(root);
 
   return {
-    locks: root.replace(/\\/g, "/"),
+    locks: root.replaceAll("\\", "/"),
     config: {
       executor: { docker: "/usr/bin/docker" },
       limits: { heavyCheckSlots: 1, checkQueueMs: 20 },
@@ -78,6 +79,7 @@ describe("shared heavy executor capacity", () => {
     await runHeavyCheck(options, async (attempt: string) => receipt(attempt));
     expect(readdirSync(options.locks)).toEqual([]);
   });
+
   it("retains uncertain ownership when executor transport throws without a receipt", async () => {
     const options = setup();
     const original = new Error("transport interrupted");
@@ -87,7 +89,7 @@ describe("shared heavy executor capacity", () => {
       }),
     ).rejects.toBe(original);
     expect(
-      JSON.parse(readFileSync(`${options.locks}/check-slot-0/owner`, "utf8"))
+      JSON.parse(readFileSync(`${options.locks}/check-slot-0/owner`, "utf-8"))
         .state,
     ).toBe("unconfirmed");
   });
@@ -96,7 +98,7 @@ describe("shared heavy executor capacity", () => {
     const options = setup();
     await runHeavyCheck(options, async (attempt: string) => {
       const owner = JSON.parse(
-        readFileSync(`${options.locks}/check-slot-0/owner`, "utf8"),
+        readFileSync(`${options.locks}/check-slot-0/owner`, "utf-8"),
       );
 
       expect(owner).toMatchObject({
@@ -110,6 +112,7 @@ describe("shared heavy executor capacity", () => {
     });
     expect(readdirSync(options.locks)).toEqual([]);
   });
+
   it.each([
     { cleanupConfirmed: false },
     { reusable: false },
@@ -128,10 +131,11 @@ describe("shared heavy executor capacity", () => {
     expect(error.name).toBe("CheckCleanupError");
     expect(error.receipt).toBe(original);
     expect(
-      JSON.parse(readFileSync(`${options.locks}/check-slot-0/owner`, "utf8"))
+      JSON.parse(readFileSync(`${options.locks}/check-slot-0/owner`, "utf-8"))
         .state,
     ).toBe("unconfirmed");
   });
+
   it("does not execute or reclaim another check without positive empty-workload proof", async () => {
     const options = setup();
     await runHeavyCheck(options, async (attempt: string) =>
@@ -161,6 +165,7 @@ describe("shared heavy executor capacity", () => {
     expect(reconcile).toHaveBeenCalled();
     expect(existsSync(`${options.locks}/check-slot-0/owner`)).toBe(true);
   });
+
   it("reconciles an uncertain prior attempt before reuse", async () => {
     const options = setup();
     let original = "";
@@ -184,6 +189,7 @@ describe("shared heavy executor capacity", () => {
     );
     expect(readdirSync(options.locks)).toEqual([]);
   });
+
   it("cancels before acquiring any capacity or running candidate code", async () => {
     const options = setup();
     const controller = new AbortController();

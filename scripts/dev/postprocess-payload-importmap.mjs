@@ -27,7 +27,9 @@ async function listExistingImportMaps() {
       await access(candidate);
       found.push(candidate);
     } catch (error) {
-      if (error.code !== "ENOENT") throw error;
+      if (error.code !== "ENOENT") {
+        throw error;
+      }
     }
   }
 
@@ -46,7 +48,7 @@ function ensureTypedExport(content) {
 }
 
 async function prepareFile(importMapPath) {
-  const current = await readFile(importMapPath, "utf8");
+  const current = await readFile(importMapPath, "utf-8");
   const normalized = current.replaceAll("\r\n", "\n");
 
   const body = normalized.startsWith(`${lintHeader}\n`)
@@ -74,13 +76,13 @@ async function run() {
   for (const { importMapPath, current, formatted } of await Promise.all(
     paths.map(prepareFile),
   )) {
-    if (formatted !== current) {
-      await writeFile(importMapPath, formatted, "utf8");
-      console.log(`Post-processed Payload import map at ${importMapPath}`);
-    } else {
+    if (formatted === current) {
       console.log(
         `Payload import map already post-processed: ${importMapPath}`,
       );
+    } else {
+      await writeFile(importMapPath, formatted, "utf-8");
+      console.log(`Post-processed Payload import map at ${importMapPath}`);
     }
   }
 }

@@ -54,7 +54,7 @@ async function postDeduplicatedComment(input: {
   const marker = `<!-- eve:engineering-monitor:${input.dedupeKey} -->`;
 
   const comments = await eveGithubRequest<
-    Array<{ body?: string; html_url?: string; id?: number }>
+    { body?: string; html_url?: string; id?: number }[]
   >({
     installationId: input.installationId,
     method: "GET",
@@ -122,10 +122,11 @@ export async function runEveEngineeringMonitorFollowup(input: {
   if (destination.kind === "comment") {
     const number = pullRequestNumber(input.finding);
 
-    if (!number)
+    if (!number) {
       return { executed: false, reason: "comment_target_is_not_pr" } as const;
+    }
 
-    return publishEveGithubMonitorComment(
+    return await publishEveGithubMonitorComment(
       {
         accountableTrigger,
         body: `Eve observed a governed engineering-health finding (${input.finding.signalType}, ${input.finding.severity}).\n\n${input.finding.decisionSummary}`,
@@ -155,7 +156,7 @@ export async function runEveEngineeringMonitorFollowup(input: {
     );
   }
 
-  return executeEveGithubOperation(
+  return await executeEveGithubOperation(
     {
       accountableTrigger,
       identity,

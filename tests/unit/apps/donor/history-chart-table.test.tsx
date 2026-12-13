@@ -253,7 +253,7 @@ it("keeps the hidden chart out of the tab order", () => {
       process.cwd(),
       "apps/donor/app/(dashboard)/donor-dashboard/history/monthly-giving-chart.tsx",
     ),
-    "utf8",
+    "utf-8",
   );
 
   expect(source).toMatch(/accessibilityLayer=\{false\}/);

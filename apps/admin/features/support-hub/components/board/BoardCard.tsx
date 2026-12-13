@@ -60,16 +60,22 @@ interface BoardCardProps {
 function priorityBadgeLabel(
   priority: SupportConversation["priority"],
 ): "Urgent" | "High" | null {
-  if (priority === "urgent") return "Urgent";
+  if (priority === "urgent") {
+    return "Urgent";
+  }
 
-  if (priority === "high") return "High";
+  if (priority === "high") {
+    return "High";
+  }
 
   return null;
 }
 
 /** "A", "A and B", "A, B and C": keeps the list apart from what follows. */
 function joinWithAnd(items: string[]): string {
-  if (items.length <= 1) return items.join("");
+  if (items.length <= 1) {
+    return items.join("");
+  }
 
   return `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }

@@ -378,9 +378,9 @@ describe.skipIf(!ADMIN_URL)(
               s2Done = true;
               s2Outcome = r.rows[0]!.result as Record<string, unknown>;
             },
-            (e: unknown) => {
+            (error: unknown) => {
               s2Done = true;
-              s2Err = e;
+              s2Err = error;
             },
           );
 
@@ -388,7 +388,10 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("commit");
         await s2Pending;
 
-        if (s2Err) throw s2Err;
+        if (s2Err) {
+          throw s2Err;
+        }
+
         await s2.query("commit");
 
         expect(s2Outcome).toEqual({
@@ -485,9 +488,9 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               done1 = true;
             },
-            (e: { code?: string }) => {
+            (error: { code?: string }) => {
               done1 = true;
-              err1 = e;
+              err1 = error;
             },
           );
 
@@ -533,9 +536,9 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               done2 = true;
             },
-            (e: { code?: string }) => {
+            (error: { code?: string }) => {
               done2 = true;
-              err2 = e;
+              err2 = error;
             },
           );
 
@@ -593,9 +596,9 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               done3 = true;
             },
-            (e: { code?: string }) => {
+            (error: { code?: string }) => {
               done3 = true;
-              err3 = e;
+              err3 = error;
             },
           );
 
@@ -720,9 +723,9 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               doneAct = true;
             },
-            (e: { code?: string }) => {
+            (error: { code?: string }) => {
               doneAct = true;
-              errAct = e;
+              errAct = error;
             },
           );
 
@@ -764,9 +767,9 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               doneStart = true;
             },
-            (e: { code?: string }) => {
+            (error: { code?: string }) => {
               doneStart = true;
-              errStart = e;
+              errStart = error;
             },
           );
 
@@ -802,9 +805,9 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               doneAtt = true;
             },
-            (e: { code?: string }) => {
+            (error: { code?: string }) => {
               doneAtt = true;
-              errAtt = e;
+              errAtt = error;
             },
           );
 
@@ -903,9 +906,9 @@ describe.skipIf(!ADMIN_URL)(
               s1Done = true;
               s1Outcome = r.rows[0]!.result as Record<string, unknown>;
             },
-            (e: unknown) => {
+            (error: unknown) => {
               s1Done = true;
-              s1Err = e;
+              s1Err = error;
             },
           );
 
@@ -913,7 +916,10 @@ describe.skipIf(!ADMIN_URL)(
         await s2.query("commit");
         await s1Pending;
 
-        if (s1Err) throw s1Err;
+        if (s1Err) {
+          throw s1Err;
+        }
+
         await s1.query("commit");
         expect(s1Outcome).toEqual({
           claimed: false,
@@ -973,9 +979,9 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               demoteDone = true;
             },
-            (e: unknown) => {
+            (error: unknown) => {
               demoteDone = true;
-              demoteErr = e;
+              demoteErr = error;
             },
           );
 
@@ -989,7 +995,10 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("commit");
         await demotePending;
 
-        if (demoteErr) throw demoteErr;
+        if (demoteErr) {
+          throw demoteErr;
+        }
+
         await s2.query("commit");
 
         const susHost = `r8-sus-${orgSus.tenantId.slice(0, 8)}.hope-missions.org`;
@@ -1036,9 +1045,9 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               suspendDone = true;
             },
-            (e: unknown) => {
+            (error: unknown) => {
               suspendDone = true;
-              suspendErr = e;
+              suspendErr = error;
             },
           );
 
@@ -1052,7 +1061,10 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("commit");
         await suspendPending;
 
-        if (suspendErr) throw suspendErr;
+        if (suspendErr) {
+          throw suspendErr;
+        }
+
         await s2.query("commit");
 
         const opHost = `r8-op-${orgOp.tenantId.slice(0, 8)}.hope-missions.org`;
@@ -1085,9 +1097,9 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               opDelDone = true;
             },
-            (e: unknown) => {
+            (error: unknown) => {
               opDelDone = true;
-              opDelErr = e;
+              opDelErr = error;
             },
           );
 
@@ -1101,7 +1113,10 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("commit");
         await opDelPending;
 
-        if (opDelErr) throw opDelErr;
+        if (opDelErr) {
+          throw opDelErr;
+        }
+
         await s2.query("commit");
 
         await s1.query("begin");
@@ -1115,8 +1130,8 @@ describe.skipIf(!ADMIN_URL)(
           await s1.query(
             `select public.designate_first_home('${orgOp.tenantId}','${opHost}','after operator removal')`,
           );
-        } catch (e) {
-          postDelCode = (e as { code?: string }).code;
+        } catch (error) {
+          postDelCode = (error as { code?: string }).code;
         }
 
         await s1.query("rollback");
@@ -1235,9 +1250,9 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               actDone = true;
             },
-            (e: unknown) => {
+            (error: unknown) => {
               actDone = true;
-              actErr = e as { code?: string; message?: string };
+              actErr = error as { code?: string; message?: string };
             },
           );
 
@@ -1256,7 +1271,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("G2: Up tables migration and way-back file acquire all locks NOWAIT so a live reader of site_domains completes without blocking", async () => {
       const extractLockBlock = (relPath: string): string => {
-        const sql = readFileSync(path.resolve(process.cwd(), relPath), "utf8");
+        const sql = readFileSync(path.resolve(process.cwd(), relPath), "utf-8");
         const match = /DO \$locks\$[\s\S]*?\$locks\$;/.exec(sql);
         expect(
           match,
@@ -1402,9 +1417,9 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               s2Done = true;
             },
-            (e: unknown) => {
+            (error: unknown) => {
               s2Done = true;
-              s2Err = e;
+              s2Err = error;
             },
           );
 
@@ -1434,7 +1449,10 @@ describe.skipIf(!ADMIN_URL)(
 
           await s2Pending;
 
-          if (s2Err) throw s2Err;
+          if (s2Err) {
+            throw s2Err;
+          }
+
           await s2.query("rollback");
         }
 
@@ -1451,9 +1469,9 @@ describe.skipIf(!ADMIN_URL)(
           () => {
             waitDone = true;
           },
-          (e: unknown) => {
+          (error: unknown) => {
             waitDone = true;
-            waitErr = e;
+            waitErr = error;
           },
         );
 
@@ -1474,7 +1492,10 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("commit");
         await waitPending;
 
-        if (waitErr) throw waitErr;
+        if (waitErr) {
+          throw waitErr;
+        }
+
         await s2.query("rollback");
       } finally {
         const cleanupResults = await Promise.allSettled([
@@ -1499,7 +1520,7 @@ describe.skipIf(!ADMIN_URL)(
         "supabase/migrations/rollback_20261201040000_n5_1_domain_onboarding.sql",
       );
 
-      const rollbackSql = readFileSync(rollbackFile, "utf8");
+      const rollbackSql = readFileSync(rollbackFile, "utf-8");
       const afterLockIdx = rollbackSql.indexOf("$locks$;");
       expect(afterLockIdx).toBeGreaterThan(-1);
       const afterLocks = rollbackSql.slice(afterLockIdx + "$locks$;".length);
@@ -1543,13 +1564,16 @@ describe.skipIf(!ADMIN_URL)(
 
           let stderr = "";
           let settled = false;
-          child.stderr?.setEncoding("utf8");
+          child.stderr?.setEncoding("utf-8");
           child.stderr?.on("data", (chunk: string) => {
             stderr += chunk;
           });
 
           const timer = setTimeout(() => {
-            if (settled) return;
+            if (settled) {
+              return;
+            }
+
             settled = true;
 
             if (child.pid !== undefined) {
@@ -1568,13 +1592,19 @@ describe.skipIf(!ADMIN_URL)(
           }, hardLimitMs);
 
           child.on("error", (err) => {
-            if (settled) return;
+            if (settled) {
+              return;
+            }
+
             settled = true;
             clearTimeout(timer);
             reject(err);
           });
           child.on("close", (code) => {
-            if (settled) return;
+            if (settled) {
+              return;
+            }
+
             settled = true;
             clearTimeout(timer);
             resolve({
@@ -1616,7 +1646,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(outcome.stderr).toMatch(
           /canceling statement due to lock timeout/i,
         );
-        expect(outcome.elapsedMs).toBeLessThan(4_000);
+        expect(outcome.elapsedMs).toBeLessThan(4000);
 
         await s1.query("rollback");
 
@@ -1633,8 +1663,8 @@ describe.skipIf(!ADMIN_URL)(
 
         try {
           await s1.query("rollback");
-        } catch (err) {
-          errors.push(`s1 rollback: ${String(err)}`);
+        } catch (error) {
+          errors.push(`s1 rollback: ${String(error)}`);
         }
 
         if (savedLaterRows.length > 0) {
@@ -1646,8 +1676,8 @@ describe.skipIf(!ADMIN_URL)(
                on conflict (version) do nothing`,
               [savedLaterRows],
             );
-          } catch (err) {
-            errors.push(`restore later ledger rows: ${String(err)}`);
+          } catch (error) {
+            errors.push(`restore later ledger rows: ${String(error)}`);
           }
         }
 

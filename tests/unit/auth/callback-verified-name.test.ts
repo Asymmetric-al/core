@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({
   cookies: new Map<string, string>(),
-  rows: [] as Array<{ tenant: string; role: string }>,
+  rows: [] as { tenant: string; role: string }[],
   rowReads: 0,
 }));
 
@@ -52,17 +52,19 @@ function fakeAuthFetch(
   return vi.fn(async (input: RequestInfo | URL) => {
     const url = input instanceof Request ? input.url : input.toString();
 
-    if (url.includes("/auth/v1/token") && outcome === "refused exchange")
+    if (url.includes("/auth/v1/token") && outcome === "refused exchange") {
       return Response.json(
         { error_code: "flow_state_not_found", msg: "invalid flow state" },
         { status: 404 },
       );
+    }
 
-    if (url.endsWith("/auth/v1/user") && outcome === "no user")
+    if (url.endsWith("/auth/v1/user") && outcome === "no user") {
       return Response.json(
         { error_code: "unexpected_failure", msg: "unavailable" },
         { status: 500 },
       );
+    }
 
     if (url.includes("/auth/v1/token")) {
       return Response.json({
@@ -74,7 +76,9 @@ function fakeAuthFetch(
       });
     }
 
-    if (url.endsWith("/auth/v1/user")) return Response.json(USER);
+    if (url.endsWith("/auth/v1/user")) {
+      return Response.json(USER);
+    }
 
     if (url.includes("/rest/v1/rpc/current_user_assignments")) {
       fixture.rowReads += 1;
@@ -147,6 +151,7 @@ describe("on: the staff callback picks the home among the name's organization's 
       expect(res.headers.get("location")).toBe(home);
     },
   );
+
   it("lands D, a donor in A and staff only in B, on the donor dashboard on A's name", async () => {
     fixture.rows = D;
     const response = await callback({ "x-asym-name-tenant": TA });

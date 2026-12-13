@@ -35,7 +35,9 @@ export const ROUTE_REFUSAL_HEADER = "x-asym-route-refusal";
 export function markRouteRefusal<Answer extends Response>(
   answer: Answer,
 ): Answer {
-  if (answer.status < 400 || answer.status >= 500) return answer;
+  if (answer.status < 400 || answer.status >= 500) {
+    return answer;
+  }
 
   try {
     answer.headers.set(ROUTE_REFUSAL_HEADER, "1");

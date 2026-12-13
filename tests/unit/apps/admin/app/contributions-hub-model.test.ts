@@ -119,9 +119,9 @@ describe("summarizeContributions", () => {
 
     expect(summary.totalCount).toBe(5);
     expect(summary.receivedCount).toBe(2);
-    expect(summary.received).toEqual([{ currencyCode: "USD", cents: 12550 }]);
+    expect(summary.received).toEqual([{ currencyCode: "USD", cents: 12_550 }]);
     expect(summary.pendingCount).toBe(2);
-    expect(summary.pending).toEqual([{ currencyCode: "USD", cents: 20000 }]);
+    expect(summary.pending).toEqual([{ currencyCode: "USD", cents: 20_000 }]);
     // Math.round(12550 / 2) = 6275 cents.
     expect(summary.average).toEqual([{ currencyCode: "USD", cents: 6275 }]);
     expect(summary.recurringCount).toBe(1);
@@ -151,16 +151,16 @@ describe("summarizeContributions", () => {
           ...shared,
           paymentStatus: "refunded",
           refundState: "refunded",
-          refundedAmountCents: 10000,
+          refundedAmountCents: 10_000,
         },
       }),
     ];
 
     const summary = summarizeContributions(rows);
 
-    expect(summary.received).toEqual([{ currencyCode: "USD", cents: 17000 }]);
+    expect(summary.received).toEqual([{ currencyCode: "USD", cents: 17_000 }]);
     expect(summary.receivedCount).toBe(2);
-    expect(summary.refunded).toEqual([{ currencyCode: "USD", cents: 13000 }]);
+    expect(summary.refunded).toEqual([{ currencyCode: "USD", cents: 13_000 }]);
     expect(summary.refundedCount).toBe(2);
     // Math.round(17000 / 2) = 8500 cents per completed gift.
     expect(summary.average).toEqual([{ currencyCode: "USD", cents: 8500 }]);
@@ -182,6 +182,7 @@ describe("summarizeContributions", () => {
     expect(summary.refundedCount).toBe(1);
     expect(summary.received).toEqual([{ currencyCode: "USD", cents: 0 }]);
   });
+
   it("keeps each currency separate instead of adding euros to dollars", () => {
     const eur = makeMobileContribution({
       id: "eur",
@@ -198,7 +199,7 @@ describe("summarizeContributions", () => {
     ]);
 
     expect(summary.received).toEqual([
-      { currencyCode: "USD", cents: 10000 },
+      { currencyCode: "USD", cents: 10_000 },
       { currencyCode: "EUR", cents: 5000 },
     ]);
     expect(formatCurrencyAmounts(summary.received)).toBe("$100.00 + €50.00");
@@ -215,7 +216,7 @@ describe("summarizeContributions", () => {
       id: "posted-partial",
       status: "completed",
       amount: 6500,
-      amountGross: 10000,
+      amountGross: 10_000,
       shared: {
         ...base.shared,
         amountCents: 6500,
@@ -229,14 +230,14 @@ describe("summarizeContributions", () => {
       id: "posted-full",
       status: "completed",
       amount: 0,
-      amountGross: 10000,
+      amountGross: 10_000,
       shared: {
         ...base.shared,
         amountCents: 0,
         amountNetOfRefunds: true,
         paymentStatus: "refunded",
         refundState: "refunded",
-        refundedAmountCents: 10000,
+        refundedAmountCents: 10_000,
       },
     });
 
@@ -248,7 +249,7 @@ describe("summarizeContributions", () => {
     expect(summary.received).toEqual([{ currencyCode: "USD", cents: 6500 }]);
     expect(summary.receivedCount).toBe(1);
     expect(summary.average).toEqual([{ currencyCode: "USD", cents: 6500 }]);
-    expect(summary.refunded).toEqual([{ currencyCode: "USD", cents: 11500 }]);
+    expect(summary.refunded).toEqual([{ currencyCode: "USD", cents: 11_500 }]);
     expect(summary.refundedCount).toBe(2);
   });
 });

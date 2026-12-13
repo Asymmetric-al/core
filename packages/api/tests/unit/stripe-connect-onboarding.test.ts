@@ -17,8 +17,8 @@ import {
   isUnknownProviderOutcome,
   onboardingIntentIdempotencyKey,
   resolveAdminConfiguredOrigin,
-  type StripeConnectClient,
 } from "../../src/stripe/connect";
+import type { StripeConnectClient } from "../../src/stripe/connect";
 
 const authState = vi.hoisted(() => ({
   tenantId: "00000000-0000-0000-0000-000000000001",
@@ -37,7 +37,7 @@ vi.mock("../../src/shared/with-operation", () => ({
       }) => Promise<Response>,
     ) =>
     async (request: NextRequest) =>
-      handler({
+      await handler({
         auth: { tenantId: authState.tenantId, userId: authState.userId },
         request,
         requestId: "req-connect-test",
@@ -90,10 +90,10 @@ function createFakeStripe(
   const byKey = new Map<string, string>();
 
   const calls = {
-    create: [] as Array<{ params: Record<string, unknown>; key?: string }>,
+    create: [] as { params: Record<string, unknown>; key?: string }[],
     retrieve: [] as string[],
-    links: [] as Array<Record<string, unknown>>,
-    v1Create: [] as Array<{ key?: string }>,
+    links: [] as Record<string, unknown>[],
+    v1Create: [] as { key?: string }[],
   };
 
   let seq = 0;
@@ -101,7 +101,10 @@ function createFakeStripe(
   let failNextLink = false;
 
   const create = (params: Record<string, unknown>, key?: string) => {
-    if (key && byKey.has(key)) return accounts.get(byKey.get(key)!)!;
+    if (key && byKey.has(key)) {
+      return accounts.get(byKey.get(key)!)!;
+    }
+
     seq += 1;
 
     const account: FakeAccount = {
@@ -117,7 +120,9 @@ function createFakeStripe(
 
     accounts.set(account.id, account);
 
-    if (key) byKey.set(key, account.id);
+    if (key) {
+      byKey.set(key, account.id);
+    }
 
     return account;
   };
@@ -133,7 +138,10 @@ function createFakeStripe(
             ) => {
               calls.create.push({ params, key: opts?.idempotencyKey });
 
-              if (options.failCreateWith) throw options.failCreateWith;
+              if (options.failCreateWith) {
+                throw options.failCreateWith;
+              }
+
               const account = create(params, opts?.idempotencyKey);
 
               if (lost > 0) {
@@ -151,12 +159,13 @@ function createFakeStripe(
             calls.retrieve.push(id);
             const account = accounts.get(id);
 
-            if (!account)
+            if (!account) {
               throw stripeError(
                 "StripeInvalidRequestError",
                 "No such account",
                 404,
               );
+            }
 
             return account;
           }),
@@ -196,7 +205,7 @@ function createFakeStripe(
 
         return {
           url: `https://connect.stripe.test/onboard/${String(params.account)}`,
-          expires_at: 1893456000,
+          expires_at: 1_893_456_000,
         };
       }),
     },
@@ -239,10 +248,10 @@ function createFakeSession(
   } = {},
 ) {
   let open: Intent | null = null;
-  const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
+  const rpcCalls: { fn: string; args: Record<string, unknown> }[] = [];
   const intentId = "44444444-4444-4444-4444-444444444444";
 
-  const query = (rows: Array<Record<string, unknown>>) => {
+  const query = (rows: Record<string, unknown>[]) => {
     let filtered = [...rows];
 
     const builder = {
@@ -266,23 +275,34 @@ function createFakeSession(
 
   const session = {
     from: (table: string) => {
-      if (table === "legal_entities") return query([ENTITY]);
+      if (table === "legal_entities") {
+        return query([ENTITY]);
+      }
 
-      if (table === "payment_account_bindings") return query([]);
+      if (table === "payment_account_bindings") {
+        return query([]);
+      }
 
-      if (table === "payment_onboarding_intents") return query([]);
+      if (table === "payment_onboarding_intents") {
+        return query([]);
+      }
+
       throw new Error(`Unexpected table ${table}`);
     },
     rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
       rpcCalls.push({ fn, args });
 
-      if (options.refuseWith) return { data: null, error: options.refuseWith };
+      if (options.refuseWith) {
+        return { data: null, error: options.refuseWith };
+      }
 
-      if (fn === "list_payment_legal_entities")
+      if (fn === "list_payment_legal_entities") {
         return { data: [ENTITY], error: null };
+      }
 
-      if (fn !== "begin_payment_account_onboarding")
+      if (fn !== "begin_payment_account_onboarding") {
         return { data: null, error: { message: `unexpected ${fn}` } };
+      }
 
       if (options.confirmed) {
         const intent: Intent = {
@@ -302,7 +322,10 @@ function createFakeSession(
         return { data: intent, error: null };
       }
 
-      if (open) return { data: { ...open, replayed: true }, error: null };
+      if (open) {
+        return { data: { ...open, replayed: true }, error: null };
+      }
+
       open = {
         intent_id: intentId,
         tenant_id: String(args.p_tenant_id),
@@ -449,10 +472,11 @@ describe("Stripe Connect helper (W8-R2, R38: Accounts v2)", () => {
       vi.stubEnv("NEXT_PUBLIC_APP_URL", origin);
       vi.stubEnv("VERCEL", undefined);
       expect(buildConnectOnboardingUrls(origin).refreshUrl).toBe(
-        origin + "/settings/payments?onboarding=refresh",
+        `${origin}/settings/payments?onboarding=refresh`,
       );
     }
   });
+
   it("refuses a loopback callback when only a Vercel custom target is set", () => {
     expect(() =>
       resolveAdminConfiguredOrigin({
@@ -497,7 +521,7 @@ describe("Stripe Connect helper (W8-R2, R38: Accounts v2)", () => {
       ORIGIN,
     );
     expect(() => resolveAdminConfiguredOrigin({})).toThrow(/not configured/);
-    expect(buildConnectOnboardingUrls(ORIGIN + "/")).toEqual(
+    expect(buildConnectOnboardingUrls(`${ORIGIN}/`)).toEqual(
       buildConnectOnboardingUrls(ORIGIN),
     );
     expect(buildConnectOnboardingUrls(ORIGIN)).toEqual({
@@ -524,10 +548,12 @@ describe("Stripe Connect helper (W8-R2, R38: Accounts v2)", () => {
   });
 
   it("refuses live keys, requires a connected account on connected-account requests, and classifies provider outcomes", () => {
-    for (const key of ["sk_live_x", "rk_live_x", "pk_live_x"])
+    for (const key of ["sk_live_x", "rk_live_x", "pk_live_x"]) {
       expect(() => assertStripeTestModeKey(key)).toThrow(
         StripeLiveModeRefusedError,
       );
+    }
+
     expect(assertStripeTestModeKey("sk_test_123")).toBe("sk_test_123");
     expect(assertStripeTestModeKey("rk_test_123")).toBe("rk_test_123");
     expect(() => assertStripeTestModeKey("whsec_x")).toThrow();
@@ -574,13 +600,14 @@ describe("Stripe Connect helper (W8-R2, R38: Accounts v2)", () => {
       [{ livemode: true }, "intent-1"],
       [{ closed: true }, "intent-1"],
       [{ dashboard: "express" }, "intent-1"],
-    ] as const)
+    ] as const) {
       expect(() =>
         assertAccountBelongsToIntent(
           { ...account, ...change },
           { intentId: intent, livemode: false },
         ),
       ).toThrow(ConnectedAccountMismatchError);
+    }
   });
 });
 
@@ -710,7 +737,7 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
                   message: "Staff verification required.",
                 },
               }
-            : rpc(fn, args),
+            : await rpc(fn, args),
       };
       const { handlers, createStripe } = handlersWith(fake);
 
@@ -718,11 +745,13 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
         method === "POST"
           ? await post(handlers)
           : await handlers.GET(
-              new NextRequest(ORIGIN + "/api/admin/payment-accounts"),
+              new NextRequest(`${ORIGIN}/api/admin/payment-accounts`),
             );
 
       expect(response.status).toBe(401);
-      expect(await response.json()).toMatchObject({ code: "SESSION_EXPIRED" });
+      await expect(response.json()).resolves.toMatchObject({
+        code: "SESSION_EXPIRED",
+      });
       expect(response.headers.get("Cache-Control")).toContain("no-store");
       expect(createStripe).not.toHaveBeenCalled();
     },
@@ -785,7 +814,7 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
     const linksBefore = fake.calls.links.length;
     const refused = await post(handlersWith(fake).handlers);
     expect(refused.status).toBe(409);
-    expect(fake.calls.links.length).toBe(linksBefore);
+    expect(fake.calls.links).toHaveLength(linksBefore);
 
     authState.sessionClient = createFakeSession({
       confirmed: { accountId: "acct_mine", bindingStatus: "active" },

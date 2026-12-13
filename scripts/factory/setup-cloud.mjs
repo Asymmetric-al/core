@@ -33,7 +33,7 @@ export function runSetupCloud({
   }
 
   const manifest = JSON.parse(
-    readFileSync(path.join(sourceRoot, "package.json"), "utf8"),
+    readFileSync(path.join(sourceRoot, "package.json"), "utf-8"),
   );
 
   if (!/^bun@\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(manifest.packageManager ?? "")) {
@@ -44,7 +44,7 @@ export function runSetupCloud({
 
   const installed = execute("bun", ["--version"], {
     cwd: sourceRoot,
-    encoding: "utf8",
+    encoding: "utf-8",
     shell: false,
   });
 
@@ -61,10 +61,11 @@ export function runSetupCloud({
       shell: false,
     });
 
-    if (result.status !== 0)
+    if (result.status !== 0) {
       throw new Error(
         `Cloud setup command failed: bun ${commandArgs.join(" ")} (status ${result.status ?? "unavailable"})`,
       );
+    }
   }
 
   if (args[0] === "--verify-only") {
@@ -80,14 +81,12 @@ export function runSetupCloud({
     "verify:bun-lock-drift",
     "skills:verify",
     "verify:workspace-contract",
-  ])
+  ]) {
     run(["run", command]);
+  }
 }
 
-if (
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-) {
+if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
   try {
     runSetupCloud({ args: process.argv.slice(2) });
     console.log(

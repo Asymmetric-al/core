@@ -75,7 +75,10 @@ function trackedStream(totalBytes: number, chunkBytes = MiB) {
   const stream = new ReadableStream<Uint8Array>(
     {
       pull(controller) {
-        if (remaining <= 0) return controller.close();
+        if (remaining <= 0) {
+          return controller.close();
+        }
+
         const size = Math.min(chunkBytes, remaining);
         remaining -= size;
         stats.pulled += size;
@@ -102,7 +105,7 @@ function upload(body: BodyInit, headers: Record<string, string> = {}) {
 
 async function expect413(response: Response) {
   expect(response.status).toBe(413);
-  expect(await response.json()).toEqual({ error: expect.any(String) });
+  await expect(response.json()).resolves.toEqual({ error: expect.any(String) });
   expect(h.upload).not.toHaveBeenCalled();
 }
 
@@ -222,12 +225,14 @@ describe("#2308 upload body cap", () => {
 
       const headers: Record<string, string> = { "content-type": contentType };
 
-      if (withLength) headers["content-length"] = String(bytes.byteLength);
+      if (withLength) {
+        headers["content-length"] = String(bytes.byteLength);
+      }
 
       const response = await POST(upload(bytes, headers));
 
       expect(response.status).toBe(201);
-      expect(h.upload).toHaveBeenCalledTimes(1);
+      expect(h.upload).toHaveBeenCalledOnce();
       const stored = h.upload.mock.calls[0]![2] as File;
       expect(stored.size).toBe(MAX_PROFILE_IMAGE_BYTES);
     },

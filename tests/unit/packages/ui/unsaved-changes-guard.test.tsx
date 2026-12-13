@@ -13,7 +13,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { UnsavedChangesGuard } from "../../../../packages/ui/components/primitives/unsaved-changes-guard";
 
 // Each click on a link, and whether it was let through to navigate.
-let clicks: Array<{ href: string; allowed: boolean }> = [];
+let clicks: { href: string; allowed: boolean }[] = [];
 
 const record = (event: MouseEvent) => {
   const link = (event.target as Element).closest("a");
@@ -53,9 +53,9 @@ it("holds an in-app link while changes are unsaved and follows it on request", a
   render(<Page dirty />);
   fireEvent.click(screen.getByRole("link", { name: "Tasks" }));
   expect(clicks).toEqual([{ href: "/tasks", allowed: false }]);
-  expect(
-    await screen.findByRole("alertdialog", { name: "Leave without saving?" }),
-  ).toBeTruthy();
+  await expect(
+    screen.findByRole("alertdialog", { name: "Leave without saving?" }),
+  ).resolves.toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "Leave" }));
   await waitFor(() =>

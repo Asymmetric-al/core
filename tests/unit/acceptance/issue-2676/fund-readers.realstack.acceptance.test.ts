@@ -4,10 +4,8 @@ import { existsSync, readFileSync } from "node:fs";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import {
-  readFund,
-  type CoreSession,
-} from "../../../../apps/admin/src/cms/tenancy/core-session";
+import { readFund } from "../../../../apps/admin/src/cms/tenancy/core-session";
+import type { CoreSession } from "../../../../apps/admin/src/cms/tenancy/core-session";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -26,7 +24,7 @@ describe("giving target boundaries", () => {
       false,
     );
     expect(
-      JSON.parse(readFileSync("packages/api/package.json", "utf8")).exports,
+      JSON.parse(readFileSync("packages/api/package.json", "utf-8")).exports,
     ).not.toHaveProperty("./admin/org-settings");
   });
 });
@@ -38,6 +36,7 @@ describe.skipIf(!ADMIN_URL)(
     const id = fixtureIds();
     const queryAs = asRole(db, id);
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     it("finds the organization's own fund and never its reserved fee-cover fund", async () => {
@@ -56,11 +55,12 @@ describe.skipIf(!ADMIN_URL)(
           rpc: async (fn: string, args: Record<string, string>) => {
             if (
               fn !== "web_studio_fund_subject" ||
-              Object.keys(args).sort().join() !== "p_fund_id,p_tenant_id"
-            )
+              Object.keys(args).sort().join(",") !== "p_fund_id,p_tenant_id"
+            ) {
               throw new Error(
                 `the fund reader called ${fn}(${Object.keys(args).join(", ")}), not web_studio_fund_subject(p_tenant_id, p_fund_id)`,
               );
+            }
 
             const answer = await queryAs(
               "authenticated",

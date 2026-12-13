@@ -150,28 +150,37 @@ export function NumberCell<TData extends RowData>({
   suffix,
 }: NumberCellProps<TData>) {
   const formattedValue = useMemo(() => {
-    if (value === null || value === undefined) return null;
+    if (value === null || value === undefined) {
+      return null;
+    }
 
     const options: Intl.NumberFormatOptions = {};
 
     switch (format) {
-      case "currency":
+      case "currency": {
         options.style = "currency";
         options.currency = currency;
         break;
-      case "percent":
+      }
+
+      case "percent": {
         options.style = "percent";
         options.minimumFractionDigits = minimumFractionDigits ?? 0;
         options.maximumFractionDigits = maximumFractionDigits ?? 2;
         break;
-      case "integer":
+      }
+
+      case "integer": {
         options.maximumFractionDigits = 0;
         break;
+      }
+
       case "decimal":
-      default:
+      default: {
         options.minimumFractionDigits = minimumFractionDigits;
         options.maximumFractionDigits = maximumFractionDigits;
         break;
+      }
     }
 
     try {
@@ -208,14 +217,14 @@ export function NumberCell<TData extends RowData>({
   }
 
   const displayValue =
-    formattedValue !== null ? (
+    formattedValue === null ? (
+      <span className="text-muted-foreground italic">N/A</span>
+    ) : (
       <>
         {prefix && <span className="text-muted-foreground">{prefix}</span>}
         {formattedValue}
         {suffix && <span className="text-muted-foreground">{suffix}</span>}
       </>
-    ) : (
-      <span className="text-muted-foreground italic">N/A</span>
     );
 
   return (

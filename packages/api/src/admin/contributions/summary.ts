@@ -1,10 +1,8 @@
-import {
-  getAuthContext,
-  requireCapability,
-  type AuthenticatedContext,
-} from "@asym/auth/context";
+import { getAuthContext, requireCapability } from "@asym/auth/context";
+import type { AuthenticatedContext } from "@asym/auth/context";
 import { getAdminClient } from "@asym/database/supabase/admin";
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 
 import { parseAdminContributionsParams } from "./query";
 import { summarizeAdminContributions } from "./service";

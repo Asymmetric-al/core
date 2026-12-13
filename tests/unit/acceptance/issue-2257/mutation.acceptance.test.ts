@@ -28,7 +28,9 @@ const drop = (src: string, id: string) => {
 const tmp = (files: Record<string, string>) => {
   const dir = mkdtempSync(join(tmpdir(), "acc2257-"));
 
-  for (const [f, s] of Object.entries(files)) writeFileSync(join(dir, f), s);
+  for (const [f, s] of Object.entries(files)) {
+    writeFileSync(join(dir, f), s);
+  }
 
   return dir;
 };
@@ -67,8 +69,10 @@ function parity(mutate: (root: string) => void = () => {}) {
     "vitest.config.mts": `export default { test: { include: [${JSON.stringify(PARITY)}] } };\n`,
   });
 
-  for (const p of [MIG, "packages/api/src/crm", PARITY])
+  for (const p of [MIG, "packages/api/src/crm", PARITY]) {
     cpSync(p, join(root, p), { recursive: true });
+  }
+
   symlinkSync(resolve("node_modules"), join(root, "node_modules"));
   mutate(root);
   const vitest = resolve("node_modules/vitest/vitest.mjs");
@@ -107,6 +111,7 @@ describe("#2257 criteria 2, 4: compile-time exhaustiveness (criterion 8 unit-tes
       ),
     ).toBe(0);
   });
+
   it.each(["household", "organization", "crm_person", "reconciliation_record"])(
     "removing the %s entry fails the type check (criterion 4)",
     (id) => expect(tscErrors(drop(read(CONCEPTS), id))).toBeGreaterThan(0),
@@ -118,6 +123,7 @@ describe(
   { timeout: 120_000 },
   () => {
     it("passes on the unmutated tree", () => expect(parity()).toBe(0));
+
     it.each<[string, (root: string) => void]>([
       [
         "an extra TS id",

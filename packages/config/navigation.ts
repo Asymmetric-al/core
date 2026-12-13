@@ -15,8 +15,8 @@ import {
   ShieldCheck,
   Users,
   Zap,
-  type LucideIcon,
 } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 
 export type Role =
   | "finance"
@@ -462,7 +462,7 @@ export function getNavItemsByRole(
 export function getNavSectionsByRole(
   role: Role,
   capabilities?: readonly string[],
-): Array<{ section: NavSection; label: string | null; items: NavItem[] }> {
+): { section: NavSection; label: string | null; items: NavItem[] }[] {
   const items = getNavItemsByRole(role, capabilities);
 
   return (Object.keys(NAV_SECTION_LABELS) as NavSection[])

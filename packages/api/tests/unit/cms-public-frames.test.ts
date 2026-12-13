@@ -9,7 +9,7 @@ const HOST = "site-a.localhost:3168";
 const state = vi.hoisted(() => ({
   answer: { data: [] as unknown, error: null as unknown },
   stalled: false,
-  calls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
+  calls: [] as { fn: string; args: Record<string, unknown> }[],
   signals: [] as AbortSignal[],
 }));
 
@@ -143,7 +143,9 @@ describe("readPublicWorkerFrame", () => {
         ],
       },
     ];
-    expect(await readPublicWorkerFrame(HOST, "/w-ok", R1)).toMatchObject({
+    await expect(
+      readPublicWorkerFrame(HOST, "/w-ok", R1),
+    ).resolves.toMatchObject({
       photoAssetId: R1,
       updates: [
         {
@@ -157,7 +159,9 @@ describe("readPublicWorkerFrame", () => {
     });
     expect(state.calls).toHaveLength(1);
     state.answer.data = [{ ...WORKER_ROW, photo_asset_id: `/api/media/${R1}` }];
-    expect(await readPublicWorkerFrame(HOST, "/w-ok", R1)).toMatchObject({
+    await expect(
+      readPublicWorkerFrame(HOST, "/w-ok", R1),
+    ).resolves.toMatchObject({
       photoAssetId: null,
       name: "Alias ok",
     });
@@ -206,14 +210,14 @@ describe("readPublicWorkerFrame", () => {
     });
 
     it("cleans direction and control characters from an image's alternative text", async () => {
-      const updates = await readUpdates(["River\u202ebank\u0007path"]);
+      const updates = await readUpdates(["River\u202Ebank\u0007path"]);
       expect(updates?.[0]?.images).toEqual([
         { assetId: WORKER, alt: "Riverbank path" },
       ]);
     });
 
     it("cuts a 600-code-point alternative at 500 complete code points", async () => {
-      const prefix = "a".repeat(499) + "🌱";
+      const prefix = `${"a".repeat(499)}🌱`;
       const updates = await readUpdates([prefix + "b".repeat(100)]);
       expect(updates?.[0]?.images).toEqual([{ assetId: WORKER, alt: prefix }]);
     });

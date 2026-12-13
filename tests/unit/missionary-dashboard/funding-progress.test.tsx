@@ -11,9 +11,9 @@ describe("funding progress presentation", () => {
   it("formats checked minor units and compares matching known currencies", () => {
     render(
       <FundingProgress
-        monthlySupport={750000}
+        monthlySupport={750_000}
         supportCurrency="USD"
-        monthlyGoal={500000}
+        monthlyGoal={500_000}
         goalCurrency="USD"
       />,
     );
@@ -34,7 +34,7 @@ describe("funding progress presentation", () => {
       <FundingProgress
         monthlySupport={1000}
         supportCurrency="JPY"
-        monthlyGoal={500000}
+        monthlyGoal={500_000}
         goalCurrency="USD"
       />,
     );
@@ -48,7 +48,7 @@ describe("funding progress presentation", () => {
       <FundingProgress
         monthlySupport={1000}
         supportCurrency={null}
-        monthlyGoal={500000}
+        monthlyGoal={500_000}
         goalCurrency={null}
       />,
     );

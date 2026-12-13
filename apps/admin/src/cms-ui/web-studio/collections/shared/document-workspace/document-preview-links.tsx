@@ -29,7 +29,9 @@ export function DocumentPreviewLinks({
   previewURL,
   publishedURL,
 }: PreviewLinksProps & { className?: string }) {
-  if (!previewURL && !publishedURL) return null;
+  if (!previewURL && !publishedURL) {
+    return null;
+  }
 
   return (
     <div
@@ -71,7 +73,9 @@ export function DocumentPreviewMenu({
   previewURL,
   publishedURL,
 }: PreviewLinksProps) {
-  if (!previewURL && !publishedURL) return null;
+  if (!previewURL && !publishedURL) {
+    return null;
+  }
 
   if (!previewURL || !publishedURL) {
     const href = (previewURL ?? publishedURL)!;

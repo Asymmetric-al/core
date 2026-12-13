@@ -238,8 +238,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ![url, database].every((value) =>
           ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
         )
-      )
-        throw Error("A disposable local Supabase stack is required");
+      ) {
+        throw new Error("A disposable local Supabase stack is required");
+      }
+
       process.env.NEXT_PUBLIC_SUPABASE_URL = url;
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = anon;
 
@@ -330,8 +332,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           "delete from public.legal_entities where tenant_id = $1",
           "delete from authz.memberships where tenant_id = $1",
           "delete from public.tenants where id = $1",
-        ])
+        ]) {
           await db.query(sql, [TA]);
+        }
+
         await db.query("commit");
       } catch (error) {
         await db.query("rollback");
@@ -340,15 +344,18 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         await db.end();
         const failures: string[] = [];
 
-        for (const who of PEOPLE)
+        for (const who of PEOPLE) {
           if (user[who]) {
             const deleted = await api(`auth/v1/admin/users/${user[who]}`, {
               key: service!,
               method: "DELETE",
             });
 
-            if (!deleted.ok) failures.push(`${who}: ${deleted.status}`);
+            if (!deleted.ok) {
+              failures.push(`${who}: ${deleted.status}`);
+            }
           }
+        }
 
         expect(failures, "auth users the fixture could not delete").toEqual([]);
       }
@@ -378,18 +385,20 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           giving_preferences: { defaultAnonymousToRecipient: false },
         },
       ]);
-      expect(await listed("adder")).toEqual({
+      await expect(listed("adder")).resolves.toEqual({
         name: partner.name,
         email: "",
         phone: partner.phone,
         is_anonymous: false,
       });
-      expect(await writes("adder")).toEqual({
+      await expect(writes("adder")).resolves.toEqual({
         tags: 200,
         activity: 201,
         edit: 200,
       });
-      expect(await rowOf(added.donorId)).toMatchObject({ email: null });
+      await expect(rowOf(added.donorId)).resolves.toMatchObject({
+        email: null,
+      });
     });
 
     it("a partner added with no phone has no preferred channel wherever the missionary reads it, the list and the snapshot, and an edit that sends back the preference it read, as the edit form does, writes none (fix round F2 of 2859; red: both read email, and the edit stores email)", async () => {
@@ -416,7 +425,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           )
         ).rows[0]?.preferred_contact;
 
-      expect(await stored()).toBeNull();
+      await expect(stored()).resolves.toBeNull();
 
       const list = await listPartners(
         request("adder", "GET", "/api/missionary/donors"),
@@ -456,7 +465,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(edited.status, await edited.clone().text()).toBe(200);
-      expect(await stored()).toBeNull();
+      await expect(stored()).resolves.toBeNull();
     });
 
     it("an edit whose body carries an e-mail is refused 400 and writes nothing, whatever the address: one the organization already holds and a fresh one (F17 cases 1 and 5; red: 409 for the held address, 200 for the fresh one)", async () => {
@@ -481,7 +490,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect([label, response.status]).toEqual([label, 400]);
       }
 
-      expect(await rowOf(added.donorId)).toEqual(before);
+      await expect(rowOf(added.donorId)).resolves.toEqual(before);
     });
 
     it("a named partner who is a real donor, with an address on file, is edited without an e-mail: 200, the name changes and the stored address does not (F17 case 3; red: the edit requires an e-mail, 400)", async () => {
@@ -516,7 +525,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(response.status).toBe(200);
-      expect(await rowOf(realDonor)).toMatchObject({
+      await expect(rowOf(realDonor)).resolves.toMatchObject({
         name: "Real donor renamed",
         email: address,
       });
@@ -524,7 +533,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     it("another missionary of the organization never holds the row: not in their partner list, snapshot or tasks, and their writes to it are 404 (F7 item 5)", async () => {
       expect(added.donorId).not.toBe("");
-      expect(await listed("other")).toBe("absent");
+      await expect(listed("other")).resolves.toBe("absent");
 
       for (const response of [
         await getSnapshot(request("other", "GET", "/api/missionary/portal")),
@@ -536,7 +545,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(text).not.toContain(partner.name);
       }
 
-      expect(await writes("other")).toEqual({
+      await expect(writes("other")).resolves.toEqual({
         tags: 404,
         activity: 404,
         edit: 404,
@@ -551,13 +560,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       try {
-        expect(await listed("adder")).toEqual({
+        await expect(listed("adder")).resolves.toEqual({
           name: "Anonymous partner",
           email: "",
           phone: "",
           is_anonymous: true,
         });
-        expect(await writes("adder")).toEqual({
+        await expect(writes("adder")).resolves.toEqual({
           tags: 404,
           activity: 404,
           edit: 404,
@@ -583,11 +592,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
 
         try {
-          expect(await listed("adder")).toMatchObject({
+          await expect(listed("adder")).resolves.toMatchObject({
             name: "Anonymous partner",
             is_anonymous: true,
           });
-          expect(await writes("adder")).toEqual({
+          await expect(writes("adder")).resolves.toEqual({
             tags: 404,
             activity: 404,
             edit: 404,
@@ -599,7 +608,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           );
         }
 
-        expect(await listed("adder")).toMatchObject({
+        await expect(listed("adder")).resolves.toMatchObject({
           name: partner.name,
           is_anonymous: false,
         });

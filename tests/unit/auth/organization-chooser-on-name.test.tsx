@@ -101,7 +101,7 @@ async function streamedPart(
 
   const choices = element.props.children;
 
-  return choices.type(choices.props);
+  return await choices.type(choices.props);
 }
 
 async function redirectOf(promise: Promise<unknown>) {
@@ -174,28 +174,26 @@ describe("on: the staff chooser", () => {
     "builds no address with %s organization ID from next: each option leads home (base: /~finance/<id>/gifts)",
     async (_label, next) => {
       const home = await loadOrganizationChoices({ roleClass: "staff" });
-      expect(
-        await loadOrganizationChoices({ roleClass: "staff", next }),
-      ).toEqual(home);
+      await expect(
+        loadOrganizationChoices({ roleClass: "staff", next }),
+      ).resolves.toEqual(home);
     },
   );
 
   it("sends Q home when next starts with an organization ID (base: /<A>/gifts)", async () => {
     signedIn(Q);
-    expect(
-      await redirectOf(
-        streamedPart(AdminChooserPage, { next: `/${TA}/gifts` }),
-      ),
-    ).toBe("/");
+    await expect(
+      redirectOf(streamedPart(AdminChooserPage, { next: `/${TA}/gifts` })),
+    ).resolves.toBe("/");
   });
 
   it("sends Q, with one row, straight to next with no prefix (base: /<A>/gifts)", async () => {
     signedIn(Q);
-    expect(
-      await redirectOf(
+    await expect(
+      redirectOf(
         streamedPart(AdminChooserPage, { next: "/gifts", tenant: TB }),
       ),
-    ).toBe("/gifts");
+    ).resolves.toBe("/gifts");
   });
 
   it("renders P's two options as links with no ID", async () => {
@@ -229,8 +227,8 @@ describe("on: the staff chooser", () => {
 describe("on: the missionary chooser never lists", () => {
   it("sends P, with one missionary row in A, straight to next (base: /<A>/feed)", async () => {
     vi.stubEnv("CORE_APP_BASE_PATH", "/missionary");
-    expect(
-      await redirectOf(streamedPart(MissionaryChooserPage, { next: "/feed" })),
-    ).toBe("/feed");
+    await expect(
+      redirectOf(streamedPart(MissionaryChooserPage, { next: "/feed" })),
+    ).resolves.toBe("/feed");
   });
 });

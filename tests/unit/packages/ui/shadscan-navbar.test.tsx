@@ -9,7 +9,8 @@ import {
   within,
 } from "@testing-library/react";
 import { act } from "react";
-import { hydrateRoot, type Root } from "react-dom/client";
+import { hydrateRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -82,9 +83,9 @@ it("removes closed mobile links from keyboard navigation and owns dismissal with
   expect(document.getElementById("mobile-menu")).toBeNull();
   const trigger = screen.getByRole("button", { name: "Open menu" });
   fireEvent.click(trigger);
-  expect(
-    await screen.findByRole("dialog", { name: "Main navigation" }),
-  ).toBeTruthy();
+  await expect(
+    screen.findByRole("dialog", { name: "Main navigation" }),
+  ).resolves.toBeTruthy();
   fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });

@@ -2,8 +2,8 @@ import {
   compile,
   pathToRegexp,
   regexpToFunction,
-  type Key,
 } from "next/dist/compiled/path-to-regexp";
+import type { Key } from "next/dist/compiled/path-to-regexp";
 import { describe, expect, it } from "vitest";
 
 import { legacyRedirects as staffRedirects } from "../../../../apps/admin/lib/legacy-redirects";

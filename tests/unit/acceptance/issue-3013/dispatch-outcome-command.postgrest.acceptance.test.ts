@@ -6,15 +6,17 @@ import {
   dispatchLedgerRequest,
   mapWorkflowDispatchRequestRow,
   requestWorkflowDispatch,
-  type RequestWorkflowDispatchDeps,
-  type WorkflowDispatchRequestRow,
+} from "../../../../packages/api/src/workflows/ledger";
+import type {
+  RequestWorkflowDispatchDeps,
+  WorkflowDispatchRequestRow,
 } from "../../../../packages/api/src/workflows/ledger";
 import { WorkflowLedgerTable } from "../../../../packages/api/tests/oracles/workflow-ledger-table";
 import {
   removeTwoTenants,
   seedTwoTenants,
-  type Fixture,
 } from "../issue-2681/wp8a-p2r1a-harness";
+import type { Fixture } from "../issue-2681/wp8a-p2r1a-harness";
 
 const url = process.env.WP8A_REST_IT_URL;
 const database = process.env.WP8A_REST_IT_DATABASE_URL;
@@ -209,7 +211,7 @@ describe.skipIf(!ready)(
         .sort((a, b) => a - b);
 
       expect(counts).toEqual(Array.from({ length: 12 }, (_, i) => i + 1));
-      expect(await stored(request.id)).toMatchObject({
+      await expect(stored(request.id)).resolves.toMatchObject({
         status: "failed",
         dispatch_attempts: 12,
       });
@@ -262,7 +264,7 @@ describe.skipIf(!ready)(
 
       expect(data).toBeNull();
       expect(error?.code).toBe("42501");
-      expect(await stored(request.id)).toMatchObject({
+      await expect(stored(request.id)).resolves.toMatchObject({
         status: "pending",
         dispatch_attempts: 0,
         event_ids: [],
@@ -299,7 +301,7 @@ describe.skipIf(!ready)(
       });
       expect(shortCall.error?.code).toBe("PGRST202");
       expect(model.rpc(COMMAND, short).error?.code).toBe("PGRST202");
-      expect(await stored(request.id)).toMatchObject({
+      await expect(stored(request.id)).resolves.toMatchObject({
         status: "pending",
         dispatch_attempts: 0,
         event_ids: [],
@@ -318,7 +320,7 @@ describe.skipIf(!ready)(
             dispatcher: async () => {
               sends += 1;
 
-              return accept();
+              return await accept();
             },
           },
           request,

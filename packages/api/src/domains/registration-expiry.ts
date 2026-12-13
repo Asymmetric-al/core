@@ -39,10 +39,13 @@ async function readJson(
     for (;;) {
       const { done, value } = await reader.read();
 
-      if (done) break;
+      if (done) {
+        break;
+      }
+
       length += value.byteLength;
 
-      if (length > 262144) {
+      if (length > 262_144) {
         await reader.cancel();
         throw new Error("RDAP response too large");
       }
@@ -50,7 +53,7 @@ async function readJson(
       parts.push(value);
     }
 
-    return JSON.parse(Buffer.concat(parts).toString("utf8"));
+    return JSON.parse(Buffer.concat(parts).toString("utf-8"));
   } finally {
     reader.releaseLock();
   }
@@ -63,7 +66,10 @@ export async function registrationExpiry(
 ) {
   const domain = getDomain(host);
 
-  if (!domain) return unknownExpiry;
+  if (!domain) {
+    return unknownExpiry;
+  }
+
   const signal = AbortSignal.timeout(8000);
 
   try {
@@ -77,26 +83,33 @@ export async function registrationExpiry(
       .find(([names]) => names.includes(tld))?.[1]
       .find((url) => url.startsWith("https://"));
 
-    if (!base) return unknownExpiry;
+    if (!base) {
+      return unknownExpiry;
+    }
 
     const record = domainRecord.parse(
       await readJson(
-        new URL("domain/" + domain, base.replace(/\/?$/, "/")).href,
+        new URL(`domain/${domain}`, base.replace(/\/?$/, "/")).href,
         read,
         signal,
       ),
     );
 
-    if (record.ldhName.toLowerCase() !== domain) return unknownExpiry;
+    if (record.ldhName.toLowerCase() !== domain) {
+      return unknownExpiry;
+    }
 
     const dates = record.events
       .filter((e) => e.eventAction === "expiration")
       .map((e) => Date.parse(e.eventDate))
       .filter(Number.isFinite);
 
-    if (!dates.length) return unknownExpiry;
+    if (!dates.length) {
+      return unknownExpiry;
+    }
+
     const expiry = Math.min(...dates);
-    const days = (expiry - now) / 86400000;
+    const days = (expiry - now) / 86_400_000;
     const status = days <= 7 ? "critical" : days <= 30 ? "warning" : "ok";
 
     return { status, expiresAt: new Date(expiry).toISOString() };

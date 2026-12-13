@@ -2,7 +2,8 @@
 
 import * as React from "react";
 
-import { BREAKPOINTS, type Breakpoint, getBreakpoint } from "../responsive";
+import { BREAKPOINTS, getBreakpoint } from "../responsive";
+import type { Breakpoint } from "../responsive";
 
 type MediaMatch = (media: MediaQueryList) => boolean;
 

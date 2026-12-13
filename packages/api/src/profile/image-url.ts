@@ -13,7 +13,9 @@ const PUBLIC_BUCKET_PATH = "/storage/v1/object/public/profiles/";
 export function getProfileImageOrigin(): string | null {
   const configured = getSupabasePublicConfig().url;
 
-  if (!configured) return null;
+  if (!configured) {
+    return null;
+  }
 
   try {
     const { origin, protocol } = new URL(configured);
@@ -25,7 +27,9 @@ export function getProfileImageOrigin(): string | null {
 }
 
 function isNormalizedSegment(segment: string): boolean {
-  if (!segment || /%(2f|5c)/i.test(segment)) return false;
+  if (!segment || /%(2f|5c)/i.test(segment)) {
+    return false;
+  }
 
   try {
     const decoded = decodeURIComponent(segment);
@@ -53,7 +57,10 @@ export function isOwnProfileImageUrl(
     origin: string;
   },
 ): boolean {
-  if (!url || /[?#\\]/.test(url)) return false;
+  if (!url || /[?#\\]/.test(url)) {
+    return false;
+  }
+
   let parsed: URL;
 
   try {
@@ -102,11 +109,18 @@ export function checkProfileImageUrl(
     stored: readonly (string | null | undefined)[];
   },
 ): boolean {
-  if (value === undefined) return false;
+  if (value === undefined) {
+    return false;
+  }
 
-  if (value === null) return true;
+  if (value === null) {
+    return true;
+  }
 
-  if (input.stored.includes(value)) return false;
+  if (input.stored.includes(value)) {
+    return false;
+  }
+
   const origin = getProfileImageOrigin();
 
   if (!origin) {

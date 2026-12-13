@@ -20,9 +20,14 @@ export function normalizeHostText(value: string): string {
   let start = 0;
   let end = value.length;
 
-  while (start < end && isStripped(value.charCodeAt(start))) start += 1;
+  while (start < end && isStripped(value.charCodeAt(start))) {
+    start += 1;
+  }
 
-  while (end > start && isStripped(value.charCodeAt(end - 1))) end -= 1;
+  while (end > start && isStripped(value.charCodeAt(end - 1))) {
+    end -= 1;
+  }
+
   let normalized = "";
 
   for (let index = start; index < end; index += 1) {

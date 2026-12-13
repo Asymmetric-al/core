@@ -93,7 +93,9 @@ vi.mock("@supabase/supabase-js", () => ({
           return { abortSignal: () => Promise.resolve(answer) };
         }
 
-        if (fn !== "admit_public_request_v2") throw new Error(fn);
+        if (fn !== "admit_public_request_v2") {
+          throw new Error(fn);
+        }
 
         const answer = state.admit(
           args as { p_host: string; p_path: string | null },
@@ -145,7 +147,7 @@ async function expectSiteNotFound(response: Response, label: string) {
   );
   expect(response.headers.get("cache-control"), label).toBe("no-store");
   expect(response.headers.get("x-robots-tag"), label).toBe("noindex");
-  expect(await response.text(), label).toBe("");
+  await expect(response.text()).resolves.toBe("");
   expect(response.headers.get("set-cookie"), label).toBeNull();
   expect(response.headers.get("x-middleware-next"), label).toBeNull();
   expect(response.headers.get("location"), label).toBeNull();
@@ -311,7 +313,7 @@ describe.each([
       expect(forwarded(res, NAME)).toBeNull();
     });
 
-    it.each<[string, Array<string | null>]>([
+    it.each<[string, (string | null)[]]>([
       ["/", ["/"]],
       ["/about-us", ["/about-us"]],
       ["/privacy", [null]],
@@ -824,7 +826,7 @@ describe("release admission off, /home on an organization's name", () => {
     expect(res.status).toBe(308);
     expect(res.headers.get("location")).toBe(`http://${SITE_A}/`);
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(await res.text()).toBe("");
+    await expect(res.text()).resolves.toBe("");
     expect(state.lookups).toEqual([SITE_A]);
     expect(admissionReads()).toEqual([]);
   });
@@ -902,11 +904,13 @@ describe("siteChromeProof requires a validated shared server signing key and exe
 
     let binary = "";
 
-    for (const byte of new Uint8Array(sig)) binary += String.fromCharCode(byte);
+    for (const byte of new Uint8Array(sig)) {
+      binary += String.fromCharCode(byte);
+    }
 
     const b64url = btoa(binary)
-      .replace(/\+/g, "-")
-      .replace(/\//g, "_")
+      .replaceAll("+", "-")
+      .replaceAll("/", "_")
       .replace(/=+$/, "");
 
     return `v1.${b64url}`;

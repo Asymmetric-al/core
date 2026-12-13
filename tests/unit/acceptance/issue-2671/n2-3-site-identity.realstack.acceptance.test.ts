@@ -31,7 +31,9 @@ function readPgError(err: unknown): {
   message?: string;
   hint?: string;
 } {
-  if (typeof err !== "object" || err === null) return {};
+  if (typeof err !== "object" || err === null) {
+    return {};
+  }
 
   const record: Record<string, unknown> = Object.fromEntries(
     Object.entries(err),
@@ -39,12 +41,19 @@ function readPgError(err: unknown): {
 
   const out: { code?: string; message?: string; hint?: string } = {};
 
-  if (typeof record.code === "string") out.code = record.code;
+  if (typeof record.code === "string") {
+    out.code = record.code;
+  }
 
-  if (typeof record.message === "string") out.message = record.message;
-  else if (err instanceof Error) out.message = err.message;
+  if (typeof record.message === "string") {
+    out.message = record.message;
+  } else if (err instanceof Error) {
+    out.message = err.message;
+  }
 
-  if (typeof record.hint === "string") out.hint = record.hint;
+  if (typeof record.hint === "string") {
+    out.hint = record.hint;
+  }
 
   return out;
 }
@@ -62,7 +71,10 @@ async function waitForLockWait(
       [pid],
     );
 
-    if (res.rows[0]?.waiting) return;
+    if (res.rows[0]?.waiting) {
+      return;
+    }
+
     await new Promise((r) => setTimeout(r, 15));
   }
 
@@ -227,15 +239,15 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("rollback to savepoint sp_n23");
 
         return { rows: res.rows, code: null, message: "", hint: null };
-      } catch (err) {
-        const pgErr = readPgError(err);
+      } catch (error) {
+        const pgErr = readPgError(error);
         await db.query("reset role").catch(() => undefined);
         await db.query("rollback to savepoint sp_n23");
 
         return {
           rows: [],
           code: pgErr.code ?? "UNKNOWN",
-          message: pgErr.message ?? String(err),
+          message: pgErr.message ?? String(error),
           hint: pgErr.hint ?? null,
         };
       }
@@ -510,7 +522,7 @@ describe.skipIf(!ADMIN_URL)(
       ).toBe(true);
 
       const v2Settings = await asRole<{
-        result: { sites: Array<Record<string, unknown>> };
+        result: { sites: Record<string, unknown>[] };
       }>(
         "authenticated",
         adminA,
@@ -558,7 +570,7 @@ describe.skipIf(!ADMIN_URL)(
           const createdSite = createRes.rows[0]!.result;
 
           const settingsRes = await db.query<{
-            result: { sites: Array<Record<string, unknown>> };
+            result: { sites: Record<string, unknown>[] };
           }>("select public.tenant_site_settings_v2($1) as result", [id.TA]);
 
           const listed = settingsRes.rows[0]!.result.sites.find(
@@ -692,8 +704,8 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         await db.query("reset role");
         await db.query("release savepoint sp_expired_proof");
-      } catch (err) {
-        expiredErr = readPgError(err);
+      } catch (error) {
+        expiredErr = readPgError(error);
         await db.query("reset role").catch(() => undefined);
         await db.query("rollback to savepoint sp_expired_proof");
       }
@@ -757,7 +769,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       const settingsB = await asRole<{
-        result: { sites: Array<Record<string, unknown>> };
+        result: { sites: Record<string, unknown>[] };
       }>(
         "authenticated",
         adminB,
@@ -810,7 +822,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const settingsA = await db.query<{
-          result: { sites: Array<Record<string, unknown>> };
+          result: { sites: Record<string, unknown>[] };
         }>("select public.tenant_site_settings_v2($1) as result", [id.TA]);
 
         expect(settingsA.rows[0]!.result.sites).toHaveLength(2);
@@ -928,7 +940,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           const reread = await db.query<{
-            result: { sites: Array<Record<string, unknown>> };
+            result: { sites: Record<string, unknown>[] };
           }>("select public.tenant_site_settings_v2($1) as result", [id.TA]);
 
           return {
@@ -1249,7 +1261,7 @@ it.skipIf(!ADMIN_URL)(
         ])
         .then(
           () => ({ ok: true as const, err: null }),
-          (err: unknown) => ({ ok: false as const, err: readPgError(err) }),
+          (error: unknown) => ({ ok: false as const, err: readPgError(error) }),
         );
 
       await waitForLockWait(admin, conn2Pid);
@@ -1522,16 +1534,16 @@ it.skipIf(!ADMIN_URL)(
 
       const stripTxn = (sql: string) =>
         sql
-          .replace(/^BEGIN;$/gm, "")
-          .replace(/^COMMIT;$/gm, "")
-          .replace(/^SELECT pg_catalog\.pg_notify\([^;]+\);$/gm, "");
+          .replaceAll(/^BEGIN;$/gm, "")
+          .replaceAll(/^COMMIT;$/gm, "")
+          .replaceAll(/^SELECT pg_catalog\.pg_notify\([^;]+\);$/gm, "");
 
       const downSql = readFileSync(
         resolve(
           process.cwd(),
           "supabase/migrations/rollback_20270116010000_n2_3_public_site_identity.sql",
         ),
-        "utf8",
+        "utf-8",
       );
 
       const upSql = readFileSync(
@@ -1539,7 +1551,7 @@ it.skipIf(!ADMIN_URL)(
           process.cwd(),
           "supabase/migrations/20270116010000_n2_3_public_site_identity.sql",
         ),
-        "utf8",
+        "utf-8",
       );
 
       await preUpDb.query(stripTxn(downSql));

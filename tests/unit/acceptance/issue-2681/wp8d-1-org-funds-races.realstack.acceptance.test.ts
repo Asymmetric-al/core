@@ -25,8 +25,8 @@ import {
   twoSessions,
   uniqueEmail,
   work,
-  type Staff,
 } from "./wp8a-rest2a-harness";
+import type { Staff } from "./wp8a-rest2a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -44,6 +44,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function commitAsCaller(
@@ -135,7 +136,7 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.tenant, fundA],
         );
 
-        expect(await blockedBy(db, pid2)).toBe(true);
+        await expect(blockedBy(db, pid2)).resolves.toBe(true);
 
         await s1.query("COMMIT");
         const editResult = await pendingEdit;
@@ -181,7 +182,7 @@ describe.skipIf(!ADMIN_URL)(
           }),
         );
 
-        expect(await blockedBy(db, pid1)).toBe(true);
+        await expect(blockedBy(db, pid1)).resolves.toBe(true);
 
         await s2.query("COMMIT");
         const giftResult = await pendingGift;
@@ -248,7 +249,7 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT lines_snapshot FROM public.gift_receipt_facts WHERE id = $1",
               [postedFactId],
             )
-          ).rows[0].lines_snapshot as Array<Record<string, unknown>>;
+          ).rows[0].lines_snapshot as Record<string, unknown>[];
 
           expect(snap[0]).toMatchObject({
             fund_id: fundB,
@@ -414,9 +415,7 @@ describe.skipIf(!ADMIN_URL)(
             }),
           );
 
-          expect(await blockedBy(db, pid2), `${action}-first blocks gift`).toBe(
-            true,
-          );
+          await expect(blockedBy(db, pid2)).resolves.toBe(true);
 
           await s1.query("COMMIT");
           const racedGiftRes = await racingGift;
@@ -463,9 +462,7 @@ describe.skipIf(!ADMIN_URL)(
             fundGiftFirst,
           ]);
 
-          expect(await blockedBy(db, pid2), `gift-first blocks ${action}`).toBe(
-            true,
-          );
+          await expect(blockedBy(db, pid2)).resolves.toBe(true);
 
           await s1.query("COMMIT");
           const adminRes = await pendingAdmin;
@@ -522,7 +519,7 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.tenant, ids[6]],
         );
 
-        expect(await blockedBy(db, pid2)).toBe(true);
+        await expect(blockedBy(db, pid2)).resolves.toBe(true);
 
         await s1.query("COMMIT");
         const res7 = await pendingPin7;
@@ -575,10 +572,7 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.tenant, ids[6]],
         );
 
-        expect(
-          await blockedBy(db, pid2),
-          "advisory lock blocks disjoint pin(F7) behind set([F1..F6])",
-        ).toBe(true);
+        await expect(blockedBy(db, pid2)).resolves.toBe(true);
 
         await s1.query("COMMIT");
         const disjointPinRes = await pendingDisjointPin7;
@@ -623,10 +617,7 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.tenant, ids.slice(0, 6)],
         );
 
-        expect(
-          await blockedBy(db, pid2),
-          "advisory lock blocks disjoint set([F1..F6]) behind pin(F7)",
-        ).toBe(true);
+        await expect(blockedBy(db, pid2)).resolves.toBe(true);
 
         await s1.query("COMMIT");
         const disjointSetRes = await pendingDisjointSet6;
@@ -810,10 +801,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
 
-        expect(
-          await blockedBy(db, pid2),
-          "hyphen-less fund_id must block behind close before availability check",
-        ).toBe(true);
+        await expect(blockedBy(db, pid2)).resolves.toBe(true);
 
         await s1.query("COMMIT");
         const reviewAfterClose = await pendingReview;
@@ -853,10 +841,7 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.tenant, fundC],
         );
 
-        expect(
-          await blockedBy(db, pid2),
-          "close must wait behind review lock on hyphen-less fund_id",
-        ).toBe(true);
+        await expect(blockedBy(db, pid2)).resolves.toBe(true);
 
         await s1.query("COMMIT");
         const closeRes = await pendingClose;
@@ -904,7 +889,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT lines_snapshot FROM public.gift_receipt_facts WHERE id = $1",
             [postedFactId],
           )
-        ).rows[0].lines_snapshot as Array<Record<string, unknown>>;
+        ).rows[0].lines_snapshot as Record<string, unknown>[];
 
         expect(snap).toHaveLength(1);
         expect(snap[0]).toMatchObject({
@@ -1034,18 +1019,17 @@ describe.skipIf(!ADMIN_URL)(
             editFirst,
           ]);
 
-          expect(
-            await blockedBy(db, pid1),
-            "the correction waits behind the class edit's lock on the fund",
-          ).toBe(true);
+          await expect(blockedBy(db, pid1)).resolves.toBe(true);
           await s2.query("COMMIT");
           const correction = await pendingCorrection;
           expect(correction.ok).toBe(true);
           await s1.query("COMMIT");
-          expect(await storedFund(editFirst)).toMatchObject({
+          await expect(storedFund(editFirst)).resolves.toMatchObject({
             restriction_class: "purpose_restricted",
           });
-          expect(await adjustmentsNaming(fx.A.tenant, editFirst)).toBe(1);
+          await expect(adjustmentsNaming(fx.A.tenant, editFirst)).resolves.toBe(
+            1,
+          );
 
           const correctionFirst = await createFund(
             adminA,
@@ -1070,10 +1054,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, correctionFirst],
           );
 
-          expect(
-            await blockedBy(db, pid2),
-            "the class edit waits behind the correction's lock on the fund",
-          ).toBe(true);
+          await expect(blockedBy(db, pid2)).resolves.toBe(true);
           await s1.query("COMMIT");
           const edit = await pendingEdit;
           await s2.query("ROLLBACK");
@@ -1084,7 +1065,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(edit.message).toBe(R1_MESSAGE);
           }
 
-          expect(await storedFund(correctionFirst)).toMatchObject({
+          await expect(storedFund(correctionFirst)).resolves.toMatchObject({
             restriction_class: "unrestricted",
           });
 
@@ -1151,18 +1132,17 @@ describe.skipIf(!ADMIN_URL)(
             renameFirst,
           ]);
 
-          expect(
-            await blockedBy(db, pid1),
-            "the correction waits behind the rename's lock on the fund",
-          ).toBe(true);
+          await expect(blockedBy(db, pid1)).resolves.toBe(true);
           await s2.query("COMMIT");
           const correction = await pendingCorrection;
           expect(correction.ok).toBe(true);
           await s1.query("COMMIT");
-          expect(await storedFund(renameFirst)).toMatchObject({
+          await expect(storedFund(renameFirst)).resolves.toMatchObject({
             name: "T10 School fees",
           });
-          expect(await adjustmentsNaming(fx.A.tenant, renameFirst)).toBe(1);
+          await expect(
+            adjustmentsNaming(fx.A.tenant, renameFirst),
+          ).resolves.toBe(1);
 
           const correctionFirst = await createPurposeFund("T10 Clean water");
           const pid2 = await pidOf(s2);
@@ -1182,10 +1162,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, correctionFirst],
           );
 
-          expect(
-            await blockedBy(db, pid2),
-            "the rename waits behind the correction's lock on the fund",
-          ).toBe(true);
+          await expect(blockedBy(db, pid2)).resolves.toBe(true);
           await s1.query("COMMIT");
           const rename = await pendingRename;
           await s2.query("ROLLBACK");
@@ -1196,7 +1173,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(rename.message).toBe(A4_NAME_LOCK_MESSAGE);
           }
 
-          expect(await storedFund(correctionFirst)).toMatchObject({
+          await expect(storedFund(correctionFirst)).resolves.toMatchObject({
             name: "T10 Clean water",
           });
         } finally {

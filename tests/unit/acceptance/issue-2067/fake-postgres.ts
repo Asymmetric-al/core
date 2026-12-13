@@ -171,7 +171,7 @@ export interface FakePgState {
   roles: Map<string, FakePgRole>;
   /** Overrides the role derived from the connection string, when set. */
   sessionUserOverride: string | null;
-  connections: Array<{ connectionString: string | undefined; user: string }>;
+  connections: { connectionString: string | undefined; user: string }[];
   /** Every `connect()` call, recorded first (see header). */
   connectAttempts: FakePgConnectAttempt[];
   /** `current_user` after a SET ROLE-like switch; `session_user` stays the login role. */
@@ -321,18 +321,28 @@ export function isMember(
   member: string,
   target: string,
 ): boolean {
-  if (member === target) return true;
+  if (member === target) {
+    return true;
+  }
 
-  if (state.roles.get(member)?.rolsuper) return true;
+  if (state.roles.get(member)?.rolsuper) {
+    return true;
+  }
+
   const seen = new Set<string>();
   const stack = [...(state.roles.get(member)?.memberOf ?? [])];
 
   while (stack.length > 0) {
     const next = stack.pop() as string;
 
-    if (next === target) return true;
+    if (next === target) {
+      return true;
+    }
 
-    if (seen.has(next)) continue;
+    if (seen.has(next)) {
+      continue;
+    }
+
     seen.add(next);
     stack.push(...(state.roles.get(next)?.memberOf ?? []));
   }
@@ -343,7 +353,9 @@ export function isMember(
 function canExecute(state: FakePgState, user: string): boolean {
   const entry = state.roles.get(user);
 
-  if (!entry) return false;
+  if (!entry) {
+    return false;
+  }
 
   return entry.rolsuper || user === "postgres" || user === READER_ROLE;
 }
@@ -354,9 +366,9 @@ function canExecute(state: FakePgState, user: string): boolean {
 
 function normalize(sql: string): string {
   return sql
-    .replace(/--[^\n]*/g, " ")
-    .replace(/\/\*[\s\S]*?\*\//g, " ")
-    .replace(/\s+/g, " ")
+    .replaceAll(/--[^\n]*/g, " ")
+    .replaceAll(/\/\*[\s\S]*?\*\//g, " ")
+    .replaceAll(/\s+/g, " ")
     .trim()
     .replace(/;\s*$/, "")
     .trim();
@@ -375,15 +387,25 @@ function splitTopLevel(text: string, separator: "," | "or" | "and"): string[] {
   for (let i = 0; i < text.length; i += 1) {
     const char = text[i];
 
-    if (char === "'") quote = !quote;
+    if (char === "'") {
+      quote = !quote;
+    }
 
-    if (quote) continue;
+    if (quote) {
+      continue;
+    }
 
-    if (char === "(") depth += 1;
+    if (char === "(") {
+      depth += 1;
+    }
 
-    if (char === ")") depth -= 1;
+    if (char === ")") {
+      depth -= 1;
+    }
 
-    if (depth !== 0) continue;
+    if (depth !== 0) {
+      continue;
+    }
 
     if (separator === ",") {
       if (char === ",") {
@@ -411,7 +433,7 @@ function splitTopLevel(text: string, separator: "," | "or" | "and"): string[] {
 }
 
 function stripCasts(expr: string): string {
-  return expr.replace(/::\s*"?[a-z_][a-z0-9_]*"?(\[\])?/gi, "").trim();
+  return expr.replaceAll(/::\s*"?[a-z_][a-z0-9_]*"?(\[\])?/gi, "").trim();
 }
 
 function unwrapParens(expr: string): string {
@@ -422,9 +444,13 @@ function unwrapParens(expr: string): string {
     let wraps = true;
 
     for (let i = 0; i < out.length; i += 1) {
-      if (out[i] === "(") depth += 1;
+      if (out[i] === "(") {
+        depth += 1;
+      }
 
-      if (out[i] === ")") depth -= 1;
+      if (out[i] === ")") {
+        depth -= 1;
+      }
 
       if (depth === 0 && i < out.length - 1) {
         wraps = false;
@@ -432,7 +458,10 @@ function unwrapParens(expr: string): string {
       }
     }
 
-    if (!wraps) break;
+    if (!wraps) {
+      break;
+    }
+
     out = out.slice(1, -1).trim();
   }
 
@@ -460,7 +489,9 @@ function roleOperand(raw: string, ctx: EvalContext): string {
 
   const lower = expr.toLowerCase();
 
-  if (lower === "session_user") return ctx.sessionUser ?? ctx.user;
+  if (lower === "session_user") {
+    return ctx.sessionUser ?? ctx.user;
+  }
 
   if (["current_user", "current_role", "user"].includes(lower)) {
     return ctx.user;
@@ -468,10 +499,15 @@ function roleOperand(raw: string, ctx: EvalContext): string {
 
   const param = /^\$(\d+)$/.exec(expr);
 
-  if (param) return String(ctx.values[Number(param[1]) - 1]);
+  if (param) {
+    return String(ctx.values[Number(param[1]) - 1]);
+  }
+
   const literal = /^'([^']*)'$/.exec(expr);
 
-  if (literal) return literal[1] as string;
+  if (literal) {
+    return literal[1] as string;
+  }
 
   if (/^([a-z_][a-z0-9_]*\.)?(rolname|oid)$/i.test(expr) && ctx.rowRole) {
     return ctx.rowRole;
@@ -484,14 +520,21 @@ function evalBool(raw: string, ctx: EvalContext): unknown {
   const expr = unwrapParens(stripCasts(raw));
   const ors = splitTopLevel(expr, "or");
 
-  if (ors.length > 1) return ors.some((part) => evalBool(part, ctx) === true);
+  if (ors.length > 1) {
+    return ors.some((part) => evalBool(part, ctx) === true);
+  }
+
   const ands = splitTopLevel(expr, "and");
 
-  if (ands.length > 1)
+  if (ands.length > 1) {
     return ands.every((part) => evalBool(part, ctx) === true);
+  }
+
   const not = /^not\s+([\s\S]+)$/i.exec(expr);
 
-  if (not) return !(evalBool(not[1] as string, ctx) === true);
+  if (not) {
+    return !(evalBool(not[1] as string, ctx) === true);
+  }
 
   return evalAtom(expr, ctx);
 }
@@ -500,7 +543,9 @@ function evalAtom(raw: string, ctx: EvalContext): unknown {
   const expr = unwrapParens(stripCasts(raw));
   const lower = expr.toLowerCase();
 
-  if (lower === "session_user") return ctx.sessionUser ?? ctx.user;
+  if (lower === "session_user") {
+    return ctx.sessionUser ?? ctx.user;
+  }
 
   if (["current_user", "current_role", "user"].includes(lower)) {
     return ctx.user;
@@ -515,10 +560,15 @@ function evalAtom(raw: string, ctx: EvalContext): unknown {
     const name = (column[1] as string).toLowerCase();
     const target = ctx.rowRole ?? ctx.user;
 
-    if (name === "rolname") return target;
+    if (name === "rolname") {
+      return target;
+    }
+
     const entry = ctx.state.roles.get(target);
 
-    if (!entry) throw new Unsupported(`unknown role ${target}`);
+    if (!entry) {
+      throw new Unsupported(`unknown role ${target}`);
+    }
 
     return entry[name as keyof FakePgRole];
   }
@@ -528,13 +578,17 @@ function evalAtom(raw: string, ctx: EvalContext): unknown {
   if (hasRole) {
     const args = splitTopLevel(hasRole[1] as string, ",");
 
-    if (args.length < 2 || args.length > 3) throw new Unsupported(expr);
+    if (args.length < 2 || args.length > 3) {
+      throw new Unsupported(expr);
+    }
 
     const mode = /^'([a-z ,]+)'$/i
       .exec(args.at(-1) as string)?.[1]
       ?.toLowerCase();
 
-    if (!mode || !/(member|usage|set)/.test(mode)) throw new Unsupported(expr);
+    if (!mode || !/(member|usage|set)/.test(mode)) {
+      throw new Unsupported(expr);
+    }
 
     const member =
       args.length === 3 ? roleOperand(args[0] as string, ctx) : ctx.user;
@@ -562,7 +616,10 @@ function evalAtom(raw: string, ctx: EvalContext): unknown {
       same =
         roleOperand(eq[1] as string, ctx) === roleOperand(eq[3] as string, ctx);
     } catch (error) {
-      if (!(error instanceof Unsupported)) throw error;
+      if (!(error instanceof Unsupported)) {
+        throw error;
+      }
+
       same = evalBool(eq[1] as string, ctx) === evalBool(eq[3] as string, ctx);
     }
 
@@ -581,9 +638,14 @@ function evalAtom(raw: string, ctx: EvalContext): unknown {
     return names.includes(ctx.rowRole ?? ctx.user);
   }
 
-  if (lower === "true") return true;
+  if (lower === "true") {
+    return true;
+  }
 
-  if (lower === "false") return false;
+  if (lower === "false") {
+    return false;
+  }
+
   throw new Unsupported(`expression ${raw}`);
 }
 
@@ -624,7 +686,9 @@ function columnName(item: string): { expr: string; name: string } {
 
   const col = /^(?:[a-z_][a-z0-9_]*\.)?([a-z_][a-z0-9_]*)$/i.exec(bare);
 
-  if (col) return { expr: item, name: (col[1] as string).toLowerCase() };
+  if (col) {
+    return { expr: item, name: (col[1] as string).toLowerCase() };
+  }
 
   if (/^(?:pg_catalog\.)?pg_has_role\s*\(/i.test(bare)) {
     return { expr: item, name: "pg_has_role" };
@@ -639,16 +703,24 @@ function evalIdentity(sql: string, ctx: EvalContext): Row[] {
       sql,
     );
 
-  if (!match) throw new Unsupported(sql);
+  if (!match) {
+    throw new Unsupported(sql);
+  }
+
   const items = splitTopLevel(match[1] as string, ",").map(columnName);
   const from = match[2]?.trim();
   const where = match[3]?.trim();
 
   if (!from) {
-    if (where) throw new Unsupported(sql);
+    if (where) {
+      throw new Unsupported(sql);
+    }
+
     const row: Row = {};
 
-    for (const item of items) row[item.name] = evalBool(item.expr, ctx);
+    for (const item of items) {
+      row[item.name] = evalBool(item.expr, ctx);
+    }
 
     return [row];
   }
@@ -666,10 +738,16 @@ function evalIdentity(sql: string, ctx: EvalContext): Row[] {
   for (const roleName of ctx.state.roles.keys()) {
     const rowCtx = { ...ctx, rowRole: roleName };
 
-    if (where && evalBool(where, rowCtx) !== true) continue;
+    if (where && evalBool(where, rowCtx) !== true) {
+      continue;
+    }
+
     const row: Row = {};
 
-    for (const item of items) row[item.name] = evalBool(item.expr, rowCtx);
+    for (const item of items) {
+      row[item.name] = evalBool(item.expr, rowCtx);
+    }
+
     rows.push(row);
   }
 
@@ -683,26 +761,40 @@ function evalIdentity(sql: string, ctx: EvalContext): Row[] {
 function routeFor(fn: string, args: unknown[]): FakePgRoute | undefined {
   const contract = contractFunction(fn);
 
-  if (!contract || contract.args.length !== args.length) return undefined;
+  if (!contract || contract.args.length !== args.length) {
+    return undefined;
+  }
 
   return contract.route;
 }
 
 function parseArgs(raw: string, values: unknown[]): unknown[] {
-  if (!raw.trim()) return [];
+  if (!raw.trim()) {
+    return [];
+  }
 
   return splitTopLevel(raw, ",").map((arg) => {
     const expr = stripCasts(arg).replace(/^[a-z_]+\s*=>\s*/i, "");
     const param = /^\$(\d+)$/.exec(expr);
 
-    if (param) return values[Number(param[1]) - 1];
+    if (param) {
+      return values[Number(param[1]) - 1];
+    }
+
     const literal = /^'([^']*)'$/.exec(expr);
 
-    if (literal) return literal[1];
+    if (literal) {
+      return literal[1];
+    }
 
-    if (/^null$/i.test(expr)) return null;
+    if (/^null$/i.test(expr)) {
+      return null;
+    }
 
-    if (/^-?\d+$/.test(expr)) return Number(expr);
+    if (/^-?\d+$/.test(expr)) {
+      return Number(expr);
+    }
+
     throw new Unsupported(`function argument ${arg}`);
   });
 }
@@ -743,8 +835,10 @@ function routeRow(
       return { [fn]: version };
     }
 
-    case "users":
+    case "users": {
       return { [fn]: count(state.data.userCount()) };
+    }
+
     case "table": {
       const table = String(args[0] ?? "");
 
@@ -765,18 +859,24 @@ function routeRow(
       };
     }
 
-    case "storage":
+    case "storage": {
       return {
         referenced_rows: count(
           notNull("pdf_template_artifacts", "storage_path").length,
         ),
         bucket_objects: "0",
       };
-    case "external":
+    }
+
+    case "external": {
       return { [fn]: count(notNull("pdf_template_artifacts", "url").length) };
-    case "jobs":
+    }
+
+    case "jobs": {
       return { [fn]: count(rows("pdf_template_batch_jobs").length) };
-    case "reports":
+    }
+
+    case "reports": {
       return {
         [fn]: count(
           rows("pdf_templates").filter((row) => {
@@ -793,7 +893,9 @@ function routeRow(
           }).length,
         ),
       };
-    case "integrations":
+    }
+
+    case "integrations": {
       return {
         [fn]: count(
           rows("pdf_template_renders").filter(
@@ -801,6 +903,7 @@ function routeRow(
           ).length,
         ),
       };
+    }
   }
 }
 
@@ -809,7 +912,9 @@ function scenarioMatches(
   route: FakePgRoute,
   args: unknown[],
 ): boolean {
-  if (set.has("*") || set.has(route)) return true;
+  if (set.has("*") || set.has(route)) {
+    return true;
+  }
 
   return route === "table" && typeof args[0] === "string" && set.has(args[0]);
 }
@@ -822,7 +927,7 @@ export interface FakePgResult {
   command: string;
   rowCount: number;
   rows: Row[];
-  fields: Array<{ name: string }>;
+  fields: { name: string }[];
 }
 
 function result(rows: Row[], command = "SELECT"): FakePgResult {
@@ -964,7 +1069,9 @@ async function dispatch(
       Object.assign(row, computed);
     }
 
-    if (empty) return result([]);
+    if (empty) {
+      return result([]);
+    }
 
     // Apply a single select-list alias to a scalar result (`select f() as x`).
     const alias =
@@ -1000,7 +1107,10 @@ async function dispatch(
 
       return result(rows);
     } catch (error) {
-      if (!(error instanceof Unsupported)) throw error;
+      if (!(error instanceof Unsupported)) {
+        throw error;
+      }
+
       log({ kind: "unsupported" });
       state.unsupported.push(sql);
       throw new FakePgError(
@@ -1019,7 +1129,7 @@ async function dispatch(
     direct &&
     !/^(pg_catalog\.|information_schema\.)/i.test(direct[1] as string)
   ) {
-    const relation = (direct[1] as string).replace(/["\s]/g, "");
+    const relation = (direct[1] as string).replaceAll(/["\s]/g, "");
     log({ kind: "direct" });
     state.directReads.push(relation);
 
@@ -1069,7 +1179,9 @@ function resolveEffective(
 ): EffectiveConnection | null {
   const Ctor = connectionParametersCtor();
 
-  if (!Ctor) return null;
+  if (!Ctor) {
+    return null;
+  }
 
   try {
     const params = new Ctor(config);
@@ -1093,7 +1205,7 @@ export function effectiveConnection(config: ConnectionConfig): {
   pgEnvInfluence: EffectiveField[];
 } {
   const effective = resolveEffective(config);
-  const pgKeys = Object.keys(process.env).filter((key) => /^PG/.test(key));
+  const pgKeys = Object.keys(process.env).filter((key) => key.startsWith("PG"));
 
   if (!effective || pgKeys.length === 0) {
     return { effective, pgEnvInfluence: [] };
@@ -1101,13 +1213,18 @@ export function effectiveConnection(config: ConnectionConfig): {
 
   const saved = pgKeys.map((key) => [key, process.env[key]] as const);
 
-  for (const key of pgKeys) delete process.env[key];
+  for (const key of pgKeys) {
+    delete process.env[key];
+  }
+
   let clean: EffectiveConnection | null;
 
   try {
     clean = resolveEffective(config);
   } finally {
-    for (const [key, value] of saved) process.env[key] = value;
+    for (const [key, value] of saved) {
+      process.env[key] = value;
+    }
   }
 
   const pgEnvInfluence = EFFECTIVE_FIELDS.filter(
@@ -1254,8 +1371,11 @@ export function createFakePgModule(
         this.user = session.user;
         callback?.(null);
       } catch (error) {
-        if (callback) callback(error as Error);
-        else throw error;
+        if (callback) {
+          callback(error as Error);
+        } else {
+          throw error;
+        }
       }
     }
 

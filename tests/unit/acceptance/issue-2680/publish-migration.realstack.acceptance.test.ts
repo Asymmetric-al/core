@@ -19,7 +19,7 @@ function checkBlockOf(text: string) {
   const start = lines.indexOf("-- Check begins");
   const end = lines.indexOf("-- Check ends");
 
-  if (start < 0 || end < start) {
+  if (start === -1 || end < start) {
     throw new Error("missing Check block in migration header");
   }
 
@@ -59,8 +59,8 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(async () => {
       tablesFile = migration("_wp7_3_publish_tables");
       commandsFile = migration("_wp7_3_publish_commands");
-      tablesSql = readFileSync(tablesFile, "utf8");
-      commandsSql = readFileSync(commandsFile, "utf8");
+      tablesSql = readFileSync(tablesFile, "utf-8");
+      commandsSql = readFileSync(commandsFile, "utf-8");
       tablesVersion = /(\d{14})_/.exec(tablesFile)![1]!;
       commandsVersion = /(\d{14})_/.exec(commandsFile)![1]!;
       replay = new Replay(ADMIN_URL!, false);
@@ -108,7 +108,9 @@ describe.skipIf(!ADMIN_URL)(
         for (const row of res.rows) {
           const rank = lockRank[row.mode] ?? 0;
 
-          if (rank > (map.get(row.rel) ?? 0)) map.set(row.rel, rank);
+          if (rank > (map.get(row.rel) ?? 0)) {
+            map.set(row.rel, rank);
+          }
         }
 
         return map;
@@ -145,7 +147,10 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0];
 
-          if (r && (r.wait_event === "PgSleep" || r.blockers > 0)) return true;
+          if (r && (r.wait_event === "PgSleep" || r.blockers > 0)) {
+            return true;
+          }
+
           await new Promise((resolve) => setTimeout(resolve, 25));
         }
 
@@ -187,7 +192,10 @@ describe.skipIf(!ADMIN_URL)(
           const escalations: string[] = [];
 
           for (const [rel, rank] of afterRest.entries()) {
-            if (!existingBefore.has(rel)) continue;
+            if (!existingBefore.has(rel)) {
+              continue;
+            }
+
             const beforeRank = afterLocks.get(rel) ?? 0;
 
             if (rank > beforeRank) {
@@ -260,10 +268,10 @@ describe.skipIf(!ADMIN_URL)(
             code: null as string | null,
             message: "",
           }),
-          (err: { code?: string; message?: string }) => ({
+          (error: { code?: string; message?: string }) => ({
             ok: false as const,
-            code: err.code ?? null,
-            message: err.message ?? String(err),
+            code: error.code ?? null,
+            message: error.message ?? String(error),
           }),
         );
 
@@ -313,10 +321,10 @@ describe.skipIf(!ADMIN_URL)(
             code: null as string | null,
             message: "",
           }),
-          (err: { code?: string; message?: string }) => ({
+          (error: { code?: string; message?: string }) => ({
             ok: false as const,
-            code: err.code ?? null,
-            message: err.message ?? String(err),
+            code: error.code ?? null,
+            message: error.message ?? String(error),
           }),
         );
 
@@ -389,7 +397,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       const downFile = rollbackFilePath();
-      const downSql = readFileSync(downFile, "utf8");
+      const downSql = readFileSync(downFile, "utf-8");
       const downBase = path.basename(downFile);
       expect(downSql.startsWith("\\set ON_ERROR_STOP on")).toBe(true);
       expect(downSql).toContain("DO $locks$");
@@ -402,7 +410,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(downSql).toContain(
         `psql "$DB" -X -v ON_ERROR_STOP=1 -f supabase/migrations/${downBase}`,
       );
-      const unwrappedDown = downSql.replace(/\r?\n--\s*/g, " ");
+      const unwrappedDown = downSql.replaceAll(/\r?\n--\s*/g, " ");
       expect(unwrappedDown).toMatch(
         /site_release_heads,\s+site_releases,\s+publish_intents,\s+and\s+publication_reach_defaults/i,
       );
@@ -425,7 +433,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const runDownPsql = () =>
         spawnSync(psqlBin, [connection, "-X", "-f", downFile], {
-          encoding: "utf8",
+          encoding: "utf-8",
           env,
           timeout: 30_000,
         });

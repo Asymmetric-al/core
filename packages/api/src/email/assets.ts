@@ -1,7 +1,8 @@
 import { serverEnv } from "@asym/env";
 import { generateCloudinarySignature } from "@asym/lib/cloudinary-server";
 import { NextResponse } from "next/server";
-import sharp, { type Metadata } from "sharp";
+import sharp from "sharp";
+import type { Metadata } from "sharp";
 
 import { ApiHttpError, ApiResponseContractError } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
@@ -13,8 +14,8 @@ import {
   matchesImageSignature,
   MAX_PROFILE_IMAGE_BYTES,
   readForm,
-  type ProfileImageType,
 } from "../upload/image-format";
+import type { ProfileImageType } from "../upload/image-format";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
 
@@ -56,14 +57,19 @@ function detectImageType(bytes: Uint8Array): ProfileImageType | null {
 function explicitExtensionOf(filename: string): string | null {
   const dot = filename.lastIndexOf(".");
 
-  if (dot <= 0 || dot === filename.length - 1) return null;
+  if (dot <= 0 || dot === filename.length - 1) {
+    return null;
+  }
+
   const raw = filename.slice(dot + 1).toLowerCase();
 
   return raw === "jpeg" ? "jpg" : raw;
 }
 
 function parseTemplateId(value: FormDataEntryValue | null): string | null {
-  if (value === null) return null;
+  if (value === null) {
+    return null;
+  }
 
   if (typeof value !== "string") {
     throw new ApiHttpError(400, "Invalid template identifier.");
@@ -71,7 +77,9 @@ function parseTemplateId(value: FormDataEntryValue | null): string | null {
 
   const trimmed = value.trim();
 
-  if (!trimmed) return null;
+  if (!trimmed) {
+    return null;
+  }
 
   if (!TEMPLATE_ID_PATTERN.test(trimmed)) {
     throw new ApiHttpError(400, "Invalid template identifier.");
@@ -131,14 +139,21 @@ async function reencodeImage(
     const pipeline = sharp(rawBytes, sharpOptions);
 
     switch (detectedType) {
-      case "image/png":
+      case "image/png": {
         return await pipeline.rotate().png().toBuffer();
-      case "image/jpeg":
+      }
+
+      case "image/jpeg": {
         return await pipeline.rotate().jpeg({ quality: 88 }).toBuffer();
-      case "image/webp":
+      }
+
+      case "image/webp": {
         return await pipeline.rotate().webp({ quality: 88 }).toBuffer();
-      case "image/gif":
+      }
+
+      case "image/gif": {
         return await pipeline.gif().toBuffer();
+      }
     }
   } catch {
     throw new ApiHttpError(415, "Image could not be decoded safely.");

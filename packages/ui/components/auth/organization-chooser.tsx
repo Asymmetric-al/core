@@ -1,10 +1,8 @@
 import { withAppBasePath } from "@asym/database/document-reload";
 import { CircleAlert } from "lucide-react";
 
-import {
-  OrganizationChoiceForm,
-  type OrganizationChoiceLoad,
-} from "./organization-choice-form";
+import { OrganizationChoiceForm } from "./organization-choice-form";
+import type { OrganizationChoiceLoad } from "./organization-choice-form";
 import { OrganizationChoiceSubmit } from "./organization-choice-submit";
 import { Alert, AlertDescription, AlertTitle } from "../shadcn/alert";
 import { ButtonLink } from "../shadcn/button";
@@ -42,16 +40,16 @@ interface FormOption {
 export interface OrganizationChooserOrganization<Option = LinkOption> {
   tenantId: string;
   name: string;
-  options: ReadonlyArray<Option>;
+  options: readonly Option[];
 }
 
 type OrganizationChooserProps =
   | {
-      organizations: ReadonlyArray<OrganizationChooserOrganization>;
+      organizations: readonly OrganizationChooserOrganization[];
       choose?: undefined;
     }
   | {
-      organizations: ReadonlyArray<OrganizationChooserOrganization<FormOption>>;
+      organizations: readonly OrganizationChooserOrganization<FormOption>[];
       /**
        * Web Studio (plan 5.2): its organization is one signed cookie for the
        * whole of Web Studio, so each option posts the choice to `action`,

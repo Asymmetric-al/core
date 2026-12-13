@@ -38,7 +38,7 @@ async function call(url: string, init: RequestInit): Promise<Reply> {
   let json: unknown = null;
 
   try {
-    json = JSON.parse(body.toString("utf8"));
+    json = JSON.parse(body.toString("utf-8"));
   } catch {
     json = null;
   }
@@ -118,11 +118,14 @@ describe.skipIf(!READY)(
     beforeAll(async () => {
       const host = new URL(API).hostname;
 
-      if (!["localhost", "127.0.0.1", "::1", "[::1]"].includes(host))
+      if (!["localhost", "127.0.0.1", "::1", "[::1]"].includes(host)) {
         throw new Error(`Expected loopback URL, got ${host}`);
+      }
 
-      if (!isLoopbackDatabaseUrl(DB_URL))
+      if (!isLoopbackDatabaseUrl(DB_URL)) {
         throw new Error("DB_URL must point to a local database");
+      }
+
       await db.connect();
       connected = true;
       await db.query(
@@ -140,7 +143,7 @@ describe.skipIf(!READY)(
         }),
       });
 
-      expect(created.status, created.body.toString("utf8")).toBe(200);
+      expect(created.status, created.body.toString("utf-8")).toBe(200);
       donor.id = String((created.json as { id: string }).id);
       await db.query(
         "insert into authz.memberships (user_id, tenant_id, role, is_active) values ($1, $2, 'donor', true)",
@@ -153,7 +156,7 @@ describe.skipIf(!READY)(
         body: JSON.stringify({ email: donor.email, password }),
       });
 
-      expect(session.status, session.body.toString("utf8")).toBe(200);
+      expect(session.status, session.body.toString("utf-8")).toBe(200);
       token = String((session.json as { access_token: string }).access_token);
     });
 
@@ -163,60 +166,70 @@ describe.skipIf(!READY)(
       async function attempt(fn: () => Promise<void>) {
         try {
           await fn();
-        } catch (err) {
-          errors.push(err);
+        } catch (error) {
+          errors.push(error);
         }
       }
 
-      if (written.length > 0)
+      if (written.length > 0) {
         await attempt(async () => {
           const removed = await remove(written, SERVICE);
 
-          if (removed.status !== 200)
+          if (removed.status !== 200) {
             throw new Error(
               `removing proof objects returned ${removed.status}`,
             );
+          }
         });
+      }
 
-      if (connected)
+      if (connected) {
         await attempt(async () => {
-          if (donor.id)
+          if (donor.id) {
             await db.query("delete from authz.memberships where user_id = $1", [
               donor.id,
             ]);
+          }
+
           await db.query("delete from public.tenants where id = $1", [
             tenantId,
           ]);
         });
+      }
 
-      if (donor.id)
+      if (donor.id) {
         await attempt(async () => {
           const removed = await call(`${API}/auth/v1/admin/users/${donor.id}`, {
             method: "DELETE",
             headers: headers(SERVICE),
           });
 
-          if (removed.status !== 200)
+          if (removed.status !== 200) {
             throw new Error(`deleting proof login returned ${removed.status}`);
+          }
         });
+      }
 
-      if (connected) await attempt(() => db.end());
+      if (connected) {
+        await attempt(() => db.end());
+      }
 
-      if (errors.length > 0)
+      if (errors.length > 0) {
         throw new AggregateError(errors, "Storage status proof cleanup failed");
+      }
     });
 
     it("lets a donor of an active organization upload, read and delete in its own avatar folder, with only the grants the migrations leave", async () => {
       const path = `${folder()}/active-${randomUUID()}.png`;
       const uploaded = await upload(path);
-      expect(uploaded.status, uploaded.body.toString("utf8")).toBe(200);
+      expect(uploaded.status, uploaded.body.toString("utf-8")).toBe(200);
       const read = await download(path);
-      expect(read.status, read.body.toString("utf8")).toBe(200);
+      expect(read.status, read.body.toString("utf-8")).toBe(200);
       expect(read.body.equals(PNG)).toBe(true);
       const removed = await remove([path]);
-      expect(removed.status, removed.body.toString("utf8")).toBe(200);
+      expect(removed.status, removed.body.toString("utf-8")).toBe(200);
       expect(
-        (removed.json as Array<{ name: string }>).map((object) => object.name),
+        (removed.json as { name: string }[]).map((object) => object.name),
       ).toEqual([path]);
       expect((await download(path)).status).not.toBe(200);
     });
@@ -233,17 +246,17 @@ describe.skipIf(!READY)(
             `${folder()}/${status}-${randomUUID()}.png`,
           );
 
-          expect(refused.status, refused.body.toString("utf8")).not.toBe(200);
+          expect(refused.status, refused.body.toString("utf-8")).not.toBe(200);
           expect((await download(kept)).status).not.toBe(200);
           const removal = await remove([kept]);
-          expect(removal.status, removal.body.toString("utf8")).toBe(200);
+          expect(removal.status, removal.body.toString("utf-8")).toBe(200);
           expect(removal.json).toEqual([]);
         } finally {
           await setStatus("active");
         }
 
         const read = await download(kept);
-        expect(read.status, read.body.toString("utf8")).toBe(200);
+        expect(read.status, read.body.toString("utf-8")).toBe(200);
         expect(read.body.equals(PNG)).toBe(true);
       },
     );

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  evaluateEligibility,
-  type EligibilityInput,
-  type WorkItem,
+import { evaluateEligibility } from "../../../scripts/archon-factory/pack/.shared/eligibility";
+import type {
+  EligibilityInput,
+  WorkItem,
 } from "../../../scripts/archon-factory/pack/.shared/eligibility";
 import { validateSamsonSelection } from "../../../scripts/archon-factory/pack/.shared/selection";
 
@@ -200,7 +200,7 @@ describe("Archon trusted eligibility", () => {
         },
       ];
 
-      if (shape === "cycle")
+      if (shape === "cycle") {
         other.dependencies = [
           {
             kind: "implementation",
@@ -208,9 +208,12 @@ describe("Archon trusted eligibility", () => {
             requires: "integrated",
           },
         ];
+      }
 
-      if (shape === "malformed")
+      if (shape === "malformed") {
         other.dependencies = [{ kind: "unknown" } as never];
+      }
+
       const result = evaluateEligibility(input([first, other, item("core#2")]));
       expect(result.eligible.map((candidate) => candidate.id)).toEqual([
         "core#2",

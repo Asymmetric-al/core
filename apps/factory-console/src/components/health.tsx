@@ -74,14 +74,19 @@ function time(value: string | null | undefined) {
 }
 
 function scopeLabel(scope: string) {
-  if (scope === "factory") return "Whole factory";
+  if (scope === "factory") {
+    return "Whole factory";
+  }
+
   const match = /^issue:(\d+)$/.exec(scope);
 
   return match ? `Issue #${match[1]}` : scope;
 }
 
 function Observed({ what, at }: { what: string; at?: string }) {
-  if (at === undefined) return <Skeleton className="h-4 w-56 max-w-full" />;
+  if (at === undefined) {
+    return <Skeleton className="h-4 w-56 max-w-full" />;
+  }
 
   return (
     <p className="text-xs text-muted-foreground tabular-nums">
@@ -222,11 +227,11 @@ function EngineFacts({
 
   return (
     <>
-      {!health ? (
+      {health ? null : (
         <span role="status" className="sr-only">
           Loading engine…
         </span>
-      ) : null}
+      )}
       <Facts>
         <Fact term="Status">
           {health ? (
@@ -376,11 +381,11 @@ function Admitted({
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      {!counted ? (
+      {counted ? null : (
         <span role="status" className="sr-only">
           Loading admission capacity…
         </span>
-      ) : null}
+      )}
       <Ratio
         reading={
           counted && capacity !== undefined
@@ -394,34 +399,36 @@ function Admitted({
         }
       />
       <div className="flex min-h-11 min-w-0 items-center">
-        {!counted ? (
-          <Skeleton className="h-8 w-44" />
-        ) : counted.length ? (
-          <div
-            role="region"
-            aria-label="Capacity issue links"
-            tabIndex={0}
-            className="w-full min-w-0 overflow-x-auto focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-          >
-            <ul
-              aria-label="Issues counted against capacity"
-              className="flex min-w-0 items-center gap-2"
+        {counted ? (
+          counted.length ? (
+            <div
+              role="region"
+              aria-label="Capacity issue links"
+              tabIndex={0}
+              className="w-full min-w-0 overflow-x-auto focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             >
-              {counted.map((issue) => (
-                <li
-                  key={issue.issue}
-                  className="flex shrink-0 items-center gap-1"
-                >
-                  <IssueButton issue={issue.issue} />
-                  <StatusBadge value={issue.status} />
-                </li>
-              ))}
-            </ul>
-          </div>
+              <ul
+                aria-label="Issues counted against capacity"
+                className="flex min-w-0 items-center gap-2"
+              >
+                {counted.map((issue) => (
+                  <li
+                    key={issue.issue}
+                    className="flex shrink-0 items-center gap-1"
+                  >
+                    <IssueButton issue={issue.issue} />
+                    <StatusBadge value={issue.status} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <EmptyNote>
+              No admitted issue counts against capacity right now.
+            </EmptyNote>
+          )
         ) : (
-          <EmptyNote>
-            No admitted issue counts against capacity right now.
-          </EmptyNote>
+          <Skeleton className="h-8 w-44" />
         )}
       </div>
       <Observed what="Work items" at={observedAt} />
@@ -597,7 +604,9 @@ function AnalyzeNow({ factory }: { factory: FactoryValue }) {
           items={choices}
           value={scope}
           onValueChange={(value) => {
-            if (value !== null) setChosen(value);
+            if (value !== null) {
+              setChosen(value);
+            }
           }}
         >
           <SelectControlLabel>Analysis scope</SelectControlLabel>
@@ -796,7 +805,9 @@ export function ReportDialog({
     <Dialog
       open={run !== null}
       onOpenChange={(open) => {
-        if (!open) close();
+        if (!open) {
+          close();
+        }
       }}
     >
       <DialogContent scrollable className="sm:max-w-3xl">
@@ -895,7 +906,9 @@ function ReportView({
 type ReportResultValue = NonNullable<AnalysisReport["result"]>;
 
 function Evidence({ ids }: { ids: string[] }) {
-  if (!ids.length) return <>None cited</>;
+  if (!ids.length) {
+    return <>None cited</>;
+  }
 
   return (
     <ul aria-label="Evidence ids" className="flex min-w-0 flex-wrap gap-2">

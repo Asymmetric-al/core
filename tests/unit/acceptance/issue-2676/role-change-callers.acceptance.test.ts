@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 const ls = (dirs: string[], cwd = process.cwd()) =>
   spawnSync("git", ["ls-files", "-z", "-co", "--exclude-standard", ...dirs], {
     cwd,
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer: 1 << 28,
   })
     .stdout.split("\0")
@@ -32,7 +32,10 @@ function skipSpacesAndComments(source: string, index: number): number {
     if (c === "/" && source[i + 1] === "/") {
       const nl = source.indexOf("\n", i + 2);
 
-      if (nl === -1) return source.length;
+      if (nl === -1) {
+        return source.length;
+      }
+
       i = nl + 1;
       continue;
     }
@@ -40,7 +43,10 @@ function skipSpacesAndComments(source: string, index: number): number {
     if (c === "/" && source[i + 1] === "*") {
       const end = source.indexOf("*/", i + 2);
 
-      if (end === -1) return source.length;
+      if (end === -1) {
+        return source.length;
+      }
+
       i = end + 2;
       continue;
     }
@@ -53,8 +59,11 @@ function skipSpacesAndComments(source: string, index: number): number {
 
 function endOfString(source: string, start: number): number {
   for (let i = start + 1; i < source.length; i += 1) {
-    if (source[i] === "\\") i += 1;
-    else if (source[i] === source[start]) return i;
+    if (source[i] === "\\") {
+      i += 1;
+    } else if (source[i] === source[start]) {
+      return i;
+    }
   }
 
   return source.length;
@@ -76,11 +85,14 @@ function findObjectEnd(source: string, openBrace: number): number {
       continue;
     }
 
-    if (c === "{") depth += 1;
-    else if (c === "}") {
+    if (c === "{") {
+      depth += 1;
+    } else if (c === "}") {
       depth -= 1;
 
-      if (depth === 0) return i;
+      if (depth === 0) {
+        return i;
+      }
     }
   }
 
@@ -94,14 +106,20 @@ function objectNamesKey(
 ): boolean {
   const closeBrace = findObjectEnd(source, openBrace);
 
-  if (closeBrace === -1) return false;
+  if (closeBrace === -1) {
+    return false;
+  }
+
   let depth = 0;
   let atKey = true;
 
   for (let i = openBrace + 1; i < closeBrace; i += 1) {
     i = skipSpacesAndComments(source, i);
 
-    if (i >= closeBrace) return false;
+    if (i >= closeBrace) {
+      return false;
+    }
+
     const c = source[i]!;
 
     if (depth === 0 && atKey) {
@@ -110,7 +128,9 @@ function objectNamesKey(
       if (c === '"' || c === "'") {
         const end = endOfString(source, i);
 
-        if (source.slice(i + 1, end) === key) matchedEnd = end + 1;
+        if (source.slice(i + 1, end) === key) {
+          matchedEnd = end + 1;
+        }
       } else if (
         source.startsWith(key, i) &&
         !/[\w$]/.test(source[i + key.length] ?? "")
@@ -122,16 +142,23 @@ function objectNamesKey(
         const after = skipSpacesAndComments(source, matchedEnd);
         const delim = source[after];
 
-        if (delim === ":" || delim === "," || delim === "}") return true;
+        if (delim === ":" || delim === "," || delim === "}") {
+          return true;
+        }
       }
 
       atKey = false;
     }
 
-    if (c === '"' || c === "'" || c === "`") i = endOfString(source, i);
-    else if ("{[(".includes(c)) depth += 1;
-    else if ("}])".includes(c)) depth -= 1;
-    else if (c === "," && depth === 0) atKey = true;
+    if (c === '"' || c === "'" || c === "`") {
+      i = endOfString(source, i);
+    } else if ("{[(".includes(c)) {
+      depth += 1;
+    } else if ("}])".includes(c)) {
+      depth -= 1;
+    } else if (c === "," && depth === 0) {
+      atKey = true;
+    }
   }
 
   return false;
@@ -168,7 +195,7 @@ describe("AL-2676 WP3c F5: every change_membership_role caller passes p_expected
     const offending: Record<string, number> = {};
 
     for (const f of files) {
-      const source = readFileSync(f, "utf8");
+      const source = readFileSync(f, "utf-8");
 
       if (RPC_CALL.test(source)) {
         foundCallers.push(f);
@@ -177,7 +204,9 @@ describe("AL-2676 WP3c F5: every change_membership_role caller passes p_expected
       RPC_CALL.lastIndex = 0;
       const n = countCallersMissingExpectedUpdatedAt(source);
 
-      if (n > 0) offending[f] = n;
+      if (n > 0) {
+        offending[f] = n;
+      }
     }
 
     expect(foundCallers).toContain("packages/api/src/admin/members/role.ts");

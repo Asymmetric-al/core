@@ -65,7 +65,10 @@ export function mediaAddress(
   id: string,
   variant?: MediaVariant,
 ): string | null {
-  if (!HEX_UUID.test(id)) return null;
+  if (!HEX_UUID.test(id)) {
+    return null;
+  }
+
   const path = `/api/media/${id.toLowerCase()}`;
 
   return withAppBasePath(variant ? `${path}?variant=${variant}` : path);
@@ -116,7 +119,9 @@ async function parseAnswer<T>(
 async function messageOf(response: Response, fallback: string) {
   const answer = await parseAnswer(response, mediaErrorAnswer);
 
-  if (!answer) return fallback;
+  if (!answer) {
+    return fallback;
+  }
 
   return "error" in answer ? answer.error : answer.errors[0]!.message;
 }
@@ -271,7 +276,7 @@ export async function uploadMediaFile(
     };
   }
 
-  return registerUploadedMedia(assetId, details);
+  return await registerUploadedMedia(assetId, details);
 }
 
 export async function deleteMediaFile(id: string): Promise<MediaDeleteOutcome> {

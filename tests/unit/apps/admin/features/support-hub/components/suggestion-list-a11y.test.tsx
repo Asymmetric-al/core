@@ -4,8 +4,8 @@ import {
   EditorContent,
   EditorRoot,
   useEditorContext,
-  type Editor,
 } from "@asym/ui/components/shadcn/rich-text-editor";
+import type { Editor } from "@asym/ui/components/shadcn/rich-text-editor";
 import {
   act,
   cleanup,
@@ -62,7 +62,9 @@ beforeEach(() => {
 function CaptureEditor({ capture }: { capture: (editor: Editor) => void }) {
   const { editor } = useEditorContext();
   React.useEffect(() => {
-    if (editor) capture(editor);
+    if (editor) {
+      capture(editor);
+    }
   }, [capture, editor]);
 
   return null;
@@ -76,8 +78,11 @@ afterEach(async () => {
     ["getBoundingClientRect", rangeRectDescriptor],
     ["getClientRects", rangeRectsDescriptor],
   ] as const) {
-    if (descriptor) Object.defineProperty(Range.prototype, name, descriptor);
-    else Reflect.deleteProperty(Range.prototype, name);
+    if (descriptor) {
+      Object.defineProperty(Range.prototype, name, descriptor);
+    } else {
+      Reflect.deleteProperty(Range.prototype, name);
+    }
   }
 });
 

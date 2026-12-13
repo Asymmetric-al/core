@@ -416,19 +416,22 @@ test.each([...liveConfigs])(
 
     expect(vitestScope?.files).toEqual(expect.arrayContaining(globs));
 
-    for (const include of includes)
+    for (const include of includes) {
       expect(globs.some((glob) => covers(glob, include))).toBe(true);
+    }
 
-    for (const glob of globs)
+    for (const glob of globs) {
       expect(includes.some((include) => covers(glob, include))).toBe(true);
+    }
   },
 );
 
 test("keeps the archived Vitest reproducers within their recorded policy scopes", () => {
   for (const scopes of archivedConfigs.values()) {
-    for (const glob of scopes)
+    for (const glob of scopes) {
       expect(
         glob === "docs/**" ? policy.ignorePatterns : vitestScope?.files,
       ).toContain(glob);
+    }
   }
 });

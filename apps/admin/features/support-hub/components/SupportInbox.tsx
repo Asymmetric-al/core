@@ -26,7 +26,7 @@ import { useCurrentSupportAgentId } from "../lib/current-agent";
 import { inboxContentState } from "../lib/inbox-content-state";
 import { SupportNowProvider, useSupportNow } from "../lib/now";
 import { useSupportInboxState } from "../lib/route-state";
-import { type SupportConversationFilter } from "../lib/selectors";
+import type { SupportConversationFilter } from "../lib/selectors";
 import {
   SupportSnoozeMenuRequestProvider,
   useSupportSnoozeMenuRequest,
@@ -197,7 +197,10 @@ function SupportInboxBody({
   const sheetFinalFocus = () => {
     const target = sheetReturnTarget(inboxRef.current, sheetPlaceRef.current);
 
-    if (!target) return viewSwitcherRef.current;
+    if (!target) {
+      return viewSwitcherRef.current;
+    }
+
     focusInList(target, laneScrollOffset());
 
     return target;
@@ -220,7 +223,9 @@ function SupportInboxBody({
       filteredConversations.refetch(),
     ]).then((results) => {
       // Still failing: Try again stays, so a later recovery must not move focus.
-      if (results.some(refetchFailed)) retryFocusRef.current = false;
+      if (results.some(refetchFailed)) {
+        retryFocusRef.current = false;
+      }
     });
   };
 
@@ -238,7 +243,9 @@ function SupportInboxBody({
   const stepConversation = (direction: 1 | -1) => {
     const list = filteredConversations.data;
 
-    if (list.length === 0) return;
+    if (list.length === 0) {
+      return;
+    }
 
     const currentIndex = list.findIndex(
       (row: SupportConversation) => row.id === state.selectedConversationId,
@@ -255,15 +262,19 @@ function SupportInboxBody({
 
     const nextId = list[nextIndex]?.id;
 
-    if (!nextId) return;
+    if (!nextId) {
+      return;
+    }
+
     // Focus follows the selection from the board or table, so Tab, Enter and
     // a screen reader start from the conversation now open. In the open
     // conversation's pane or sheet it stays put while that keeps the control.
     const from = conversationWithFocus();
 
     if (nextId === state.selectedConversationId) {
-      if (!from)
+      if (!from) {
         focusConversation(inboxRef.current, nextId, laneScrollOffset());
+      }
 
       return;
     }
@@ -305,12 +316,18 @@ function SupportInboxBody({
     const conversation = selectedConversation();
 
     // e on a resolved conversation saves nothing, so nothing leaves.
-    if (conversation?.status !== "resolved") noteMove(conversation, "resolved");
+    if (conversation?.status !== "resolved") {
+      noteMove(conversation, "resolved");
+    }
+
     void resolveConversation(conversation);
   };
 
   const handleOpenSnoozeMenu = () => {
-    if (!state.selectedConversationId) return;
+    if (!state.selectedConversationId) {
+      return;
+    }
+
     const conversation = selectedConversation();
     // A snoozed conversation's menu wakes it up, back to Open.
     noteMove(
@@ -325,20 +342,28 @@ function SupportInboxBody({
   // the reply box is visible without hunting for it below the board.
   const selectedId = state.selectedConversationId;
   React.useEffect(() => {
-    if (!isDesktop || !selectedId) return;
+    if (!isDesktop || !selectedId) {
+      return;
+    }
+
     paneRef.current?.scrollIntoView?.({ block: "nearest" });
   }, [isDesktop, selectedId]);
 
   // Runs before the pane's focus-return effect, so each j/k step from the
   // board or table records the stepped card as the place to return focus.
   React.useLayoutEffect(() => {
-    if (!selectedId || stepFocusRef.current !== selectedId) return;
+    if (!selectedId || stepFocusRef.current !== selectedId) {
+      return;
+    }
+
     stepFocusRef.current = null;
     // From the pane, focus stays there unless the pane dropped the focused
     // control (it shows a skeleton until the next conversation loads).
     const from = stepFromRef.current;
 
-    if (from?.contains(document.activeElement)) return;
+    if (from?.contains(document.activeElement)) {
+      return;
+    }
 
     // The phone sheet is modal: focus it dropped goes back to the sheet.
     if (from && from === sheetRef.current) {
@@ -357,7 +382,9 @@ function SupportInboxBody({
   React.useLayoutEffect(() => {
     const leaving = leavingRef.current;
 
-    if (!leaving) return;
+    if (!leaving) {
+      return;
+    }
 
     if (leaving.id !== selectedId) {
       leavingRef.current = null;
@@ -367,21 +394,33 @@ function SupportInboxBody({
 
     const moved = conversations.data.find((row) => row.id === leaving.id);
 
-    if (moved?.status === leaving.status) return;
+    if (moved?.status === leaving.status) {
+      return;
+    }
+
     leavingRef.current = null;
 
     // Another status means the e or s move was dropped and another one won.
-    if (moved && moved.status !== leaving.to) return;
+    if (moved && moved.status !== leaving.to) {
+      return;
+    }
+
     // Recover only the focus the move dropped, not focus the agent moved.
     const active = document.activeElement;
 
-    if (active && active !== document.body && active.isConnected) return;
+    if (active && active !== document.body && active.isConnected) {
+      return;
+    }
+
     const targetId = idInPlace(leaving.list, leaving.id, leaving.index);
 
     if (targetId) {
       focusConversation(inboxRef.current, targetId, laneScrollOffset());
 
-      if (targetId === leaving.id) return;
+      if (targetId === leaving.id) {
+        return;
+      }
+
       // As after j: focus follows again once the new selection renders.
       stepFocusRef.current = targetId;
       stepFromRef.current = null;
@@ -392,24 +431,31 @@ function SupportInboxBody({
 
     const lane = laneOf(leaving.list);
 
-    if (lane) lane.focus();
-    else focusViewControl(viewSwitcherRef.current);
+    if (lane) {
+      lane.focus();
+    } else {
+      focusViewControl(viewSwitcherRef.current);
+    }
   }, [conversations.data, selectedId, setState, laneScrollOffset]);
 
   // Runs again when the list changes, so the place follows the card into
   // another lane and stays where it was once the card leaves the list.
   React.useLayoutEffect(() => {
-    if (isDesktop || !selectedId) return;
+    if (isDesktop || !selectedId) {
+      return;
+    }
+
     const place = itemPlace(inboxRef.current, selectedId);
 
-    if (place)
+    if (place) {
       sheetPlaceRef.current = {
         id: selectedId,
         list: place.list,
         index: place.index,
       };
-    else if (sheetPlaceRef.current?.id !== selectedId)
+    } else if (sheetPlaceRef.current?.id !== selectedId) {
       sheetPlaceRef.current = { id: selectedId, list: null, index: -1 };
+    }
   }, [isDesktop, selectedId, filteredConversations.data, state.layout]);
 
   // The saves are not optimistic, so Escape can close the sheet onto the
@@ -417,33 +463,56 @@ function SupportInboxBody({
   React.useLayoutEffect(() => {
     const move = sheetMoveRef.current;
 
-    if (!move) return;
+    if (!move) {
+      return;
+    }
+
     const moved = conversations.data.find((row) => row.id === move.id);
 
-    if (moved?.status === move.status) return;
+    if (moved?.status === move.status) {
+      return;
+    }
+
     sheetMoveRef.current = null;
 
-    if (moved && moved.status !== move.to) return;
+    if (moved && moved.status !== move.to) {
+      return;
+    }
 
     // While the sheet is open or closing, its finalFocus finds the card.
-    if (selectedId || sheetPlaceRef.current?.id !== move.id) return;
+    if (selectedId || sheetPlaceRef.current?.id !== move.id) {
+      return;
+    }
+
     const active = document.activeElement;
 
-    if (active && active !== document.body && active.isConnected) return;
+    if (active && active !== document.body && active.isConnected) {
+      return;
+    }
+
     const target = sheetReturnTarget(inboxRef.current, sheetPlaceRef.current);
 
-    if (target) focusInList(target, laneScrollOffset());
-    else focusViewControl(viewSwitcherRef.current);
+    if (target) {
+      focusInList(target, laneScrollOffset());
+    } else {
+      focusViewControl(viewSwitcherRef.current);
+    }
   }, [conversations.data, selectedId, laneScrollOffset]);
 
   React.useLayoutEffect(() => {
-    if (!viewFocusRef.current) return;
+    if (!viewFocusRef.current) {
+      return;
+    }
+
     viewFocusRef.current = false;
     focusViewControl(viewSwitcherRef.current);
   }, [state.view]);
 
   React.useLayoutEffect(() => {
-    if (isError || !retryFocusRef.current) return;
+    if (isError || !retryFocusRef.current) {
+      return;
+    }
+
     retryFocusRef.current = false;
 
     // Try again went with the alert; focus the agent moved stays where it is.
@@ -481,7 +550,9 @@ function SupportInboxBody({
       onFocus={(event) => {
         const sheet = event.target.closest<HTMLElement>(CONVERSATION_SHEET);
 
-        if (sheet) sheetRef.current = sheet;
+        if (sheet) {
+          sheetRef.current = sheet;
+        }
       }}
     >
       <SupportCommandPalette searchRef={paletteSearchRef} />
@@ -639,16 +710,18 @@ function conversationControl(
   for (const card of root.querySelectorAll<HTMLElement>(
     "[data-conversation-id]",
   )) {
-    if (card.dataset.conversationId === id)
+    if (card.dataset.conversationId === id) {
       return (
         card.querySelector<HTMLElement>(ROW_PRIMARY) ??
         card.querySelector("button")
       );
+    }
   }
 
   for (const row of root.querySelectorAll<HTMLElement>("tr[data-row-id]")) {
-    if (row.dataset.rowId === id)
+    if (row.dataset.rowId === id) {
       return row.querySelector<HTMLElement>(ROW_PRIMARY);
+    }
   }
 
   return null;
@@ -679,10 +752,16 @@ function sheetReturnTarget(
   root: HTMLElement | null,
   place: SheetPlace | null,
 ): HTMLElement | null {
-  if (!root || !place) return null;
+  if (!root || !place) {
+    return null;
+  }
+
   const card = conversationControl(root, place.id);
 
-  if (card || !place.list) return card;
+  if (card || !place.list) {
+    return card;
+  }
+
   const targetId = idInPlace(place.list, place.id, place.index);
 
   return (
@@ -718,7 +797,9 @@ function itemPlace(root: HTMLElement | null, id: string) {
 
   const list = item?.parentElement;
 
-  if (!item || !list) return null;
+  if (!item || !list) {
+    return null;
+  }
 
   return { item, list, index: listItems(list).indexOf(item) };
 }
@@ -729,10 +810,15 @@ function listPlace(
   conversation: SupportConversation | undefined,
   to: SupportConversation["status"],
 ): ListPlace | null {
-  if (!conversation) return null;
+  if (!conversation) {
+    return null;
+  }
+
   const place = itemPlace(root, conversation.id);
 
-  if (!place?.item.contains(document.activeElement)) return null;
+  if (!place?.item.contains(document.activeElement)) {
+    return null;
+  }
 
   return {
     id: conversation.id,
@@ -771,7 +857,9 @@ function focusConversation(
 ) {
   const control = root ? conversationControl(root, id) : null;
 
-  if (control) focusInList(control, topOffset);
+  if (control) {
+    focusInList(control, topOffset);
+  }
 }
 
 // A card, row or lane, brought on screen below what covers the top.
@@ -787,14 +875,18 @@ function focusInList(element: HTMLElement, topOffset: number) {
   // The app header, and on the board the sticky filters, cover the top.
   const top = item.getBoundingClientRect().top;
 
-  if (top < topOffset) window.scrollBy({ top: top - topOffset });
+  if (top < topOffset) {
+    window.scrollBy({ top: top - topOffset });
+  }
 }
 
 function focusFirst(candidates: Iterable<HTMLElement>): boolean {
   for (const candidate of candidates) {
     candidate.focus();
 
-    if (document.activeElement === candidate) return true;
+    if (document.activeElement === candidate) {
+      return true;
+    }
   }
 
   return false;
@@ -802,7 +894,9 @@ function focusFirst(candidates: Iterable<HTMLElement>): boolean {
 
 // The view toggles show from sm up, the view select on phones.
 function focusViewControl(root: HTMLElement | null) {
-  if (!root) return;
+  if (!root) {
+    return;
+  }
 
   if (
     focusFirst(
@@ -810,8 +904,10 @@ function focusViewControl(root: HTMLElement | null) {
         '[aria-selected="true"], [aria-pressed="true"]',
       ),
     )
-  )
+  ) {
     return;
+  }
+
   focusFirst(
     Array.from(
       root.querySelectorAll<HTMLElement>("button, input, select, [tabindex]"),
@@ -820,7 +916,10 @@ function focusViewControl(root: HTMLElement | null) {
 }
 
 function refetchFailed(result: PromiseSettledResult<unknown>): boolean {
-  if (result.status === "rejected") return true;
+  if (result.status === "rejected") {
+    return true;
+  }
+
   const value = result.value;
 
   return (
@@ -832,11 +931,17 @@ function refetchFailed(result: PromiseSettledResult<unknown>): boolean {
 }
 
 function clampIndex(value: number, length: number): number {
-  if (length === 0) return 0;
+  if (length === 0) {
+    return 0;
+  }
 
-  if (value < 0) return length - 1;
+  if (value < 0) {
+    return length - 1;
+  }
 
-  if (value >= length) return 0;
+  if (value >= length) {
+    return 0;
+  }
 
   return value;
 }

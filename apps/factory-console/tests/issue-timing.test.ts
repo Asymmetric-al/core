@@ -13,8 +13,10 @@ describe("durable round traces", () => {
     const { factory } = harness();
     const snapshot = await factory.snapshot();
 
-    if (snapshot.engine.state !== "available")
+    if (snapshot.engine.state !== "available") {
       throw new Error("expected the engine to be available");
+    }
+
     const intervals = snapshot.engine.data.details[RUN.review].intervals;
     expect(intervals.attempts.map((attempt) => attempt.node)).toEqual([
       "claim",
@@ -83,7 +85,7 @@ describe("durable round traces", () => {
   it("keeps a round the engine no longer has, with the reason and its recorded times", async () => {
     const { factory, state } = harness();
     const name = "core/issues/105";
-    const value = state.value<Record<string, unknown>>(name) ?? {};
+    const value = state.value(name) ?? {};
     state.set(name, {
       ...value,
       history: [

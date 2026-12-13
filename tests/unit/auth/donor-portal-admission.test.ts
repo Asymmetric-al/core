@@ -35,7 +35,7 @@ it.each([
   ["multiple", "/no-access"],
 ])("routes the scoped portal lookup %s", async (status, expected) => {
   state.lookup.mockResolvedValue({ status });
-  expect(await donorPortalLinkRedirect(scope)).toBe(expected);
+  await expect(donorPortalLinkRedirect(scope)).resolves.toBe(expected);
   expect(state.client).toHaveBeenCalledWith({
     tenantId: scope.tenantId,
     assignmentId: scope.assignmentId,
@@ -51,6 +51,6 @@ it("refuses an unreadable donor record or an unlinked operator", async () => {
     .mockRejectedValueOnce(new Error("unavailable"))
     .mockResolvedValue({ status: "none" });
   state.operator.mockResolvedValue({ data: true, error: null });
-  expect(await donorPortalLinkRedirect(scope)).toBe("/no-access");
-  expect(await donorPortalLinkRedirect(scope)).toBe("/no-access");
+  await expect(donorPortalLinkRedirect(scope)).resolves.toBe("/no-access");
+  await expect(donorPortalLinkRedirect(scope)).resolves.toBe("/no-access");
 });

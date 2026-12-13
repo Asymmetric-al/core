@@ -68,10 +68,13 @@ vi.mock("@supabase/ssr", async (importOriginal) => ({
       }),
     },
     rpc: async (fn: string) => {
-      if (fn === "check_staff_session")
+      if (fn === "check_staff_session") {
         return { data: { state: "unrestricted" }, error: null };
+      }
 
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
 
       return { data: state.rows, error: null };
     },
@@ -145,7 +148,9 @@ async function throughProxy(
     .filter(Boolean)) {
     const value = admitted.headers.get(`x-middleware-request-${name}`);
 
-    if (value !== null) forwarded.set(name, value);
+    if (value !== null) {
+      forwarded.set(name, value);
+    }
   }
 
   expect(forwarded.get("x-asym-name-tenant")).toBe("core");
@@ -167,7 +172,10 @@ beforeEach(() => {
   state.rows = [staffRow(ROW_A, TA), staffRow(ROW_B, TB)];
   state.lookups = 0;
 
-  for (const handler of Object.values(payload)) handler.mockClear();
+  for (const handler of Object.values(payload)) {
+    handler.mockClear();
+  }
+
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
   vi.stubEnv("FRONT_STAMP_KEY", key);
@@ -192,7 +200,7 @@ describe("with paths on, Web Studio's REST calls on Core's name pass the real ga
       const cookie = await selection(tenantId, rowId);
       const read = await throughProxy("GET", "/pages", cookie);
       expect(read.status).toBe(200);
-      expect(await read.text()).toBe("served");
+      await expect(read.text()).resolves.toBe("served");
 
       const write = await throughProxy("PATCH", "/pages/1", cookie, {
         "x-asym-tenant": tenantId,

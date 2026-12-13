@@ -20,8 +20,8 @@ import {
   keepAs,
   lit,
   who,
-  type Who,
 } from "./harness";
+import type { Who } from "./harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -150,18 +150,14 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     await expectAnonDenied(revision, asset);
 
     for (const [name, caller] of callers) {
-      expect(
-        await rows(caller, revision),
-        `${expected.state} record ${name}`,
-      ).toEqual(
+      await expect(rows(caller, revision)).resolves.toEqual(
         expected.recordFor.includes(name)
           ? [{ story: expected.story, review_state: expected.state }]
           : [],
       );
-      expect(
-        await media(caller, asset),
-        `${expected.state} photo ${name}`,
-      ).toBe(expected.photoFor.includes(name));
+      await expect(media(caller, asset)).resolves.toBe(
+        expected.photoFor.includes(name),
+      );
     }
   };
 
@@ -188,7 +184,9 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     ).rows;
 
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
+
   beforeEach(async () => {
     await db.query("begin");
     await db.query(fixtureSql(id));
@@ -207,9 +205,12 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
         )
       ).rows[0];
 
-    expect(await project()).toEqual({ name: "Missionary A", profile: null });
+    await expect(project()).resolves.toEqual({
+      name: "Missionary A",
+      profile: null,
+    });
     await act(reviewer, decision(revision, "approve"));
-    expect(await project()).toEqual({
+    await expect(project()).resolves.toEqual({
       name: "Field name",
       profile: {
         story: "Public story",
@@ -221,7 +222,10 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       reviewer,
       decision(revision, "withdraw", "Public ministry paused"),
     );
-    expect(await project()).toEqual({ name: "Missionary A", profile: null });
+    await expect(project()).resolves.toEqual({
+      name: "Missionary A",
+      profile: null,
+    });
     await expectMatrix(revision, asset, {
       story: "Public story",
       state: "withdrawn",
@@ -235,13 +239,11 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     await expectAnonDenied(null, firstPhoto);
 
     for (const [name, caller] of callers) {
-      expect(await media(caller, firstPhoto), `unsubmitted photo ${name}`).toBe(
-        name === "author",
-      );
+      await expect(media(caller, firstPhoto)).resolves.toBe(name === "author");
     }
 
     const first = await submit("First story", firstPhoto);
-    expect(await uses(first)).toEqual([]);
+    await expect(uses(first)).resolves.toEqual([]);
     await expectMatrix(first, firstPhoto, {
       story: "First story",
       state: "submitted",
@@ -260,7 +262,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       (await write("authenticated", outsider, decision(first, "approve"))).code,
     ).toBe("42501");
     await act(reviewer, decision(first, "approve"));
-    expect(await uses(first)).toEqual([{ asset_id: firstPhoto }]);
+    await expect(uses(first)).resolves.toEqual([{ asset_id: firstPhoto }]);
     await expectMatrix(first, firstPhoto, {
       story: "First story",
       state: "approved",
@@ -289,7 +291,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       "insert into public.post_comments(tenant_id, post_id, user_id, content) values ($1, $2, $3, 'Thanks for praying')",
       [id.TA, postId, id.UM],
     );
-    expect(await commentPhotoOf(donor, postId, id.UM)).toBe(
+    await expect(commentPhotoOf(donor, postId, id.UM)).resolves.toBe(
       `/api/media/${firstPhoto}`,
     );
     const nextPhoto = await ready(author);
@@ -333,7 +335,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
         "revokedDonor",
       ],
     });
-    expect(await uses(first)).toEqual([{ asset_id: firstPhoto }]);
+    await expect(uses(first)).resolves.toEqual([{ asset_id: firstPhoto }]);
     await act(
       author,
       `select public.withdraw_own_profile_revision(${lit(id.TA)},${lit(second)})`,
@@ -344,8 +346,8 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       recordFor: ["author", "reviewer"],
       photoFor: ["reviewer"],
     });
-    expect(await uses(second)).toEqual([{ asset_id: nextPhoto }]);
-    expect(await commentPhotoOf(donor, postId, id.UM)).toBeNull();
+    await expect(uses(second)).resolves.toEqual([{ asset_id: nextPhoto }]);
+    await expect(commentPhotoOf(donor, postId, id.UM)).resolves.toBeNull();
   });
 
   it("gates own commands by live placement, checks the upload owner, and keeps rejected and withdrawn revisions private across every caller", async () => {
@@ -361,8 +363,10 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       expect((await write("authenticated", caller, sql)).code).toBe("42501");
     }
 
-    for (const role of ["anon", "service_role"])
+    for (const role of ["anon", "service_role"]) {
       expect((await read(role, {}, sql)).code).toBe("42501");
+    }
+
     const foreign = await ready(other);
     expect(
       (await write("authenticated", author, submitSql("Candidate", foreign)))
@@ -381,7 +385,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       recordFor: ["author", "reviewer"],
       photoFor: ["author", "reviewer"],
     });
-    expect(await uses(first)).toEqual([]);
+    await expect(uses(first)).resolves.toEqual([]);
     const withdrawnAsset = await ready(author);
     const second = await submit("Withdrawn story", withdrawnAsset);
     const withdraw = `select public.withdraw_own_profile_revision(${lit(id.TA)},${lit(second)})`;
@@ -396,7 +400,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       recordFor: ["author", "reviewer"],
       photoFor: ["reviewer"],
     });
-    expect(await uses(second)).toEqual([]);
+    await expect(uses(second)).resolves.toEqual([]);
     expect(
       (await write("authenticated", reviewer, decision(second, "approve")))
         .code,
@@ -412,16 +416,16 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       );
       const asset = await ready(author);
       const revision = await submit("Approved automatically", asset);
-      expect(await media(donor, asset)).toBe(true);
-      expect(await rows(donor, revision)).toEqual([]);
-      expect(await uses(revision)).toEqual([{ asset_id: asset }]);
+      await expect(media(donor, asset)).resolves.toBe(true);
+      await expect(rows(donor, revision)).resolves.toEqual([]);
+      await expect(uses(revision)).resolves.toEqual([{ asset_id: asset }]);
 
       const restrict = (safety: string, hide: boolean) =>
         `select public.restrict_worker_publication(${lit(id.TA)},${lit(id.pMA)},${lit(safety)},'Cedar',${hide ? "true" : "null"},'Safety review')`;
 
       await act(admin, restrict("standard", false));
       await act(admin, restrict("sensitive", false));
-      expect(await media(donor, asset)).toBe(true);
+      await expect(media(donor, asset)).resolves.toBe(true);
       await act(
         admin,
         restrict(
@@ -449,7 +453,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
         recordFor: ["author", "reviewer"],
         photoFor: ["reviewer"],
       });
-      expect(await uses(revision)).toEqual([{ asset_id: asset }]);
+      await expect(uses(revision)).resolves.toEqual([{ asset_id: asset }]);
       const freshAsset = await ready(author);
       const fresh = await submit("Fresh after lift", freshAsset);
       await expectMatrix(fresh, freshAsset, {
@@ -646,9 +650,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
 
       expect(direct.code, label).toBeNull();
       expect(direct.rows, label).toEqual([]);
-      expect(await media(caller, asset), `photo for ${label}`).toBe(
-        label !== "outsider",
-      );
+      await expect(media(caller, asset)).resolves.toBe(label !== "outsider");
     }
 
     for (const [label, caller] of [
@@ -747,14 +749,14 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
         ],
       );
       await db.query(submitSql("New login checks hint"));
-    } catch (e) {
-      relinkedHint = (e as { hint?: string }).hint;
+    } catch (error) {
+      relinkedHint = (error as { hint?: string }).hint;
     } finally {
       await db.query("rollback to savepoint a4_hint");
     }
 
     expect(relinkedHint).toBe("profile_revision_pending_other_author");
-    expect(await rows(reviewer, waiting)).toEqual([
+    await expect(rows(reviewer, waiting)).resolves.toEqual([
       { story: "First login waiting", review_state: "submitted" },
     ]);
   });
@@ -853,7 +855,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
   it("A5: executing 20261130010000 Down restores authz.ministry_update_asset_ids with identical grants and catalog entry", async () => {
     const header = readFileSync(
       "supabase/migrations/20261130010000_wp7_profile_update_image_nodes.sql",
-      "utf8",
+      "utf-8",
     );
 
     const downBlock = /-- Down begins([\s\S]*?)-- Down ends/.exec(header)?.[1];
@@ -867,7 +869,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     const startLine = Number(ref![1]);
     const endLine = Number(ref![2]);
 
-    const sourceLines = readFileSync(`supabase/migrations/${ref![3]}`, "utf8")
+    const sourceLines = readFileSync(`supabase/migrations/${ref![3]}`, "utf-8")
       .split(/\r?\n/)
       .slice(startLine - 1, endLine);
 

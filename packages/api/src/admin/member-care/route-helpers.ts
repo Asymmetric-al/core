@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { ZodError, type ZodType } from "zod";
+import { ZodError } from "zod";
+import type { ZodType } from "zod";
 
 import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
 

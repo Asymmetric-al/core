@@ -39,10 +39,13 @@ const created: string[] = [];
 const linked: string[] = [];
 
 afterEach(() => {
-  for (const link of linked.splice(0)) rmSync(link, { force: true });
+  for (const link of linked.splice(0)) {
+    rmSync(link, { force: true });
+  }
 
-  for (const dir of created.splice(0))
+  for (const dir of created.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 describe("edit hook payloads", () => {
@@ -235,11 +238,13 @@ describe("edit hook path decisions", () => {
     for (const outside of [
       path.resolve("..", "other-core", "apps", "donor", "app", "page.tsx"),
       path.resolve(os.tmpdir(), "planted", "apps", "x", "page.tsx"),
-    ])
+    ]) {
       expect(classifyEdit(HOOK_ROOT, outside, always)).toEqual({
         action: "skip",
         reason: "outside the checkout",
       });
+    }
+
     expect(
       classifyEdit(HOOK_ROOT, path.resolve("apps/donor/app/page.tsx"), always),
     ).toEqual({ action: "lint-and-format" });
@@ -289,9 +294,11 @@ describe("edit hook path decisions", () => {
     };
 
     const real = (file: string) => {
-      for (const [link, target] of Object.entries(links))
-        if (file === link || file.startsWith(link + path.sep))
+      for (const [link, target] of Object.entries(links)) {
+        if (file === link || file.startsWith(link + path.sep)) {
           return target + file.slice(link.length);
+        }
+      }
 
       return file;
     };
@@ -377,10 +384,11 @@ describe("edit hook commands", () => {
       cwd: ROOT,
     });
 
-    for (const command of commands)
-      expect(command.args.filter((arg: string) => /^--fix/.test(arg))).toEqual(
-        [],
-      );
+    for (const command of commands) {
+      expect(
+        command.args.filter((arg: string) => arg.startsWith("--fix")),
+      ).toEqual([]);
+    }
   });
 
   it("formats files outside the lint scope without linting them", () => {
@@ -448,8 +456,9 @@ describe("edit hook commands", () => {
       /vitest|playwright/,
       /^https?:/,
       /get_compilation_issues|compile_route|bunx|npx/,
-    ])
+    ]) {
       expect(words.filter((word: string) => forbidden.test(word))).toEqual([]);
+    }
   });
 });
 
@@ -549,12 +558,13 @@ describe("edit hook reports", () => {
       stderr: `${lines.join("\n")}\n`,
     });
 
-    for (const harness of ["claude", "codex", "cursor"])
+    for (const harness of ["claude", "codex", "cursor"]) {
       expect(hookResponse(harness, [])).toEqual({
         exit: 0,
         stdout: "",
         stderr: "",
       });
+    }
   });
 });
 
@@ -661,7 +671,7 @@ describe("edit hook runs and time budget", () => {
     const late = hook(
       (command) => {
         started.push(command.tool);
-        now = HOOK_BUDGET_MS - 1_000;
+        now = HOOK_BUDGET_MS - 1000;
 
         return ok;
       },
@@ -908,7 +918,7 @@ describe("edit hook process", () => {
   function runHook(harness: string, input: string, env = {}) {
     return spawnSync(process.execPath, [HOOK, harness], {
       input,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: { ...process.env, ...env },
       timeout: 60_000,
     });
@@ -955,7 +965,7 @@ describe("edit hook process", () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toBe("");
     expect(existsSync(sentinel)).toBe(false);
-    expect(readFileSync(file, "utf8")).toBe("export   const a=1\n");
+    expect(readFileSync(file, "utf-8")).toBe("export   const a=1\n");
   });
 
   it("exits quietly in a checkout without installed tools", () => {
@@ -979,7 +989,7 @@ describe("edit hook process", () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toBe("");
     expect(result.stderr).toBe("");
-    expect(readFileSync(file, "utf8")).toBe("export   const a=1\n");
+    expect(readFileSync(file, "utf-8")).toBe("export   const a=1\n");
   });
 
   it.each([["claude"], ["codex"], ["cursor"], ["unknown"]])(
@@ -1075,7 +1085,7 @@ describe("edit hook process", () => {
             ].join("\n"),
           },
         }),
-        encoding: "utf8",
+        encoding: "utf-8",
         env: { ...process.env, ASYM_EDIT_HOOK: "" },
         timeout: 170_000,
       },
@@ -1084,7 +1094,7 @@ describe("edit hook process", () => {
     expect(result.status).toBe(0);
 
     const read = (relative: string) =>
-      readFileSync(path.join(root, relative), "utf8");
+      readFileSync(path.join(root, relative), "utf-8");
 
     expect(read("packages/api/src/hook-unused.ts")).toBe(unused);
     expect(read("packages/api/src/hook-comment.ts")).toBe(commented);
@@ -1138,13 +1148,13 @@ describe("edit hook process", () => {
 
       const result = spawnSync(process.execPath, [script, "claude"], {
         input: JSON.stringify({ tool_input: { file_path: file } }),
-        encoding: "utf8",
+        encoding: "utf-8",
         env: { ...process.env, ASYM_EDIT_HOOK: "format" },
         timeout: 60_000,
       });
 
       expect(result.status, file).toBe(0);
-      expect(readFileSync(file, "utf8"), file).toBe(formatted);
+      expect(readFileSync(file, "utf-8"), file).toBe(formatted);
       expect(
         JSON.parse(result.stdout).hookSpecificOutput.additionalContext,
         file,
@@ -1170,7 +1180,7 @@ describe("edit hook process", () => {
         input: JSON.stringify({
           tool_input: { file_path: path.join(escape, "notes.md") },
         }),
-        encoding: "utf8",
+        encoding: "utf-8",
         env: { ...process.env, ASYM_EDIT_HOOK: "format" },
         timeout: 60_000,
       },
@@ -1178,7 +1188,7 @@ describe("edit hook process", () => {
 
     expect(result.status).toBe(0);
     expect(result.stdout).toBe("");
-    expect(readFileSync(path.join(outside, "notes.md"), "utf8")).toBe(
+    expect(readFileSync(path.join(outside, "notes.md"), "utf-8")).toBe(
       unformatted,
     );
   });
@@ -1198,7 +1208,7 @@ describe("edit hook process", () => {
 // These pin the edit hook's own entries, not the whole files: other settings
 // and other hooks may be added beside them.
 describe("harness hook configuration", () => {
-  type Entry = { matcher?: string; hooks: Array<Record<string, unknown>> };
+  type Entry = { matcher?: string; hooks: Record<string, unknown>[] };
 
   const editHooks = (groups: Entry[] = []) =>
     groups.flatMap((group) =>
@@ -1249,7 +1259,7 @@ describe("harness hook configuration", () => {
     });
     outlastsBudget(found[0].hook.timeout);
     // One representation per layer: no inline [hooks] in config.toml.
-    expect(readFileSync(".codex/config.toml", "utf8")).not.toMatch(
+    expect(readFileSync(".codex/config.toml", "utf-8")).not.toMatch(
       /^\[\[?hooks/m,
     );
   });

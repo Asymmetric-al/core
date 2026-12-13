@@ -100,8 +100,8 @@ function makeAdminStub(options: {
   approvalMode?: "no_approval_required" | "separation_of_duties";
   pendingRequest?: Record<string, unknown> | null;
 }) {
-  const auditInserts: Array<Record<string, unknown>> = [];
-  const correctionInserts: Array<Record<string, unknown>> = [];
+  const auditInserts: Record<string, unknown>[] = [];
+  const correctionInserts: Record<string, unknown>[] = [];
 
   const stagedRow = {
     id: STAGED_GIFT_ID,

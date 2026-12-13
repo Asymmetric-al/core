@@ -28,8 +28,8 @@ import {
   parseWorkflowStatusFilter,
   summarizeWorkflowRuns,
   WorkflowSummariesTable,
-  type WorkflowStatusFilter,
 } from "@/features/mission-control/components/WorkflowSummariesTable";
+import type { WorkflowStatusFilter } from "@/features/mission-control/components/WorkflowSummariesTable";
 import { readRoute } from "@/features/mission-control/route-answer";
 
 const WORKFLOW_RUNS_UNAVAILABLE =
@@ -68,13 +68,15 @@ export default function WorkflowsPageClient() {
       () => null,
     )
       .then((payload) => {
-        if (!cancelled) setData(payload);
+        if (!cancelled) {
+          setData(payload);
+        }
       })
-      .catch((caught: unknown) => {
+      .catch((error_: unknown) => {
         if (!cancelled) {
           setError(
-            caught instanceof Error
-              ? caught.message
+            error_ instanceof Error
+              ? error_.message
               : WORKFLOW_RUNS_UNAVAILABLE,
           );
         }
@@ -92,23 +94,37 @@ export default function WorkflowsPageClient() {
   // still be pending when Retry is pressed, and would then take that alert
   // for the outcome of the retry.
   useLayoutEffect(() => {
-    if (!focusAfterRetry.current) return;
+    if (!focusAfterRetry.current) {
+      return;
+    }
 
-    if (data || error) focusAfterRetry.current = false;
+    if (data || error) {
+      focusAfterRetry.current = false;
+    }
+
     const active = document.activeElement;
 
-    if (active && active !== document.body) return;
+    if (active && active !== document.body) {
+      return;
+    }
+
     (data ? summaryRef : error ? retryRef : loadingRef).current?.focus();
   }, [data, error]);
 
   // Focus the filter only once it shows Urgent, so it is announced with the
   // new value rather than the old one.
   useEffect(() => {
-    if (status !== "urgent" || !focusFilterOnUrgent.current) return;
+    if (status !== "urgent" || !focusFilterOnUrgent.current) {
+      return;
+    }
+
     focusFilterOnUrgent.current = false;
     const active = document.activeElement;
 
-    if (active && active !== document.body) return;
+    if (active && active !== document.body) {
+      return;
+    }
+
     contentRef.current
       ?.querySelector<HTMLElement>('[aria-label="Filter by status"]')
       ?.focus();

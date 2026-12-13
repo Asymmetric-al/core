@@ -234,7 +234,7 @@ describe("serializePublicPage", () => {
             filename: "team.jpg",
             caption: "The field team in June",
             // Raw Payload internals that must never be emitted:
-            filesize: 123456,
+            filesize: 123_456,
             focalX: 50,
             focalY: 50,
             tenant: "cms-tenant-1",

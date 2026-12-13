@@ -96,7 +96,7 @@ describe("Mission Control when the session's person changes", () => {
     expect(result.current.capabilities).toEqual([]);
     expect(result.current.canManageMembers).toBe(false);
     expect(result.current.currentMembershipId).toBeNull();
-    expect(h.retireDocumentScope).toHaveBeenCalledTimes(1);
+    expect(h.retireDocumentScope).toHaveBeenCalledOnce();
   });
 
   it("clears capabilities when an active browser session signs out", () => {

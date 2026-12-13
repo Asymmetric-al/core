@@ -38,7 +38,7 @@ type GuardModule = {
 const guard = () => import(/* @vite-ignore */ GUARD) as Promise<GuardModule>;
 
 const run = async (id: unknown, fn: (g: Guarded) => unknown) =>
-  (await guard()).withTenant(id, fn, client);
+  await (await guard()).withTenant(id, fn, client);
 
 /** The client answers every RPC with this jsonb (or the PostgREST error). */
 const answer = (data: unknown, error: unknown = null) =>
@@ -106,11 +106,12 @@ describe("#2250 withTenant fail-closed (criteria 6, 16(ii))", () => {
     const boom = new Error("boom");
     const fn = vi.fn().mockRejectedValue(boom);
     await expect(run(A, fn)).rejects.toBe(boom);
-    expect(fn).toHaveBeenCalledTimes(1);
+    expect(fn).toHaveBeenCalledOnce();
     answer(null, { message: "pg down" });
     await expect(run(A, (g) => g.rpc(ACQ, {}))).rejects.toThrow();
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledOnce();
   });
+
   it("identity/index.ts re-exports withTenant and TenantGuardError", async () => {
     const index: unknown = await import(/* @vite-ignore */ `${GUARD}/../index`);
     expect(index).toMatchObject(await guard());

@@ -53,7 +53,7 @@ const pendingControlLabels = [
 ] as const;
 
 function readRepoFile(path: string) {
-  return readFileSync(join(repoRoot, path), "utf8");
+  return readFileSync(join(repoRoot, path), "utf-8");
 }
 
 function createAutomationRule(
@@ -95,6 +95,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
       summary.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
+
   beforeEach(async () => {
     useMissionControlAutomationsMock.mockReset();
     process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
@@ -604,7 +605,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
 
     const view = render(<AutomationsPage />);
 
-    expect(useMissionControlAutomationsMock).toHaveBeenCalledTimes(1);
+    expect(useMissionControlAutomationsMock).toHaveBeenCalledOnce();
     expect(view.getByText("Could not load automations")).toBeTruthy();
     expect(view.getByText("Server returned a string failure")).toBeTruthy();
   });
@@ -788,7 +789,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
     const retry = view.getByRole("button", { name: "Retry" });
     act(() => retry.focus());
     fireEvent.click(retry);
-    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(onRetry).toHaveBeenCalledOnce();
 
     // A failed retry keeps the alert and its button where focus already is.
     view.rerender(<AutomationsPageView {...props} isError />);
@@ -1188,7 +1189,9 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
       "Rules needing repair",
     ]);
 
-    for (const label of labels) expect(label.length).toBeLessThanOrEqual(20);
+    for (const label of labels) {
+      expect(label.length).toBeLessThanOrEqual(20);
+    }
   });
 
   it("invents no provider health and links to the real workflow runs", () => {

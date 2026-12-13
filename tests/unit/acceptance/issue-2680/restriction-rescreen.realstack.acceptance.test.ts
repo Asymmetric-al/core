@@ -35,7 +35,7 @@ async function measure(headCount: number) {
   );
 
   try {
-    expect(await liveHeads(db, world.tenant)).toBe(headCount);
+    await expect(liveHeads(db, world.tenant)).resolves.toBe(headCount);
     await db.query("BEGIN");
 
     try {
@@ -51,12 +51,14 @@ async function measure(headCount: number) {
           error instanceof pg.DatabaseError &&
           error.code === "57014" &&
           error.message === "canceling statement due to statement timeout"
-        )
+        ) {
           return Infinity;
+        }
+
         throw error;
       }
 
-      expect(await liveHeads(db, world.tenant)).toBe(headCount - 1);
+      await expect(liveHeads(db, world.tenant)).resolves.toBe(headCount - 1);
 
       const { rows } = await db.query(
         "select status, withdrawal_cause from public.site_release_heads where tenant_id = $1 and doc_id = (select doc_id from public.site_releases where id = $2)",
@@ -98,7 +100,7 @@ it("discards the warmup and tolerates one scheduler stall per size while disting
   for (const large of [400, 1600]) {
     const samples = new Map([
       [27, [900, 100, 9000, 100]],
-      [108, [12000, 8000, large, large]],
+      [108, [12_000, 8000, large, large]],
     ]);
 
     const result = await restrictionTimings(async (size) =>
@@ -129,6 +131,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.end();
       }
     });
+
     it("screens a literal index link against the home head's worker in publication and restriction", async () => {
       const db = new pg.Client({ connectionString: ADMIN_URL });
       await db.connect();
@@ -185,6 +188,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.end();
       }
     });
+
     it("scales from 27 to 108 heads within six times the smaller run and four seconds", async () => {
       const { small, large } = await restrictionTimings();
 
@@ -195,8 +199,8 @@ describe.skipIf(!ADMIN_URL)(
 
       const measured = `27 heads: ${duration(small)}, 108 heads: ${duration(large)}`;
       console.info(measured);
-      expect.soft(small, measured).toBeLessThanOrEqual(2_000);
-      expect.soft(large, measured).toBeLessThanOrEqual(4_000);
+      expect.soft(small, measured).toBeLessThanOrEqual(2000);
+      expect.soft(large, measured).toBeLessThanOrEqual(4000);
       expect(large, measured).toBeLessThanOrEqual(6 * small);
     }, 360_000);
   },

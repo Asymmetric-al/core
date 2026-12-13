@@ -74,8 +74,9 @@ import * as R from "../../../../packages/api/src/admin/crm/table-preferences/rou
 const viewId = "33333333-3333-4333-8333-333333333333";
 
 function response(data: unknown, error: unknown = null) {
-  for (const rpc of [m.admin.rpc, m.session.rpc])
+  for (const rpc of [m.admin.rpc, m.session.rpc]) {
     rpc.mockResolvedValue({ data, error });
+  }
 }
 
 beforeEach(() => {
@@ -137,7 +138,7 @@ it.each(names)("13: session-only %s; no actor arguments", async (name) => {
   expect((await run(names.indexOf(name))).status).toBe(200);
   expect(m.admin.rpc).not.toHaveBeenCalled();
   expect(m.admin.from).not.toHaveBeenCalled();
-  expect(m.session.rpc).toHaveBeenCalledTimes(1);
+  expect(m.session.rpc).toHaveBeenCalledOnce();
   const [fn, params] = m.session.rpc.mock.calls[0]!;
   expect(fn).toBe(name);
   expect(params.p_tenant_id).toBe(m.auth.tenantId);
@@ -152,19 +153,24 @@ it("13: cookie-only request uses session RPC", async () => {
   expect((await run(0, {}, false)).status).toBe(200);
   expect(m.admin.rpc).not.toHaveBeenCalled();
   expect(m.admin.from).not.toHaveBeenCalled();
-  expect(m.session.rpc).toHaveBeenCalledTimes(1);
+  expect(m.session.rpc).toHaveBeenCalledOnce();
 });
 
 it.each([400, 403, 404, 409, 500])("13: retains HTTP %i", async (status) => {
-  if (status === 403) m.auth.profileId = null;
+  if (status === 403) {
+    m.auth.profileId = null;
+  }
 
-  if (status === 404) response(null);
+  if (status === 404) {
+    response(null);
+  }
 
-  if (status >= 409)
+  if (status >= 409) {
     response(null, {
       code: status === 409 ? "23505" : "XX000",
       message: "acceptance error",
     });
+  }
 
   const r = await run(
     status === 404 ? 3 : 2,
@@ -172,5 +178,5 @@ it.each([400, 403, 404, 409, 500])("13: retains HTTP %i", async (status) => {
   );
 
   expect(r.status).toBe(status);
-  expect(await r.json()).toHaveProperty("error");
+  await expect(r.json()).resolves.toHaveProperty("error");
 });

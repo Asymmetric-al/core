@@ -10,8 +10,9 @@ export const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));
 export const tempDirs: string[] = [];
 
 export function removeTempDirs() {
-  for (const dir of tempDirs.splice(0))
+  for (const dir of tempDirs.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 export function migrationsRepo(files: Record<string, string>) {
@@ -22,7 +23,7 @@ export function migrationsRepo(files: Record<string, string>) {
 
   for (const [name, sql] of Object.entries(files)) {
     paths[name] = path.join(dir, "supabase", "migrations", name);
-    writeFileSync(paths[name], sql, "utf8");
+    writeFileSync(paths[name], sql, "utf-8");
   }
 
   return { dir, paths };
@@ -48,7 +49,7 @@ export const kinds = (sql: string) =>
 
 export const DONORS = "public.donors";
 
-export const FAILING_FORMS: Array<[string, string, string, number?]> = [
+export const FAILING_FORMS: [string, string, string, number?][] = [
   [
     "a plain index",
     "CREATE INDEX donors_city_idx ON public.donors (city);",

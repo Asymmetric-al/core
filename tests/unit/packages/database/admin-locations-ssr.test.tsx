@@ -1,7 +1,8 @@
 /** @vitest-environment jsdom */
 
 import { act, screen, waitFor } from "@testing-library/react";
-import { hydrateRoot, type Root } from "react-dom/client";
+import { hydrateRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -46,9 +47,13 @@ async function loadLocations() {
   function LocationsProbe() {
     const { data, isLoading, isError } = hooks.useLocations();
 
-    if (isLoading) return <p role="status">Loading locations</p>;
+    if (isLoading) {
+      return <p role="status">Loading locations</p>;
+    }
 
-    if (isError) return <p role="alert">Locations could not load</p>;
+    if (isError) {
+      return <p role="alert">Locations could not load</p>;
+    }
 
     return (
       <ul>
@@ -66,7 +71,9 @@ async function loadLocations() {
 }
 
 async function flushMicrotasks() {
-  for (let i = 0; i < 5; i += 1) await Promise.resolve();
+  for (let i = 0; i < 5; i += 1) {
+    await Promise.resolve();
+  }
 }
 
 beforeEach(() => {
@@ -115,6 +122,6 @@ it("hydrates the server's loading state without a mismatch, then loads in the br
   expect(recoverableErrors).toEqual([]);
   const item = await screen.findByRole("listitem", {}, { timeout: 2000 });
   expect(item.textContent).toBe("Nairobi team house");
-  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
   expect(String(fetchMock.mock.calls[0]?.[0])).toBe("/api/admin/locations");
 });

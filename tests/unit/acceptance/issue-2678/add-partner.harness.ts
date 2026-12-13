@@ -74,9 +74,9 @@ export function addPartnerHarness(db: pg.Client) {
         hint: null,
         r: r.rows[0]?.r as Record<string, unknown>,
       };
-    } catch (e) {
+    } catch (error) {
       await db.query("rollback to savepoint attempt");
-      const err = e as { code?: string; hint?: string };
+      const err = error as { code?: string; hint?: string };
 
       return { code: err.code ?? "?", hint: err.hint ?? null, r: null };
     }

@@ -26,13 +26,11 @@ import {
   isUnreviewed,
   useWorker,
   workerQueryKey,
-  type Worker,
 } from "./workers-api";
+import type { Worker } from "./workers-api";
 import { NOT_CONFIRMED } from "../unconfirmed-write-alert";
-import {
-  useRereadAfterUnknown,
-  type ReadSource,
-} from "../use-reread-after-unknown";
+import { useRereadAfterUnknown } from "../use-reread-after-unknown";
+import type { ReadSource } from "../use-reread-after-unknown";
 
 function BackToWorkers() {
   const unreviewedOnly = useSearchParams().get("review") === "unreviewed";

@@ -234,7 +234,9 @@ function setHook(name: string, patch: Partial<HookState>) {
 }
 
 beforeEach(() => {
-  for (const key of Object.keys(hooks.state)) delete hooks.state[key];
+  for (const key of Object.keys(hooks.state)) {
+    delete hooks.state[key];
+  }
 });
 
 afterEach(cleanup);

@@ -84,7 +84,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function snapshotSource(source: unknown): SourceSnapshot {
-  if (!isRecord(source)) fail("missing_context");
+  if (!isRecord(source)) {
+    fail("missing_context");
+  }
+
   const { kind, tenantId } = source;
 
   if (kind === "assignment") {
@@ -93,24 +96,36 @@ function snapshotSource(source: unknown): SourceSnapshot {
     return { kind, tenantId, active, role, staffRole };
   }
 
-  if (kind !== "named") fail("missing_context");
+  if (kind !== "named") {
+    fail("missing_context");
+  }
+
   const { subject, active } = source;
 
   return { kind, tenantId, active, subject };
 }
 
 function snapshotContext(context: unknown) {
-  if (!isRecord(context)) fail("missing_context");
+  if (!isRecord(context)) {
+    fail("missing_context");
+  }
+
   const { tenantId, sources } = context;
 
-  if (typeof tenantId !== "string" || tenantId === "") fail("missing_context");
+  if (typeof tenantId !== "string" || tenantId === "") {
+    fail("missing_context");
+  }
 
-  if (!Array.isArray(sources)) fail("missing_context");
+  if (!Array.isArray(sources)) {
+    fail("missing_context");
+  }
+
   const snapshots: SourceSnapshot[] = [];
   const { length } = sources;
 
-  for (let index = 0; index < length; index += 1)
+  for (let index = 0; index < length; index += 1) {
     snapshots.push(snapshotSource(sources[index]));
+  }
 
   return { tenantId, sources: snapshots };
 }
@@ -118,10 +133,15 @@ function snapshotContext(context: unknown) {
 type AssignmentSnapshot = Extract<SourceSnapshot, { kind: "assignment" }>;
 
 function assignmentBundles({ role, staffRole }: AssignmentSnapshot) {
-  if (staffRole !== null && typeof staffRole !== "string") return undefined;
+  if (staffRole !== null && typeof staffRole !== "string") {
+    return undefined;
+  }
+
   const unspecialized = lookup(UNSPECIALIZED_ASSIGNMENT_BUNDLES, role);
 
-  if (unspecialized === undefined || staffRole === null) return unspecialized;
+  if (unspecialized === undefined || staffRole === null) {
+    return unspecialized;
+  }
 
   return lookup(ROLE_DEFAULT_BUNDLES, `${role}:${staffRole}`);
 }
@@ -139,23 +159,31 @@ export function resolveEffectiveCapabilities(
   context: SelectedGrantContext,
   tenantOverrides?: DormantTenantOverrides,
 ): readonly Capability[] {
-  if (tenantOverrides !== undefined) fail("tenant_overrides_dormant");
+  if (tenantOverrides !== undefined) {
+    fail("tenant_overrides_dormant");
+  }
+
   const { tenantId, sources } = snapshotContext(context);
 
-  if (sources.some((source) => source.tenantId !== tenantId))
+  if (sources.some((source) => source.tenantId !== tenantId)) {
     fail("foreign_tenant");
+  }
 
-  if (!sources.every((source) => source.active === true))
+  if (!sources.every((source) => source.active === true)) {
     fail("inactive_source");
+  }
 
-  if (sources.filter((source) => source.kind === "assignment").length > 1)
+  if (sources.filter((source) => source.kind === "assignment").length > 1) {
     fail("multiple_assignments");
+  }
 
   const capabilities = new Set<Capability>();
 
-  for (const bundle of sources.flatMap(bundlesFor))
-    for (const capability of CAPABILITY_BUNDLES[bundle])
+  for (const bundle of sources.flatMap(bundlesFor)) {
+    for (const capability of CAPABILITY_BUNDLES[bundle]) {
       capabilities.add(capability);
+    }
+  }
 
   return Object.freeze([...capabilities].sort());
 }

@@ -34,7 +34,7 @@ export async function executeDonorRelink<TContribution>(
   const donorId = requireNonEmptyString(input.command.donorId, "donorId");
 
   if (requiresCorrectionApproval(input)) {
-    return createPendingCorrectionRequest(input);
+    return await createPendingCorrectionRequest(input);
   }
 
   assertCanExecuteDirectly(
@@ -53,13 +53,13 @@ export async function executeDonorRelink<TContribution>(
     tenantId: input.tenantId,
     contributionId: input.contributionId,
     donorId,
-    ...(input.stagedGiftId !== undefined
-      ? { stagedGiftId: input.stagedGiftId }
-      : {}),
+    ...(input.stagedGiftId === undefined
+      ? {}
+      : { stagedGiftId: input.stagedGiftId }),
     expectedRevision: input.expectedRevision ?? null,
-    ...(input.expectedStagedGiftUpdatedAt !== undefined
-      ? { expectedStagedGiftUpdatedAt: input.expectedStagedGiftUpdatedAt }
-      : {}),
+    ...(input.expectedStagedGiftUpdatedAt === undefined
+      ? {}
+      : { expectedStagedGiftUpdatedAt: input.expectedStagedGiftUpdatedAt }),
     idempotencyKey: providerIdempotencyKey(input),
     reason: input.reason ?? null,
   });

@@ -114,7 +114,7 @@ describe("discoverAtAliasWorkspaces", () => {
       "apps/broken": '{ "compilerOptions": { "paths": { "@/*": ["./*"] }',
     });
 
-    expect(() => discoverAtAliasWorkspaces(fixtureRoot)).toThrowError(
+    expect(() => discoverAtAliasWorkspaces(fixtureRoot)).toThrow(
       /Cannot parse .*apps[\\/]broken[\\/]tsconfig\.json/,
     );
   });
@@ -145,8 +145,7 @@ describe("findWorkspaceForImporter", () => {
   });
 
   it("ignores importer query strings", () => {
-    const importer =
-      path.join(outer.workspaceRoot, "lib", "utils.ts") + "?v=123";
+    const importer = `${path.join(outer.workspaceRoot, "lib", "utils.ts")}?v=123`;
 
     expect(findWorkspaceForImporter([outer], importer)).toBe(outer);
   });

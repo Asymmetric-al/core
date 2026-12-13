@@ -106,7 +106,10 @@ export function useSupportReportRouteState(): {
   );
 
   const range = React.useMemo<SupportReportRange>(() => {
-    if (!today) return EMPTY_RANGE;
+    if (!today) {
+      return EMPTY_RANGE;
+    }
+
     const defaults = rangeEndingOn(today);
 
     return {
@@ -187,7 +190,9 @@ export function useSupportReportRouteState(): {
     (slice: SupportReportSlice): SupportReportRequest => {
       const cached = sliceRequests.get(slice);
 
-      if (cached) return cached;
+      if (cached) {
+        return cached;
+      }
 
       return {
         slice,

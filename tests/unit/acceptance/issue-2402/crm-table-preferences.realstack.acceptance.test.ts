@@ -32,9 +32,13 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
     s = new H.Stack(URL);
     await s.open();
   }, 120_000);
+
   afterAll(async () => {
-    if (s) await s.close();
+    if (s) {
+      await s.close();
+    }
   });
+
   const tx = (fn: () => Promise<void>) => s.tx(fn);
 
   const check = (name: string, fn: () => Promise<void>) =>
@@ -76,7 +80,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
       expect(res.message).toBe(expectedMessage);
     }
 
-    expect(await s.snapshot()).toEqual(before);
+    await expect(s.snapshot()).resolves.toEqual(before);
   }
 
   async function acl(schema: string, grantees: string[]) {
@@ -112,19 +116,25 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
 
     expect(grants.length).toBeGreaterThanOrEqual(15);
 
-    for (const schema of ["public", "private"])
-      for (const p of await s.catalog(schema))
+    for (const schema of ["public", "private"]) {
+      for (const p of await s.catalog(schema)) {
         await s.db.query(
           `grant execute on function ${schema}.${p.proname}(${p.args}) to public,anon,authenticated,service_role`,
         );
+      }
+    }
+
     await s.db.query(grants.join("\n"));
     await acl("public", ["authenticated", "postgres"]);
     await acl("private", ["postgres"]);
 
-    for (let i = 0; i < 5; i++)
-      for (const role of ["anon", "service_role"] as const)
+    for (let i = 0; i < 5; i++) {
+      for (const role of ["anon", "service_role"] as const) {
         await denied(role, "staff", i, s.ids.A!);
+      }
+    }
   });
+
   it.each(H.FNS)("3: private.%s denies all API roles", (fn) =>
     tx(async () => {
       const p = (await s.catalog("private", [fn]))[0];
@@ -135,7 +145,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
         .split(",")
         .map((a) => a.trim().replace(/^\w+\s+/, ""));
 
-      for (const role of ["anon", "authenticated", "service_role"] as const)
+      for (const role of ["anon", "authenticated", "service_role"] as const) {
         expect(
           (
             await s.as(
@@ -145,6 +155,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
             )
           ).code,
         ).toBe("42501");
+      }
     }),
   );
 
@@ -194,12 +205,15 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
         expect((await ok(3, actor)).profile_id).toBe(s.profiles[actor]);
       }),
   );
+
   check(
     "8 OQ2 (AL-2675): a super_admin profile with no membership has no authority in any tenant",
     async () => {
-      for (const tenant of [s.ids.A!, s.ids.B!, s.ids.missing!])
-        for (let i = 0; i < 5; i++)
+      for (const tenant of [s.ids.A!, s.ids.B!, s.ids.missing!]) {
+        for (let i = 0; i < 5; i++) {
           await denied("authenticated", "super", i, tenant, CRM_ROLE_MSG);
+        }
+      }
     },
   );
   check(
@@ -244,7 +258,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
 
       expect(revoked.code).toBe("42501");
       expect(revoked.message).toBe(CRM_ROLE_MSG);
-      expect(await s.snapshot()).toEqual(before);
+      await expect(s.snapshot()).resolves.toEqual(before);
     },
   );
   check(
@@ -279,7 +293,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
         )
       ).code,
     ).toBe("P0002");
-    expect(await s.snapshot()).toEqual(before);
+    await expect(s.snapshot()).resolves.toEqual(before);
   });
   check("10 M4: delegate authority and audit identity", async () => {
     // The tenant administrator holds crm.gift_history.manage_view_defaults and
@@ -311,7 +325,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
       expect(delegateChange.message).toBe(
         "Forbidden: only super admins can change delegated default managers.",
       );
-      expect(await s.snapshot()).toEqual(before);
+      await expect(s.snapshot()).resolves.toEqual(before);
     }
 
     await denied(
@@ -361,8 +375,8 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
   });
   check("11: differential parity with pinned develop bodies", async () => {
     async function scenario(old: boolean) {
-      const values: unknown[] = [],
-        views: string[] = [];
+      const values: unknown[] = [];
+      const views: string[] = [];
 
       async function run(i: number, a = input(i)) {
         const r = await s.as(
@@ -375,7 +389,9 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
 
         values.push(r);
 
-        if (i !== 3) expect(r.code).toBeNull();
+        if (i !== 3) {
+          expect(r.code).toBeNull();
+        }
 
         return r.value as Record<string, unknown>;
       }
@@ -427,7 +443,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
       return JSON.parse(
         JSON.stringify(values, (key, value: unknown) =>
           ["id", "created_at", "updated_at"].includes(key) ? undefined : value,
-        ).replace(
+        ).replaceAll(
           new RegExp(views.join("|"), "g"),
           (m) => `view${views.indexOf(m)}`,
         ),
@@ -442,7 +458,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
     );
     const before = await scenario(true);
     await s.db.query("rollback to savepoint baseline");
-    expect(await scenario(false)).toEqual(before);
+    await expect(scenario(false)).resolves.toEqual(before);
   });
   check("12: unchanged current_user_memberships grants", async () => {
     const rows = await s.catalog("public", ["current_user_memberships"]);
@@ -463,12 +479,12 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
     expect(H.read(H.ROLLBACK)).not.toBe("");
     const before = await s.snapshot();
     await s.db.query(H.batch(H.ROLLBACK));
-    expect(await s.catalog()).toEqual(s.original);
+    await expect(s.catalog()).resolves.toEqual(s.original);
     await acl("public", ["postgres", "service_role"]);
-    expect(await s.snapshot()).toEqual(before);
+    await expect(s.snapshot()).resolves.toEqual(before);
     await s.db.query(H.batch(H.FORWARD));
     await acl("public", ["authenticated", "postgres"]);
     await acl("private", ["postgres"]);
-    expect(await s.snapshot()).toEqual(before);
+    await expect(s.snapshot()).resolves.toEqual(before);
   });
 });

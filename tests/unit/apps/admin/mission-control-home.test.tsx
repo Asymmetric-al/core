@@ -46,13 +46,13 @@ const attention = vi.hoisted(() => ({
   refetch: vi.fn(),
   data: undefined as
     | {
-        groups: Array<{
+        groups: {
           key: string;
           title: string;
           urgency: "normal" | "high" | "critical";
           count: number;
           items: unknown[];
-        }>;
+        }[];
         items: unknown[];
       }
     | undefined,
@@ -204,14 +204,15 @@ describe("Mission Control overview", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(attention.refetch).toHaveBeenCalledOnce();
   });
+
   it("keeps exact large financial amounts", () => {
     render(
       <MissionControlHome
         stats={{
-          crmRecordCount: 999999999,
+          crmRecordCount: 999_999_999,
           totalMissionaries: 246,
-          totalDonationsThisMonth: 123456789,
-          revenueThisMonthCents: 98765432109800,
+          totalDonationsThisMonth: 123_456_789,
+          revenueThisMonthCents: 98_765_432_109_800,
           activeFundsCount: 32,
           givingTrend: givingTrend(),
         }}
@@ -220,8 +221,9 @@ describe("Mission Control overview", () => {
     expect(screen.getByText("$987,654,321,098.00")).toBeTruthy();
     expect(screen.getByText("123,456,789")).toBeTruthy();
   });
+
   it.each([
-    [123456, "$1,234.56"],
+    [123_456, "$1,234.56"],
     [49, "$0.49"],
     // One $50 gift is 5,000 cents and must read $50.00, not $5,000.00.
     [5000, "$50.00"],
@@ -401,8 +403,8 @@ describe("Mission Control overview", () => {
   });
 
   it.each([
-    ["JPY", 10000, "¥10,000"],
-    ["KWD", 1230, "KWD\u00a01.230"],
+    ["JPY", 10_000, "¥10,000"],
+    ["KWD", 1230, "KWD\u00A01.230"],
   ])(
     "preserves %s minor-unit precision in the monthly total",
     (currency, minorUnits, expected) => {

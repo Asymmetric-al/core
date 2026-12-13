@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { mailRpc } from "./mail-gateway-emulation";
-import {
-  deliverMail,
-  type MailRpcClient,
-  type MailSubmission,
+import { deliverMail } from "../../../../../packages/api/src/email/gateway";
+import type {
+  MailRpcClient,
+  MailSubmission,
 } from "../../../../../packages/api/src/email/gateway";
 
 import type { EmailConsentRecord } from "../../../../../packages/api/src/email/consent";
@@ -49,7 +49,7 @@ function deliverWith(
   request = submission,
   settled?: Record<string, unknown>,
 ) {
-  const logs: Array<Record<string, unknown>> = [];
+  const logs: Record<string, unknown>[] = [];
   const world = { logs, gift: () => undefined };
 
   const client: MailRpcClient = {
@@ -106,7 +106,7 @@ it.each([
       current_claim: false,
     });
 
-    expect(await mail.run()).toMatchObject({
+    await expect(mail.run()).resolves.toMatchObject({
       status,
       errorCode,
       errorMessage,
@@ -121,7 +121,7 @@ it("refuses a Unicode recipient domain at the gateway before opening a delivery"
     recipient: { ...submission.recipient, email: "reader@bücher.de" },
   });
 
-  expect(await mail.run()).toMatchObject({
+  await expect(mail.run()).resolves.toMatchObject({
     status: "not_sent",
     errorCode: "recipient_invalid",
     called: false,

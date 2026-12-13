@@ -24,13 +24,13 @@ describe("apps/admin internal @/ alias", () => {
 
     // Importing at all proves the root vitest config resolved the module's
     // `@/features/...` import against apps/admin rather than the repo root.
-    expect(typeof loadingModule.default).toBe("function");
+    expect(loadingModule.default).toBeTypeOf("function");
   });
 
   it("keeps that app module importing through the @/ alias", () => {
     // Guard the regression test itself: if the app module is rewritten to a
     // relative import, the first test would pass without exercising the alias.
-    const appModuleSource = fs.readFileSync(appModulePath, "utf8");
+    const appModuleSource = fs.readFileSync(appModulePath, "utf-8");
 
     expect(appModuleSource).toMatch(/from\s+["']@\/features\//);
   });

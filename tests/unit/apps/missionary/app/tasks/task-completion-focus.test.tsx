@@ -180,7 +180,7 @@ it("moves focus to Add task when the only row is completed", async () => {
       screen.getByRole("button", { name: "Add task" }),
     ),
   );
-  expect(await screen.findByText("All caught up")).toBeTruthy();
+  await expect(screen.findByText("All caught up")).resolves.toBeTruthy();
 });
 
 it("moves focus to the next row's actions after Mark Complete in the row menu", async () => {

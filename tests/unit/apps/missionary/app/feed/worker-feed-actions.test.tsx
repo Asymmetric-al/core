@@ -45,13 +45,15 @@ beforeEach(() => {
     const url = String(input);
     const method = init?.method ?? "GET";
 
-    if (url.startsWith("/api/posts?status=published"))
+    if (url.startsWith("/api/posts?status=published")) {
       return json(200, { posts: [published] });
+    }
 
-    if (url.startsWith("/api/posts?status=draft"))
+    if (url.startsWith("/api/posts?status=draft")) {
       return json(200, { posts: [] });
+    }
 
-    if (url.startsWith("/api/follower-requests?"))
+    if (url.startsWith("/api/follower-requests?")) {
       return json(200, {
         requests: [
           {
@@ -62,14 +64,20 @@ beforeEach(() => {
           },
         ],
       });
+    }
 
-    if (url === "/api/posts" && method === "POST")
+    if (url === "/api/posts" && method === "POST") {
       return json(201, { post: { ...published, id: "post-2" } });
+    }
 
-    if (url === "/api/posts/post-1" && method === "DELETE")
+    if (url === "/api/posts/post-1" && method === "DELETE") {
       return json(200, {});
+    }
 
-    if (url === "/api/follower-requests/req-1") return json(200, {});
+    if (url === "/api/follower-requests/req-1") {
+      return json(200, {});
+    }
+
     throw new Error(`unexpected ${method} ${url}`);
   });
 });
@@ -221,14 +229,18 @@ describe("worker feed actions", () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
 
-      if (url.startsWith("/api/posts?status=published"))
+      if (url.startsWith("/api/posts?status=published")) {
         return json(200, { posts: [] });
+      }
 
-      if (url.startsWith("/api/posts?status=draft"))
+      if (url.startsWith("/api/posts?status=draft")) {
         return json(500, { error: "down" });
+      }
 
-      if (url.startsWith("/api/follower-requests?"))
+      if (url.startsWith("/api/follower-requests?")) {
         return json(500, { error: "down" });
+      }
+
       throw new Error(`unexpected ${url}`);
     });
     const { result } = await ready();

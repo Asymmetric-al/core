@@ -38,8 +38,8 @@ vi.mock("../../../../packages/api/src/field-policies/reader", () => ({
 
 function makeSessionClient() {
   const query = (rows: Record<string, unknown>[]) => {
-    const predicates: Array<(row: Record<string, unknown>) => boolean> = [];
-    const orders: Array<[string, boolean]> = [];
+    const predicates: ((row: Record<string, unknown>) => boolean)[] = [];
+    const orders: [string, boolean][] = [];
     let rangeSlice: [number, number] | null = null;
 
     const chain: Record<string, unknown> = {
@@ -99,7 +99,9 @@ function makeSessionClient() {
               const av = String(a[col] ?? "");
               const bv = String(b[col] ?? "");
 
-              if (av !== bv) return asc ? (av < bv ? -1 : 1) : av > bv ? -1 : 1;
+              if (av !== bv) {
+                return asc ? (av < bv ? -1 : 1) : av > bv ? -1 : 1;
+              }
             }
 
             return 0;
@@ -119,13 +121,21 @@ function makeSessionClient() {
 
   return {
     from: vi.fn((table: string) => {
-      if (table === "support_conversations") return query(data.conversations);
+      if (table === "support_conversations") {
+        return query(data.conversations);
+      }
 
-      if (table === "support_messages") return query(data.messages);
+      if (table === "support_messages") {
+        return query(data.messages);
+      }
 
-      if (table === "support_labels") return query(data.labels);
+      if (table === "support_labels") {
+        return query(data.labels);
+      }
 
-      if (table === "support_business_hours") return query(data.businessHours);
+      if (table === "support_business_hours") {
+        return query(data.businessHours);
+      }
 
       return query([]);
     }),
@@ -136,7 +146,7 @@ function loadManifestSupportReportPolicies() {
   const manifest = JSON.parse(
     readFileSync(
       path.resolve("docs/security/field-policies/manifest.json"),
-      "utf8",
+      "utf-8",
     ),
   ) as {
     derived_record_types: {
@@ -163,7 +173,7 @@ function loadManifestSupportReportPolicies() {
     "support_hub_report_buckets",
     Object.entries(entries).map(([fieldKey, spec]) => ({
       fieldKey,
-      visible: spec.mission_control[0] === "v",
+      visible: spec.mission_control.startsWith("v"),
       editable: spec.mission_control[1] === "e",
       exportable: spec.mission_control[2] === "x",
       sensitivityCategory: spec.category,
@@ -355,7 +365,7 @@ describe("AL-2677 WP4b PR 2: governed Support Hub report export", () => {
     expect(csv).not.toContain("CONFIDENTIAL_PRIVATE_NOTE");
     expect(csv).not.toContain("11111111-1111-4111-8111-111111111111");
 
-    expect(auditRpc).toHaveBeenCalledTimes(1);
+    expect(auditRpc).toHaveBeenCalledOnce();
     expect(auditRpc.mock.calls[0]?.[0]).toBe("record_export_audit");
     expect(auditRpc.mock.calls[0]?.[1]).toMatchObject({
       p_membership_id: "33333333-3333-4333-8333-333333333333",
@@ -397,7 +407,9 @@ describe("AL-2677 WP4b PR 2: governed Support Hub report export", () => {
     expect(auditFail.status).toBe(500);
     expect(auditFail.headers.get("content-type")).not.toContain("csv");
     expect(auditFail.headers.get("content-disposition")).toBeNull();
-    expect(await auditFail.text()).not.toContain("audit table unavailable");
+    await expect(auditFail.text()).resolves.not.toContain(
+      "audit table unavailable",
+    );
     expect(captureError).toHaveBeenCalled();
   });
 
@@ -442,7 +454,7 @@ describe("AL-2677 WP4b PR 2: governed Support Hub report export", () => {
     const parsed = (await jsonRes.json()) as {
       total?: number;
       columns: string[];
-      buckets: Array<Record<string, unknown>>;
+      buckets: Record<string, unknown>[];
     };
 
     expect(parsed.columns).toEqual(["key", "label", "value", "secondary"]);

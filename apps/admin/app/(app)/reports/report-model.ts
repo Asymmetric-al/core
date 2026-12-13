@@ -41,7 +41,10 @@ function inspectRowCurrency(
     }
 
     for (const entry of rawList) {
-      if (typeof entry !== "string") continue;
+      if (typeof entry !== "string") {
+        continue;
+      }
+
       const trimmed = entry.trim();
 
       if (!trimmed || trimmed.toLowerCase() === "unknown") {
@@ -167,7 +170,9 @@ export function reportCurrencies(
 }
 
 export function describeCurrencies(codes: readonly string[]): string {
-  if (codes.length <= 2) return codes.join(" and ");
+  if (codes.length <= 2) {
+    return codes.join(" and ");
+  }
 
   return `${codes.slice(0, -1).join(", ")} and ${codes.at(-1)}`;
 }
@@ -286,11 +291,17 @@ export function describeReportPeriod(
   const from = report?.filters.dateFrom ?? null;
   const to = report?.filters.dateTo ?? null;
 
-  if (from && to) return `${formatDay(from)} – ${formatDay(to)}`;
+  if (from && to) {
+    return `${formatDay(from)} – ${formatDay(to)}`;
+  }
 
-  if (from) return `Since ${formatDay(from)}`;
+  if (from) {
+    return `Since ${formatDay(from)}`;
+  }
 
-  if (to) return `Through ${formatDay(to)}`;
+  if (to) {
+    return `Through ${formatDay(to)}`;
+  }
 
   return "All time";
 }
@@ -327,7 +338,10 @@ export interface FundRow {
 }
 
 function restrictionClassLabel(metadata: Record<string, unknown>) {
-  if (metadata.fundKind !== "organization") return null;
+  if (metadata.fundKind !== "organization") {
+    return null;
+  }
+
   const value = metadata.restrictionClass;
 
   return value === "unrestricted" || value === "purpose_restricted"
@@ -448,15 +462,20 @@ export function buildGivingSummaryText(
 
 export function reportGroupLabels(report: AdminCrmReportResponse | null) {
   switch (report?.slice) {
-    case "missionaries":
+    case "missionaries": {
       return {
         singular: "missionary",
         plural: "missionaries",
         title: "Missionaries",
       };
-    case "donors":
+    }
+
+    case "donors": {
       return { singular: "donor", plural: "donors", title: "Donors" };
-    default:
+    }
+
+    default: {
       return { singular: "fund", plural: "funds", title: "Funds" };
+    }
   }
 }

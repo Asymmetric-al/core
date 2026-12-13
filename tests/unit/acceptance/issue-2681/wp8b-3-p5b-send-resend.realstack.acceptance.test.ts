@@ -11,8 +11,8 @@ import {
   blockedBy,
   pidOf,
   worker,
-  type Side,
 } from "./wp8a-rest2a-harness";
+import type { Side } from "./wp8a-rest2a-harness";
 import { sendLegacySnapshotReceiptFixture } from "./wp8b-3-legacy-receipt-fixture";
 import { receiptFiles, sha } from "./wp8b-3-mail-file-fixture";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
@@ -66,11 +66,12 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         [[world.A.entity, world.B.entity]],
       );
       await db.query("COMMIT");
-    } catch (err) {
+    } catch (error) {
       await db.query("ROLLBACK");
-      throw err;
+      throw error;
     }
-  }, 120000);
+  }, 120_000);
+
   afterAll(async () => {
     await db?.end();
     await replay?.close();
@@ -92,7 +93,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       context: Partial<PlatformOperationContext>,
     ) => Promise<Response>;
 
-    return route({
+    return await route({
       supabaseAdmin: client() as never,
       auth: {
         isAuthenticated: true,
@@ -121,10 +122,10 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
   }
 
   it("two simultaneous sends attach the exact current download bytes once; the other organization's distinct file never leaves", async () => {
-    const a = await posted(world.A),
-      b = await posted(world.B),
-      store = client(),
-      sink = provider();
+    const a = await posted(world.A);
+    const b = await posted(world.B);
+    const store = client();
+    const sink = provider();
 
     expect(
       (
@@ -148,7 +149,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     expect(sha(attachment!.content)).toBe(sha(downloaded));
     expect(download.headers.get("etag")).toBe(`"${sha(attachment!.content)}"`);
     expect(sha(downloaded)).not.toBe(
-      sha(files.objects.get("gift-files/" + b.key)!),
+      sha(files.objects.get(`gift-files/${b.key}`)!),
     );
     expect(
       (
@@ -186,13 +187,15 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       code: "receipt_awaiting_safe_reissue",
     });
     files.projections.delete(gift.key);
-    const objectKey = "gift-files/" + gift.key;
+    const objectKey = `gift-files/${gift.key}`;
     const originalBytes = files.objects.get(objectKey)!;
     const changedBytes = originalBytes.slice();
     const firstByte = changedBytes.at(0);
 
-    if (firstByte === undefined)
+    if (firstByte === undefined) {
       throw new Error("the stored receipt file has no byte to change");
+    }
+
     changedBytes[0] = firstByte ^ 1;
     files.objects.set(objectKey, changedBytes);
     await expect(send(mail)).rejects.toMatchObject({
@@ -242,14 +245,18 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         )
       ).rowCount,
     ).toBe(1);
-    const key = "gift-files/" + gift.key;
+    const key = `gift-files/${gift.key}`;
     const bytes = files.objects.get(key)!;
     files.objects.delete(key);
     await expect(send()).rejects.toMatchObject({
       status: 409,
       code: "receipt_file_not_ready",
     });
-    expect(await recover()).toMatchObject({ called: 0, sent: 0, failures: 1 });
+    await expect(recover()).resolves.toMatchObject({
+      called: 0,
+      sent: 0,
+      failures: 1,
+    });
     expect(sink.calls).toHaveLength(1);
     expect(
       (
@@ -264,13 +271,22 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       gift.key,
       sha(new TextEncoder().encode('[[1,"Withdrawn name"]]')),
     );
-    expect(await recover()).toMatchObject({ called: 0, sent: 0, failures: 1 });
+    await expect(recover()).resolves.toMatchObject({
+      called: 0,
+      sent: 0,
+      failures: 1,
+    });
     expect(sink.calls).toHaveLength(1);
     files.projections.delete(gift.key);
-    expect(await recover()).toMatchObject({ called: 1, sent: 1, failures: 0 });
+    await expect(recover()).resolves.toMatchObject({
+      called: 1,
+      sent: 1,
+      failures: 0,
+    });
     expect(sink.calls).toHaveLength(2);
     expect(sink.calls[1]!.options).toEqual(sink.calls[0]!.options);
   });
+
   it.each(["staff", "schedule"])(
     "recovers an old unanswered receipt via %s without a PDF or a second acceptance",
     async (path) => {
@@ -294,10 +310,13 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
           const bytes = JSON.stringify(options);
           const previous = retained.get(key);
 
-          if (previous !== undefined) expect(bytes).toBe(previous);
-          else retained.set(key, bytes);
+          if (previous === undefined) {
+            retained.set(key, bytes);
+          } else {
+            expect(bytes).toBe(previous);
+          }
 
-          return send(sender, options);
+          return await send(sender, options);
         };
 
       const sink = provider([noAnswer()]);
@@ -357,9 +376,9 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
           ).status,
         ).toBe("sent");
       } else {
-        expect(
-          await runMailPart({ supabaseAdmin: recovering, deps: mail }),
-        ).toMatchObject({ sent: 1, failures: 0 });
+        await expect(
+          runMailPart({ supabaseAdmin: recovering, deps: mail }),
+        ).resolves.toMatchObject({ sent: 1, failures: 0 });
       }
 
       expect(retry.calls.map((call) => call.options)).toEqual(
@@ -452,9 +471,9 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         sha(new TextEncoder().encode('[[1,"Current public worker"]]')),
       );
 
-      const store = client(),
-        sink = provider(),
-        mail = mailDeps(replay.url, sink.send);
+      const store = client();
+      const sink = provider();
+      const mail = mailDeps(replay.url, sink.send);
 
       const restrict = async () =>
         expect(
@@ -471,13 +490,20 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       const interleaved = {
         ...store,
         rpc: async (name: string, args: Record<string, unknown>) => {
-          if (name !== "mail_delivery_claim_anchored")
-            return store.rpc(name, args);
+          if (name !== "mail_delivery_claim_anchored") {
+            return await store.rpc(name, args);
+          }
 
-          if (restrictionFirst) await restrict();
+          if (restrictionFirst) {
+            await restrict();
+          }
+
           const claim = await store.rpc(name, args);
 
-          if (!restrictionFirst) await restrict();
+          if (!restrictionFirst) {
+            await restrict();
+          }
+
           crossed = true;
 
           return claim;
@@ -490,9 +516,12 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         mail,
       });
 
-      if (restrictionFirst)
+      if (restrictionFirst) {
         await expect(sending).rejects.toMatchObject({ status: 409 });
-      else expect((await sending).status).toBe("sent");
+      } else {
+        expect((await sending).status).toBe("sent");
+      }
+
       expect(crossed).toBe(true);
       expect(sink.calls).toHaveLength(restrictionFirst ? 0 : 1);
       expect((await downloadResponse(gift)).status).toBe(409);
@@ -568,8 +597,8 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       expect(successors.rowCount).toBe(2);
 
       for (const row of successors.rows) {
-        const bytes = new TextEncoder().encode("%PDF-1.7 Project " + row.id);
-        files.objects.set("gift-files/" + row.storage_key, bytes);
+        const bytes = new TextEncoder().encode(`%PDF-1.7 Project ${row.id}`);
+        files.objects.set(`gift-files/${row.storage_key}`, bytes);
         files.projections.set(
           row.storage_key,
           sha(new TextEncoder().encode('[[1,"Project"]]')),
@@ -661,8 +690,8 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
 
     for (const row of successors.rows) {
       factsByGift.set(row.staged_gift_id, row.facts_id);
-      const bytes = new TextEncoder().encode("%PDF-1.7 Project " + row.id);
-      files.objects.set("gift-files/" + row.storage_key, bytes);
+      const bytes = new TextEncoder().encode(`%PDF-1.7 Project ${row.id}`);
+      files.objects.set(`gift-files/${row.storage_key}`, bytes);
       files.projections.set(
         row.storage_key,
         sha(new TextEncoder().encode('[[1,"Project"]]')),
@@ -741,7 +770,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
                  jsonb_build_object('restriction_reissue', $5::text))`,
         [
           side.tenant,
-          "receipt-reissue/" + normalFactsId,
+          `receipt-reissue/${normalFactsId}`,
           normalGift.stagedGiftId,
           normalGift.donorId,
           normalFactsId,
@@ -749,9 +778,9 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       )
       .then(
         () => ({ ok: true as const, code: null as string | null }),
-        (err: { code?: string }) => ({
+        (error: { code?: string }) => ({
           ok: false as const,
-          code: err.code ?? null,
+          code: error.code ?? null,
         }),
       );
 
@@ -812,8 +841,8 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
 
     for (const row of successors.rows) {
       factsByGift.set(row.staged_gift_id, row.facts_id);
-      const bytes = new TextEncoder().encode("%PDF-1.7 Project " + row.id);
-      files.objects.set("gift-files/" + row.storage_key, bytes);
+      const bytes = new TextEncoder().encode(`%PDF-1.7 Project ${row.id}`);
+      files.objects.set(`gift-files/${row.storage_key}`, bytes);
       const isCorrupt = row.staged_gift_id === corruptGift.stagedGiftId;
       files.projections.set(
         row.storage_key,
@@ -962,7 +991,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       mail,
     });
 
-    const message = "receipt-" + randomUUID();
+    const message = `receipt-${randomUUID()}`;
     await db.query(
       "UPDATE public.email_send_logs SET status='unknown',resend_message_id=$2 WHERE id=$1",
       [old.sendLogId, message],
@@ -981,9 +1010,9 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
 
       expect(approved.ok, approved.message).toBe(true);
       await db.query("COMMIT");
-    } catch (e) {
+    } catch (error) {
       await db.query("ROLLBACK");
-      throw e;
+      throw error;
     }
 
     let accepted = false;
@@ -1003,7 +1032,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
           accepted = true;
         }
 
-        return store.rpc(name, args);
+        return await store.rpc(name, args);
       },
     };
 
@@ -1036,10 +1065,10 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       mail: mailDeps(replay.url, sink.send),
     });
 
-    const message = randomUUID(),
-      ref = randomUUID(),
-      foreignRef = randomUUID(),
-      acceptedRef = randomUUID();
+    const message = randomUUID();
+    const ref = randomUUID();
+    const foreignRef = randomUUID();
+    const acceptedRef = randomUUID();
 
     await db.query("BEGIN");
 
@@ -1188,9 +1217,9 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       }
 
       await db.query("COMMIT");
-    } catch (e) {
+    } catch (error) {
       await db.query("ROLLBACK");
-      throw e;
+      throw error;
     }
 
     const [a, b] = await Promise.all([
@@ -1249,10 +1278,12 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       await Promise.all([claiming.connect(), opening.connect()]);
 
       try {
-        for (const session of [claiming, opening])
+        for (const session of [claiming, opening]) {
           await session.query(
             "SET ROLE service_role; SET statement_timeout='15s'",
           );
+        }
+
         const openPid = await pidOf(opening);
         const claimPid = await pidOf(claiming);
 
@@ -1279,12 +1310,16 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
 
         const stale = Promise.allSettled(competing ? [claim()] : []);
 
-        if (competing) expect(await blockedBy(db, claimPid)).toBe(true);
+        if (competing) {
+          await expect(blockedBy(db, claimPid)).resolves.toBe(true);
+        }
 
         const followUp = Promise.allSettled([
           send(async (name, args = {}) => {
-            if (name !== "mail_delivery_open_anchored")
-              return store.rpc(name, args);
+            if (name !== "mail_delivery_open_anchored") {
+              return await store.rpc(name, args);
+            }
+
             expect(args.p_request).toMatchObject({
               follow_up: true,
               resend_of: null,
@@ -1300,7 +1335,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         ]);
 
         if (competing) {
-          expect(await blockedBy(db, openPid)).toBe(true);
+          await expect(blockedBy(db, openPid)).resolves.toBe(true);
           expect(
             (
               await db.query("SELECT pg_blocking_pids($1) AS blockers", [
@@ -1333,11 +1368,14 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         const keys = sink.calls.map(({ options }) => options.idempotencyKey);
         expect(keys).toEqual([
           keys[0],
-          keys[0] + "/after/" + first.sendLogId,
-          keys[0] + "/after/" + parent.sendLogId,
+          `${keys[0]}/after/${first.sendLogId}`,
+          `${keys[0]}/after/${parent.sendLogId}`,
         ]);
       } finally {
-        if (competing) await db.query("ROLLBACK");
+        if (competing) {
+          await db.query("ROLLBACK");
+        }
+
         await Promise.all([claiming.end(), opening.end()]);
       }
     },
@@ -1353,10 +1391,11 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       supabaseAdmin: {
         ...store,
         rpc: async (name: string, args: Record<string, unknown>) => {
-          if (name === "mail_delivery_open_anchored")
+          if (name === "mail_delivery_open_anchored") {
             request = args.p_request as Record<string, unknown>;
+          }
 
-          return store.rpc(name, args);
+          return await store.rpc(name, args);
         },
       } as never,
       mail: mailDeps(replay.url, provider([refused()]).send),
@@ -1404,18 +1443,20 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
   });
 
   it("reopens the same linked receipt while its settle is waiting for the gift", async () => {
-    const gift = await posted(world.A),
-      store = client(),
-      sink = provider([accepted(), noAnswer()]);
+    const gift = await posted(world.A);
+    const store = client();
+    const sink = provider([accepted(), noAnswer()]);
 
     let request: unknown;
 
     const capturing = {
       ...store,
       rpc: async (name: string, args: Record<string, unknown>) => {
-        if (name === "mail_delivery_open_anchored") request = args.p_request;
+        if (name === "mail_delivery_open_anchored") {
+          request = args.p_request;
+        }
 
-        return store.rpc(name, args);
+        return await store.rpc(name, args);
       },
     };
 
@@ -1427,11 +1468,11 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         resendOf,
       });
 
-    const parent = await send(),
-      child = await send(parent.sendLogId!);
+    const parent = await send();
+    const child = await send(parent.sendLogId!);
 
-    const opened = new pg.Client({ connectionString: replay.url }),
-      settling = new pg.Client({ connectionString: replay.url });
+    const opened = new pg.Client({ connectionString: replay.url });
+    const settling = new pg.Client({ connectionString: replay.url });
 
     await Promise.all([opened.connect(), settling.connect()]);
     let settle: Promise<pg.QueryResult> | undefined;
@@ -1465,7 +1506,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         ],
       );
       void settle.catch(() => undefined);
-      expect(await blockedBy(db, pid)).toBe(true);
+      await expect(blockedBy(db, pid)).resolves.toBe(true);
 
       const repeated = await opened.query(
         "SELECT public.mail_delivery_open_anchored($1,$2,$3::jsonb) AS r",
@@ -1503,7 +1544,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
 
     const first = await send();
     expect(first.status).toBe("sent");
-    const address = "changed-" + randomUUID() + "@example.test";
+    const address = `changed-${randomUUID()}@example.test`;
     expect(
       (
         await db.query(
@@ -1535,7 +1576,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     );
     expect(sink.calls[1]!.options.to).toMatchObject({ email: address });
     expect(sink.calls[1]!.options.idempotencyKey).toBe(
-      sink.calls[0]!.options.idempotencyKey + "/resend/" + first.sendLogId,
+      `${sink.calls[0]!.options.idempotencyKey}/resend/${first.sendLogId}`,
     );
     expect(
       (
@@ -1635,6 +1676,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     expect((await bSend(refused[0].id)).status).toBe("suppressed");
     expect(sink.calls).toHaveLength(before);
   });
+
   it("opens one reconciled updated_receipt from its stored legacy snapshot only with live authorization", async () => {
     const { donorId } = await posted(world.A);
     const tenantId = world.A.tenant;

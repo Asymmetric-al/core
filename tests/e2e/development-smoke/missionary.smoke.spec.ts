@@ -110,7 +110,7 @@ test.describe("development-missionary smoke", () => {
       { maxRedirects: 0 },
     );
 
-    const location = crossing.headers()["location"];
+    const location = crossing.headers().location;
 
     if (location) {
       expect(crossing.status()).toBeGreaterThanOrEqual(300);

@@ -25,7 +25,10 @@ const PROFILE_B = { user_id: PERSON_B.id, first_name: "Bea" };
 async function signal(userId: string | null) {
   document.cookie = "asym-session=; max-age=0; path=/";
 
-  if (userId === null) return;
+  if (userId === null) {
+    return;
+  }
+
   document.cookie = `asym-session=${signalOf(userId)}; path=/`;
 }
 
@@ -73,7 +76,7 @@ describe("AL-2671 N6 PR 1, invariant 3: the person and the profile come from Cor
     const { subscribeToClientAuthState } =
       await import("../../../packages/auth/client-session");
 
-    const states: Array<{ user: unknown; profile: unknown }> = [];
+    const states: { user: unknown; profile: unknown }[] = [];
 
     const stop = subscribeToClientAuthState((state) => states.push(state), {
       includeProfile: false,
@@ -96,12 +99,12 @@ describe("AL-2671 N6 PR 1, invariant 3: the auth state follows the route and the
     const { subscribeToClientAuthState } =
       await import("../../../packages/auth/client-session");
 
-    const states: Array<{ user: unknown; profile: unknown }> = [];
+    const states: { user: unknown; profile: unknown }[] = [];
     const stop = subscribeToClientAuthState((state) => states.push(state));
     await vi.waitFor(() => expect(states.at(-1)?.user).toEqual(PERSON_A));
 
     window.dispatchEvent(new Event("focus"));
-    expect(h.ownApiFetch).toHaveBeenCalledTimes(1);
+    expect(h.ownApiFetch).toHaveBeenCalledOnce();
 
     await signal(PERSON_B.id);
     answer(PERSON_B, PROFILE_B);

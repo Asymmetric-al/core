@@ -13,8 +13,9 @@ export type MissionaryScope = {
 type MissionaryRpcClient = Pick<RequestSessionClient, "rpc">;
 
 export function missionaryScope(auth: AuthenticatedContext): MissionaryScope {
-  if (!auth.assignment)
+  if (!auth.assignment) {
     throw new ApiHttpError(403, "A selected missionary membership is required");
+  }
 
   return {
     profileId: auth.profileId,
@@ -35,15 +36,17 @@ export async function resolveWorkspaceWorker(
     error: { code?: string; message: string; hint?: string } | null;
   };
 
-  if (error)
+  if (error) {
     throw toApiHttpError(error, "Failed to verify missionary workspace.");
+  }
 
-  if (!data?.id)
+  if (!data?.id) {
     throw toApiHttpError({
       code: "42501",
       message: "missionary_own_workspace_record answered no worker",
       hint: "worker_record_not_set_up",
     });
+  }
 
   return data.id;
 }

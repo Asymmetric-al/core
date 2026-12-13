@@ -20,17 +20,17 @@ describe("admin/crm/gift-history-row-model", () => {
     const rows = [
       giftRow({
         id: "older-completed",
-        amountCents: 30_00,
+        amountCents: 3000,
         giftDate: "2026-01-01",
       }),
       giftRow({
         id: "newer-completed",
-        amountCents: 10_00,
+        amountCents: 1000,
         giftDate: "2026-03-01",
       }),
       giftRow({
         id: "refunded",
-        amountCents: 20_00,
+        amountCents: 2000,
         giftDate: "2026-02-01",
         paymentStatus: "refunded",
       }),
@@ -90,7 +90,7 @@ describe("admin/crm/gift-history-row-model", () => {
 });
 
 function giftRow({
-  amountCents = 25_00,
+  amountCents = 2500,
   correctionState = "none",
   crmPostStatus = "posted",
   giftDate = "2026-01-15",

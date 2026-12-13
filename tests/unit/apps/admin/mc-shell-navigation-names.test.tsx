@@ -13,7 +13,8 @@ import { renderToString } from "react-dom/server";
 
 import { MCShell } from "../../../../apps/admin/app/mc-shell";
 
-import { useRef, type PropsWithChildren } from "react";
+import { useRef } from "react";
+import type { PropsWithChildren } from "react";
 import { useStudioFullscreen } from "../../../../apps/admin/components/studio/shell-navigation-guard";
 
 const shellState = vi.hoisted(() => {
@@ -195,6 +196,7 @@ describe("Mission Control composed navigation names", () => {
         .getAttribute("aria-expanded"),
     ).toBe("false");
   });
+
   it.each(["Contributions", "CRM", "Moderation", /Give Hope/])(
     "closes the mobile sheet after navigating through %s",
     async (name) => {
@@ -219,6 +221,7 @@ describe("Mission Control composed navigation names", () => {
       );
     },
   );
+
   it("uses the product name when the tenant name is empty or whitespace", () => {
     shellState.tenantName = "   ";
 
@@ -231,6 +234,7 @@ describe("Mission Control composed navigation names", () => {
     // One line, not "Mission Control / Mission Control".
     expect(view.getAllByText("Mission Control")).toHaveLength(1);
   });
+
   it("keeps the rendered submenu links named by their parent content", () => {
     const view = render(
       <MCShell>

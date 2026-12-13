@@ -89,7 +89,10 @@ async function redirectOf(run: () => Promise<unknown>): Promise<string> {
   } catch (error) {
     const to = (error as { to?: string }).to;
 
-    if (typeof to === "string") return to;
+    if (typeof to === "string") {
+      return to;
+    }
+
     throw error;
   }
 
@@ -109,7 +112,9 @@ describe("Mission Control's tenant shell", () => {
       await import("../../../apps/admin/lib/admin-access");
 
     state.scope = null;
-    expect(await redirectOf(() => getTenantShell("/care/directory"))).toBe(
+    await expect(
+      redirectOf(() => getTenantShell("/care/directory")),
+    ).resolves.toBe(
       `/choose-organization?next=${encodeURIComponent("/care/directory")}`,
     );
   });
@@ -126,12 +131,14 @@ describe("Mission Control's tenant shell", () => {
       await import("../../../apps/admin/lib/admin-access");
 
     state.auth = { isAuthenticated: false, userId: null };
-    expect(await redirectOf(() => getTenantShell("/care"))).toBe(
+    await expect(redirectOf(() => getTenantShell("/care"))).resolves.toBe(
       `/login?next=${encodeURIComponent("/care")}`,
     );
     state.auth = SIGNED_IN;
     state.allowed = false;
-    expect(await redirectOf(() => getTenantShell("/care"))).toBe("/no-access");
+    await expect(redirectOf(() => getTenantShell("/care"))).resolves.toBe(
+      "/no-access",
+    );
   });
 });
 
@@ -140,13 +147,17 @@ function findElement(
   node: unknown,
   type: unknown,
 ): ReactElement<Record<string, unknown>> | null {
-  if (!node || typeof node !== "object") return null;
+  if (!node || typeof node !== "object") {
+    return null;
+  }
 
   if (Array.isArray(node)) {
     for (const child of node) {
       const found = findElement(child, type);
 
-      if (found) return found;
+      if (found) {
+        return found;
+      }
     }
 
     return null;
@@ -154,12 +165,16 @@ function findElement(
 
   const element = node as ReactElement<Record<string, unknown>>;
 
-  if (element.type === type) return element;
+  if (element.type === type) {
+    return element;
+  }
 
   for (const value of Object.values(element.props ?? {})) {
     const found = findElement(value, type);
 
-    if (found) return found;
+    if (found) {
+      return found;
+    }
   }
 
   return null;
@@ -177,7 +192,9 @@ async function missionaryWorkspace(): Promise<{
   const tree = RootLayout({ children: (<p>page</p>) as ReactNode });
   const shell = findElement(tree, MissionaryLayoutShell);
 
-  if (!shell) throw new Error("MissionaryLayoutShell not found in the layout");
+  if (!shell) {
+    throw new Error("MissionaryLayoutShell not found in the layout");
+  }
 
   return {
     run: async () =>
@@ -209,7 +226,7 @@ describe("the missionary workspace's gate", () => {
   it("sends a person who is not a missionary to /no-access", async () => {
     state.pathname = `/${TENANT}/tasks`;
     state.allowed = false;
-    expect(await redirectOf((await missionaryWorkspace()).run)).toBe(
+    await expect(redirectOf((await missionaryWorkspace()).run)).resolves.toBe(
       "/no-access",
     );
   });
@@ -217,7 +234,7 @@ describe("the missionary workspace's gate", () => {
   it("sends a page that arrives without a document scope to the chooser", async () => {
     state.pathname = `/${TENANT}/tasks`;
     state.scope = null;
-    expect(await redirectOf((await missionaryWorkspace()).run)).toBe(
+    await expect(redirectOf((await missionaryWorkspace()).run)).resolves.toBe(
       `/choose-organization?next=${encodeURIComponent(`/${TENANT}/tasks`)}`,
     );
   });

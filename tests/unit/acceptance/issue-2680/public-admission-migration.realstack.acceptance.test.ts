@@ -15,8 +15,8 @@ import {
   fixtureSql,
   migration,
   who,
-  type Ids,
 } from "./harness";
+import type { Ids } from "./harness";
 import { insertRelease } from "./public-admission-fixture";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
@@ -61,7 +61,7 @@ describe.skipIf(!ADMIN_URL)(
     let applied: unknown = "not run";
 
     const file = migration("_wp7_4c_public_admission");
-    const text = readFileSync(file, "utf8");
+    const text = readFileSync(file, "utf-8");
 
     const admit = async (path: string) => {
       await db.query("savepoint admit");
@@ -132,9 +132,14 @@ describe.skipIf(!ADMIN_URL)(
       );
       await db.query(claimSql({ host, tenant: id.TA, site }));
 
-      for (const statement of text.matchAll(/^-- {3}(DROP FUNCTION .+;)$/gm))
+      for (const statement of text.matchAll(/^-- {3}(DROP FUNCTION .+;)$/gm)) {
         await db.query(statement[1]!);
-      const before = readFileSync(migration("_wp7_3_publish_commands"), "utf8");
+      }
+
+      const before = readFileSync(
+        migration("_wp7_3_publish_commands"),
+        "utf-8",
+      );
 
       const normaliser =
         /CREATE FUNCTION private\.normalize_site_page_path\(p_slug TEXT\)[\s\S]*?\n\$\$;/.exec(
@@ -155,7 +160,9 @@ describe.skipIf(!ADMIN_URL)(
           kind: "page",
         });
 
-        if (path !== "/about-us") reservedReleases.set(path, release);
+        if (path !== "/about-us") {
+          reservedReleases.set(path, release);
+        }
       }
 
       expected = (await db.query<{ heads: number }>(RESERVED_LIVE_HEADS))
@@ -212,12 +219,12 @@ describe.skipIf(!ADMIN_URL)(
     it.each(RESERVED_HEAD_PATHS)(
       "does not admit the page at %s",
       async (path) => {
-        expect(await admit(path)).toEqual([]);
+        await expect(admit(path)).resolves.toEqual([]);
       },
     );
 
     it("still admits /about-us on the same Site (guard)", async () => {
-      expect(await admit("/about-us")).toEqual([
+      await expect(admit("/about-us")).resolves.toEqual([
         { tenant_id: id.TA, release_id: expect.any(String) },
       ]);
     });
@@ -255,7 +262,7 @@ describe.skipIf(!ADMIN_URL)(
     it.each(RESERVED_HEAD_PATHS.map((path) => path.slice(1)))(
       "a republish of the page at %s answers invalid_page_path",
       async (slug) => {
-        expect(await republish(slug)).toEqual({
+        await expect(republish(slug)).resolves.toEqual({
           code: "22023",
           message: "Page address is invalid or reserved",
           hint: "invalid_page_path",

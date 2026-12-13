@@ -38,32 +38,32 @@ describe("strict table fake", () => {
   });
 
   it("answers an exact count of the rows its filters keep, before its limit, as PostgREST does", async () => {
-    expect(
-      await strictTableClient({ gifts })
+    await expect(
+      strictTableClient({ gifts })
         .from("gifts")
         .select("id", { count: "exact" })
         .eq("tenant_id", "tenant-a")
         .order("amount", { ascending: false })
         .limit(1),
-    ).toEqual({ data: [{ id: "g4" }], error: null, count: 3 });
+    ).resolves.toEqual({ data: [{ id: "g4" }], error: null, count: 3 });
   });
 
   it("answers a head-only exact count with null data after applying filters", async () => {
-    expect(
-      await strictTableClient({ gifts })
+    await expect(
+      strictTableClient({ gifts })
         .from("gifts")
         .select("id", { count: "exact", head: true })
         .eq("tenant_id", "tenant-a")
         .in("amount", [9, 10, 100])
         .limit(1),
-    ).toEqual({ data: null, error: null, count: 3 });
+    ).resolves.toEqual({ data: null, error: null, count: 3 });
 
-    expect(
-      await strictTableClient({ gifts })
+    await expect(
+      strictTableClient({ gifts })
         .from("gifts")
         .select("id", { head: true, count: "exact" })
         .eq("tenant_id", "tenant-b"),
-    ).toEqual({ data: null, error: null, count: 1 });
+    ).resolves.toEqual({ data: null, error: null, count: 1 });
   });
 
   it("refuses a dotted column, which reaches an embedded resource, or a JSON path in a filter or an order", () => {
@@ -106,15 +106,23 @@ describe("strict table fake", () => {
 
   it("compares numbers and dates with gt, gte, lt and lte, and never matches a NULL cell", async () => {
     const ids = async (query: PromiseLike<{ data: unknown }>) =>
-      ((await query).data as Array<{ id: string }>).map((row) => row.id);
+      ((await query).data as { id: string }[]).map((row) => row.id);
 
     const from = () => strictTableClient({ gifts }).from("gifts").select("id");
-    expect(await ids(from().gte("amount", 10))).toEqual(["g2", "g4"]);
-    expect(await ids(from().gt("amount", 10))).toEqual(["g4"]);
-    expect(await ids(from().lt("amount", 10))).toEqual(["g1", "g3"]);
-    expect(await ids(from().lte("amount", 10))).toEqual(["g1", "g2", "g3"]);
-    expect(await ids(from().gte("gift_date", "2026-01-02"))).toEqual(["g2"]);
-    expect(await ids(from().lt("gift_date", "2026-01-02"))).toEqual(["g4"]);
+    await expect(ids(from().gte("amount", 10))).resolves.toEqual(["g2", "g4"]);
+    await expect(ids(from().gt("amount", 10))).resolves.toEqual(["g4"]);
+    await expect(ids(from().lt("amount", 10))).resolves.toEqual(["g1", "g3"]);
+    await expect(ids(from().lte("amount", 10))).resolves.toEqual([
+      "g1",
+      "g2",
+      "g3",
+    ]);
+    await expect(ids(from().gte("gift_date", "2026-01-02"))).resolves.toEqual([
+      "g2",
+    ]);
+    await expect(ids(from().lt("gift_date", "2026-01-02"))).resolves.toEqual([
+      "g4",
+    ]);
   });
 
   it.each(["2024-02-30", "2026-02-29T23:00:00-07:00"])(
@@ -211,13 +219,13 @@ describe("strict table fake", () => {
   });
 
   it("returns a single row with only its selected columns, an unseeded one as null", async () => {
-    expect(
-      await strictTableClient({ gifts })
+    await expect(
+      strictTableClient({ gifts })
         .from("gifts")
         .select("id, amount, refunded_at")
         .eq("id", "g2")
         .single(),
-    ).toEqual({
+    ).resolves.toEqual({
       data: { id: "g2", amount: 10, refunded_at: null },
       error: null,
     });
@@ -225,7 +233,9 @@ describe("strict table fake", () => {
 
   it("answers single and maybeSingle as PostgREST does, and a seeded failure as an error", async () => {
     const from = () => strictTableClient({ gifts }).from("gifts");
-    expect(await from().select("id").eq("id", "g9").maybeSingle()).toEqual({
+    await expect(
+      from().select("id").eq("id", "g9").maybeSingle(),
+    ).resolves.toEqual({
       data: null,
       error: null,
     });
@@ -233,15 +243,17 @@ describe("strict table fake", () => {
     for (const query of [
       from().select("id").eq("tenant_id", "tenant-a").maybeSingle(),
       from().select("id").eq("id", "g9").single(),
-    ])
-      expect(await query).toMatchObject({
+    ]) {
+      await expect(query).resolves.toMatchObject({
         data: null,
         error: { code: "PGRST116" },
       });
-    expect(
-      await strictTableClient({}, { failures: { gifts: { message: "down" } } })
+    }
+
+    await expect(
+      strictTableClient({}, { failures: { gifts: { message: "down" } } })
         .from("gifts")
         .select("id"),
-    ).toEqual({ data: null, error: { message: "down" } });
+    ).resolves.toEqual({ data: null, error: { message: "down" } });
   });
 });

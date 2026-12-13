@@ -68,13 +68,13 @@ function sourcesNaming(name: string): Source[] {
       "--",
       ...SOURCE_FILES,
     ],
-    { cwd: root, encoding: "utf8" },
+    { cwd: root, encoding: "utf-8" },
   )
     .split("\0")
     .filter(Boolean)
     .map((file) => ({
       file,
-      text: readFileSync(path.join(root, file), "utf8"),
+      text: readFileSync(path.join(root, file), "utf-8"),
     }));
 }
 
@@ -87,7 +87,9 @@ function lineOf(source: ts.SourceFile, node: ts.Node): number {
 }
 
 function namesTheQuery(node: ts.Node): boolean {
-  if (ts.isIdentifier(node)) return node.text === NAME;
+  if (ts.isIdentifier(node)) {
+    return node.text === NAME;
+  }
 
   return (
     (ts.isStringLiteralLike(node) ||
@@ -109,8 +111,10 @@ function linesNaming(
   const found = new Set<number>();
 
   const visit = (node: ts.Node): void => {
-    if (namesTheQuery(node) && !allowed(node, tree))
+    if (namesTheQuery(node) && !allowed(node, tree)) {
       found.add(lineOf(tree, node));
+    }
+
     ts.forEachChild(node, visit);
   };
 
@@ -133,8 +137,9 @@ function printedStatement(text: string): string {
 function allowedInTheDefiner(node: ts.Node, tree: ts.SourceFile): boolean {
   let statement = node;
 
-  while (statement.parent && statement.parent !== tree)
+  while (statement.parent && statement.parent !== tree) {
     statement = statement.parent;
+  }
 
   if (
     ts.isVariableStatement(statement) &&
@@ -153,7 +158,10 @@ function allowedInTheDefiner(node: ts.Node, tree: ts.SourceFile): boolean {
 }
 
 function isQueryCall(node: ts.Node): boolean {
-  if (!ts.isCallExpression(node)) return false;
+  if (!ts.isCallExpression(node)) {
+    return false;
+  }
+
   const callee = node.expression;
 
   return (
@@ -205,7 +213,10 @@ function readerSends(reader: Source): string[] {
           ? `a database client, "${node.text}"`
           : null;
 
-    if (what) found.push(`${reader.file}:${lineOf(source, node)} ${what}`);
+    if (what) {
+      found.push(`${reader.file}:${lineOf(source, node)} ${what}`);
+    }
+
     ts.forEachChild(node, visit);
   };
 
@@ -248,7 +259,7 @@ console.log("{}");
     }),
   ).toThrow(/snapshot has no/);
 
-  return readFileSync(calls, "utf8")
+  return readFileSync(calls, "utf-8")
     .trim()
     .split("\n")
     .map((line) => JSON.parse(line) as string[]);
@@ -274,7 +285,7 @@ describe("AL-2675: the catalog gate's scan time", () => {
     const body = "(rp.prosrc || coalesce(pg_get_function_sqlbody(rp.oid), ''))";
 
     const literal = (text: string) =>
-      text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      text.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
     const construction = new RegExp(
       `${literal(
@@ -283,7 +294,7 @@ describe("AL-2675: the catalog gate's scan time", () => {
       "g",
     );
 
-    const flat = TENANT_RLS_CATALOG_SQL.replace(/\s+/g, " ");
+    const flat = TENANT_RLS_CATALOG_SQL.replaceAll(/\s+/g, " ");
     expect(flat.match(construction) ?? []).toHaveLength(2);
   });
 
@@ -300,10 +311,10 @@ describe("AL-2675: the catalog gate's scan time", () => {
       },
     };
 
-    expect(await queryTenantRlsCatalog(client, { rowMode: "array" })).toBe(
-      queryResult,
-    );
-    expect(await queryTenantRlsCatalog(client)).toBe(queryResult);
+    await expect(
+      queryTenantRlsCatalog(client, { rowMode: "array" }),
+    ).resolves.toBe(queryResult);
+    await expect(queryTenantRlsCatalog(client)).resolves.toBe(queryResult);
     expect(sent).toEqual([
       { text: catalogStatement(), rowMode: "array" },
       { text: catalogStatement() },

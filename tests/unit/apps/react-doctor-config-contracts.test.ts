@@ -18,7 +18,7 @@ import type { Node } from "typescript";
 const root = new URL("../../../", import.meta.url);
 
 function readRepoFile(path: string) {
-  return readFileSync(new URL(path, root), "utf8");
+  return readFileSync(new URL(path, root), "utf-8");
 }
 
 function sourceFiles() {
@@ -54,11 +54,11 @@ function sourceComponentFiles() {
 }
 
 function blankWindowOpenCalls() {
-  const calls: Array<{
+  const calls: {
     features: string | null;
     line: number;
     path: string;
-  }> = [];
+  }[] = [];
 
   for (const path of sourceFiles()) {
     const source = readRepoFile(path);

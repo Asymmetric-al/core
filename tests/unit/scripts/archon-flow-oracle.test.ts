@@ -27,7 +27,7 @@ const ORACLE = "Correct AC1 to use the new formula.";
 const gitExecutable = execFileSync(
   process.platform === "win32" ? "where.exe" : "which",
   [process.platform === "win32" ? "git.exe" : "git"],
-  { encoding: "utf8" },
+  { encoding: "utf-8" },
 )
   .trim()
   .split(/\r?\n/)[0];
@@ -85,13 +85,15 @@ function acceptanceCallers({
     });
   `,
   );
-  const state = () => JSON.parse(readFileSync(stateFile, "utf8"));
+  const state = () => JSON.parse(readFileSync(stateFile, "utf-8"));
 
   const runStage = (stage: string, inputs: Record<string, unknown> = {}) => {
     writeFileSync(stateFile, JSON.stringify({ ...state(), inputs }));
     const source = path.join(PACK, "deliver/scripts", `${stage}.ts`);
 
-    const script = stripTypeScriptTypes(readFileSync(source, "utf8")).replace(
+    const script = stripTypeScriptTypes(
+      readFileSync(source, "utf-8"),
+    ).replaceAll(
       /(from\s+)(["'])(\.[^"']+)\2/g,
       (_match, from, quote, specifier) => {
         const target =
@@ -107,7 +109,7 @@ function acceptanceCallers({
     writeFileSync(entry, script);
 
     return JSON.parse(
-      execFileSync(process.execPath, [entry], { encoding: "utf8" }),
+      execFileSync(process.execPath, [entry], { encoding: "utf-8" }),
     );
   };
 
@@ -127,14 +129,15 @@ function acceptanceCallers({
 }
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 async function oracleRound() {
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-flow-oracle-")),
-  ).replace(/\\/g, "/");
+  ).replaceAll("\\", "/");
 
   roots.push(root);
   const repo = `${root}/repo`;
@@ -152,7 +155,7 @@ async function oracleRound() {
       ["-c", "core.hooksPath=", "-c", "core.autocrlf=false", ...args],
       {
         cwd: repo,
-        encoding: "utf8",
+        encoding: "utf-8",
         env: {
           ...process.env,
           GIT_AUTHOR_NAME: "Fixture",
@@ -289,8 +292,10 @@ describe("oracle continuation through the real acceptance callers", () => {
       expect(assignment).toMatchObject({ define: "yes", build: "yes" });
       expect(assignment.ezra_assignment).toContain(ORACLE);
 
-      if (correctTests)
+      if (correctTests) {
         fixture.write("tests/value.test.js", "expect(value).toBe(3);\n");
+      }
+
       const result = fixture.define();
       expect(result).toMatchObject({ build: "yes", freeze: "yes" });
       expect(result.bezalel_assignment).toContain(
@@ -314,7 +319,7 @@ describe("oracle continuation through the real acceptance callers", () => {
           .replace(/^.*tests\/value\.test\.js\r?\n?/m, ""),
       ).toBe(before);
       expect(fixture.git("diff", "--cached", "--binary")).toBe(stagedBefore);
-      expect(readFileSync(`${fixture.repo}/src/value.js`, "utf8")).toBe(
+      expect(readFileSync(`${fixture.repo}/src/value.js`, "utf-8")).toBe(
         "export const value = 2;\nexport const pending = true;\n",
       );
     },
@@ -373,7 +378,7 @@ describe("oracle continuation through the real acceptance callers", () => {
     const fixture = await oracleRound();
     fixture.runStage("after-scope");
     const before = fixture.git("status", "--porcelain=v1");
-    const content = readFileSync(`${fixture.repo}/src/value.js`, "utf8");
+    const content = readFileSync(`${fixture.repo}/src/value.js`, "utf-8");
     fixture.write("src/value.js", "export const value = 999;\n");
     fixture.git("add", "src/value.js");
     fixture.write("src/value.js", content);

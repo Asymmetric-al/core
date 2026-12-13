@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import ts from "typescript";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const repoRoot = path.resolve(__dirname, "..", "..");
 
 export const PUBLIC_CODE_PATH_PATTERNS = [
@@ -53,7 +53,7 @@ const CMS_ADDRESS_MARKERS = ["CMS_BASE_URL", "/api/cms"];
 const CODE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs"];
 
 export function normalizeRepoPath(filePath) {
-  return filePath.replace(/\\/g, "/").replace(/^\.\//, "");
+  return filePath.replaceAll("\\", "/").replace(/^\.\//, "");
 }
 
 export function isPublicCodePath(relativePath) {
@@ -464,8 +464,10 @@ function resolveCodeFile(unresolvedPath, sourceRoot, availableFiles) {
     }
   } else {
     for (const codeExtension of CODE_EXTENSIONS) {
-      candidates.push(`${normalized}${codeExtension}`);
-      candidates.push(`${normalized}/index${codeExtension}`);
+      candidates.push(
+        `${normalized}${codeExtension}`,
+        `${normalized}/index${codeExtension}`,
+      );
     }
   }
 
@@ -594,7 +596,7 @@ function listReachableSourceFiles() {
   const result = spawnSync(
     "git",
     ["ls-files", "--", "apps/admin", "apps/donor", "packages"],
-    { cwd: repoRoot, encoding: "utf8", stdio: "pipe" },
+    { cwd: repoRoot, encoding: "utf-8", stdio: "pipe" },
   );
 
   if (result.status !== 0) {
@@ -614,7 +616,7 @@ function main() {
   const sources = new Map(
     files.map((file) => [
       file,
-      readFileSync(path.join(repoRoot, file), "utf8"),
+      readFileSync(path.join(repoRoot, file), "utf-8"),
     ]),
   );
 
@@ -639,8 +641,7 @@ function main() {
 }
 
 const isDirectRun =
-  process.argv[1] &&
-  fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+  process.argv[1] && import.meta.filename === path.resolve(process.argv[1]);
 
 if (isDirectRun) {
   main();

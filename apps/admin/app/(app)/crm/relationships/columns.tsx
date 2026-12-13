@@ -43,7 +43,7 @@ const CRM_RELATIONSHIP_SPARSE_COLUMNS = {
   commitmentAmountCents: false,
 } as const;
 
-const CRM_RELATIONSHIP_NARROW_TIERS: Array<Record<string, boolean>> = [
+const CRM_RELATIONSHIP_NARROW_TIERS: Record<string, boolean>[] = [
   CRM_RELATIONSHIP_SPARSE_COLUMNS,
   { ...CRM_RELATIONSHIP_SPARSE_COLUMNS, location: false },
   {
@@ -79,8 +79,10 @@ const CRM_RELATIONSHIP_TIER_SETS = {
  */
 export function crmRelationshipColumnTiers(
   rows: readonly CrmRelationshipRow[],
-): Array<Record<string, boolean>> {
-  if (rows.length === 0) return CRM_RELATIONSHIP_TIER_SETS.neither;
+): Record<string, boolean>[] {
+  if (rows.length === 0) {
+    return CRM_RELATIONSHIP_TIER_SETS.neither;
+  }
 
   const filled = (has: (row: CrmRelationshipRow) => boolean) =>
     rows.filter(has).length * 2 >= rows.length;
@@ -88,11 +90,17 @@ export function crmRelationshipColumnTiers(
   const contact = filled((row) => Boolean(row.primaryContactName));
   const commitment = filled((row) => row.commitmentAmountCents != null);
 
-  if (contact && commitment) return CRM_RELATIONSHIP_TIER_SETS.both;
+  if (contact && commitment) {
+    return CRM_RELATIONSHIP_TIER_SETS.both;
+  }
 
-  if (contact) return CRM_RELATIONSHIP_TIER_SETS.contact;
+  if (contact) {
+    return CRM_RELATIONSHIP_TIER_SETS.contact;
+  }
 
-  if (commitment) return CRM_RELATIONSHIP_TIER_SETS.commitment;
+  if (commitment) {
+    return CRM_RELATIONSHIP_TIER_SETS.commitment;
+  }
 
   return CRM_RELATIONSHIP_TIER_SETS.neither;
 }
@@ -132,7 +140,9 @@ export function crmRelationshipSecondaryLabel(
 ): string | null {
   const label = row.secondaryLabel?.trim();
 
-  if (!label) return null;
+  if (!label) {
+    return null;
+  }
 
   const repeats = [row.commitmentFrequency, row.primaryContactName].some(
     (value) => value && label.toLowerCase() === value.trim().toLowerCase(),
@@ -145,7 +155,9 @@ export function crmRelationshipSecondaryLabel(
 export function crmRelationshipMembersLabel(
   row: CrmRelationshipRow,
 ): string | null {
-  if (row.memberCount == null) return null;
+  if (row.memberCount == null) {
+    return null;
+  }
 
   return row.memberCount === 1 ? "1 member" : `${row.memberCount} members`;
 }
@@ -178,13 +190,18 @@ export function formatCrmCommitment(row: CrmRelationshipRow): string | null {
 /** Where the row's details are kept, in staff language. */
 export function crmRelationshipAuthority(row: CrmRelationshipRow): string {
   switch (row.authorityScope) {
-    case "finance_summary":
+    case "finance_summary": {
       return "Summary from Contributions";
+    }
+
     case "member_care":
-    case "care_excluded":
+    case "care_excluded": {
       return "Kept in Member Care";
-    default:
+    }
+
+    default: {
       return "CRM";
+    }
   }
 }
 

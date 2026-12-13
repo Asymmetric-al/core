@@ -272,11 +272,17 @@ function RecentStatusBadge({
 }) {
   // The collection lists' words and colours: "Changed" is live with a
   // newer draft, so it never reads as unpublished.
-  if (status === "published") return <Badge variant="success">Published</Badge>;
+  if (status === "published") {
+    return <Badge variant="success">Published</Badge>;
+  }
 
-  if (status === "changed") return <Badge variant="warning">Changed</Badge>;
+  if (status === "changed") {
+    return <Badge variant="warning">Changed</Badge>;
+  }
 
-  if (status === "draft") return <Badge variant="info">Draft</Badge>;
+  if (status === "draft") {
+    return <Badge variant="info">Draft</Badge>;
+  }
 
   if (status === "unknown") {
     return <Badge variant="outline">Status unavailable</Badge>;

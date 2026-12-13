@@ -54,9 +54,13 @@ async function readSiteLiveHost(
   client: PublishReadClient,
   input: { tenantId: string; siteId: string; docKind: "page" | "navigation" },
 ): Promise<{ ok: true; host: string | null } | { ok: false }> {
-  if (input.docKind !== "page") return { ok: true, host: null };
+  if (input.docKind !== "page") {
+    return { ok: true, host: null };
+  }
 
-  if (typeof client.rpc !== "function") return { ok: false };
+  if (typeof client.rpc !== "function") {
+    return { ok: false };
+  }
 
   const answer = await client.rpc("web_studio_site_live_host", {
     p_tenant_id: input.tenantId,
@@ -215,7 +219,9 @@ export async function readHasLiveSiteHead(
     docId: string;
   },
 ): Promise<"live" | "publishing" | "clear" | "unreadable"> {
-  if (typeof client.rpc !== "function") return "unreadable";
+  if (typeof client.rpc !== "function") {
+    return "unreadable";
+  }
 
   const { data, error } = await client.rpc("web_studio_publish_hold", {
     p_tenant_id: input.tenantId,
@@ -223,7 +229,9 @@ export async function readHasLiveSiteHead(
     p_doc_id: input.docId.toLowerCase(),
   });
 
-  if (error) return "unreadable";
+  if (error) {
+    return "unreadable";
+  }
 
   if (data === "live" || data === "publishing" || data === "clear") {
     return data;

@@ -149,7 +149,7 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
 
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(await res.json()).toEqual({
+    await expect(res.json()).resolves.toEqual({
       site: {
         id: SITE,
         name: "Hope International",
@@ -159,7 +159,7 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
         footer_credit: true,
       },
     });
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledOnce();
     expect(rpc).toHaveBeenCalledWith("set_site_identity", {
       p_tenant_id: TENANT,
       p_site_id: SITE,
@@ -178,7 +178,9 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
     );
 
     expect(badName.status).toBe(400);
-    expect(await badName.json()).toMatchObject({ code: "INVALID_NAME" });
+    await expect(badName.json()).resolves.toMatchObject({
+      code: "INVALID_NAME",
+    });
 
     for (const interiorBadName of [
       "North\u202ESite",
@@ -191,7 +193,7 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
       );
 
       expect(interiorRefusal.status, interiorBadName).toBe(400);
-      expect(await interiorRefusal.json()).toMatchObject({
+      await expect(interiorRefusal.json()).resolves.toMatchObject({
         code: "INVALID_NAME",
       });
     }
@@ -201,7 +203,9 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
     );
 
     expect(badCredit.status).toBe(400);
-    expect(await badCredit.json()).toMatchObject({ code: "INVALID_REQUEST" });
+    await expect(badCredit.json()).resolves.toMatchObject({
+      code: "INVALID_REQUEST",
+    });
 
     const extraField = await identityPOST(
       postIdentity({
@@ -244,28 +248,36 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
     );
 
     expect(notFound.status).toBe(404);
-    expect(await notFound.json()).toMatchObject({ code: "SITE_NOT_FOUND" });
+    await expect(notFound.json()).resolves.toMatchObject({
+      code: "SITE_NOT_FOUND",
+    });
 
     const forbidden = await identityPOST(
       postIdentity({ siteId: SITE, name: "Alpha", footerCredit: false }),
     );
 
     expect(forbidden.status).toBe(403);
-    expect(await forbidden.json()).toMatchObject({ code: "NOT_PERMITTED" });
+    await expect(forbidden.json()).resolves.toMatchObject({
+      code: "NOT_PERMITTED",
+    });
 
     const invalid = await identityPOST(
       postIdentity({ siteId: SITE, name: "Alpha", footerCredit: false }),
     );
 
     expect(invalid.status).toBe(400);
-    expect(await invalid.json()).toMatchObject({ code: "INVALID_NAME" });
+    await expect(invalid.json()).resolves.toMatchObject({
+      code: "INVALID_NAME",
+    });
 
     const tampered = await identityPOST(
       postIdentity({ siteId: SITE, name: "Alpha", footerCredit: false }),
     );
 
     expect(tampered.status).toBe(500);
-    expect(await tampered.json()).toMatchObject({ code: "SITES_UNAVAILABLE" });
+    await expect(tampered.json()).resolves.toMatchObject({
+      code: "SITES_UNAVAILABLE",
+    });
   });
 
   it("refuses callers without sites.manage before touching RPC", async () => {
@@ -347,7 +359,9 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
 
     const emptyPatch = await identityPOST(postIdentity({ siteId: SITE }));
     expect(emptyPatch.status).toBe(400);
-    expect(await emptyPatch.json()).toMatchObject({ code: "INVALID_REQUEST" });
+    await expect(emptyPatch.json()).resolves.toMatchObject({
+      code: "INVALID_REQUEST",
+    });
     expect(rpc).toHaveBeenCalledTimes(2);
   });
 

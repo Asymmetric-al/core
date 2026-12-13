@@ -22,17 +22,17 @@ interface ViewRow {
 function createSupabaseStub(initialRows: ViewRow[] = []) {
   const rows = [...initialRows];
 
-  const updates: Array<{
+  const updates: {
     payload: Record<string, unknown>;
     filters: Record<string, unknown>;
-  }> = [];
+  }[] = [];
 
-  const deletes: Array<Record<string, unknown>> = [];
+  const deletes: Record<string, unknown>[] = [];
 
-  const rpcCalls: Array<{
+  const rpcCalls: {
     name: string;
     params: Record<string, unknown>;
-  }> = [];
+  }[] = [];
 
   function applyFilters(
     candidates: ViewRow[],
@@ -148,7 +148,7 @@ function createSupabaseStub(initialRows: ViewRow[] = []) {
 
         const rowIndex = rows.findIndex((row) => row.id === viewId);
 
-        if (rowIndex < 0) {
+        if (rowIndex === -1) {
           return {
             data: { deleted: false, reason: "view_not_found" },
             error: null,

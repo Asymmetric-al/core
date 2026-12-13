@@ -28,7 +28,7 @@ const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
 const NAME = "x-asym-name-tenant";
 
-let nextId = 0x900;
+let nextId = 0x9_00;
 
 function row(tenant: string, role: "staff" | "missionary" = "staff") {
   nextId += 1;
@@ -62,7 +62,9 @@ function fakes(rows: ReturnType<typeof row>[], signedIn = true) {
       })),
     },
     rpc: vi.fn(async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
 
       return { data: rows, error: null };
     }),

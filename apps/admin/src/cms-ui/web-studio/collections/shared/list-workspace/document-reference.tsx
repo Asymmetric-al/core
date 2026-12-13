@@ -22,7 +22,9 @@ export function DocumentReference({
     reference ? [reference.accessor] : NO_ACCESSORS,
   );
 
-  if (!reference) return null;
+  if (!reference) {
+    return null;
+  }
 
   const name = labels[reference.accessor]?.find(
     (option) => option.value === reference.id,

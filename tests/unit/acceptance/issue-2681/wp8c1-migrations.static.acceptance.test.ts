@@ -6,12 +6,12 @@ const M = "supabase/migrations/";
 
 const COMPARISON = readFileSync(
   `${M}20261201000000_wp8c1_payment_comparison_and_drift.sql`,
-  "utf8",
+  "utf-8",
 );
 
 const DECLINE = readFileSync(
   `${M}20261201000100_wp8c1_fourth_decline.sql`,
-  "utf8",
+  "utf-8",
 );
 
 const header = (sql: string) => sql.slice(0, sql.indexOf("\nBEGIN;\n"));
@@ -21,7 +21,10 @@ const section = (sql: string, name: string) => {
   const text = header(sql);
   const start = text.indexOf(`-- ${name}`);
 
-  if (start < 0) return "";
+  if (start === -1) {
+    return "";
+  }
+
   const next = text.slice(start + 3).search(/\n-- (Locks|Recovery|Down)\b/);
 
   return next < 0 ? text.slice(start) : text.slice(start, start + 3 + next);
@@ -65,8 +68,10 @@ describe("AL-2681 WP8c fix round R2: both migrations carry what a release needs 
       "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard; SET LOCAL ROLE tenant_guard;",
       "RESET ROLE; REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
       "COMMIT;",
-    ])
+    ]) {
       expect(down).toContain(line);
+    }
+
     expect(down).toMatch(
       /provenance = 'reconciliation'[\s\S]*RAISE EXCEPTION 'reconciliation_cases_exist'/,
     );
@@ -95,8 +100,13 @@ describe("AL-2681 WP8c fix round R2: both migrations carry what a release needs 
     );
     const down = section(DECLINE, "Down");
 
-    for (const line of ["BEGIN;", "SET LOCAL lock_timeout = '5s';", "COMMIT;"])
+    for (const line of [
+      "BEGIN;",
+      "SET LOCAL lock_timeout = '5s';",
+      "COMMIT;",
+    ]) {
       expect(down).toContain(line);
+    }
   });
 });
 
@@ -108,7 +118,7 @@ describe("AL-2681 PR 2901 review, outcome 2: the comparison window's migration c
 
     expect(names).toHaveLength(1);
 
-    return readFileSync(`${M}${names[0]}`, "utf8");
+    return readFileSync(`${M}${names[0]}`, "utf-8");
   };
 
   it("takes ACCESS EXCLUSIVE on payment_provider_accounts before any other statement, once, and says so", () => {
@@ -139,7 +149,8 @@ describe("AL-2681 PR 2901 review, outcome 2: the comparison window's migration c
       "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard; SET LOCAL ROLE tenant_guard;",
       "RESET ROLE; REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
       "COMMIT;",
-    ])
+    ]) {
       expect(down).toContain(line);
+    }
   });
 });

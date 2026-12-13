@@ -114,7 +114,7 @@ export const mutateEveModelPolicySchema = z.discriminatedUnion("action", [
       overrideId: z.string().uuid(),
       additionalInputTokens: z.number().int().nonnegative().max(2_000_000),
       additionalOutputTokens: z.number().int().nonnegative().max(2_000_000),
-      additionalRequests: z.number().int().nonnegative().max(1_000),
+      additionalRequests: z.number().int().nonnegative().max(1000),
       additionalUsdMicros: z.number().int().nonnegative().max(100_000_000),
       expiresAt: z.string().datetime(),
       policyId: z.string().uuid(),
@@ -186,7 +186,7 @@ export function createDefaultEveModelPolicy(): EveModelPolicyDocument {
         fallbacks: [],
         reasoning: "high",
         budget: { ...baseBudget },
-        evalGate: { suiteId: "eve-agent", minimumScoreBps: 9_000 },
+        evalGate: { suiteId: "eve-agent", minimumScoreBps: 9000 },
       },
       review: {
         primary: {
@@ -196,7 +196,7 @@ export function createDefaultEveModelPolicy(): EveModelPolicyDocument {
         fallbacks: [],
         reasoning: "high",
         budget: { ...baseBudget },
-        evalGate: { suiteId: "eve-review", minimumScoreBps: 9_000 },
+        evalGate: { suiteId: "eve-review", minimumScoreBps: 9000 },
       },
       judge: {
         primary: {
@@ -206,7 +206,7 @@ export function createDefaultEveModelPolicy(): EveModelPolicyDocument {
         fallbacks: [],
         reasoning: "high",
         budget: { ...baseBudget },
-        evalGate: { suiteId: "eve-judge", minimumScoreBps: 9_000 },
+        evalGate: { suiteId: "eve-judge", minimumScoreBps: 9000 },
       },
       ...specialistRoles,
     },

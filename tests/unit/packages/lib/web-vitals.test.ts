@@ -134,8 +134,10 @@ describe("web-vitals analytics adapter", () => {
     vi.stubGlobal("navigator", { sendBeacon, userAgent: "fixture-browser" });
     initWebVitals();
 
-    for (const observer of Object.values(observers))
-      expect(observer).toHaveBeenCalledTimes(1);
+    for (const observer of Object.values(observers)) {
+      expect(observer).toHaveBeenCalledOnce();
+    }
+
     report("onINP", metric({ name: "INP", value: 200, delta: 200 }));
     expect(fakeFetch).not.toHaveBeenCalled();
     expect(sendBeacon).not.toHaveBeenCalled();

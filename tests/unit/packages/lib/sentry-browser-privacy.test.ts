@@ -25,7 +25,7 @@ const { browserSentry, capturedEnvelopes, spyState } = vi.hoisted(() => {
 
   const req = makeReq(nodePath.resolve("packages/lib/package.json"));
   const pkgJson = req.resolve("@sentry/nextjs/package.json");
-  const exportsMap = JSON.parse(readSync(pkgJson, "utf8")).exports;
+  const exportsMap = JSON.parse(readSync(pkgJson, "utf-8")).exports;
 
   const entry = nodePath.resolve(
     nodePath.dirname(pkgJson),
@@ -60,7 +60,9 @@ vi.mock("@sentry/nextjs", () => ({
     browserSentry.captureRouterTransitionStart(href, navigationType);
   },
   init: (options?: Parameters<typeof browserSentry.init>[0]) => {
-    if (!spyState.interceptInitWithSpy) return browserSentry.init(options);
+    if (!spyState.interceptInitWithSpy) {
+      return browserSentry.init(options);
+    }
 
     return browserSentry.init({
       ...options,
@@ -84,7 +86,7 @@ afterEach(async () => {
   capturedEnvelopes.length = 0;
   clearPendingInviteFragment();
   Sentry.getCurrentScope().clearBreadcrumbs();
-  await Sentry.close(1_000);
+  await Sentry.close(1000);
   window.history.replaceState({}, "", originalUrl);
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
@@ -118,7 +120,7 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
     });
 
     Sentry.captureMessage("local browser privacy fixture");
-    await Sentry.flush(1_000);
+    await Sentry.flush(1000);
 
     const events = envelopes.flatMap((envelope) => {
       const [, items] = envelope as [
@@ -180,7 +182,7 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
       message: `GET https://api.stripe.com/v1/payment_intents/pi_3Fix?client_secret=${secret}`,
     });
     Sentry.captureMessage("local client secret fixture");
-    await Sentry.flush(1_000);
+    await Sentry.flush(1000);
     expect(envelopes).not.toEqual([]);
     expect(JSON.stringify(envelopes)).not.toContain(secret);
     expect(fetch).not.toHaveBeenCalled();
@@ -197,7 +199,7 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
       `/checkout?fund_id=f1&payment_intent_client_secret=${secret}`,
       "push",
     );
-    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledOnce();
     expect(spy.mock.calls[0]![0]).not.toContain(secret);
   });
 
@@ -297,7 +299,7 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
         await replay.flush();
       }
 
-      await Sentry.flush(1_000);
+      await Sentry.flush(1000);
 
       expect(capturedEnvelopes.length).toBeGreaterThan(0);
       const serialized = JSON.stringify(capturedEnvelopes);

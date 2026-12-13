@@ -122,7 +122,7 @@ describe.each(["GET", "POST"] as const)("donor billing %s", (method) => {
       const client = seed(key);
       const response = await call();
       expect(response.status).toBe(method === "GET" ? 200 : 503);
-      expect(await response.json()).toMatchObject(
+      await expect(response.json()).resolves.toMatchObject(
         method === "GET"
           ? { status: "not_linked", methods: [] }
           : { code: "billing_unavailable" },
@@ -132,11 +132,13 @@ describe.each(["GET", "POST"] as const)("donor billing %s", (method) => {
       expect(state.provider).not.toHaveBeenCalled();
     },
   );
+
   it("refuses another login's donor and a link in another tenant", async () => {
     seed(null, "someone-else");
     expect((await call()).status).toBe(404);
     expect(state.provider).not.toHaveBeenCalled();
   });
+
   it("refuses an unauthenticated caller before looking up a donor", async () => {
     state.getAuthContext.mockResolvedValue({ isAuthenticated: false });
     expect((await call()).status).toBe(401);

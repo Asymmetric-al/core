@@ -6,7 +6,7 @@ const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
 const NAME = "x-asym-name-tenant";
 
-let next = 0x800;
+let next = 0x8_00;
 
 function makeRow(
   userId: string,
@@ -66,7 +66,9 @@ function client() {
       getUser: async () => ({ data: { user: mocks.user }, error: null }),
     },
     from: (table: string) => {
-      if (table !== "profiles") throw new Error(table);
+      if (table !== "profiles") {
+        throw new Error(table);
+      }
 
       return {
         select: () => ({
@@ -80,7 +82,10 @@ function client() {
       };
     },
     rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
+
       mocks.rpcCalls += 1;
 
       return { data: mocks.rows, error: null };
@@ -149,11 +154,8 @@ vi.mock("./principal/e2e-assignments", () => ({
   listE2EAuthAssignments: () => mocks.bypassRows,
 }));
 
-import {
-  getAuthContext,
-  scopeRefusedHeaders,
-  type AuthContext,
-} from "./context";
+import { getAuthContext, scopeRefusedHeaders } from "./context";
+import type { AuthContext } from "./context";
 import { selectAssignment } from "./principal/assignment";
 import { isNameTenantRefused } from "./request-headers";
 import { resolveUserRoleFromDatabase } from "./resolve-user-role";
@@ -315,14 +317,14 @@ describe("on: which organization a donor acts in", () => {
     expect(apiContext.isAuthenticated).toBe(false);
     expect(apiContext.assignmentDenial).toBe("no_assignment");
     expect(apiContext.scopeRefused).toBeFalsy();
-    expect(
-      await resolveUserRoleFromDatabase({
+    await expect(
+      resolveUserRoleFromDatabase({
         userId: USER_E,
         supabase: client() as never,
         roleClass: "donor",
         nameTenantId: TB,
       }),
-    ).toBeNull();
+    ).resolves.toBeNull();
     mocks.headers.set(NAME, TB);
     await expect(readPortalDocumentScope(apiContext)).resolves.toBeNull();
   });
@@ -368,7 +370,10 @@ describe("on: which organization a donor acts in", () => {
 
         mocks.headers.clear();
 
-        for (const [k, v] of Object.entries(headers)) mocks.headers.set(k, v);
+        for (const [k, v] of Object.entries(headers)) {
+          mocks.headers.set(k, v);
+        }
+
         await expect(
           readPortalDocumentScope(authenticatedDonor(rows[0]!)),
         ).resolves.toBeNull();
@@ -576,14 +581,14 @@ describe("on: suspended B or revoked row in B returns D's row in A only", () => 
     expect(onB.isAuthenticated).toBe(false);
     expect(onB.assignmentDenial).toBe("no_assignment");
     expect(onB.scopeRefused).toBeFalsy();
-    expect(
-      await resolveUserRoleFromDatabase({
+    await expect(
+      resolveUserRoleFromDatabase({
         userId: USER_D,
         supabase: client() as never,
         roleClass: "donor",
         nameTenantId: TB,
       }),
-    ).toBeNull();
+    ).resolves.toBeNull();
     mocks.headers.set(NAME, TB);
     await expect(readPortalDocumentScope(onB)).resolves.toBeNull();
 
@@ -640,13 +645,13 @@ describe.each([
       expect((await getAuthContext(donorRequest({}))).assignmentDenial).toBe(
         "ambiguous",
       );
-      expect(
-        await resolveUserRoleFromDatabase({
+      await expect(
+        resolveUserRoleFromDatabase({
           userId: USER_D,
           supabase: client() as never,
           roleClass: "donor",
         }),
-      ).toBeNull();
+      ).resolves.toBeNull();
 
       mocks.user = { id: USER_E };
       mocks.rows = [E_A];
@@ -655,13 +660,13 @@ describe.each([
       expect(
         (await getAuthContext(donorRequest({ [NAME]: TB }))).tenantId,
       ).toBe(TA);
-      expect(
-        await resolveUserRoleFromDatabase({
+      await expect(
+        resolveUserRoleFromDatabase({
           userId: USER_E,
           supabase: client() as never,
           roleClass: "donor",
         }),
-      ).toEqual({
+      ).resolves.toEqual({
         memberships: [
           {
             tenantId: TA,

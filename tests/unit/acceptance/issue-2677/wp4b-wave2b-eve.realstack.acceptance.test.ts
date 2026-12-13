@@ -31,10 +31,12 @@ import {
   onOperatorList,
   revoke,
   suspend,
-  type Answer,
-  type Caller,
-  type HumanContext,
   verifiedOperator,
+} from "../issue-2681/eve-human-commands-harness";
+import type {
+  Answer,
+  Caller,
+  HumanContext,
 } from "../issue-2681/eve-human-commands-harness";
 
 const RETIRED_EXCEPTIONS = [
@@ -106,9 +108,9 @@ describe("AL-2677 WP4b Wave 2B: guardrails and service-role allowlist", () => {
 
   it("retires all packages/api/src/eve allowlist sites except the 1-site server-attested launch-readiness boundary and leaves at most four ruled eve-runtime workers with zero key sites", () => {
     const allowlist = JSON.parse(
-      readFileSync("docs/security/service-role-client-allowlist.json", "utf8"),
+      readFileSync("docs/security/service-role-client-allowlist.json", "utf-8"),
     ) as {
-      entries: Array<{ file: string; kind: string; count: number }>;
+      entries: { file: string; kind: string; count: number }[];
     };
 
     const eveApiEntries = allowlist.entries.filter((e) =>
@@ -157,8 +159,11 @@ describe("AL-2677 WP4b Wave 2B: guardrails and service-role allowlist", () => {
 
   it("removes all fifteen Eve tables from rls-deny-by-default-exceptions.json", () => {
     const exceptions = JSON.parse(
-      readFileSync("docs/security/rls-deny-by-default-exceptions.json", "utf8"),
-    ) as { entries: Array<{ table: string }> };
+      readFileSync(
+        "docs/security/rls-deny-by-default-exceptions.json",
+        "utf-8",
+      ),
+    ) as { entries: { table: string }[] };
 
     const listed = new Set(exceptions.entries.map((e) => e.table));
 
@@ -173,6 +178,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function asOperator(
@@ -454,7 +460,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const readAsA = async (table: string) =>
-          asCaller(
+          await asCaller(
             db,
             adminA,
             `SELECT count(*)::int AS n FROM public.${table} WHERE tenant_id = $1::uuid`,
@@ -726,7 +732,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
 
-        const workerCalls: Array<[string, unknown[]]> = [
+        const workerCalls: [string, unknown[]][] = [
           [
             "SELECT public.read_eve_notification_worker_context($1::uuid) AS r",
             [notifIdA],
@@ -1410,7 +1416,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const sql = readFileSync(
           "supabase/migrations/20270137010000_wp4b_wave2b_eve.sql",
-          "utf8",
+          "utf-8",
         );
 
         const lines = sql.split(/\r?\n/);
@@ -1584,10 +1590,10 @@ describe.skipIf(!ADMIN_URL)(
           fallbacks: [],
           reasoning: "high",
           budget: {
-            maxInputTokens: 200000,
-            maxOutputTokens: 50000,
+            maxInputTokens: 200_000,
+            maxOutputTokens: 50_000,
             maxRequestsPerMinute: 20,
-            maxUsdMicros: 5000000,
+            maxUsdMicros: 5_000_000,
           },
           evalGate: { suiteId: "eve-core", minimumScoreBps: 9000 },
         };

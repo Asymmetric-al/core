@@ -19,7 +19,7 @@ export async function canManageEveModelPolicy(input: {
     return true;
   }
 
-  return hasEveAiSettingsGrant({
+  return await hasEveAiSettingsGrant({
     sessionClient: input.sessionClient,
     supabaseAdmin: input.supabaseAdmin,
     profileId: input.auth.profileId,
@@ -35,7 +35,9 @@ export async function assertEveModelPolicyPermission(input: {
   supabaseAdmin?: AdminSupabaseClient;
   target?: string;
 }): Promise<void> {
-  if (await canManageEveModelPolicy(input)) return;
+  if (await canManageEveModelPolicy(input)) {
+    return;
+  }
 
   await traceBlockedEveControlDecision({
     sessionClient: input.sessionClient,

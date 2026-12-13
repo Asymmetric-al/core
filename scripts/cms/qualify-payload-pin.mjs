@@ -64,10 +64,15 @@ function parseArgs(argv) {
   const options = { keep: false, database: null, report: null };
 
   for (const arg of argv) {
-    if (arg === "--keep") options.keep = true;
-    else if (arg.startsWith("--database=")) options.database = arg.slice(11);
-    else if (arg.startsWith("--report=")) options.report = arg.slice(9);
-    else throw new Error(`Unknown argument: ${arg}`);
+    if (arg === "--keep") {
+      options.keep = true;
+    } else if (arg.startsWith("--database=")) {
+      options.database = arg.slice(11);
+    } else if (arg.startsWith("--report=")) {
+      options.report = arg.slice(9);
+    } else {
+      throw new Error(`Unknown argument: ${arg}`);
+    }
   }
 
   if (!options.database || !DATABASE_NAME.test(options.database)) {
@@ -103,7 +108,9 @@ function adminServerUrl() {
     throw new Error("PAYLOAD_QUALIFICATION_ADMIN_URL is not a valid URL.");
   }
 
-  if (!isLoopbackDatabaseUrl(url.toString())) throw new Error(NOT_LOCAL);
+  if (!isLoopbackDatabaseUrl(url.toString())) {
+    throw new Error(NOT_LOCAL);
+  }
 
   return url;
 }
@@ -121,7 +128,9 @@ function databaseUrl(server, database, login) {
   url.search = "";
   const built = url.toString();
 
-  if (!isLoopbackDatabaseUrl(built)) throw new Error(NOT_LOCAL);
+  if (!isLoopbackDatabaseUrl(built)) {
+    throw new Error(NOT_LOCAL);
+  }
 
   return built;
 }
@@ -175,7 +184,7 @@ function childEnv(overrides) {
 
 function runSync(label, command, args, options) {
   const result = spawnSync(command, args, {
-    encoding: "utf8",
+    encoding: "utf-8",
     shell: false,
     maxBuffer: 64 * 1024 * 1024,
     ...options,
@@ -202,7 +211,10 @@ function runAsync(command, args, options, onTick) {
     child.stderr.on("data", (chunk) => (output += chunk));
     const timer = onTick ? setInterval(onTick, 100) : null;
     child.on("close", (status) => {
-      if (timer) clearInterval(timer);
+      if (timer) {
+        clearInterval(timer);
+      }
+
       resolve({ status, output });
     });
   });
@@ -242,12 +254,16 @@ const FINGERPRINT_SQL = `
 
 /** Every source file under `dir`, recursively. */
 function sourceFiles(dir) {
-  if (!existsSync(dir)) return [];
+  if (!existsSync(dir)) {
+    return [];
+  }
 
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const full = path.join(dir, entry.name);
 
-    if (entry.isDirectory()) return sourceFiles(full);
+    if (entry.isDirectory()) {
+      return sourceFiles(full);
+    }
 
     return /\.[cm]?[jt]sx?$/.test(entry.name) ? [full] : [];
   });
@@ -273,7 +289,7 @@ function payloadRouteFiles() {
 
   const missionControlApiOnPayload = sourceFiles(path.join(app, "api"))
     .filter((file) =>
-      readFileSync(file, "utf8").includes("@payloadcms/next/routes"),
+      readFileSync(file, "utf-8").includes("@payloadcms/next/routes"),
     )
     .map((file) => path.relative(repoRoot, file));
 
@@ -453,7 +469,9 @@ async function constraintProblems(admin, expected) {
       (item) => item.name === want.name,
     );
 
-    if (!found) return [`missing ${want.name}`];
+    if (!found) {
+      return [`missing ${want.name}`];
+    }
 
     if (found.table !== want.table || found.definition !== want.definition) {
       return [`changed ${want.name}: ${found.definition}`];
@@ -554,7 +572,7 @@ async function baselineChecks({ admin, ownerUrl, runtimeUrl }) {
     const [file] = newMigrationFiles(addDir, known);
 
     if (file) {
-      addSql = readFileSync(file, "utf8");
+      addSql = readFileSync(file, "utf-8");
       writeFileSync(
         file,
         addSql.replace(
@@ -765,7 +783,9 @@ export async function main(argv = process.argv.slice(2)) {
       },
     );
 
-    if (supabase.status !== 0) return;
+    if (supabase.status !== 0) {
+      return;
+    }
 
     admin = new pg.Client({ connectionString: adminUrl });
     await admin.connect();
@@ -783,7 +803,10 @@ export async function main(argv = process.argv.slice(2)) {
 
     const sample = async () => {
       // One sample at a time: the admin client runs one query at a time.
-      if (sampling) return;
+      if (sampling) {
+        return;
+      }
+
       sampling = true;
 
       try {
@@ -1032,12 +1055,7 @@ export async function main(argv = process.argv.slice(2)) {
       )
     ).rows[0].n;
 
-    if (!proof) {
-      record("Payload starts as cms_runtime with schema push off", false, {
-        exit: startup.status,
-        tail: tail(startup.output, 40),
-      });
-    } else {
+    if (proof) {
       record(
         "Payload starts as cms_runtime with schema push off; its statement log has no schema change",
         // The sentinel shows the recorder sees the adapter's statements; the
@@ -1100,6 +1118,11 @@ export async function main(argv = process.argv.slice(2)) {
           files.missionControlApiOnPayload.length === 0,
         { routes, files },
       );
+    } else {
+      record("Payload starts as cms_runtime with schema push off", false, {
+        exit: startup.status,
+        tail: tail(startup.output, 40),
+      });
     }
 
     qualificationConfig = writeQualificationConfig();
@@ -1255,8 +1278,9 @@ export async function main(argv = process.argv.slice(2)) {
   process.exitCode = summary.exitCode;
 }
 
-if (path.resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url))
+if (path.resolve(process.argv[1] ?? "") === import.meta.filename) {
   main().catch((error) => {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;
   });
+}

@@ -41,7 +41,10 @@ vi.mock("@asym/database/supabase/server", () => ({
   createClient: async (scope: unknown) => {
     state.scopes.push(scope);
 
-    if (state.clientError) throw state.clientError;
+    if (state.clientError) {
+      throw state.clientError;
+    }
+
     state.clients += 1;
 
     return {
@@ -86,12 +89,14 @@ const TENANT = "00000000-0000-0000-0000-000000000001";
 const ROUTE_DIR = "apps/admin/app/(operator)";
 
 const read = (file: string) =>
-  readFileSync(path.join(process.cwd(), file), "utf8");
+  readFileSync(path.join(process.cwd(), file), "utf-8");
 
 function filesUnder(dir: string): string[] {
   const absolute = path.join(process.cwd(), dir);
 
-  if (!existsSync(absolute)) return [];
+  if (!existsSync(absolute)) {
+    return [];
+  }
 
   return readdirSync(absolute, { withFileTypes: true, recursive: true })
     .filter((entry) => entry.isFile())
@@ -108,7 +113,7 @@ async function expectRefused() {
   state.notFound = 0;
   await expect(page.default()).rejects.toThrow("NEXT_NOT_FOUND");
   expect(state.notFound).toBe(1);
-  expect(await page.generateMetadata()).toEqual({});
+  await expect(page.generateMetadata()).resolves.toEqual({});
 }
 
 beforeEach(() => {
@@ -122,7 +127,7 @@ beforeEach(() => {
   state.notFound = 0;
   state.order = [];
   vi.stubEnv("OPERATIONS_NAMES", OPS);
-  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockReturnValue(undefined);
 });
 
 afterEach(() => {
@@ -162,7 +167,9 @@ describe("AL-2675 WP2c part 2a, T3: the operator page's own check", () => {
   });
 
   it("admits a listed operator: the title, the heading and the client, and asks for no tenant", async () => {
-    expect(await page.generateMetadata()).toEqual({ title: "Operator area" });
+    await expect(page.generateMetadata()).resolves.toEqual({
+      title: "Operator area",
+    });
     const html = renderToStaticMarkup(await page.default());
     expect(html).toMatch(/<h1[^>]*>Operator area<\/h1>/);
     expect(html).toContain('data-testid="operator-area-client"');

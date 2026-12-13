@@ -26,7 +26,7 @@ describe("support-hub in-memory tenant isolation", () => {
     });
 
     const again = await inMemorySupportHubAdapter.conversations.list({});
-    expect(again.length).toBe(seeded.length);
+    expect(again).toHaveLength(seeded.length);
   });
 
   it("rejects mutations when the request tenant is not the demo seed tenant", async () => {

@@ -36,7 +36,7 @@ const DROP_TYPE = new RegExp(
 const ADD_VALUE = /^ADD\s+VALUE\s+(?:IF\s+NOT\s+EXISTS\s+)?'([^']+)'$/i;
 
 function migrationChain(): string[] {
-  return readdirSync(MIGRATIONS_DIR, { recursive: true, encoding: "utf8" })
+  return readdirSync(MIGRATIONS_DIR, { recursive: true, encoding: "utf-8" })
     .filter((path) => CHAIN_FILE.test(basename(path)))
     .sort((a, b) => (basename(a) < basename(b) ? -1 : 1));
 }
@@ -48,7 +48,7 @@ function enumFromMigrationChain() {
   const unsupported: string[] = [];
 
   for (const path of migrationChain()) {
-    const sql = readFileSync(join(MIGRATIONS_DIR, path), "utf8");
+    const sql = readFileSync(join(MIGRATIONS_DIR, path), "utf-8");
 
     for (const [, body] of sql.matchAll(CREATE_TYPE)) {
       creates.push(path);
@@ -58,8 +58,11 @@ function enumFromMigrationChain() {
     for (const [statement, action] of sql.matchAll(ALTER_TYPE)) {
       const added = ADD_VALUE.exec(action!.trim());
 
-      if (added) labels.push(added[1]!);
-      else unsupported.push(`${path}: ${statement}`);
+      if (added) {
+        labels.push(added[1]!);
+      } else {
+        unsupported.push(`${path}: ${statement}`);
+      }
     }
 
     for (const [statement] of sql.matchAll(DROP_TYPE)) {

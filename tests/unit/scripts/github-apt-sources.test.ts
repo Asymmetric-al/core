@@ -898,7 +898,7 @@ describeLinux(
 
       const warningLines = result.stderr
         .split("\n")
-        .filter((line) => /^Warning: /.test(line));
+        .filter((line) => line.startsWith("Warning: "));
 
       expect(result.status).toBe(0);
       expect(result.updateUris[0]).toContain(

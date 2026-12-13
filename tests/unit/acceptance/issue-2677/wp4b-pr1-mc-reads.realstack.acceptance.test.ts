@@ -25,7 +25,7 @@ const STAFF_SUB_ROLES = [
 ] as const;
 
 const ZERO_UUID = "00000000-0000-0000-0000-000000000000";
-const jsonFile = (p: string) => JSON.parse(readFileSync(p, "utf8"));
+const jsonFile = (p: string) => JSON.parse(readFileSync(p, "utf-8"));
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires TENANT_GUARD_IT_ADMIN_DATABASE_URL in the migrate job",
@@ -186,10 +186,10 @@ describe.skipIf(!ADMIN_URL)(
         await c.query("rollback");
 
         return { ok: true, value };
-      } catch (err) {
+      } catch (error) {
         await c.query("rollback").catch(() => undefined);
 
-        return { ok: false, code: (err as { code?: string }).code ?? "?" };
+        return { ok: false, code: (error as { code?: string }).code ?? "?" };
       } finally {
         await c.end();
       }
@@ -779,7 +779,10 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(res.ok).toBe(true);
 
-        if (!res.ok) continue;
+        if (!res.ok) {
+          continue;
+        }
+
         expect(res.value.fields.map((f) => f.name)).toEqual([
           "id",
           "tenant_id",
@@ -892,15 +895,17 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(res.ok).toBe(true);
 
-        if (res.ok) expect(res.value.rows).toEqual([]);
+        if (res.ok) {
+          expect(res.value.rows).toEqual([]);
+        }
       }
 
       for (const dbRole of ["anon", "service_role"] as const) {
-        expect(
-          await asCaller({ role: dbRole }, (db) =>
+        await expect(
+          asCaller({ role: dbRole }, (db) =>
             db.query("select * from public.admin_missionary_directory_rows()"),
           ),
-        ).toEqual({ ok: false, code: "42501" });
+        ).resolves.toEqual({ ok: false, code: "42501" });
       }
     });
 
@@ -944,7 +949,10 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(res.ok).toBe(true);
 
-        if (!res.ok) continue;
+        if (!res.ok) {
+          continue;
+        }
+
         const byId = new Map(res.value.rows.map((r) => [r.post_id, r]));
         expect(byId.size).toBe(2);
         expect(byId.get(publishablePostA)).toEqual({
@@ -974,16 +982,18 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(donorRes.ok).toBe(true);
 
-      if (donorRes.ok) expect(donorRes.value.rows).toEqual([]);
+      if (donorRes.ok) {
+        expect(donorRes.value.rows).toEqual([]);
+      }
 
       for (const dbRole of ["anon", "service_role"] as const) {
-        expect(
-          await asCaller({ role: dbRole }, (db) =>
+        await expect(
+          asCaller({ role: dbRole }, (db) =>
             db.query("select * from public.staff_post_authors($1::uuid[])", [
               [publishablePostA],
             ]),
           ),
-        ).toEqual({ ok: false, code: "42501" });
+        ).resolves.toEqual({ ok: false, code: "42501" });
       }
     });
 
@@ -1055,7 +1065,9 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(donorRead.ok).toBe(true);
 
-      if (donorRead.ok) expect(donorRead.value.rows).toEqual([]);
+      if (donorRead.ok) {
+        expect(donorRead.value.rows).toEqual([]);
+      }
 
       const writeDenied = await asCaller(
         {
@@ -1097,7 +1109,10 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(res.ok).toBe(true);
 
-      if (!res.ok) return;
+      if (!res.ok) {
+        return;
+      }
+
       const byId = new Map(res.value.rows.map((r) => [r.id, r]));
       expect(byId.get(linkOnlyWorkerA)).toEqual({
         id: linkOnlyWorkerA,
@@ -1131,7 +1146,9 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(financeRes.ok).toBe(true);
 
-      if (financeRes.ok) expect(financeRes.value.rows).toEqual([]);
+      if (financeRes.ok) {
+        expect(financeRes.value.rows).toEqual([]);
+      }
     });
 
     it("suspending Org A in another committed session makes every moved read return 0 rows", async () => {
@@ -1396,7 +1413,7 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             () => null,
-            (e: { code?: string }) => e.code ?? "?",
+            (error: { code?: string }) => error.code ?? "?",
           );
 
         let waiting = false;

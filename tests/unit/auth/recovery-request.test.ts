@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mailedLinkBody } from "../../../packages/api/src/auth/link-request";
 
 const h = vi.hoisted(() => ({
-  after: [] as Array<() => Promise<void> | void>,
+  after: [] as (() => Promise<void> | void)[],
   sender: vi.fn(),
   send: vi.fn(),
   token: vi.fn(),
@@ -97,7 +97,9 @@ function ask(email: unknown, headers: Record<string, string> = {}) {
 }
 
 async function settle() {
-  while (h.after.length) await h.after.shift()!();
+  while (h.after.length) {
+    await h.after.shift()!();
+  }
 }
 
 const logs: string[] = [];
@@ -122,8 +124,10 @@ beforeEach(() => {
     h.entry,
     h.sole,
     h.end,
-  ])
+  ]) {
     fn.mockReset();
+  }
+
   h.end.mockResolvedValue(true);
   h.entry.mockResolvedValue(null);
   h.sole.mockResolvedValue({ membershipId: MEMBERSHIP, tenantId: TENANT });
@@ -147,10 +151,11 @@ beforeEach(() => {
   }));
   h.issue.mockResolvedValue({ host: "a.example.test", expiresAt: "x" });
 
-  for (const level of ["log", "info", "warn", "error"] as const)
+  for (const level of ["log", "info", "warn", "error"] as const) {
     vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
       logs.push(args.map(String).join(" "));
     });
+  }
 });
 
 afterEach(() => {
@@ -199,7 +204,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     const first = await ask("known@example.test");
     const second = await ask("nobody@example.test");
     expect(first.status).toBe(200);
-    expect(await first.text()).toBe(await second.text());
+    await expect(first.text()).resolves.toBe(await second.text());
     await settle();
     expect(h.token).not.toHaveBeenCalled();
     expect(h.send).not.toHaveBeenCalled();
@@ -275,7 +280,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     expect(h.token).not.toHaveBeenCalled();
     expect(h.issue).not.toHaveBeenCalled();
     expect(h.deliver).not.toHaveBeenCalled();
-    expect(await limited.text()).toBe(await suppressed.text());
+    await expect(limited.text()).resolves.toBe(await suppressed.text());
   });
 
   it("asks consent and mails under the organization the server chose, whatever organization the request names", async () => {
@@ -331,7 +336,9 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     await settle();
     expect(logs.length).toBeGreaterThan(0);
 
-    for (const line of logs) expect(line).not.toContain("known@example.test");
+    for (const line of logs) {
+      expect(line).not.toContain("known@example.test");
+    }
   });
 
   it("asks whether the address belongs to an unprivileged member of this organization before any provider call: anyone else gets no provider call, no record and no mail, and the same answer (fix round F1)", async () => {
@@ -356,7 +363,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     const admitted = await ask("member@example.test");
     await settle();
     expect(h.token).toHaveBeenCalledOnce();
-    expect(await refused.text()).toBe(await admitted.text());
+    await expect(refused.text()).resolves.toBe(await admitted.text());
     expect(refused.status).toBe(admitted.status);
   });
 
@@ -431,7 +438,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     );
 
     expect(response.status).toBe(503);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       ok: false,
       code: "RECOVERY_UNAVAILABLE",
     });
@@ -486,7 +493,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       );
       await ask("known@example.test");
       await settle();
-      expect(lookup).toHaveBeenCalledTimes(1);
+      expect(lookup).toHaveBeenCalledOnce();
       expect(h.end.mock.calls).toEqual([issuedLink()]);
       expect(h.send).not.toHaveBeenCalled();
     });
@@ -546,13 +553,14 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
         errorCode: "mail_source_unavailable",
       });
     });
+
     it.each(["suppressed", "not_sent", "failed"])(
       "ends the record after a %s answer, and the person is told what they were told before",
       async (status) => {
         h.deliver.mockResolvedValueOnce({ status });
         const response = await ask("known@example.test");
         await settle();
-        expect(await response.json()).toEqual(RECOVERY_SENT);
+        await expect(response.json()).resolves.toEqual(RECOVERY_SENT);
         expect(h.end.mock.calls).toEqual([issuedLink()]);
         expect(h.end.mock.invocationCallOrder[0]!).toBeGreaterThan(
           h.deliver.mock.invocationCallOrder[0]!,
@@ -595,7 +603,9 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       await settle();
       expect(logs.join("\n")).toContain("recovery_link_not_ended");
 
-      for (const line of logs) expect(line).not.toContain("known@example.test");
+      for (const line of logs) {
+        expect(line).not.toContain("known@example.test");
+      }
     });
   });
 });
@@ -606,9 +616,10 @@ describe("AL-2671 N4 2c item 40: the mailed-link body", () => {
       true,
     );
 
-    for (const body of [["a@example.test"], "a@example.test", null, 7, {}])
+    for (const body of [["a@example.test"], "a@example.test", null, 7, {}]) {
       expect(mailedLinkBody.safeParse(body).success, JSON.stringify(body)).toBe(
         false,
       );
+    }
   });
 });

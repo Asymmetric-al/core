@@ -37,22 +37,37 @@ function mapSortField(sorting: SortingState) {
   }
 
   switch (primary.id) {
-    case "displayName":
+    case "displayName": {
       return { dir: primary.desc ? "desc" : "asc", sort: "name" };
-    case "recordType":
+    }
+
+    case "recordType": {
       return { dir: primary.desc ? "desc" : "asc", sort: "recordType" };
-    case "lifecycleStatus":
+    }
+
+    case "lifecycleStatus": {
       return { dir: primary.desc ? "desc" : "asc", sort: "lifecycleStatus" };
-    case "lifetimeGiving":
+    }
+
+    case "lifetimeGiving": {
       return { dir: primary.desc ? "desc" : "asc", sort: "lifetimeGiving" };
-    case "lastGiftAt":
+    }
+
+    case "lastGiftAt": {
       return { dir: primary.desc ? "desc" : "asc", sort: "lastGiftAt" };
-    case "lastTouchAt":
+    }
+
+    case "lastTouchAt": {
       return { dir: primary.desc ? "desc" : "asc", sort: "updatedAt" };
-    case "createdAt":
+    }
+
+    case "createdAt": {
       return { dir: primary.desc ? "desc" : "asc", sort: "createdAt" };
-    default:
+    }
+
+    default: {
       return { dir: primary.desc ? "desc" : "asc", sort: "updatedAt" };
+    }
   }
 }
 

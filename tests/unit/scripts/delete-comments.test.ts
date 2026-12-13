@@ -51,7 +51,7 @@ async function run(root: string, ...args: string[]) {
 }
 
 const read = (root: string, file: string) =>
-  readFileSync(path.join(root, file), "utf8");
+  readFileSync(path.join(root, file), "utf-8");
 
 afterEach(() => {
   for (const root of repositories.splice(0)) {

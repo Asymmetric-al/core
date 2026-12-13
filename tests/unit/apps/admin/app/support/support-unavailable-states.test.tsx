@@ -161,7 +161,7 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
     );
 
     expect(listEmpty.status).toBe(200);
-    expect(await listEmpty.json()).toEqual([]);
+    await expect(listEmpty.json()).resolves.toEqual([]);
 
     mocks.fromMock.mockImplementation(() =>
       makeQuery({ data: null, error: null }),
@@ -191,7 +191,7 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
     expect(screen.queryByRole("table")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: /try again/i }));
-    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    expect(mocks.refresh).toHaveBeenCalledOnce();
   });
 
   it("renders a retryable error state on SupportTicketDetailPage instead of Not found when loading fails", async () => {
@@ -213,7 +213,7 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
     expect(screen.queryByText(/not found/i)).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: /try again/i }));
-    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    expect(mocks.refresh).toHaveBeenCalledOnce();
   });
 
   it("renders a retryable error state on SupportContactsPage instead of empty contacts when loading fails", async () => {
@@ -235,7 +235,7 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
     expect(screen.queryByText(/No saved contacts yet/i)).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: /try again/i }));
-    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    expect(mocks.refresh).toHaveBeenCalledOnce();
   });
 
   it("still propagates 403 authorization failures instead of masking them as transient errors", async () => {
@@ -325,21 +325,23 @@ const supportPages = [
   [
     "the tickets page",
     mocks.loadSupportTicketList,
-    async () => SupportTicketsPage({ searchParams: Promise.resolve({}) }),
+    async () => await SupportTicketsPage({ searchParams: Promise.resolve({}) }),
   ],
   [
     "a ticket's page",
     mocks.loadSupportTicketDetail,
     async () =>
-      SupportTicketDetailPage({ params: Promise.resolve({ id: "SUP-1" }) }),
+      await SupportTicketDetailPage({
+        params: Promise.resolve({ id: "SUP-1" }),
+      }),
   ],
   [
     "the contacts page",
     mocks.loadSupportContacts,
     async () =>
-      (await resolveAsyncElement(
+      await ((await resolveAsyncElement(
         SupportContactsPage({ searchParams: Promise.resolve({}) }),
-      )) as ReactNode,
+      )) as ReactNode),
   ],
 ] as const;
 

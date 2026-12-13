@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import { expect, type Page, type Route } from "@playwright/test";
+import { expect } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 
 import { STRIPE_API_VERSION } from "../../../packages/api/src/stripe/api-version";
 import { assertStripeTestModeKey } from "../../../packages/api/src/stripe/test-mode-key";
@@ -176,7 +177,7 @@ export async function createGivingWorld(
   await db.query("BEGIN");
 
   try {
-    for (const [side, tenant] of Object.entries(tenants))
+    for (const [side, tenant] of Object.entries(tenants)) {
       await db.query(
         "INSERT INTO public.tenants (id, name, slug) VALUES ($1, $2, $3)",
         [
@@ -185,6 +186,8 @@ export async function createGivingWorld(
           `gg-${run}-${side.toLowerCase()}`,
         ],
       );
+    }
+
     const a1 = await entityWithAccount(db, tenants.A, "Entity A1", accounts.A1);
     const a2 = await entityWithAccount(db, tenants.A, "Entity A2", accounts.A2);
     const b1 = await entityWithAccount(db, tenants.B, "Entity B1", accounts.B1);
@@ -298,22 +301,25 @@ export async function removeLeftWorlds(
           AND a.livemode = false`,
       [[accounts.A1, accounts.A2, accounts.B1]],
     )
-  ).rows as Array<{ account: string; slug: string }>;
+  ).rows as { account: string; slug: string }[];
 
   const order = [accounts.A1, accounts.A2, accounts.B1];
   bound.sort((x, y) => order.indexOf(x.account) - order.indexOf(y.account));
   const foreign = bound.find((row) => !PROOF_TENANT.test(row.slug));
 
-  if (foreign)
+  if (foreign) {
     throw new Error(
       `the TEST account ${foreign.account} is already bound in tenant ${foreign.slug}, which this proof did not make: remove that binding from this disposable stack (or that tenant) and run the proof again`,
     );
+  }
 
   const runs = [
     ...new Set(bound.map((row) => PROOF_TENANT.exec(row.slug)![1]!)),
   ];
 
-  if (runs.length === 0) return;
+  if (runs.length === 0) {
+    return;
+  }
 
   const tenants = (
     await db.query(
@@ -344,10 +350,12 @@ async function removeTenants(db: pg.Client, tenants: string[]) {
   try {
     await db.query("SET LOCAL session_replication_role = replica");
 
-    for (const table of tables)
+    for (const table of tables) {
       await db.query(`DELETE FROM ${table} WHERE tenant_id = ANY($1::uuid[])`, [
         tenants,
       ]);
+    }
+
     await db.query("DELETE FROM public.tenants WHERE id = ANY($1::uuid[])", [
       tenants,
     ]);
@@ -396,10 +404,11 @@ function localAuth() {
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "";
   const host = url ? new URL(url).hostname : "";
 
-  if (!key || !["127.0.0.1", "localhost", "::1"].includes(host))
+  if (!key || !["127.0.0.1", "localhost", "::1"].includes(host)) {
     throw new Error(
       "A signed-in journey needs the local stack's Auth (NEXT_PUBLIC_SUPABASE_URL on this machine and SUPABASE_SERVICE_ROLE_KEY).",
     );
+  }
 
   return {
     url,
@@ -423,8 +432,9 @@ export async function createDonorLogin(
     body: JSON.stringify({ email, password, email_confirm: true }),
   });
 
-  if (created.status !== 200)
+  if (created.status !== 200) {
     throw new Error(`creating the journey login answered ${created.status}`);
+  }
 
   return ((await created.json()) as { id: string }).id;
 }
@@ -603,15 +613,17 @@ export async function stubStripeAtTheNetwork(page: Page): Promise<string[]> {
       if (
         url.hostname === "js.stripe.com" &&
         url.pathname.endsWith("/stripe.js")
-      )
-        return route.fulfill({
+      ) {
+        return await route.fulfill({
           status: 200,
           contentType: "application/javascript",
           body: STRIPE_JS_STUB,
         });
+      }
+
       escaped.push(`${url.hostname}${url.pathname}`);
 
-      return route.abort();
+      return await route.abort();
     },
   );
 
@@ -621,7 +633,7 @@ export async function stubStripeAtTheNetwork(page: Page): Promise<string[]> {
 export async function paymentIntentsOn(
   account: string,
   since: number,
-): Promise<Array<{ id: string; amount: number; status: string }>> {
+): Promise<{ id: string; amount: number; status: string }[]> {
   const key = assertStripeTestModeKey(process.env.STRIPE_SECRET_KEY ?? "");
 
   const query = new URLSearchParams({
@@ -640,23 +652,25 @@ export async function paymentIntentsOn(
     },
   );
 
-  if (!response.ok)
+  if (!response.ok) {
     throw new Error(
       `Stripe answered ${response.status} for the PaymentIntents of ${account}`,
     );
+  }
 
   const page = (await response.json()) as {
-    data?: Array<{
+    data?: {
       id: string;
       amount: number;
       status: string;
       livemode: boolean;
-    }>;
+    }[];
   };
 
   return (page.data ?? []).map((intent) => {
-    if (intent.livemode !== false)
+    if (intent.livemode !== false) {
       throw new Error(`${intent.id} on ${account} is not in test mode`);
+    }
 
     return { id: intent.id, amount: intent.amount, status: intent.status };
   });

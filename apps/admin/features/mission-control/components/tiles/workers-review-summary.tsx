@@ -32,7 +32,9 @@ export function WorkersReviewSummary() {
     );
   }
 
-  if (query.isPending || !query.data) return null;
+  if (query.isPending || !query.data) {
+    return null;
+  }
 
   return (
     <Item

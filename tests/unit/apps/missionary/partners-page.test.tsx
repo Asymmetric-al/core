@@ -56,7 +56,7 @@ function partner(id: string, name: string): Donor {
     initials: name.slice(0, 2).toUpperCase(),
     type: "Individual",
     status: "Active",
-    total_given: 20400,
+    total_given: 20_400,
     last_gift_date: null,
     last_gift_amount: null,
     frequency: "One-time",
@@ -206,10 +206,10 @@ describe("open partner's giving summary", () => {
 
   it("keeps unqualified scalar totals unavailable and does not invent a last gift", async () => {
     fixture.rows = [
-      { ...partner("r21-a", "Roster Partner A"), total_given: 75500 },
+      { ...partner("r21-a", "Roster Partner A"), total_given: 75_500 },
       {
         ...partner("r21-b", "Roster Partner B"),
-        total_given: 70667,
+        total_given: 70_667,
         last_gift_amount: 7550,
         last_gift_date: "2026-03-11T12:00:00Z",
       },
@@ -374,7 +374,7 @@ describe("partner open on a phone", () => {
 
         const index = TABS.indexOf(this.textContent ?? "");
 
-        if (this.getAttribute("role") === "tab" && viewport && index >= 0) {
+        if (this.getAttribute("role") === "tab" && viewport && index !== -1) {
           const offset = WIDTHS.slice(0, index).reduce((a, b) => a + b, 0);
 
           return new DOMRect(

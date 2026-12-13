@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
   operatorDocumentProblems,
   readFailedRequest,
-  type Read,
 } from "../../e2e/helpers/operator-reads";
+import type { Read } from "../../e2e/helpers/operator-reads";
 
 import type { APIRequestContext, Request } from "@playwright/test";
 
@@ -113,9 +113,13 @@ describe("AL-2675 WP2c part 2a, F9: an /operator request the browser dropped", (
 
     const { api, get } = replayAnswering(200);
     const empty = Object.assign(request, { response: async () => null });
-    expect(
-      await readFailedRequest(api, empty, "GET /operator", true),
-    ).toMatchObject({ named: true, text: null, noBrowserResponse: true });
+    await expect(
+      readFailedRequest(api, empty, "GET /operator", true),
+    ).resolves.toMatchObject({
+      named: true,
+      text: null,
+      noBrowserResponse: true,
+    });
 
     const withHeaders = failedRequest({
       navigation: true,
@@ -123,9 +127,9 @@ describe("AL-2675 WP2c part 2a, F9: an /operator request the browser dropped", (
       headers: {},
     });
 
-    expect(
-      await readFailedRequest(api, withHeaders, "GET /operator", true),
-    ).not.toHaveProperty("noBrowserResponse");
+    await expect(
+      readFailedRequest(api, withHeaders, "GET /operator", true),
+    ).resolves.not.toHaveProperty("noBrowserResponse");
     expect(get).not.toHaveBeenCalled();
   });
 
@@ -189,6 +193,7 @@ describe("operator document coverage", () => {
       operatorDocumentProblems([...replies, canceled, canceled]),
     ).toHaveLength(1);
   });
+
   it("requires a delivered document for each navigation even if another navigation delivered twice", () => {
     const routeData = {
       ...replies[1]!,

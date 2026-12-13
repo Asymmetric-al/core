@@ -224,15 +224,23 @@ function parseArgs(argv: string[]): CliArgs {
       }
 
       args.decision = value;
-    } else if (arg === "--owner") args.owner = next();
-    else if (arg === "--owner-role") args.ownerRole = next();
-    else if (arg === "--statement") args.statement = next();
-    else if (arg === "--expect-project") args.expectProject = next();
-    else if (arg === "--expect-env") args.expectEnv = next();
-    else if (arg === "--out") args.out = next() ?? args.out;
-    else if (arg === "--verify") args.verify = next();
-    else if (arg === "--help" || arg === "-h") args.help = true;
-    else if (arg && Object.hasOwn(REMOVED_FLAGS, arg)) {
+    } else if (arg === "--owner") {
+      args.owner = next();
+    } else if (arg === "--owner-role") {
+      args.ownerRole = next();
+    } else if (arg === "--statement") {
+      args.statement = next();
+    } else if (arg === "--expect-project") {
+      args.expectProject = next();
+    } else if (arg === "--expect-env") {
+      args.expectEnv = next();
+    } else if (arg === "--out") {
+      args.out = next() ?? args.out;
+    } else if (arg === "--verify") {
+      args.verify = next();
+    } else if (arg === "--help" || arg === "-h") {
+      args.help = true;
+    } else if (arg && Object.hasOwn(REMOVED_FLAGS, arg)) {
       args.removedFlags.push(arg);
       next();
     }
@@ -245,7 +253,7 @@ function gitCommit(): string {
   try {
     return execFileSync("git", ["rev-parse", "HEAD"], {
       cwd: repoRoot,
-      encoding: "utf8",
+      encoding: "utf-8",
     }).trim();
   } catch {
     return "unknown";
@@ -366,7 +374,7 @@ function loadAllowlist(): DocumentCutoverAllowlist {
   const absolute = path.join(repoRoot, DOCUMENT_CUTOVER_ALLOWLIST_PATH);
 
   try {
-    return parseDocumentCutoverAllowlist(readFileSync(absolute, "utf8"));
+    return parseDocumentCutoverAllowlist(readFileSync(absolute, "utf-8"));
   } catch (error) {
     throw new Error(
       `${DOCUMENT_CUTOVER_ALLOWLIST_PATH} is missing or invalid: ${error instanceof Error ? error.message : error}`,
@@ -383,7 +391,9 @@ function supabaseIdentity(url: string | undefined): {
   kind: "hosted" | "local" | "unknown";
   id: string;
 } {
-  if (!url) return { kind: "unknown", id: "unknown" };
+  if (!url) {
+    return { kind: "unknown", id: "unknown" };
+  }
 
   try {
     const parsed = new URL(url);
@@ -547,7 +557,7 @@ const GATE_APPLICATION_NAME = "document-cutover-gate";
  * server-side statement_timeout, so a server that stops replying can't hold a
  * read open even where the gate's own deadlines don't reach.
  */
-const READER_QUERY_TIMEOUT_MS = DOCUMENT_CUTOVER_DETECTOR_TIMEOUT_MS + 5_000;
+const READER_QUERY_TIMEOUT_MS = DOCUMENT_CUTOVER_DETECTOR_TIMEOUT_MS + 5000;
 
 /**
  * Supabase's shared session/transaction pooler hosts,
@@ -597,12 +607,16 @@ function withoutPgEnvironment<T>(build: () => T): T {
     .filter((key) => key.startsWith("PG"))
     .map((key) => [key, process.env[key]] as const);
 
-  for (const [key] of saved) delete process.env[key];
+  for (const [key] of saved) {
+    delete process.env[key];
+  }
 
   try {
     return build();
   } finally {
-    for (const [key, value] of saved) process.env[key] = value;
+    for (const [key, value] of saved) {
+      process.env[key] = value;
+    }
   }
 }
 
@@ -646,12 +660,16 @@ function targetScope(
 ): { local: true } | { local: false; ref: string | null } | null {
   const url = targetUrl(env);
 
-  if (!url) return null;
+  if (!url) {
+    return null;
+  }
 
   try {
     const host = new URL(url).hostname;
 
-    if (LOOPBACK_HOSTS.has(host)) return { local: true };
+    if (LOOPBACK_HOSTS.has(host)) {
+      return { local: true };
+    }
 
     return {
       local: false,
@@ -675,7 +693,9 @@ export function checkDatabaseUrl(
 ): { config: PgClientConfig } | { blocker: string } {
   const raw = env.DOCUMENT_CUTOVER_DATABASE_URL?.trim();
 
-  if (!raw) return { blocker: DATABASE_URL_MISSING_BLOCKER };
+  if (!raw) {
+    return { blocker: DATABASE_URL_MISSING_BLOCKER };
+  }
 
   const urlBlocker = (detail: string) => ({
     blocker: `STOP THE LINE — DOCUMENT_CUTOVER_DATABASE_URL ${detail}; the URL alone decides the connection.`,
@@ -735,7 +755,9 @@ export function checkDatabaseUrl(
     return urlBlocker("has an unsupported or repeated sslmode");
   }
 
-  if (parsed.hash) return urlBlocker("carries a fragment");
+  if (parsed.hash) {
+    return urlBlocker("carries a fragment");
+  }
 
   let host: string;
   let database: string;
@@ -751,7 +773,9 @@ export function checkDatabaseUrl(
     return urlBlocker("is not validly percent-encoded");
   }
 
-  if (!host) return urlBlocker("names no host");
+  if (!host) {
+    return urlBlocker("names no host");
+  }
 
   if (host.startsWith("[")) {
     return urlBlocker(
@@ -773,7 +797,9 @@ export function checkDatabaseUrl(
     );
   }
 
-  if (!parsed.port) return urlBlocker("names no port");
+  if (!parsed.port) {
+    return urlBlocker("names no port");
+  }
 
   if (!database || database.includes("/")) {
     return urlBlocker("names no database");
@@ -805,7 +831,9 @@ export function checkDatabaseUrl(
     blocker: `STOP THE LINE — DOCUMENT_CUTOVER_DATABASE_URL does not match the SUPABASE_URL project: ${detail}`,
   });
 
-  if (!target) return mismatch("SUPABASE_URL is missing or invalid.");
+  if (!target) {
+    return mismatch("SUPABASE_URL is missing or invalid.");
+  }
 
   if (target.local) {
     if (!databaseIsLocal || userRef || hostRef) {
@@ -878,11 +906,17 @@ function tlsConfigFor(
   loopback: boolean,
   sslmode: string | undefined,
 ): PgTlsConfig {
-  if (!loopback) return { rejectUnauthorized: true };
+  if (!loopback) {
+    return { rejectUnauthorized: true };
+  }
 
-  if (sslmode === undefined || sslmode === "disable") return false;
+  if (sslmode === undefined || sslmode === "disable") {
+    return false;
+  }
 
-  if (sslmode === "no-verify") return { rejectUnauthorized: false };
+  if (sslmode === "no-verify") {
+    return { rejectUnauthorized: false };
+  }
 
   return { rejectUnauthorized: true };
 }
@@ -1019,11 +1053,9 @@ function serialReader(client: PgClient): ReaderClient {
 }
 
 async function closeReader(client: ReaderClient): Promise<void> {
-  await withDeadline(
-    client.end(),
-    "closing the reader connection",
-    5_000,
-  ).catch(() => undefined);
+  await withDeadline(client.end(), "closing the reader connection", 5000).catch(
+    () => undefined,
+  );
 }
 
 /**
@@ -1035,7 +1067,9 @@ async function openReaderConnection(
 ): Promise<{ client: ReaderClient } | { blocker: string }> {
   const checked = checkDatabaseUrl(env);
 
-  if ("blocker" in checked) return checked;
+  if ("blocker" in checked) {
+    return checked;
+  }
 
   // pg resolves its connection parameters when the client is built and
   // connected; PG* variables are never visible to it at that point.
@@ -1099,8 +1133,9 @@ function readError(error: unknown): { failure: ReadFailure } {
   const message = error instanceof Error ? error.message : String(error);
   let blocking: DocumentCutoverBlockingCode = "detector_error";
 
-  if (code === "42501") blocking = "permission_denied";
-  else if (
+  if (code === "42501") {
+    blocking = "permission_denied";
+  } else if (
     code === "42P01" ||
     code === "42883" ||
     code === "3F000" ||
@@ -1124,7 +1159,9 @@ function contractFunction(name: ContractFunctionName): ContractFunction {
     (candidate) => candidate.name === name,
   );
 
-  if (!fn) throw new Error(`document_cutover.${name} is not in the contract`);
+  if (!fn) {
+    throw new Error(`document_cutover.${name} is not in the contract`);
+  }
 
   return fn;
 }
@@ -1210,7 +1247,9 @@ async function targetSchemaVersion(
   const version =
     "value" in result ? String(result.value.schema_version) : undefined;
 
-  if (version && /^\d{14}$/.test(version)) return version;
+  if (version && /^\d{14}$/.test(version)) {
+    return version;
+  }
 
   const detail =
     "failure" in result
@@ -1259,8 +1298,9 @@ function functionDetector(
       const detectorQuery = `select * from document_cutover.${spec.fn}(${args.map((arg) => `'${arg}'`).join(", ")})`;
       const result = await callCounts(client, spec.fn, args);
 
-      if ("failure" in result)
+      if ("failure" in result) {
         return indeterminate(detectorQuery, result.failure);
+      }
 
       return {
         completeness: "complete",
@@ -1410,12 +1450,19 @@ function isInside(root: string, candidate: string): boolean {
  * absolute paths elsewhere, siblings).
  */
 function proofDirectoryFor(out: string): string | null {
-  if (out.trim() === "") return null;
+  if (out.trim() === "") {
+    return null;
+  }
+
   const absolute = path.resolve(repoRoot, out);
 
-  if (!isInside(PROOFS_ROOT, absolute)) return null;
+  if (!isInside(PROOFS_ROOT, absolute)) {
+    return null;
+  }
 
-  if (proofDirectoryEscape(absolute, { create: false }) !== null) return null;
+  if (proofDirectoryEscape(absolute, { create: false }) !== null) {
+    return null;
+  }
 
   return path.relative(repoRoot, absolute).split(path.sep).join("/");
 }
@@ -1446,9 +1493,14 @@ function proofDirectoryEscape(
 
       if (!stat) {
         // Nothing below a missing directory exists to escape through.
-        if (!create) return null;
+        if (!create) {
+          return null;
+        }
 
-        if (!isInside(PROOFS_ROOT, current)) return `${shown} does not exist`;
+        if (!isInside(PROOFS_ROOT, current)) {
+          return `${shown} does not exist`;
+        }
+
         mkdirSync(current);
         stat = lstatSync(current);
       }
@@ -1538,10 +1590,12 @@ function groupBlockers(reasons: DocumentCutoverBlockingReason[]): string {
 
 function printAssessment(assessment: DocumentCutoverAssessment): void {
   const lines = ["# Document Cutover Environment Assessment", ""];
-  lines.push(`Assessment: ${assessment.assessmentId}`);
-  lines.push(`Status: ${assessment.status}`);
-  lines.push(`Proposed outcome: ${assessment.proposedOutcome}`);
-  lines.push(`Plan digest: ${assessment.planDigest}`);
+  lines.push(
+    `Assessment: ${assessment.assessmentId}`,
+    `Status: ${assessment.status}`,
+    `Proposed outcome: ${assessment.proposedOutcome}`,
+    `Plan digest: ${assessment.planDigest}`,
+  );
 
   if (assessment.environment) {
     lines.push(
@@ -1549,8 +1603,7 @@ function printAssessment(assessment: DocumentCutoverAssessment): void {
     );
   }
 
-  lines.push("");
-  lines.push(`Checked surfaces (${assessment.evidence.length}):`);
+  lines.push("", `Checked surfaces (${assessment.evidence.length}):`);
 
   for (const evidence of assessment.evidence) {
     const counts = Object.entries(evidence.relianceCounts)
@@ -1565,10 +1618,10 @@ function printAssessment(assessment: DocumentCutoverAssessment): void {
   lines.push("");
 
   if (assessment.proposedOutcome === "stop_the_line") {
-    lines.push("STOP THE LINE — blocking evidence by surface:");
-    lines.push(groupBlockers(assessment.blockingReasons));
-    lines.push("");
     lines.push(
+      "STOP THE LINE — blocking evidence by surface:",
+      groupBlockers(assessment.blockingReasons),
+      "",
       "Safe next steps: investigate each blocker read-only, re-groom the plan if a surface carries reliance, and rerun this assessment. No destructive command is authorized.",
     );
   } else {
@@ -1621,7 +1674,7 @@ async function verifyStoredProof(
 
   try {
     proof = JSON.parse(
-      readFileSync(location, "utf8"),
+      readFileSync(location, "utf-8"),
     ) as DocumentCutoverEnvironmentProof;
   } catch (error) {
     console.error(
@@ -1804,7 +1857,9 @@ export async function runDocumentCutoverCommand(
       store: deps.store ?? committedProofFileWriter,
     });
   } finally {
-    if (reader) await closeReader(reader);
+    if (reader) {
+      await closeReader(reader);
+    }
   }
 }
 
@@ -1837,7 +1892,7 @@ async function assessAndRecord(input: {
     readProcedure: async (reference) => {
       const absolute = path.join(repoRoot, reference);
 
-      return existsSync(absolute) ? readFileSync(absolute, "utf8") : null;
+      return existsSync(absolute) ? readFileSync(absolute, "utf-8") : null;
     },
     expectedEnvironment: {
       databaseProjectId: args.expectProject,

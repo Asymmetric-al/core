@@ -122,7 +122,10 @@ function boardAnnouncements(
       const { source, target } = event.operation;
       const { draft } = view();
 
-      if (!source || !target || source.id === target.id || !draft) return;
+      if (!source || !target || source.id === target.id || !draft) {
+        return;
+      }
+
       const title = titleOf(source.id);
       const place = placeOf(moveOnce(draft, event), source.id);
 
@@ -216,7 +219,9 @@ export function taskDueState(
     return { label: `Overdue · ${pretty}`, overdue: true };
   }
 
-  if (open && day === todayKey) return { label: "Due today", overdue: false };
+  if (open && day === todayKey) {
+    return { label: "Due today", overdue: false };
+  }
 
   return { label: `Due ${pretty}`, overdue: false };
 }
@@ -301,16 +306,22 @@ export function TaskKanbanBoard({
 
   const registerHandle = React.useCallback(
     (taskId: string, element: HTMLButtonElement | null) => {
-      if (element) dragHandles.current.set(taskId, element);
-      else dragHandles.current.delete(taskId);
+      if (element) {
+        dragHandles.current.set(taskId, element);
+      } else {
+        dragHandles.current.delete(taskId);
+      }
     },
     [],
   );
 
   const registerCompleteButton = React.useCallback(
     (taskId: string, element: HTMLButtonElement | null) => {
-      if (element) completeButtons.current.set(taskId, element);
-      else completeButtons.current.delete(taskId);
+      if (element) {
+        completeButtons.current.set(taskId, element);
+      } else {
+        completeButtons.current.delete(taskId);
+      }
     },
     [],
   );
@@ -358,14 +369,23 @@ export function TaskKanbanBoard({
   React.useLayoutEffect(() => {
     const pending = completionFocus.current;
 
-    if (!pending) return;
+    if (!pending) {
+      return;
+    }
+
     const task = tasks.find((candidate) => candidate.id === pending.taskId);
 
-    if (task?.status === pending.status) return;
+    if (task?.status === pending.status) {
+      return;
+    }
+
     completionFocus.current = null;
     const active = document.activeElement;
 
-    if (active && active !== document.body && active.isConnected) return;
+    if (active && active !== document.body && active.isConnected) {
+      return;
+    }
+
     (
       completeButtons.current.get(pending.taskId) ??
       dragHandles.current.get(pending.taskId)
@@ -378,14 +398,23 @@ export function TaskKanbanBoard({
   React.useLayoutEffect(() => {
     const pending = movedFocus.current;
 
-    if (!pending) return;
+    if (!pending) {
+      return;
+    }
+
     const task = tasks.find((candidate) => candidate.id === pending.taskId);
 
-    if (task && task.status !== pending.status) return;
+    if (task && task.status !== pending.status) {
+      return;
+    }
+
     movedFocus.current = null;
     const active = document.activeElement;
 
-    if (active && active !== document.body && active.isConnected) return;
+    if (active && active !== document.body && active.isConnected) {
+      return;
+    }
+
     dragHandles.current.get(pending.taskId)?.focus();
   }, [tasks]);
 
@@ -399,7 +428,9 @@ export function TaskKanbanBoard({
     };
 
     try {
-      if ((await onCompleteTask(task)) === false) forget();
+      if ((await onCompleteTask(task)) === false) {
+        forget();
+      }
     } catch (error) {
       forget();
       throw error;
@@ -412,7 +443,10 @@ export function TaskKanbanBoard({
   );
 
   React.useLayoutEffect(() => {
-    if (draftTasks !== null || !restoreFocusId.current) return;
+    if (draftTasks !== null || !restoreFocusId.current) {
+      return;
+    }
+
     const id = restoreFocusId.current;
     restoreFocusId.current = null;
     const handle = dragHandles.current.get(id);
@@ -420,8 +454,9 @@ export function TaskKanbanBoard({
     if (
       document.activeElement === document.body ||
       document.activeElement === handle
-    )
+    ) {
       handle?.focus();
+    }
   }, [draftTasks]);
 
   function resetDraft() {
@@ -494,13 +529,15 @@ export function TaskKanbanBoard({
     const pending = event.suspend();
 
     try {
-      if (!(await onMoveTask(activeId, status, index))) reportMoveError();
-      else if (
+      if (!(await onMoveTask(activeId, status, index))) {
+        reportMoveError();
+      } else if (
         keyboardSourceId.current === activeId &&
         drag.read().tasks.find((task) => task.id === activeId)?.status !==
           status
-      )
+      ) {
         movedFocus.current = { taskId: activeId, status };
+      }
     } catch {
       reportMoveError();
     } finally {
@@ -514,8 +551,10 @@ export function TaskKanbanBoard({
       sensors={DRAG_SENSORS}
       plugins={drag.plugins}
       onDragStart={(event) => {
-        if (moveErrorToastId.current !== undefined)
+        if (moveErrorToastId.current !== undefined) {
           toast.dismiss(moveErrorToastId.current);
+        }
+
         const keyboard = event.nativeEvent instanceof KeyboardEvent;
         movedFocus.current = null;
         setKeyboardInteraction(keyboard);

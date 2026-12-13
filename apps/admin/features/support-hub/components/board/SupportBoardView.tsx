@@ -147,7 +147,10 @@ export function SupportBoardView({
       });
       const settled = { conversationId, status, failed: false };
 
-      if (snoozedUntil) snoozedMove.current = settled;
+      if (snoozedUntil) {
+        snoozedMove.current = settled;
+      }
+
       setSettledMove(settled);
       setSnoozeId(null);
     } catch (error) {
@@ -157,8 +160,9 @@ export function SupportBoardView({
       );
 
       // A failed snooze keeps its dialog open, and focus, for another try.
-      if (!snoozedUntil)
+      if (!snoozedUntil) {
         setSettledMove({ conversationId, status, failed: true });
+      }
     }
   };
 
@@ -185,12 +189,18 @@ export function SupportBoardView({
   // A moved card remounts in its new lane, taking the focused menu trigger
   // with it; focus follows the card so the keyboard user is not left on body.
   React.useEffect(() => {
-    if (!settledMove || focusedMove.current === settledMove) return;
+    if (!settledMove || focusedMove.current === settledMove) {
+      return;
+    }
+
     const { conversationId, status, failed } = settledMove;
     const current = conversations.find((row) => row.id === conversationId);
 
     // The saved status arrives with the refetch; wait for the card to land.
-    if (!failed && current && current.status !== status) return;
+    if (!failed && current && current.status !== status) {
+      return;
+    }
+
     focusedMove.current = settledMove;
 
     const target = moveFocusTarget(
@@ -206,15 +216,20 @@ export function SupportBoardView({
       active &&
       active !== document.body &&
       !target?.closest("[data-conversation-id]")?.contains(active)
-    )
+    ) {
       return;
+    }
+
     target?.focus();
   }, [conversations, settledMove]);
 
   const jumpToLane = (status: SupportConversationStatus) => {
     const lane = laneRefs.current.get(status);
 
-    if (!lane) return;
+    if (!lane) {
+      return;
+    }
+
     const offset = laneScrollOffset?.() ?? DEFAULT_LANE_SCROLL_OFFSET;
     window.scrollTo({
       top: lane.getBoundingClientRect().top + window.scrollY - offset,
@@ -246,7 +261,10 @@ export function SupportBoardView({
 
   const dnd = useBoardDnd({
     onDrop: ({ conversationId, fromStatus }, toStatus) => {
-      if (fromStatus === toStatus) return;
+      if (fromStatus === toStatus) {
+        return;
+      }
+
       moveConversation(conversationId, toStatus);
     },
   });
@@ -269,7 +287,9 @@ export function SupportBoardView({
       <Dialog
         open={snoozeId !== null}
         onOpenChange={(open) => {
-          if (!open) setSnoozeId(null);
+          if (!open) {
+            setSnoozeId(null);
+          }
         }}
       >
         <DialogContent
@@ -278,7 +298,9 @@ export function SupportBoardView({
           finalFocus={() => {
             const snoozed = snoozedMove.current;
 
-            if (!snoozed) return true;
+            if (!snoozed) {
+              return true;
+            }
 
             return (
               moveFocusTarget(
@@ -303,12 +325,13 @@ export function SupportBoardView({
                 variant="outline"
                 disabled={setStatus.isPending}
                 onClick={() => {
-                  if (snoozeId)
+                  if (snoozeId) {
                     void saveStatus(
                       snoozeId,
                       "snoozed",
                       snoozeUntilFromNow(option.key, nowIso),
                     );
+                  }
                 }}
               >
                 <span>{option.label}</span>
@@ -369,8 +392,11 @@ export function SupportBoardView({
               isDragging={dnd.isDragging}
               dropProps={dropProps}
               laneRef={(node) => {
-                if (node) laneRefs.current.set(column.status, node);
-                else laneRefs.current.delete(column.status);
+                if (node) {
+                  laneRefs.current.set(column.status, node);
+                } else {
+                  laneRefs.current.delete(column.status);
+                }
               }}
               ariaLabel={`${column.label} conversations, ${rows.length} item${rows.length === 1 ? "" : "s"}`}
             >

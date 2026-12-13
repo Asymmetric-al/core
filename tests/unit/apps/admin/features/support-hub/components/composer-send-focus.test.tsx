@@ -81,14 +81,19 @@ function dropFocusLikeABrowser() {
   const observer = new MutationObserver(() => {
     const focused = document.activeElement;
 
-    if (!(focused instanceof HTMLElement) || focused === document.body) return;
+    if (!(focused instanceof HTMLElement) || focused === document.body) {
+      return;
+    }
 
     const unfocusable =
       focused.matches(":disabled") ||
       (focused.getAttribute("contenteditable") === "false" &&
         !focused.hasAttribute("tabindex"));
 
-    if (!unfocusable) return;
+    if (!unfocusable) {
+      return;
+    }
+
     drops.push(
       focused.getAttribute("aria-label") ?? focused.textContent ?? "element",
     );
@@ -113,7 +118,7 @@ const MESSAGES_PATH =
   "/api/admin/support/conversations/conversation-1/messages";
 
 function holdRequests() {
-  const waiting: Array<(response: Response) => void> = [];
+  const waiting: ((response: Response) => void)[] = [];
 
   const fetchMock = vi.fn(
     (_path: string, _init?: RequestInit) =>
@@ -205,7 +210,7 @@ function answer(status: number, body: unknown) {
 type Plan = (() => Response) | "wait";
 
 function planRequests(reads: Plan[], sends: Plan[]) {
-  const waiting: Array<(response: Response) => void> = [];
+  const waiting: ((response: Response) => void)[] = [];
 
   const take = (plans: Plan[]) => {
     const plan = plans.shift() ?? "wait";
@@ -254,7 +259,7 @@ async function sendReplyFrom(requests: ReturnType<typeof planRequests>) {
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith(UNKNOWN_CHANGE));
   await waitFor(() => expect(editor.isEditable).toBe(true));
 
-  return screen.findByRole("button", { name: "Retry" });
+  return await screen.findByRole("button", { name: "Retry" });
 }
 
 /** Tiptap moves focus a frame after it is asked to. */
@@ -270,7 +275,10 @@ async function focusedEditorWith(name: string, html: string) {
   // Tiptap keeps its editor on the editor element for tests.
   const editor = (textbox as HTMLElement & { editor?: Editor }).editor;
 
-  if (!editor) throw new Error(`No editor behind ${name}`);
+  if (!editor) {
+    throw new Error(`No editor behind ${name}`);
+  }
+
   await act(async () => {
     editor.commands.setContent(html);
     editor.commands.focus("end");
@@ -469,7 +477,7 @@ describe("Support composer focus through a send", () => {
     await thread.findByText(EARLIER);
 
     const retry = await sendReplyFrom(requests);
-    expect(await thread.findByText(REPLY)).toBeTruthy();
+    await expect(thread.findByText(REPLY)).resolves.toBeTruthy();
     fireEvent.click(retry);
     await waitFor(() => expect(requests.sends()).toHaveLength(2));
   });
@@ -539,7 +547,7 @@ describe("Support composer focus through a send", () => {
     await waitFor(() => expect(requests.reads().length).toBeGreaterThan(1));
 
     fireEvent.click(thread.getByRole("button", { name: "Reload thread" }));
-    expect(await thread.findByText(REPLY)).toBeTruthy();
+    await expect(thread.findByText(REPLY)).resolves.toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
     await waitFor(() => expect(requests.sends()).toHaveLength(2));
   });
@@ -730,7 +738,7 @@ const DETAIL = "GET /api/admin/support/conversations/conversation-1";
 const ASSIGN = "PATCH /api/admin/support/conversations/conversation-1/assign";
 
 function holdByRequest() {
-  const waiting = new Map<string, Array<(response: Response) => void>>();
+  const waiting = new Map<string, ((response: Response) => void)[]>();
 
   const fetchMock = vi.fn(
     (path: string, init?: RequestInit) =>

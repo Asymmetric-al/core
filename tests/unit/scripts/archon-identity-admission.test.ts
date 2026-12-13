@@ -147,7 +147,7 @@ beforeEach(() => {
   vi.spyOn(process, "exit").mockImplementation(() => {
     throw stopped;
   });
-  vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+  vi.spyOn(process.stdout, "write").mockReturnValue(true);
 });
 
 afterEach(() => {
@@ -182,11 +182,14 @@ describe("selector admission binding", () => {
       const { NativeIdentityRefusal } =
         await import("../../../scripts/archon-factory/pack/.shared/identity.mjs");
 
-      if (code === "identity-run-binding-missing")
+      if (code === "identity-run-binding-missing") {
         state.read.mockImplementation(() => {
           throw new NativeIdentityRefusal(code);
         });
-      else state.verify.mockRejectedValue(new NativeIdentityRefusal(code));
+      } else {
+        state.verify.mockRejectedValue(new NativeIdentityRefusal(code));
+      }
+
       await expect(
         import("../../../scripts/archon-factory/pack/select/scripts/admit.ts"),
       ).rejects.toThrow(stopped);

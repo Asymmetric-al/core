@@ -24,10 +24,8 @@ import {
   storeEvent,
   verifiedActor,
   work,
-  type Fixture,
-  type GiftRequest,
-  type Hosts,
 } from "./wp8a-rest2a-harness";
+import type { Fixture, GiftRequest, Hosts } from "./wp8a-rest2a-harness";
 
 const outcomeOf = (a: Awaited<ReturnType<typeof launch>>) =>
   a.ok ? (a.rows[0]!.r as { outcome: string }).outcome : said(a);
@@ -42,6 +40,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     describe("a change committed while the command waits on its lock", () => {
@@ -215,7 +214,7 @@ describe.skipIf(!ADMIN_URL)(
           ...first,
           outcome: "replayed",
         });
-        expect(await intakeCounts(db, fx.A.tenant)).toMatchObject({
+        await expect(intakeCounts(db, fx.A.tenant)).resolves.toMatchObject({
           intakes: 1,
           requests: 1,
           keys: 1,
@@ -329,8 +328,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const pid2 = await pidOf(s2);
 
-        for (const client of [s1, s2])
+        for (const client of [s1, s2]) {
           await client.query("SET ROLE service_role");
+        }
+
         await s1.query("BEGIN");
         const first = await launch(s1, sql, [account, closed]);
         await s2.query("BEGIN");

@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   createRequestSessionClient: vi.fn(),
   sessionFrom: vi.fn(),
   sessionRpc: vi.fn(),
-  eqCalls: [] as Array<[string, unknown]>,
+  eqCalls: [] as [string, unknown][],
 }));
 
 vi.mock("@asym/database/supabase/admin", () => ({
@@ -150,8 +150,8 @@ it("GET reads locations on the session inside the caller's tenant and names work
   expect(response.status).toBe(200);
 
   const json = (await response.json()) as {
-    locations: Array<{ id: string }>;
-    linkedEntities: { missionaries: Array<{ id: string; full_name: string }> };
+    locations: { id: string }[];
+    linkedEntities: { missionaries: { id: string; full_name: string }[] };
   };
 
   expect(json.locations.map((location) => location.id)).toEqual([
@@ -232,7 +232,9 @@ it("answers 404 when the command finds no location in the caller's tenant", asyn
   );
 
   expect(updated.status).toBe(404);
-  expect(await updated.json()).toMatchObject({ error: "Location not found" });
+  await expect(updated.json()).resolves.toMatchObject({
+    error: "Location not found",
+  });
 
   const deleted = await DELETE(
     jsonRequest("DELETE", { id: "66666666-6666-4666-8666-666666666666" }),

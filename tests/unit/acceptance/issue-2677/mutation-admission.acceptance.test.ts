@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
-import { connect, type AddressInfo } from "node:net";
+import { connect } from "node:net";
+import type { AddressInfo } from "node:net";
 
 import { NextRequest } from "next/server";
 import { describe, expect, it } from "vitest";
@@ -85,7 +86,9 @@ it("gives a write with neither length nor transfer encoding no body on Node's HT
     bodyBytes = (async () => {
       let total = 0;
 
-      for await (const chunk of incoming) total += (chunk as Buffer).length;
+      for await (const chunk of incoming) {
+        total += (chunk as Buffer).length;
+      }
 
       return total;
     })();
@@ -109,7 +112,7 @@ it("gives a write with neither length nor transfer encoding no body on Node's HT
     });
 
     expect(bodyBytes).toBeDefined();
-    expect(await bodyBytes).toBe(0);
+    await expect(bodyBytes).resolves.toBe(0);
     expect(reply).toContain("HTTP/1.1 400 Bad Request");
   } finally {
     server.closeAllConnections();
@@ -133,7 +136,7 @@ it.each([
     );
 
     expect(refusal.status).toBe(400);
-    expect(await refusal.json()).toEqual(body);
+    await expect(refusal.json()).resolves.toEqual(body);
   },
 );
 
@@ -154,7 +157,7 @@ it("returns the Payload error envelope on Studio admission refusals", async () =
     );
 
     expect(refusal.status).toBe(status);
-    expect(await refusal.json()).toEqual({ errors: [{ message }] });
+    await expect(refusal.json()).resolves.toEqual({ errors: [{ message }] });
   }
 });
 
@@ -208,8 +211,9 @@ describe.each([admin, donor, missionary])(
           { "transfer-encoding": "chunked" },
           { "content-length": "5" },
           { "content-length": "0", "transfer-encoding": "chunked" },
-        ])
+        ]) {
           expect((await proxy(write(framing))).status).toBe(415);
+        }
       },
     );
 
@@ -252,9 +256,11 @@ describe.each([admin, donor, missionary])(
         ),
       );
 
-      if (proxy === donor)
+      if (proxy === donor) {
         expect(response.headers.get("x-middleware-next")).toBe("1");
-      else expect(response.status).toBe(415);
+      } else {
+        expect(response.status).toBe(415);
+      }
     });
 
     it("uses the browser's request authority rather than Next's bind address", async () => {
@@ -280,8 +286,9 @@ describe.each([admin, donor, missionary])(
         "http://localhost:3030",
         "http://another.example.test",
         "http://127.0.0.1:3031",
-      ])
+      ]) {
         expect((await proxy(write(other))).status).toBe(403);
+      }
     });
 
     it.each([

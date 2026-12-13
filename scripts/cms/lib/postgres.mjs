@@ -28,19 +28,22 @@ import { LOCAL_DATABASE_URL } from "./local-data.mjs";
  * never the content. Returns the one certificate as a PEM block.
  */
 export function assertProjectCaFile(file) {
-  if (file === "system")
+  if (file === "system") {
     throw new Error(
       "PGSSLROOTCERT=system would make psql trust every certificate authority this machine trusts. Set PGSSLROOTCERT to a file holding the project's CA certificate, the PEM from its Database settings.",
     );
+  }
 
-  if (!path.isAbsolute(file))
+  if (!path.isAbsolute(file)) {
     throw new Error(
       "PGSSLROOTCERT names a relative path, which psql would resolve against its own working directory rather than this check's. Set it to the absolute path of a file holding the project's CA certificate.",
     );
+  }
+
   let pem;
 
   try {
-    pem = readFileSync(file, "utf8");
+    pem = readFileSync(file, "utf-8");
   } catch (error) {
     throw new Error(
       `PGSSLROOTCERT names a file that cannot be read (${error?.code ?? "error"}). Set it to a file holding the project's CA certificate, the PEM from its Database settings.`,
@@ -76,7 +79,7 @@ function getPsqlConnection(databaseUrl) {
   try {
     fields = {
       // Never decoded (review L1).
-      PGHOST: connection.hostname.replace(/^\[|\]$/g, ""),
+      PGHOST: connection.hostname.replaceAll(/^\[|\]$/g, ""),
       PGPORT: connection.port,
       PGDATABASE: decodeURIComponent(connection.pathname.slice(1)),
       PGUSER: decodeURIComponent(connection.username),
@@ -92,7 +95,9 @@ function getPsqlConnection(databaseUrl) {
   const env = keptAmbientLibpqEnv(process.env);
 
   for (const [key, value] of Object.entries(fields)) {
-    if (value) env[key] = value;
+    if (value) {
+      env[key] = value;
+    }
   }
 
   for (const [key, value] of libpqQueryEntries(databaseUrl)) {
@@ -111,10 +116,11 @@ function getPsqlConnection(databaseUrl) {
     // there is one. With none named, libpq reads ~/.postgresql/root.crt
     // unchecked, or under sslmode=require checks nothing at all. The local
     // CMS scripts reach this builder without the hosted target check.
-    if (!env.PGSSLROOTCERT)
+    if (!env.PGSSLROOTCERT) {
       throw new Error(
         "CMS database connection is refused: a hosted address needs the project's CA, and none is named. Set PGSSLROOTCERT to a file holding the project's CA certificate, the PEM from its Database settings.",
       );
+    }
 
     try {
       assertProjectCaFile(env.PGSSLROOTCERT);
@@ -137,13 +143,14 @@ export function getLocalDatabaseUrl() {
  * PGREQUIREAUTH, the psql it would run must be 16 or later.
  */
 function requireFloor(connection, cwd) {
-  if (connection.env.PGREQUIREAUTH)
+  if (connection.env.PGREQUIREAUTH) {
     requirePsqlHonoursRequireAuth({
       psqlBin: process.env.PSQL_BIN || "psql",
       run: spawnSync,
       cwd,
       env: keptAmbientLibpqEnv(connection.env, []),
     });
+  }
 }
 
 export function runPsql(sql, options = {}) {
@@ -168,7 +175,7 @@ export function runPsql(sql, options = {}) {
 
   const result = spawnSync(process.env.PSQL_BIN || "psql", args, {
     cwd: options.cwd,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: connection.env,
     shell: false,
     stdio: ["ignore", "pipe", "pipe"],
@@ -225,7 +232,7 @@ export function runPsqlFile(filePath, options = {}) {
 
   const result = spawnSync(process.env.PSQL_BIN || "psql", args, {
     cwd: options.cwd,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: connection.env,
     shell: false,
     stdio: options.stdio ?? "inherit",

@@ -164,7 +164,7 @@ describe("rankAssignment", () => {
     const text = rankAssignment({ ...base, attention: null });
     expect([
       text.startsWith(
-        "# Choose the next issue to admit\n\nScope revision: " + "b".repeat(64),
+        `# Choose the next issue to admit\n\nScope revision: ${"b".repeat(64)}`,
       ),
       text.includes(
         "Authorized by ops at 2026-11-10T08:00:00.000Z. Scope note: phase 18",

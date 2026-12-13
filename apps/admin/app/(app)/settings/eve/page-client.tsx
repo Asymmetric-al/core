@@ -3,13 +3,15 @@
 import {
   eveGovernanceAnswerSchema,
   eveKillSwitchReceiptSchema,
-  type EveGovernanceAnswer,
-  type EveKillSwitchAnswer,
 } from "@asym/api/eve/governance/answer";
-import {
-  EVE_KILL_SWITCH_KEYS,
-  type EveGovernanceAdminView,
-  type EveKillSwitchKey,
+import type {
+  EveGovernanceAnswer,
+  EveKillSwitchAnswer,
+} from "@asym/api/eve/governance/answer";
+import { EVE_KILL_SWITCH_KEYS } from "@asym/api/eve/governance/types";
+import type {
+  EveGovernanceAdminView,
+  EveKillSwitchKey,
 } from "@asym/api/eve/governance/types";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
@@ -85,10 +87,8 @@ import {
   NOT_CONFIRMED,
   UnconfirmedWriteAlert,
 } from "@/features/mission-control/unconfirmed-write-alert";
-import {
-  useRereadAfterUnknown,
-  type UnconfirmedWrite,
-} from "@/features/mission-control/use-reread-after-unknown";
+import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
+import type { UnconfirmedWrite } from "@/features/mission-control/use-reread-after-unknown";
 
 export interface EveGovernancePageData extends EveGovernanceAdminView {
   auditHistory: EveAuditEventRecord[];
@@ -196,17 +196,25 @@ type BadgeTone = "destructive" | "secondary" | "success" | "warning";
 function runTone(
   run: Pick<EveGovernancePageData["recentRuns"][number], "decision" | "status">,
 ): BadgeTone {
-  if (run.status === "failed") return "destructive";
+  if (run.status === "failed") {
+    return "destructive";
+  }
 
-  if (run.decision === "blocked") return "warning";
+  if (run.decision === "blocked") {
+    return "warning";
+  }
 
   return run.status === "completed" ? "success" : "secondary";
 }
 
 function auditResultTone(result: string): BadgeTone {
-  if (result === "failed") return "destructive";
+  if (result === "failed") {
+    return "destructive";
+  }
 
-  if (result === "blocked") return "warning";
+  if (result === "blocked") {
+    return "warning";
+  }
 
   return result === "succeeded" ? "success" : "secondary";
 }
@@ -482,9 +490,10 @@ function collectGovernedFailures(
         : [],
     ),
   ]
-    .sort((first, second) => {
-      return Date.parse(second.timestamp) - Date.parse(first.timestamp);
-    })
+    .sort(
+      (first, second) =>
+        Date.parse(second.timestamp) - Date.parse(first.timestamp),
+    )
     .slice(0, 10);
 }
 

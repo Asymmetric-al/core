@@ -21,8 +21,10 @@ beforeEach(() => {
       if (
         String(input).endsWith("/api/auth/password") &&
         init?.method === "POST"
-      )
-        return passwordRoute(JSON.parse(String(init.body)));
+      ) {
+        return await passwordRoute(JSON.parse(String(init.body)));
+      }
+
       throw new Error(`Unexpected request from the form: ${String(input)}`);
     }),
   );
@@ -74,7 +76,9 @@ describe("ChangePasswordForm", () => {
     fill("Confirm new password", "different");
     submit();
 
-    expect(await screen.findByText("Use at least 8 characters.")).toBeTruthy();
+    await expect(
+      screen.findByText("Use at least 8 characters."),
+    ).resolves.toBeTruthy();
     expect(screen.getByText("The passwords don’t match.")).toBeTruthy();
     expect(passwordRoute).not.toHaveBeenCalled();
   });
@@ -91,9 +95,9 @@ describe("ChangePasswordForm", () => {
     fillChange("wrong");
     submit();
 
-    expect(
-      await screen.findByText("That isn’t your current password."),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("That isn’t your current password."),
+    ).resolves.toBeTruthy();
     expect(document.activeElement).toBe(
       screen.getByLabelText("Current password"),
     );
@@ -212,9 +216,9 @@ describe("ChangePasswordForm", () => {
     fill("Confirm new password", "same old phrase");
     submit();
 
-    expect(
-      await screen.findByText("Choose a password you haven’t used here."),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("Choose a password you haven’t used here."),
+    ).resolves.toBeTruthy();
     expect(passwordRoute).not.toHaveBeenCalled();
   });
 

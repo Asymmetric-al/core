@@ -29,7 +29,7 @@ function Wrapper({ children }: { children: React.ReactNode }) {
   return <QueryProvider>{children}</QueryProvider>;
 }
 
-function pagedFetch(pages: Array<Record<string, unknown>>) {
+function pagedFetch(pages: Record<string, unknown>[]) {
   return vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(String(input), "http://localhost");
     const page = url.searchParams.get("after") === "cursor-2" ? 1 : 0;

@@ -7,10 +7,8 @@ import {
   contributionActionTitle,
   isStaleContributionErrorMessage,
 } from "@asym/api/admin/contribution-operations/catalog";
-import {
-  CONTRIBUTION_ACTION_TYPES,
-  type ContributionActionType,
-} from "@asym/api/admin/contribution-operations/types";
+import { CONTRIBUTION_ACTION_TYPES } from "@asym/api/admin/contribution-operations/types";
+import type { ContributionActionType } from "@asym/api/admin/contribution-operations/types";
 import { ownApiFetch } from "@asym/database/own-api";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
@@ -121,15 +119,15 @@ async function postCorrectionRequestDecision(input: {
           body: JSON.stringify({
             decision: input.decision,
             reason: input.reason,
-            ...(input.expectedRevision !== undefined
-              ? { expectedRevision: input.expectedRevision }
-              : {}),
-            ...(input.expectedStagedGiftUpdatedAt !== undefined
-              ? {
+            ...(input.expectedRevision === undefined
+              ? {}
+              : { expectedRevision: input.expectedRevision }),
+            ...(input.expectedStagedGiftUpdatedAt === undefined
+              ? {}
+              : {
                   expectedStagedGiftUpdatedAt:
                     input.expectedStagedGiftUpdatedAt,
-                }
-              : {}),
+                }),
           }),
           headers: { "content-type": "application/json" },
           method: "POST",
@@ -422,7 +420,7 @@ function CorrectionApprovalRequestCard({
               className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm"
             >
               <span className="text-muted-foreground">{line.label}</span>
-              {line.from !== null ? (
+              {line.from === null ? null : (
                 <>
                   <span className="text-foreground tabular-nums">
                     {line.from}
@@ -432,7 +430,7 @@ function CorrectionApprovalRequestCard({
                     aria-label="changes to"
                   />
                 </>
-              ) : null}
+              )}
               <span className="font-medium text-foreground tabular-nums">
                 {line.to}
               </span>
@@ -553,11 +551,11 @@ function CorrectionDecisionResult({
           <p className="text-xs text-muted-foreground">
             {receiptOutcome.reason}
           </p>
-        ) : receiptOutcome.status !== "not_required" ? (
+        ) : receiptOutcome.status === "not_required" ? null : (
           <p className="text-xs text-muted-foreground">
             Receipt: {receiptOutcomeStatusLabel(receiptOutcome.status)}
           </p>
-        ) : null)}
+        ))}
     </div>
   );
 }

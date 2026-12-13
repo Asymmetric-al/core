@@ -26,8 +26,8 @@ const state = vi.hoisted(() => ({
     host: string,
     callIndex: number,
   ) => Answer,
-  handlerTokens: [] as Array<string | null>,
-  handlerAuthorization: [] as Array<string | null>,
+  handlerTokens: [] as (string | null)[],
+  handlerAuthorization: [] as (string | null)[],
   mediaAdmissions: [] as string[],
 }));
 
@@ -67,8 +67,10 @@ vi.mock("@supabase/supabase-js", () => ({
         };
       }
 
-      if (fn !== "resolve_verified_host" && fn !== "admit_public_request_v2")
+      if (fn !== "resolve_verified_host" && fn !== "admit_public_request_v2") {
         throw new Error(fn);
+      }
+
       state.lookups.push(args.p_host);
       const answer = state.answer(args.p_host, state.lookups.length);
 
@@ -123,7 +125,9 @@ function handlerRequest(sent: NextRequest, proxied: Response): NextRequest {
     for (const name of listed.split(",").map((entry) => entry.trim())) {
       const value = proxied.headers.get(`x-middleware-request-${name}`);
 
-      if (name && value !== null) headers.set(name, value);
+      if (name && value !== null) {
+        headers.set(name, value);
+      }
     }
   }
 
@@ -160,10 +164,10 @@ async function throughTheDonorApp(
   };
 }
 
-const forwardedCredentials: Array<{
+const forwardedCredentials: {
   authorization: string | null;
   cookie: string | null;
-}> = [];
+}[] = [];
 
 const ROUTE_REFUSAL = {
   status: 404,
@@ -181,8 +185,12 @@ describe.each(["off", "on"] as const)(
   "routing mode %s: nothing on an organization's name carries a credential to an anonymous path (AL-2671)",
   (mode) => {
     beforeEach(() => {
-      if (mode === "on") resetOnMode(state);
-      else vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+      if (mode === "on") {
+        resetOnMode(state);
+      } else {
+        vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+      }
+
       state.sessionReads = 0;
       state.lookups = [];
       state.handlerTokens = [];
@@ -222,10 +230,9 @@ describe.each(["off", "on"] as const)(
         { query: "?variant=w4000" },
         { host: "unknown.hope-mission.org" },
       ]) {
-        expect(
-          await throughTheDonorApp({}, request),
-          JSON.stringify(request),
-        ).toEqual(ROUTE_REFUSAL);
+        await expect(throughTheDonorApp({}, request)).resolves.toEqual(
+          ROUTE_REFUSAL,
+        );
       }
 
       expect(state.lookups).toEqual([]);
@@ -240,18 +247,17 @@ describe.each(["off", "on"] as const)(
         { assetId: "not-a-uuid" },
         { query: "?variant=original" },
       ]) {
-        expect(
-          await throughTheDonorApp({}, request),
-          JSON.stringify(request),
-        ).toEqual(ROUTE_REFUSAL);
+        await expect(throughTheDonorApp({}, request)).resolves.toEqual(
+          ROUTE_REFUSAL,
+        );
       }
 
       expect(state.mediaAdmissions).toEqual([]);
 
       state.answer = () => ({ data: [], error: null });
-      expect(
-        await throughTheDonorApp({}, { host: "unknown.hope-mission.org" }),
-      ).toEqual(ROUTE_REFUSAL);
+      await expect(
+        throughTheDonorApp({}, { host: "unknown.hope-mission.org" }),
+      ).resolves.toEqual(ROUTE_REFUSAL);
       expect(state.lookups).toEqual([]);
       expect(state.mediaAdmissions).toEqual(["unknown.hope-mission.org"]);
     });

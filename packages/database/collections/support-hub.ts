@@ -2,7 +2,7 @@
 
 import { createCollection } from "@tanstack/db";
 import { queryCollectionOptions } from "@tanstack/query-db-collection";
-import { type z } from "zod";
+import type { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
@@ -77,10 +77,10 @@ async function fetchSupportHubRows<T>(
 
   const kept: T[] = [];
 
-  const invalidRows: Array<{
+  const invalidRows: {
     rowId: string | null;
     issues: z.ZodError["issues"];
-  }> = [];
+  }[] = [];
 
   for (const row of rows) {
     const parsed = schema.safeParse(row);
@@ -114,7 +114,7 @@ async function fetchSupportHubRows<T>(
 }
 
 export async function fetchSupportConversations() {
-  return fetchSupportHubRows(
+  return await fetchSupportHubRows(
     "/api/admin/support/conversations",
     "conversations",
     supportConversationSchema,
@@ -122,7 +122,7 @@ export async function fetchSupportConversations() {
 }
 
 export async function fetchSupportLabels() {
-  return fetchSupportHubRows(
+  return await fetchSupportHubRows(
     "/api/admin/support/labels",
     "labels",
     supportLabelSchema,
@@ -130,7 +130,7 @@ export async function fetchSupportLabels() {
 }
 
 export async function fetchSupportMacros() {
-  return fetchSupportHubRows(
+  return await fetchSupportHubRows(
     "/api/admin/support/macros",
     "macros",
     supportMacroSchema,
@@ -138,7 +138,7 @@ export async function fetchSupportMacros() {
 }
 
 export async function fetchSupportCannedResponses() {
-  return fetchSupportHubRows(
+  return await fetchSupportHubRows(
     "/api/admin/support/canned-responses",
     "cannedResponses",
     supportCannedResponseSchema,
@@ -146,7 +146,7 @@ export async function fetchSupportCannedResponses() {
 }
 
 export async function fetchSupportSavedViews() {
-  return fetchSupportHubRows(
+  return await fetchSupportHubRows(
     "/api/admin/support/saved-views",
     "savedViews",
     supportSavedViewSchema,
@@ -154,7 +154,7 @@ export async function fetchSupportSavedViews() {
 }
 
 export async function fetchSupportInboxes() {
-  return fetchSupportHubRows(
+  return await fetchSupportHubRows(
     "/api/admin/support/inboxes",
     "inboxes",
     supportInboxSchema,
@@ -162,7 +162,7 @@ export async function fetchSupportInboxes() {
 }
 
 export async function fetchSupportInboxSettings() {
-  return fetchSupportHubRows(
+  return await fetchSupportHubRows(
     "/api/admin/support/inbox-settings?list=true",
     "settings",
     supportInboxSettingsSchema,
@@ -170,7 +170,7 @@ export async function fetchSupportInboxSettings() {
 }
 
 export async function fetchSupportTeams() {
-  return fetchSupportHubRows(
+  return await fetchSupportHubRows(
     "/api/admin/support/teams",
     "teams",
     supportTeamSchema,
@@ -178,7 +178,7 @@ export async function fetchSupportTeams() {
 }
 
 export async function fetchSupportAgents() {
-  return fetchSupportHubRows(
+  return await fetchSupportHubRows(
     "/api/admin/support/agents",
     "agents",
     supportAssigneeSchema,
@@ -186,7 +186,7 @@ export async function fetchSupportAgents() {
 }
 
 export async function fetchSupportBusinessHours() {
-  return fetchSupportHubRows(
+  return await fetchSupportHubRows(
     "/api/admin/support/business-hours",
     "businessHours",
     supportBusinessHoursSchema,
@@ -194,7 +194,7 @@ export async function fetchSupportBusinessHours() {
 }
 
 export async function fetchSupportSlaPolicies() {
-  return fetchSupportHubRows(
+  return await fetchSupportHubRows(
     "/api/admin/support/sla-policies",
     "slaPolicies",
     supportSlaPolicySchema,
@@ -202,7 +202,7 @@ export async function fetchSupportSlaPolicies() {
 }
 
 export async function fetchSupportSignatures() {
-  return fetchSupportHubRows(
+  return await fetchSupportHubRows(
     "/api/admin/support/signatures",
     "signatures",
     supportSignatureSchema,
@@ -210,7 +210,7 @@ export async function fetchSupportSignatures() {
 }
 
 export async function fetchSupportAutomationRules() {
-  return fetchSupportHubRows(
+  return await fetchSupportHubRows(
     "/api/admin/support/automation-rules",
     "automationRules",
     supportAutomationRuleSchema,
@@ -218,7 +218,7 @@ export async function fetchSupportAutomationRules() {
 }
 
 export async function fetchSupportNotificationPreferences() {
-  return fetchSupportHubRows(
+  return await fetchSupportHubRows(
     "/api/admin/support/notification-preferences",
     "preferences",
     supportNotificationPreferencesSchema,

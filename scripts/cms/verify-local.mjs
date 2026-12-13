@@ -75,7 +75,7 @@ async function verifyHttpIfServerRunning(seed) {
 
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 2_000);
+    const timeout = setTimeout(() => controller.abort(), 2000);
 
     const response = await fetch(`${baseUrl}/api/health`, {
       signal: controller.signal,
@@ -359,7 +359,7 @@ async function main() {
   );
 
   if (fs.existsSync(adminImportMapPath)) {
-    const importMap = fs.readFileSync(adminImportMapPath, "utf8");
+    const importMap = fs.readFileSync(adminImportMapPath, "utf-8");
 
     for (const expected of [
       "PagesNativeListView",

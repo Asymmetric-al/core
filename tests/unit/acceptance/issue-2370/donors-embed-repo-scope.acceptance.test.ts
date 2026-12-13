@@ -27,8 +27,8 @@ import {
   checkDonorsEmbed,
   grepRepo,
   scanMode,
-  type ScanMode,
 } from "./donors-embed-scan";
+import type { ScanMode } from "./donors-embed-scan";
 
 const FR_INDEX = "packages/api/src/follower-requests/index.ts";
 const FR_REQUEST = "packages/api/src/follower-requests/request.ts";
@@ -71,9 +71,11 @@ const BASE: Record<string, string> = {
 
 /** Runs `git` in `cwd`; throws on failure. */
 function git(cwd: string, ...args: string[]) {
-  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+  const r = spawnSync("git", args, { cwd, encoding: "utf-8" });
 
-  if (r.status !== 0) throw new Error(`git ${args[0]}: ${r.stderr}`);
+  if (r.status !== 0) {
+    throw new Error(`git ${args[0]}: ${r.stderr}`);
+  }
 
   return r.stdout;
 }
@@ -81,7 +83,9 @@ function git(cwd: string, ...args: string[]) {
 const roots: string[] = [];
 
 afterAll(() => {
-  for (const r of roots) rmSync(r, { recursive: true, force: true });
+  for (const r of roots) {
+    rmSync(r, { recursive: true, force: true });
+  }
 });
 
 function write(root: string, files: Record<string, string>) {
@@ -137,6 +141,7 @@ describe("#2370 allow-list", () => {
     expect(Object.keys(DONORS_EMBED_ALLOW_LIST).sort()).toEqual(
       [T2269, T2678].sort(),
     ));
+
   it("C2: each allow-list entry has a one-line reason", () =>
     expect(
       Object.values(DONORS_EMBED_ALLOW_LIST).filter(
@@ -244,11 +249,11 @@ describe.each(["git", "no-index"] as const)(
             "-e",
             DONORS_EMBED,
           ],
-          { cwd: root, encoding: "utf8" },
+          { cwd: root, encoding: "utf-8" },
         ).stdout;
 
         expect({
-          configColorsPlainGrep: plain.includes("\u001b["),
+          configColorsPlainGrep: plain.includes("\u001B["),
           verdict: verdict(root),
         }).toEqual({
           configColorsPlainGrep: true,
@@ -293,7 +298,7 @@ describe("#2370 scan scope and failure handling", () => {
       untrackedOnlyGrep: spawnSync(
         "git",
         ["grep", "-l", "--untracked", "-F", "-e", DONORS_EMBED, "--", "vendor"],
-        { cwd: root, encoding: "utf8" },
+        { cwd: root, encoding: "utf-8" },
       ).stdout,
       verdict: verdict(root),
     }).toEqual({
@@ -324,7 +329,7 @@ describe("#2370 scan scope and failure handling", () => {
         const r = spawnSync(
           "git",
           ["grep", "-l", ...scope.split(" "), "-F", "-e", DONORS_EMBED],
-          { cwd: root, encoding: "utf8" },
+          { cwd: root, encoding: "utf-8" },
         );
 
         // Status 0: the grep ran and found the follower-requests reads.

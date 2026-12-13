@@ -36,7 +36,7 @@ function associatedData(context: LinkContext): Buffer {
       context.kind,
       context.selector,
     ]),
-    "utf8",
+    "utf-8",
   );
 }
 
@@ -77,8 +77,8 @@ function sealKey(secret: string, salt: string, info: string): Buffer {
     hkdfSync(
       "sha256",
       Buffer.from(secret, "base64url"),
-      Buffer.from(salt, "utf8"),
-      Buffer.from(info, "utf8"),
+      Buffer.from(salt, "utf-8"),
+      Buffer.from(info, "utf-8"),
       32,
     ),
   );
@@ -88,7 +88,7 @@ function seal(plain: string, key: Buffer, context: LinkContext): Buffer {
   const iv = randomBytes(IV_BYTES);
   const cipher = createCipheriv("aes-256-gcm", key, iv);
   cipher.setAAD(associatedData(context));
-  const body = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
+  const body = Buffer.concat([cipher.update(plain, "utf-8"), cipher.final()]);
 
   return Buffer.concat([iv, cipher.getAuthTag(), body]);
 }
@@ -98,7 +98,9 @@ function open(
   key: Buffer,
   context: LinkContext,
 ): string | null {
-  if (sealed.length <= IV_BYTES + TAG_BYTES) return null;
+  if (sealed.length <= IV_BYTES + TAG_BYTES) {
+    return null;
+  }
 
   try {
     const decipher = createDecipheriv(
@@ -113,7 +115,7 @@ function open(
     return Buffer.concat([
       decipher.update(sealed.subarray(IV_BYTES + TAG_BYTES)),
       decipher.final(),
-    ]).toString("utf8");
+    ]).toString("utf-8");
   } catch {
     return null;
   }
@@ -136,7 +138,9 @@ export function openWithVerifier(
   verifier: string,
   context: LinkContext,
 ): string | null {
-  if (!isLinkSecret(verifier)) return null;
+  if (!isLinkSecret(verifier)) {
+    return null;
+  }
 
   return open(
     sealed,
@@ -158,7 +162,9 @@ export function openWithLanding(
   landingId: string,
   context: LinkContext,
 ): string | null {
-  if (!isLinkSecret(landingId)) return null;
+  if (!isLinkSecret(landingId)) {
+    return null;
+  }
 
   return open(sealed, sealKey(landingId, "landing", LANDING_SEAL), context);
 }

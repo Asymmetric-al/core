@@ -46,7 +46,7 @@ describe("an emergency override is applied once per identity (R1)", () => {
         sessionClient: { rpc } as unknown as RequestSessionClient,
       }),
     ).resolves.toBe(OVERRIDE_ID);
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledOnce();
     expect(rpc).toHaveBeenCalledWith("apply_eve_budget_emergency_override", {
       p_override_id: OVERRIDE_ID,
       p_scope_type: "expensive_feature",
@@ -128,6 +128,7 @@ describe("Eve approval and budget controls", () => {
     expect(params).not.toHaveProperty("p_governance_domain");
     expect(params).not.toHaveProperty("p_request_cost");
   });
+
   it("submits only a fixed action id and target, never caller-selected policy fields", async () => {
     const result = {
       actionId: "engineering.review_artifact.write",
@@ -186,7 +187,7 @@ describe("Eve approval and budget controls", () => {
         additionalUsdMicros: 0,
         additionalInputTokens: 0,
         additionalOutputTokens: 0,
-        expiresAt: new Date(Date.now() + 3600000).toISOString(),
+        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
         reason: "Critical tracer proof",
         sessionClient: { rpc } as unknown as RequestSessionClient,
       }),

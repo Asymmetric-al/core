@@ -33,7 +33,9 @@ const route = "(public)/(solid)/[[...cmsSlug]]";
 
 function firstSegments(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    if (!entry.isDirectory() || /^[_\[]/.test(entry.name)) return [];
+    if (!entry.isDirectory() || /^[_\[]/.test(entry.name)) {
+      return [];
+    }
 
     return entry.name.startsWith("(")
       ? firstSegments(path.join(dir, entry.name))
@@ -42,7 +44,7 @@ function firstSegments(dir: string): string[] {
 }
 
 it("reserves every donor route, and /home, which the proxy answers now that next.config.ts redirects nothing (AL-2680 4e part 2b), while it owns that address", async () => {
-  expect(readFileSync("apps/donor/next.config.ts", "utf8")).not.toMatch(
+  expect(readFileSync("apps/donor/next.config.ts", "utf-8")).not.toMatch(
     /redirects\s*\(/,
   );
 
@@ -53,13 +55,16 @@ it("reserves every donor route, and /home, which the proxy answers now that next
   expect(aliases).toEqual(["home"]);
   const owned = new Set([...firstSegments(app), ...aliases]);
 
-  for (const name of owned)
+  for (const name of owned) {
     expect(publicPage.isReservedPublicPageSlug(name), name).toBe(true);
+  }
 });
 
 it("frees give as one segment and donate, which no route or redirect owns, and keeps missionaries for good", () => {
-  for (const slug of ["give", "donate", "donate/monthly"])
+  for (const slug of ["give", "donate", "donate/monthly"]) {
     expect(publicPage.isReservedPublicPageSlug(slug), slug).toBe(false);
+  }
+
   expect(publicPage.isReservedPublicPageSlug("give/monthly")).toBe(true);
   expect(publicPage.PERMANENT_PUBLIC_PAGE_SEGMENTS).toContain("missionaries");
   expect(publicPage.PERMANENT_PUBLIC_PAGE_SEGMENTS).not.toContain("give");

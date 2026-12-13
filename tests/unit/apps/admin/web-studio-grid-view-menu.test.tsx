@@ -11,10 +11,8 @@ import {
 import { useState } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import {
-  GridViewMenu,
-  type GridViewColumn,
-} from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/grid-view-menu";
+import { GridViewMenu } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/grid-view-menu";
+import type { GridViewColumn } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/grid-view-menu";
 
 beforeAll(() => {
   window.matchMedia = ((query: string) => ({
@@ -170,7 +168,7 @@ describe("Web Studio View panel columns", () => {
     expect(up.hasAttribute("disabled")).toBe(false);
     expect(document.activeElement).toBe(up);
     fireEvent.click(up);
-    expect(onReorder).toHaveBeenCalledTimes(1);
+    expect(onReorder).toHaveBeenCalledOnce();
     expect(
       within(panel)
         .getByRole("button", { name: "Move Updated At down" })

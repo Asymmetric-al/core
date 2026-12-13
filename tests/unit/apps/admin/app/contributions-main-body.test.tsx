@@ -77,14 +77,14 @@ let fetchDescriptor: PropertyDescriptor | undefined;
 let windowConfirmDescriptor: PropertyDescriptor | undefined;
 
 function readRepoFile(path: string) {
-  return readFileSync(fileURLToPath(new NodeURL(path, root)), "utf8");
+  return readFileSync(fileURLToPath(new NodeURL(path, root)), "utf-8");
 }
 
 function makeContribution(overrides: Partial<Contribution> = {}): Contribution {
   return {
     shared: {
       donationId: "00000000-0000-4000-8000-000000000001",
-      amountCents: 10000,
+      amountCents: 10_000,
       currencyCode: "USD",
       giftDate: "2026-05-30T00:00:00.000Z",
       donorId: "donor_1",
@@ -113,8 +113,8 @@ function makeContribution(overrides: Partial<Contribution> = {}): Contribution {
     donorPhone: null,
     donorLocation: null,
     organizationName: null,
-    amount: 10000,
-    amountGross: 10000,
+    amount: 10_000,
+    amountGross: 10_000,
     amountNet: null,
     amountFee: null,
     amountTaxDeductible: null,
@@ -379,7 +379,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
 
     expect(globalThis.confirm).not.toHaveBeenCalled();
     expect(window.confirm).not.toHaveBeenCalled();
-    expect(await view.findByRole("alertdialog")).toBeTruthy();
+    await expect(view.findByRole("alertdialog")).resolves.toBeTruthy();
     expect(view.getByText("Send receipts?")).toBeTruthy();
     expect(
       view.getByText(
@@ -491,7 +491,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     const body = JSON.parse(
       (fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1]
         .body,
-    ) as { records: Array<{ id: string }> };
+    ) as { records: { id: string }[] };
 
     expect(body.records.map((record) => record.id)).toEqual([rows[0].id]);
   });
@@ -543,7 +543,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     const body = JSON.parse(
       (fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1]
         .body,
-    ) as { records: Array<{ id: string }> };
+    ) as { records: { id: string }[] };
 
     expect(body.records.map((record) => record.id)).toEqual([rows[0].id]);
   });
@@ -597,7 +597,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     const body = JSON.parse(
       (fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1]
         .body,
-    ) as { records: Array<{ id: string }> };
+    ) as { records: { id: string }[] };
 
     expect(body.records.map((record) => record.id)).toEqual([rows[0].id]);
   });
@@ -664,10 +664,10 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     fireEvent.click(sendButton);
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledOnce();
     });
     fireEvent.click(sendButton);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
 
     await act(async () => {
       resolveFetch(okBatchResponse({ processed: 1, succeeded: 1 }));
@@ -718,7 +718,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     });
     // The page wires this to invalidateContributionOperationQueries
     // (ADR-CD-032) so the table and needs-attention panel reload.
-    expect(onBulkReceiptSuccessMock).toHaveBeenCalledTimes(1);
+    expect(onBulkReceiptSuccessMock).toHaveBeenCalledOnce();
   });
 
   it("does not signal bulk receipt success when the batch request fails", async () => {
@@ -786,7 +786,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     expect(toastSuccessMock).toHaveBeenCalledWith(
       "Sent 29 receipts; 1 failed.",
     );
-    expect(onBulkReceiptSuccessMock).toHaveBeenCalledTimes(1);
+    expect(onBulkReceiptSuccessMock).toHaveBeenCalledOnce();
   });
 
   it("sends every process step through the own-API wrapper, so each carries the document's scope (WP2b, AL-2675)", async () => {
@@ -995,9 +995,12 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     async (_, firstAnswer) => {
       const fetchMock = vi.fn();
 
-      if (firstAnswer instanceof Error)
+      if (firstAnswer instanceof Error) {
         fetchMock.mockRejectedValueOnce(firstAnswer);
-      else fetchMock.mockResolvedValueOnce(firstAnswer);
+      } else {
+        fetchMock.mockResolvedValueOnce(firstAnswer);
+      }
+
       fetchMock.mockResolvedValueOnce(
         okBatchResponse({ processed: 1, succeeded: 1 }),
       );
@@ -1097,7 +1100,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     const view = renderMainBody(rows);
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
     view.unmount();
 
     const again = renderMainBody(rows);
@@ -1115,7 +1118,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     expect(
       sentTokens(fetchMock).map(({ confirmationToken }) => confirmationToken),
     ).toEqual(["11111111-1111-4111-8111-111111111111"]);
-    expect(toastSuccessMock).toHaveBeenCalledTimes(1);
+    expect(toastSuccessMock).toHaveBeenCalledOnce();
   });
 
   it("retires a dialog opened on a fresh page for a pending batch when that batch finishes before Send is pressed, so it never makes a second batch (red: the dialog stayed open with a new token to send)", async () => {
@@ -1142,7 +1145,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     const view = renderMainBody(rows);
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
     view.unmount();
 
     const again = renderMainBody(rows);
@@ -1156,7 +1159,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     });
 
     await waitFor(() => expect(again.queryByRole("alertdialog")).toBeNull());
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
     expect(
       sentTokens(fetchMock).map(({ confirmationToken }) => confirmationToken),
     ).toEqual(["11111111-1111-4111-8111-111111111111"]);
@@ -1186,7 +1189,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     const view = renderMainBody(rows);
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
     view.unmount();
 
     const again = renderMainBody(rows);
@@ -1204,7 +1207,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     });
 
     await waitFor(() => expect(again.queryByRole("alertdialog")).toBeNull());
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
     expect(
       sentTokens(fetchMock).map(({ confirmationToken }) => confirmationToken),
     ).toEqual(["11111111-1111-4111-8111-111111111111"]);
@@ -1634,11 +1637,11 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
 
-    expect(
-      await view.findByRole("button", {
+    await expect(
+      view.findByRole("button", {
         name: "Processing batch... 25 of 30",
       }),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
 
     await act(async () => {
       resolveFinalProcess(okBatchResponse({ processed: 30, succeeded: 30 }));

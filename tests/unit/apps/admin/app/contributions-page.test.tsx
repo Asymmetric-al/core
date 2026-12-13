@@ -192,7 +192,7 @@ function makeDetailPayload(donationId: string, donorName: string) {
       revision: "2026-05-26T00:00:00.000Z#0",
       shared: {
         donationId,
-        amountCents: 10000,
+        amountCents: 10_000,
         currencyCode: "USD",
         giftDate: "2026-05-26T00:00:00.000Z",
         donorId: "donor_1",
@@ -230,8 +230,8 @@ function makeDetailPayload(donationId: string, donorName: string) {
         pledgeId: null,
       },
       amount: {
-        value: 10000,
-        gross: 10000,
+        value: 10_000,
+        gross: 10_000,
         net: null,
         fee: null,
         taxDeductible: null,
@@ -272,7 +272,7 @@ function makeDetailPayload(donationId: string, donorName: string) {
       // Original donation truth — the refund shell derives its figures from
       // this basis, never the adjusted effective amount (#265).
       original: {
-        amountCents: 10000,
+        amountCents: 10_000,
         fundId: "fund_1",
         missionaryId: null,
         paymentStatus: "completed",
@@ -282,7 +282,7 @@ function makeDetailPayload(donationId: string, donorName: string) {
       donorVisible: {
         status: "Succeeded",
         historyUpdatedImmediately: true,
-        amount: 10000,
+        amount: 10_000,
         currency: "USD",
       },
     },
@@ -329,7 +329,7 @@ function makeHubContribution(input: {
   return {
     shared: {
       donationId: input.id,
-      amountCents: 10000,
+      amountCents: 10_000,
       currencyCode: "USD",
       giftDate: "2026-05-30T00:00:00.000Z",
       donorId: `donor_${input.id}`,
@@ -359,8 +359,8 @@ function makeHubContribution(input: {
     donorPhone: null,
     donorLocation: null,
     organizationName: null,
-    amount: 10000,
-    amountGross: 10000,
+    amount: 10_000,
+    amountGross: 10_000,
     amountNet: null,
     amountFee: null,
     amountTaxDeductible: null,
@@ -441,7 +441,7 @@ async function openFilterChip(label: string): Promise<HTMLElement> {
     fireEvent.click(trigger);
   }
 
-  return within(document.body).findByRole("dialog", {
+  return await within(document.body).findByRole("dialog", {
     name: `Filter by ${label}`,
   });
 }
@@ -581,7 +581,9 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     const navigate = (url: string) => {
       mockSearch = url.split("?")[1] ?? "";
 
-      for (const listener of routeListeners) listener();
+      for (const listener of routeListeners) {
+        listener();
+      }
     };
 
     routerPushMock.mockImplementation(navigate);
@@ -611,7 +613,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
   }, 90_000);
 
   it("exports a client component (function) that renders the contributions UI", () => {
-    expect(typeof ContributionsPage).toBe("function");
+    expect(ContributionsPage).toBeTypeOf("function");
   });
 
   it("renders contributions shell with empty data", async () => {
@@ -652,7 +654,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     const alert = note.closest('[role="alert"]') as HTMLElement;
     expect(alert).toBeTruthy();
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
-    expect(refetch).toHaveBeenCalledTimes(1);
+    expect(refetch).toHaveBeenCalledOnce();
   });
 
   it("keeps a working Needs attention check with nothing open quiet", async () => {
@@ -800,7 +802,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       .closest('[role="alert"]') as HTMLElement;
 
     fireEvent.click(within(alert).getByRole("button", { name: /retry/i }));
-    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(onRetry).toHaveBeenCalledOnce();
   });
 
   it("renders Needs Attention groups from Mission Control task state", () => {
@@ -862,7 +864,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     ]) {
       const source = readFileSync(
         fileURLToPath(new NodeURL(path, repoRoot)),
-        "utf8",
+        "utf-8",
       );
 
       expect(source).not.toContain("crm_post_failed");
@@ -970,7 +972,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
           id: "00000000-0000-4000-8000-000000000123",
           shared: {
             donationId: "00000000-0000-4000-8000-000000000123",
-            amountCents: 10000,
+            amountCents: 10_000,
             currencyCode: "USD",
             giftDate: "2026-05-26T00:00:00.000Z",
             donorId: "donor_1",
@@ -1008,8 +1010,8 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
             pledgeId: null,
           },
           amount: {
-            value: 10000,
-            gross: 10000,
+            value: 10_000,
+            gross: 10_000,
             net: null,
             fee: null,
             taxDeductible: null,
@@ -1070,7 +1072,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
           donorVisible: {
             status: "Succeeded",
             historyUpdatedImmediately: true,
-            amount: 10000,
+            amount: 10_000,
             currency: "USD",
           },
         },
@@ -1092,7 +1094,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
         { headers: { accept: "application/json" } },
       );
     });
-    expect(await view.findByText("Remote Donor")).toBeTruthy();
+    await expect(view.findByText("Remote Donor")).resolves.toBeTruthy();
     expect(routerPushMock).toHaveBeenCalledWith(
       "/contributions?gift=00000000-0000-4000-8000-000000000123",
       { scroll: false },
@@ -1111,7 +1113,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
           id: "00000000-0000-4000-8000-000000000124",
           shared: {
             donationId: "00000000-0000-4000-8000-000000000124",
-            amountCents: 10000,
+            amountCents: 10_000,
             currencyCode: "USD",
             giftDate: "2026-05-26T00:00:00.000Z",
             donorId: "donor_1",
@@ -1149,8 +1151,8 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
             pledgeId: null,
           },
           amount: {
-            value: 10000,
-            gross: 10000,
+            value: 10_000,
+            gross: 10_000,
             net: null,
             fee: null,
             taxDeductible: null,
@@ -1200,7 +1202,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
           donorVisible: {
             status: "Succeeded",
             historyUpdatedImmediately: true,
-            amount: 10000,
+            amount: 10_000,
             currency: "USD",
           },
         },
@@ -1214,7 +1216,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
 
     const view = renderContributionsPage();
 
-    expect(await view.findByText("Deep Link Donor")).toBeTruthy();
+    await expect(view.findByText("Deep Link Donor")).resolves.toBeTruthy();
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/admin/contribution-operations/00000000-0000-4000-8000-000000000124",
       { headers: { accept: "application/json" } },
@@ -1268,7 +1270,9 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     expect(
       within(shell).getByRole("heading", { name: "Refund gift" }),
     ).toBeTruthy();
-    expect(await within(shell).findByText("Remaining refundable")).toBeTruthy();
+    await expect(
+      within(shell).findByText("Remaining refundable"),
+    ).resolves.toBeTruthy();
     // Current amount and remaining refundable both show the $100.00 gift.
     expect(within(shell).getAllByText("$100.00").length).toBeGreaterThanOrEqual(
       2,
@@ -1421,7 +1425,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
 
     const view = renderContributionsPage();
 
-    expect(await view.findByText("Anonymous donor")).toBeTruthy();
+    await expect(view.findByText("Anonymous donor")).resolves.toBeTruthy();
     expect(view.getByText("Mail")).toBeTruthy();
   });
 
@@ -1496,7 +1500,9 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
 
     const view = renderContributionsPage();
 
-    expect(await view.findByText("Historical CRM posting")).toBeTruthy();
+    await expect(
+      view.findByText("Historical CRM posting"),
+    ).resolves.toBeTruthy();
     expect(view.getByText(/rejected the designation record/i)).toBeTruthy();
     expect(
       fetchMock.mock.calls.some(([url]) => String(url).includes("/actions")),
@@ -1544,7 +1550,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
 
     const view = renderContributionsPage();
 
-    expect(await view.findByText("Seeded Donor")).toBeTruthy();
+    await expect(view.findByText("Seeded Donor")).resolves.toBeTruthy();
     expect(routerReplaceMock).not.toHaveBeenCalled();
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain(donationId);
     const { toast } = await import("sonner");
@@ -1566,7 +1572,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     });
 
     const view = renderContributionsPage();
-    expect(await view.findByText("Smart Close Donor")).toBeTruthy();
+    await expect(view.findByText("Smart Close Donor")).resolves.toBeTruthy();
     // No processor reference: the internal donation id is never shown as a
     // transaction ID, and the copy action names what it really copies.
     expect(view.queryByText(donationId)).toBeNull();
@@ -1635,7 +1641,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     opener.focus();
     fireEvent.click(opener);
 
-    expect(await view.findByText("Focus Donor")).toBeTruthy();
+    await expect(view.findByText("Focus Donor")).resolves.toBeTruthy();
 
     fireEvent.click(
       view.getByRole("button", { name: /close contribution details/i }),
@@ -1668,7 +1674,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     });
 
     const view = renderContributionsPage();
-    expect(await view.findByText("Freshness Donor")).toBeTruthy();
+    await expect(view.findByText("Freshness Donor")).resolves.toBeTruthy();
     expect(view.queryByText("Updated just now")).toBeNull();
 
     const setTimeoutSpy = vi.spyOn(window, "setTimeout");
@@ -1711,7 +1717,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     });
 
     const view = renderContributionsPage();
-    expect(await view.findByText("Revision Donor")).toBeTruthy();
+    await expect(view.findByText("Revision Donor")).resolves.toBeTruthy();
 
     fireEvent.click(view.getByRole("button", { name: /send receipt/i }));
 
@@ -1755,7 +1761,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     });
 
     const view = renderContributionsPage();
-    expect(await view.findByText("Stay Open Donor")).toBeTruthy();
+    await expect(view.findByText("Stay Open Donor")).resolves.toBeTruthy();
 
     fireEvent.click(view.getByRole("button", { name: /send receipt/i }));
 
@@ -1977,7 +1983,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
           shared: {
             paymentStatus: "refunded",
             refundState: "refunded",
-            refundedAmountCents: 10000,
+            refundedAmountCents: 10_000,
           },
         }),
         makeHubContribution({ id: "carl", donorName: "Carl Clean" }),
@@ -2097,7 +2103,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       currencies: ["usd"],
       completeness: {
         complete: true,
-        donationLimit: 50000,
+        donationLimit: 50_000,
         includedGiftCount: 6,
       },
     };

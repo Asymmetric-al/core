@@ -59,7 +59,7 @@ describe.each(MODES)(
     beforeEach(() => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", mode.name === "on" ? "1" : "0");
       vi.stubEnv("CORE_APP_BASE_PATH", mode.base);
-      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      vi.spyOn(console, "error").mockReturnValue(undefined);
     });
 
     it.each(TENANT_OPERATOR_TRANSPORT)(

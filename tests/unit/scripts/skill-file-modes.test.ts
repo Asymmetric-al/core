@@ -69,20 +69,21 @@ function run(
       ? [
           "--input-type=module",
           "--eval",
-          'process.umask(0o077); await import("./scripts/' + script + '");',
+          `process.umask(0o077); await import("./scripts/${script}");`,
         ]
-      : ["scripts/" + script],
+      : [`scripts/${script}`],
     {
       cwd: root,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: { ...isolatedEnvironment, ...environment },
     },
   );
 }
 
 afterEach(async () => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     await rm(root, { recursive: true, force: true });
+  }
 });
 
 describe.skipIf(process.platform === "win32")(
@@ -101,12 +102,13 @@ describe.skipIf(process.platform === "win32")(
         expect(result.stderr).toContain(
           "Reviewed support file must remain executable",
         );
-        expect(await readFile(sentinel, "utf8")).toBe(
+        await expect(readFile(sentinel, "utf-8")).resolves.toBe(
           "Keep existing runtime bytes.\n",
         );
         expect((await stat(launcher)).mode & 0o777).toBe(mode);
       },
     );
+
     it.each([false, true])(
       "preserves executable and ordinary source modes through publication with restricted umask (EXDEV=%s)",
       async (exdev) => {
@@ -136,6 +138,7 @@ describe.skipIf(process.platform === "win32")(
         ).rejects.toMatchObject({ code: "ENOENT" });
       },
     );
+
     it.each([0o644, 0o754])(
       "reports the full executable-mask drift without repairing the live tree (mode=%s)",
       async (mode) => {
@@ -145,12 +148,12 @@ describe.skipIf(process.platform === "win32")(
           "git",
           [
             "-c",
-            "core.hooksPath=" + path.join(root, "disabled-hooks"),
+            `core.hooksPath=${path.join(root, "disabled-hooks")}`,
             "init",
             "-b",
             "main",
           ],
-          { cwd: root, encoding: "utf8", env: isolatedEnvironment },
+          { cwd: root, encoding: "utf-8", env: isolatedEnvironment },
         );
 
         expect(initialized.status, initialized.stderr).toBe(0);
@@ -169,7 +172,7 @@ describe.skipIf(process.platform === "win32")(
         expect(result.stderr).toContain(
           ".cursor/skills/impeccable/scripts/impeccable (executable mode changed)",
         );
-        expect(await readFile(mirror)).toEqual(content);
+        await expect(readFile(mirror)).resolves.toEqual(content);
         expect((await stat(mirror)).mode & 0o777).toBe(mode);
         expect((await stat(launcher)).mode & 0o777).toBe(0o755);
       },

@@ -32,7 +32,9 @@ export async function isNonOperator(client: ClaimReader): Promise<boolean> {
 export async function canClaimWithoutAssignment(
   client: ClaimReader,
 ): Promise<boolean> {
-  if (!(await isNonOperator(client))) return false;
+  if (!(await isNonOperator(client))) {
+    return false;
+  }
 
   try {
     const { data, error } = await client.rpc("caller_has_donor_history");

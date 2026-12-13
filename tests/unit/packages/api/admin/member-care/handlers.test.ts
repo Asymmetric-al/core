@@ -94,7 +94,9 @@ function makeReq(
 ) {
   const headers: Record<string, string> = {};
 
-  if (contentType) headers["content-type"] = contentType;
+  if (contentType) {
+    headers["content-type"] = contentType;
+  }
 
   return new NextRequest(`http://localhost${path}`, {
     method,
@@ -125,7 +127,7 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
   });
 
   it("contains zero use cache directives in reads/member-care.ts", () => {
-    const src = readFileSync("packages/api/src/reads/member-care.ts", "utf8");
+    const src = readFileSync("packages/api/src/reads/member-care.ts", "utf-8");
     expect(src).not.toMatch(/["']use cache["']/);
     expect(src).not.toContain("getAdminClient");
     expect(src).not.toContain("actorIsSuperAdmin");
@@ -235,7 +237,7 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
 
     for (const res of sessionlessResponses) {
       expect(res.status).toBe(401);
-      expect(await res.json()).toMatchObject({
+      await expect(res.json()).resolves.toMatchObject({
         code: "SESSION_REQUIRED",
         requestId: expect.any(String),
       });
@@ -352,9 +354,7 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
       },
     ];
 
-    const consoleSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const consoleSpy = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     try {
       state.rpcMock.mockResolvedValue({
@@ -365,7 +365,7 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
       for (const c of cases) {
         const res = await c.call();
         expect(res.status, `${c.name} P0002`).toBe(404);
-        expect(await res.json(), `${c.name} P0002 body`).toEqual({
+        await expect(res.json()).resolves.toEqual({
           error: "Not found",
           requestId: expect.any(String),
         });
@@ -413,7 +413,7 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
       await import("../../../../../../packages/api/src/admin/member-care/mutations");
 
     state.rpcMock.mockResolvedValueOnce({
-      data: [{ id: 12345, invalid: true }],
+      data: [{ id: 12_345, invalid: true }],
       error: null,
     });
 

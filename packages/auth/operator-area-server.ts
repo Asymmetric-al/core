@@ -20,7 +20,10 @@ const REFUSED: OperatorAdmission = { admitted: false };
 const ADMITTED: OperatorAdmission = { admitted: true };
 
 export async function readOperationsSignIn(): Promise<boolean> {
-  if (!isServeUnderPathsEnabled()) return false;
+  if (!isServeUnderPathsEnabled()) {
+    return false;
+  }
+
   const requestHeaders = await headers();
 
   return (
@@ -35,7 +38,9 @@ export const readOperatorAdmission = cache(
       await connection();
       const requestHeaders = await headers();
 
-      if (carriesScopeOrFrontHeader(requestHeaders)) return REFUSED;
+      if (carriesScopeOrFrontHeader(requestHeaders)) {
+        return REFUSED;
+      }
 
       if (
         !isOperationsAddress(
@@ -52,7 +57,10 @@ export const readOperatorAdmission = cache(
         data: { user },
       } = await supabase.auth.getUser();
 
-      if (!user) return REFUSED;
+      if (!user) {
+        return REFUSED;
+      }
+
       const { data, error } = await supabase.rpc("caller_is_platform_operator");
 
       return !error && data === true ? ADMITTED : REFUSED;

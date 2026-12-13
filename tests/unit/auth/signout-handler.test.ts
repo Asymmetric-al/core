@@ -126,7 +126,7 @@ describe("api/auth/signout (D-18, fix round 1, R6: the cookie module's one cache
 
     const response = await POST(request);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true });
+    await expect(response.json()).resolves.toEqual({ ok: true });
     expect(response.headers.get("cache-control")).toBe(
       "private, no-cache, no-store, must-revalidate, max-age=0",
     );
@@ -169,7 +169,7 @@ describe("api/auth/signout (D-18, fix round 1, R6: the cookie module's one cache
 
     const response = await POST(request);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true });
+    await expect(response.json()).resolves.toEqual({ ok: true });
     expect(response.headers.get("cache-control")).toBe(
       "private, no-cache, no-store, must-revalidate, max-age=0",
     );
@@ -197,7 +197,7 @@ describe("api/auth/signout (D-18, fix round 1, R6: the cookie module's one cache
 
     const response = await POST(request);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true });
+    await expect(response.json()).resolves.toEqual({ ok: true });
     expect(response.headers.get("cache-control")).toBe(
       "private, no-cache, no-store, must-revalidate, max-age=0",
     );
@@ -236,7 +236,7 @@ describe("api/auth/signout (D-18, fix round 1, R6: the cookie module's one cache
 
     const response = await POST(request);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true });
+    await expect(response.json()).resolves.toEqual({ ok: true });
     expect(response.headers.get("cache-control")).toBe(
       "private, no-cache, no-store, must-revalidate, max-age=0",
     );

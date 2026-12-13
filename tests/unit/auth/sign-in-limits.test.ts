@@ -32,14 +32,16 @@ function databaseRpcRefusingBlankKeys(answer: string | null) {
       !account ||
       account.length > 320 ||
       (needsAddress && (!address || address.length > 100))
-    )
+    ) {
       return {
         data: null,
         error: { code: "22023", message: "sign_in_account_required" },
       };
+    }
 
-    if (name === "reserve_sign_in_attempt")
+    if (name === "reserve_sign_in_attempt") {
       return { data: answer, error: null };
+    }
 
     return { data: null, error: null };
   };
@@ -166,16 +168,18 @@ describe("Core's sign-in limits adapter (AL-2671 N4 PR 1)", () => {
       }),
     ).resolves.toBeNull();
 
-    for (const data of [true, "", 1])
+    for (const data of [true, "", 1]) {
       admin.rpc.mockResolvedValueOnce({ data, error: null });
+    }
 
-    for (let i = 0; i < 3; i += 1)
+    for (let i = 0; i < 3; i += 1) {
       await expect(
         takeSignInAttempt({
           account: "known@example.test",
           address: "198.51.100.7",
         }),
       ).rejects.toBeInstanceOf(SignInLimitsUnavailableError);
+    }
 
     admin.rpc.mockRejectedValue(new TypeError("fetch failed"));
     await expect(

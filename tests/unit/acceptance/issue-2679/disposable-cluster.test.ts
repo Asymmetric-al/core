@@ -110,7 +110,7 @@ describe("AL-2679 WP6 rest: a real-stack suite changes a role's password only on
 
 describe("#2839's last comment, items 1 and 2 (WP6 rest, pull request 2): every suite that sets a CMS role's password does it through the guard, and says it needs a cluster of its own", () => {
   const read = (file: string) =>
-    readFileSync(path.join(process.cwd(), file), "utf8");
+    readFileSync(path.join(process.cwd(), file), "utf-8");
 
   const suites = [
     "tests/unit/cms/cms-database-roles.realstack.test.ts",

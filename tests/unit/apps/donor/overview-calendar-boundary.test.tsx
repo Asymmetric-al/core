@@ -86,7 +86,9 @@ async function mountAt(now: Date) {
     </QueryProvider>,
   );
 
-  for (let step = 0; step < 10; step += 1) await settle(10);
+  for (let step = 0; step < 10; step += 1) {
+    await settle(10);
+  }
 }
 
 afterEach(() => {

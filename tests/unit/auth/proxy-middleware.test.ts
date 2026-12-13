@@ -66,7 +66,7 @@ async function invokeDonorProxy(
 ) {
   const { proxy } = await import("../../../apps/donor/proxy");
 
-  return proxy(createMockRequest(url, cookieMap, hostHeader) as never);
+  return await proxy(createMockRequest(url, cookieMap, hostHeader) as never);
 }
 
 describe("apps/donor/proxy (auth middleware)", () => {
@@ -111,8 +111,9 @@ describe("apps/donor/proxy (auth middleware)", () => {
       [null, false, "/no-access"],
     ] as const) {
       const rpc = vi.fn(async (name: string) => {
-        if (name === "current_user_assignments")
+        if (name === "current_user_assignments") {
           return { data: [], error: null };
+        }
 
         const data =
           name === "caller_is_platform_operator" ? operator : history;
@@ -133,7 +134,7 @@ describe("apps/donor/proxy (auth middleware)", () => {
         rpc.mock.calls.filter(([name]) => name === "caller_has_donor_history"),
       ).toHaveLength(operator === false ? 1 : 0);
       expect(response.headers.get("location")).toBe(
-        "https://give.asymmetric.al" + expected,
+        `https://give.asymmetric.al${expected}`,
       );
     }
   });
@@ -231,9 +232,7 @@ describe("apps/donor/proxy (auth middleware)", () => {
     process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = "example";
     mockedGetUser.mockResolvedValue({ data: { user: null } });
 
-    const errorSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const errorSpy = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     await expect(
       invokeDonorProxy(
@@ -254,9 +253,7 @@ describe("apps/donor/proxy (auth middleware)", () => {
       keyType: null,
     });
 
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const consoleError = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     const response = await invokeDonorProxy(
       "https://give.asymmetric.al/donor-dashboard?tab=history",

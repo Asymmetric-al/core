@@ -139,7 +139,7 @@ describe("Base UI trigger render nesting", () => {
     const offenders: string[] = [];
 
     for (const file of files) {
-      const source = readFileSync(file, "utf8");
+      const source = readFileSync(file, "utf-8");
 
       if (!source.includes("render=") || !source.includes("Trigger")) {
         continue;

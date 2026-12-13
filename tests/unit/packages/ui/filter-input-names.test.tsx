@@ -50,6 +50,7 @@ for (const [label, Input, type] of [
     });
     expect(onChange).toHaveBeenCalledWith(null);
   });
+
   it(`distinguishes both ${type} range ends and preserves the opposite value`, () => {
     const onChange = vi.fn();
     render(
@@ -134,7 +135,7 @@ it("forwards native accessible names through input-group public controls", async
   fireEvent.change(screen.getByRole("textbox", { name: "Find views" }), {
     target: { value: "Active" },
   });
-  expect(onChange).toHaveBeenCalledTimes(1);
+  expect(onChange).toHaveBeenCalledOnce();
   expect(screen.getByRole("textbox", { name: "View notes" }).tagName).toBe(
     "TEXTAREA",
   );

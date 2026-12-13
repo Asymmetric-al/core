@@ -1,22 +1,18 @@
-import {
-  buildMissionaryPortalSnapshot,
-  mapMissionaryTask,
-  type MissionaryPortalDonationRow,
-  type MissionaryPortalDonorRow,
-  type MissionaryPortalMissionaryRow,
-  type MissionaryPortalPledgeRow,
-  type MissionaryPortalPostRow,
-  type MissionaryPortalProfileRow,
-  type MissionaryPortalSnapshot,
-  type MissionaryPortalTask,
-  type MissionaryPortalTaskRow,
+import { buildMissionaryPortalSnapshot, mapMissionaryTask } from "./model";
+import type {
+  MissionaryPortalDonationRow,
+  MissionaryPortalDonorRow,
+  MissionaryPortalMissionaryRow,
+  MissionaryPortalPledgeRow,
+  MissionaryPortalPostRow,
+  MissionaryPortalProfileRow,
+  MissionaryPortalSnapshot,
+  MissionaryPortalTask,
+  MissionaryPortalTaskRow,
 } from "./model";
 import { isAnonymousToRecipient } from "./redaction";
-import {
-  loadPortalFieldPolicy,
-  projectPortalRow,
-  type PortalAssignment,
-} from "../projection/portal";
+import { loadPortalFieldPolicy, projectPortalRow } from "../projection/portal";
+import type { PortalAssignment } from "../projection/portal";
 import { ownLegacyGiftNet } from "../shared/effective-legacy-gifts";
 import {
   ApiHttpError,
@@ -368,7 +364,9 @@ export async function getMissionaryPortalSnapshot(
     if (existing) {
       existing.amount += Math.max(0, line.effective_amount_cents);
 
-      if (line.is_anonymous) existing.donor_id = null;
+      if (line.is_anonymous) {
+        existing.donor_id = null;
+      }
     } else {
       postedByGift.set(line.posted_gift_id, {
         id: line.posted_gift_id,
@@ -394,7 +392,7 @@ export async function getMissionaryPortalSnapshot(
       const rightDate = right.gift_date || right.created_at || "";
       const byDate = rightDate.localeCompare(leftDate);
 
-      return byDate !== 0 ? byDate : right.id.localeCompare(left.id);
+      return byDate === 0 ? right.id.localeCompare(left.id) : byDate;
     })
     .slice(0, 250);
 
@@ -404,7 +402,10 @@ export async function getMissionaryPortalSnapshot(
   >();
 
   for (const gift of postedDonations) {
-    if (!gift.donor_id) continue;
+    if (!gift.donor_id) {
+      continue;
+    }
+
     const giftDate = gift.gift_date || gift.created_at || null;
     const existing = postedByDonor.get(gift.donor_id);
 
@@ -506,7 +507,9 @@ export async function getMissionaryPortalSnapshot(
       .order("id", { ascending: true })
       .limit(PLEDGE_PAGE_SIZE);
 
-    if (afterId) query = query.gt("id", afterId);
+    if (afterId) {
+      query = query.gt("id", afterId);
+    }
 
     const page = assertArrayResult(
       (await query) as unknown as SupabaseResult<PledgePageRow[]>,
@@ -516,18 +519,28 @@ export async function getMissionaryPortalSnapshot(
     pledges.push(...page);
     const last = page.at(-1);
 
-    if (!last || page.length < PLEDGE_PAGE_SIZE) break;
+    if (!last || page.length < PLEDGE_PAGE_SIZE) {
+      break;
+    }
+
     afterId = last.id;
   }
 
   pledges.sort((a, b) => {
     if (a.created_at !== b.created_at) {
-      if (a.created_at === null) return -1;
+      if (a.created_at === null) {
+        return -1;
+      }
 
-      if (b.created_at === null) return 1;
+      if (b.created_at === null) {
+        return 1;
+      }
+
       const dateOrder = Date.parse(b.created_at) - Date.parse(a.created_at);
 
-      if (dateOrder) return dateOrder;
+      if (dateOrder) {
+        return dateOrder;
+      }
     }
 
     return b.id.localeCompare(a.id);
@@ -596,7 +609,9 @@ export async function writeMissionaryTask(
     "Missionary task or donor relationship not found",
   );
 
-  if (operation === "delete") return;
+  if (operation === "delete") {
+    return;
+  }
 
   let donor: MissionaryPortalTaskRow["donor"] = null;
 

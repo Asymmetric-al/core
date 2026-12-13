@@ -7,8 +7,8 @@ import {
   parseMediaFeatureBlock,
   parseRichTextBlock,
   parseTestimonialBlock,
-  type RawBlock,
 } from "./block-data";
+import type { RawBlock } from "./block-data";
 import {
   CallToActionSection,
   FaqSection,
@@ -17,8 +17,8 @@ import {
   MediaFeatureSection,
   RichTextSection,
   TestimonialSection,
-  type PublicBlockSectionProps,
 } from "./block-sections";
+import type { PublicBlockSectionProps } from "./block-sections";
 
 import type { PublicBlockSurface } from "./surface";
 import type { ComponentType, ReactNode } from "react";

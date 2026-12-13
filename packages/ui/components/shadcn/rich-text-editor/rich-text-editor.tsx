@@ -84,7 +84,10 @@ export const EditorRoot = React.forwardRef<HTMLDivElement, RichTextEditorProps>(
       editable,
       onUpdate: ({ editor: ed, transaction }) => {
         // setEditable also emits "update"; only real edits reach onChange.
-        if (!transaction.docChanged) return;
+        if (!transaction.docChanged) {
+          return;
+        }
+
         const nextValue = JSON.stringify(ed.getJSON());
 
         if (nextValue !== lastSyncedValueRef.current) {
@@ -114,16 +117,22 @@ export const EditorRoot = React.forwardRef<HTMLDivElement, RichTextEditorProps>(
     });
 
     React.useEffect(() => {
-      if (!editor || editor.isEditable === editable) return;
+      if (!editor || editor.isEditable === editable) {
+        return;
+      }
 
       editor.setEditable(editable);
     }, [editable, editor]);
 
     React.useEffect(() => {
-      if (!editor) return;
+      if (!editor) {
+        return;
+      }
 
       if (!value) {
-        if (lastSyncedValueRef.current === value) return;
+        if (lastSyncedValueRef.current === value) {
+          return;
+        }
 
         editor.commands.clearContent(false);
         lastSyncedValueRef.current = value;
@@ -131,7 +140,9 @@ export const EditorRoot = React.forwardRef<HTMLDivElement, RichTextEditorProps>(
         return;
       }
 
-      if (lastSyncedValueRef.current === value) return;
+      if (lastSyncedValueRef.current === value) {
+        return;
+      }
 
       const parsed = parseContent(value);
       const current = editor.getJSON();

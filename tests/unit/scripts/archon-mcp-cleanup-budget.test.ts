@@ -72,7 +72,7 @@ const TEMP_PREFIX = "archon-mcp-budget-";
 const roots: string[] = [];
 
 const jsonBytes = (value: unknown) =>
-  Buffer.byteLength(JSON.stringify(value), "utf8");
+  Buffer.byteLength(JSON.stringify(value), "utf-8");
 
 const digest = (content: Buffer) =>
   createHash("sha256").update(content).digest("hex");
@@ -140,7 +140,7 @@ function cleanupIdentity(
     assignment: cleanup.assignment,
     issue: cleanup.issue,
     sha256: cleanup.receipt
-      ? digest(Buffer.from(JSON.stringify(cleanup.receipt, null, 2), "utf8"))
+      ? digest(Buffer.from(JSON.stringify(cleanup.receipt, null, 2), "utf-8"))
       : cleanup.receiptReference?.sha256,
   };
 }
@@ -161,8 +161,10 @@ afterEach(() => {
     if (
       path.dirname(root) !== realpathSync(os.tmpdir()) ||
       !path.basename(root).startsWith(TEMP_PREFIX)
-    )
+    ) {
       throw new Error("Refusing to remove an unowned fixture path");
+    }
+
     rmSync(root, { recursive: true, force: true });
   }
 });
@@ -216,7 +218,7 @@ function readLedger(roundDir: string): Ledger {
       .sort()
       .map((file) => [
         file.slice(0, -5),
-        JSON.parse(readFileSync(path.join(roundDir, file), "utf8")),
+        JSON.parse(readFileSync(path.join(roundDir, file), "utf-8")),
       ]),
   );
 }
@@ -230,7 +232,7 @@ async function runAttempts(
 
   const execute = vi.fn(async ({ attempt }: { attempt: string }) => {
     const file = path.join(current.roundDir, `mcp-cleanup-${attempt}.json`);
-    const pending = JSON.parse(readFileSync(file, "utf8"));
+    const pending = JSON.parse(readFileSync(file, "utf-8"));
     expect(pending.cleanup.receipt).toMatchObject({
       cleanupConfirmed: false,
       reusable: false,
@@ -254,8 +256,9 @@ async function runAttempts(
 
     receipts.set(file, structuredClone(receipt));
 
-    if (thrown)
+    if (thrown) {
       throw Object.assign(new Error("Executor interrupted"), { receipt });
+    }
 
     return receipt;
   });
@@ -282,11 +285,11 @@ async function runAttempts(
 
     expect(result.isError).toBe(false);
     expect(result.text).toContain("container cleanup unconfirmed");
-    expect(Buffer.byteLength(result.text, "utf8")).toBeLessThan(24_000);
+    expect(Buffer.byteLength(result.text, "utf-8")).toBeLessThan(24_000);
 
     for (const [file, receipt] of receipts) {
       const content = readFileSync(file);
-      expect(JSON.parse(content.toString("utf8"))).toMatchObject({
+      expect(JSON.parse(content.toString("utf-8"))).toMatchObject({
         cleanup: {
           step: "mcp:review_micaiah",
           runId: RUN_ID,
@@ -297,8 +300,11 @@ async function runAttempts(
         blocked: { code: "cleanup-unconfirmed" },
       });
 
-      if (originals.has(file)) expect(content).toEqual(originals.get(file));
-      else originals.set(file, content);
+      if (originals.has(file)) {
+        expect(content).toEqual(originals.get(file));
+      } else {
+        originals.set(file, content);
+      }
     }
   }
 
@@ -386,12 +392,16 @@ function stateStore() {
       ) => {
         const current = documents.get(name)!;
 
-        if (current.revision !== options.ifRevision)
+        if (current.revision !== options.ifRevision) {
           throw new StateConflict("test CAS conflict", null);
+        }
+
         const bytes = jsonBytes(value);
 
-        if (bytes > STATE_LIMIT)
+        if (bytes > STATE_LIMIT) {
           throw new Error(`StateDocumentTooLarge: ${bytes}`);
+        }
+
         writtenBytes.push(bytes);
         documents.set(name, {
           revision: current.revision + 1,
@@ -476,8 +486,9 @@ function expectOwnershipHeld(
   expect(hasUnconfirmedCleanup(value)).toBe(true);
   expect(state.writtenBytes.length).toBeGreaterThanOrEqual(2);
 
-  for (const bytes of state.writtenBytes)
+  for (const bytes of state.writtenBytes) {
     expect(bytes).toBeLessThanOrEqual(STATE_LIMIT);
+  }
 
   for (const [name, , options] of state.archon.put.mock.calls) {
     expect(name).toBe(ISSUE);
@@ -489,14 +500,15 @@ function expectOwnershipHeld(
   expect(state.reconcileCleanup).not.toHaveBeenCalled();
   expect(state.fire).not.toHaveBeenCalled();
 
-  for (const [file, original] of originals)
+  for (const [file, original] of originals) {
     expect(readFileSync(file)).toEqual(original);
+  }
 
   for (let index = 0; index < originals.size; index += 1) {
     const owner = JSON.parse(
       readFileSync(
         path.join(current.root, "locks", `check-slot-${index}`, "owner"),
-        "utf8",
+        "utf-8",
       ),
     );
 
@@ -544,9 +556,9 @@ describe("MCP cleanup receipt and state byte budgets", () => {
       expect(jsonBytes(attempts.ledger)).toBeGreaterThan(STATE_LIMIT);
 
       for (const receipt of attempts.receipts.values()) {
-        if (name === "individually bounded receipts")
+        if (name === "individually bounded receipts") {
           expect(jsonBytes(receipt)).toBeLessThan(STATE_LIMIT);
-        else {
+        } else {
           expect(receipt.stdout.length).toBeLessThan(STATE_LIMIT);
           expect(jsonBytes(receipt)).toBeGreaterThan(STATE_LIMIT);
         }
@@ -571,14 +583,14 @@ describe("MCP cleanup receipt and state byte budgets", () => {
 
       expect(artifact.bytes).toBe(snapshot.byteLength);
       expect(artifact.sha256).toBe(digest(snapshot));
-      const archived = JSON.parse(snapshot.toString("utf8"));
+      const archived = JSON.parse(snapshot.toString("utf-8"));
       expect(archived).toMatchObject({
         v: 1,
         run: RUN_ID,
       });
-      expect(digest(Buffer.from(JSON.stringify(archived.ledger), "utf8"))).toBe(
-        digest(Buffer.from(originalLedger, "utf8")),
-      );
+      expect(
+        digest(Buffer.from(JSON.stringify(archived.ledger), "utf-8")),
+      ).toBe(digest(Buffer.from(originalLedger, "utf-8")));
 
       const archivedIdentities = [
         archived.workItem.cleanup,
@@ -643,11 +655,14 @@ describe("MCP cleanup receipt and state byte budgets", () => {
       const current = fixture();
       const attempts = await runAttempts(current);
 
-      if (fault !== "artifacts-unavailable")
+      if (fault !== "artifacts-unavailable") {
         mkdirSync(path.join(current.roundDir, "cleanup-item-state.json"));
+      }
 
-      if (fault === "receipt-and-snapshot-blocked")
+      if (fault === "receipt-and-snapshot-blocked") {
         mkdirSync(path.join(current.roundDir, "cleanup-state.json"));
+      }
+
       const state = settlement(current);
       await expect(
         state.run(
@@ -670,11 +685,13 @@ describe("MCP cleanup receipt and state byte budgets", () => {
       expect(held.cleanup.additionalCleanupArtifact!.sha256).toBeUndefined();
       expect(held.cleanup.additionalCleanupArtifact!.bytes).toBeUndefined();
 
-      if (fault !== "artifacts-unavailable")
+      if (fault !== "artifacts-unavailable") {
         expect(held.blocker.recovery).toContain("State archival failed");
+      }
 
-      if (fault !== "snapshot-blocked")
+      if (fault !== "snapshot-blocked") {
         expect(held.blocker.recovery).toContain("Receipt archival failed");
+      }
     },
   );
 });
@@ -717,8 +734,10 @@ describe("record view cleanup with real settlement", () => {
       const current = fixture();
       const attempts = await runAttempts(current);
 
-      if (archiveFails)
+      if (archiveFails) {
         mkdirSync(path.join(current.roundDir, "cleanup-item-state.json"));
+      }
+
       const state = settlement(current);
       await record(current, state);
       expectOwnershipHeld(current, state, attempts.originals);
@@ -728,7 +747,7 @@ describe("record view cleanup with real settlement", () => {
       );
       expect(
         JSON.parse(
-          readFileSync(path.join(current.roundDir, "record.json"), "utf8"),
+          readFileSync(path.join(current.roundDir, "record.json"), "utf-8"),
         ),
       ).toMatchObject({ outcome: "cleanup-unconfirmed", reservations: "kept" });
       expect(existsSync(path.join(current.views, RUN_ID))).toBe(true);
@@ -767,7 +786,8 @@ describe("record view cleanup with real settlement", () => {
     );
     expect(existsSync(path.join(current.views, RUN_ID))).toBe(false);
 
-    for (const [file, original] of attempts.originals)
+    for (const [file, original] of attempts.originals) {
       expect(readFileSync(file)).toEqual(original);
+    }
   });
 });

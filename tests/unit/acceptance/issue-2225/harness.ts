@@ -15,7 +15,7 @@ export const HUB = "tests/e2e/support-hub.smoke.spec.ts";
 export const PERF = "tests/e2e/performance.spec.ts";
 
 export const read = (rel: string) =>
-  readFileSync(path.join(process.cwd(), rel), "utf8");
+  readFileSync(path.join(process.cwd(), rel), "utf-8");
 
 export const sha256 = (s: string) =>
   createHash("sha256").update(s).digest("hex");
@@ -88,21 +88,34 @@ const res = (h: object, url = "", status = 200) => ({
 function judge(w: World, p: string, m: string, args: unknown[]) {
   const show = (vis: boolean) => SHOW[m]?.(vis, args[0]);
 
-  if (p.includes("#__next_error__")) return show(!!w.crashed);
+  if (p.includes("#__next_error__")) {
+    return show(!!w.crashed);
+  }
 
-  if (/board view/i.test(p)) return show(w.layout === "board");
+  if (/board view/i.test(p)) {
+    return show(w.layout === "board");
+  }
 
-  if (/not found/i.test(p)) return show(!w.crashed);
+  if (/not found/i.test(p)) {
+    return show(!w.crashed);
+  }
+
   const item = /\bTable\b/.test(p) ? "table" : /\bBoard\b/.test(p) && "board";
 
-  if (item && /pressed|checked/i.test(m + fmt(args)))
-    return /"false"/.test(fmt(args)) !== (w.layout === item);
+  if (item && /pressed|checked/i.test(m + fmt(args))) {
+    return fmt(args).includes('"false"') !== (w.layout === item);
+  }
 
-  if (!p.includes("Status filter") || !/Text/.test(m)) return undefined;
+  if (!p.includes("Status filter") || !m.includes("Text")) {
+    return undefined;
+  }
+
   const label = w.status === "open" ? "Open" : "All statuses";
   const x = args[0];
 
-  if (x instanceof RegExp) return x.test(label);
+  if (x instanceof RegExp) {
+    return x.test(label);
+  }
 
   return m === "toHaveText" ? label === x : label.includes(String(x));
 }
@@ -111,7 +124,9 @@ function fakes(w: World, steps: Step[]) {
   const proxy = (get: (k: string) => unknown, locator?: Locator) =>
     new Proxy({} as Dyn, {
       get(_t, k) {
-        if (k === LOCATOR) return locator;
+        if (k === LOCATOR) {
+          return locator;
+        }
 
         return typeof k === "symbol" || k === "then" ? undefined : get(k);
       },
@@ -120,10 +135,15 @@ function fakes(w: World, steps: Step[]) {
   const click = async (p: string, k: string) => {
     steps.push({ kind: k, path: p });
 
-    if (k !== "click" || w.noopToggle) return;
+    if (k !== "click" || w.noopToggle) {
+      return;
+    }
 
-    if (/\bTable\b/.test(p)) w.layout = "table";
-    else if (/\bBoard\b/.test(p)) w.layout = "board";
+    if (/\bTable\b/.test(p)) {
+      w.layout = "table";
+    } else if (/\bBoard\b/.test(p)) {
+      w.layout = "board";
+    }
   };
 
   const call =
@@ -163,19 +183,26 @@ function fakes(w: World, steps: Step[]) {
     on: (evt: string, h: Fn) => {
       steps.push({ kind: `on:${evt}`, path: "page" });
 
-      if (evt === "response") handlers.push(h);
+      if (evt === "response") {
+        handlers.push(h);
+      }
     },
     goto: async (url: string) => {
       const { pathname, searchParams: q } = new URL(url, "http://app.test");
       steps.push({ kind: "goto", path: url, pathname });
 
-      if (w.crashPathname) w.crashed = pathname === w.crashPathname;
+      if (w.crashPathname) {
+        w.crashed = pathname === w.crashPathname;
+      }
+
       w.layout = q.get("layout") ?? "board";
       w.status = w.ignoreStatus ? "all" : (q.get("status") ?? "all");
 
-      for (const a of w.assets ?? [])
-        for (const h of handlers)
+      for (const a of w.assets ?? []) {
+        for (const h of handlers) {
           h(res({ "cache-control": a.cacheControl }, a.url));
+        }
+      }
 
       return res({ "content-type": "text/html; charset=utf-8" });
     },
@@ -194,7 +221,9 @@ function fakes(w: World, steps: Step[]) {
 
   const matchers = (locator: Locator, not: boolean): Dyn =>
     proxy((m) => {
-      if (m === "not") return matchers(locator, !not);
+      if (m === "not") {
+        return matchers(locator, !not);
+      }
 
       return async (...args: unknown[]) => {
         const pathname = steps.findLast(
@@ -223,14 +252,19 @@ function fakes(w: World, steps: Step[]) {
           error,
         });
 
-        if (error) throw new Error(error);
+        if (error) {
+          throw new Error(error);
+        }
       };
     });
 
   const expect = (v: unknown, msg?: string) => {
     const locator = (v as Dyn | null)?.[LOCATOR] as Locator | undefined;
 
-    if (locator) return matchers(locator, false);
+    if (locator) {
+      return matchers(locator, false);
+    }
+
     steps.push({ kind: "expect", path: "value" });
 
     return vexpect(v, msg);
@@ -259,8 +293,9 @@ export function loadSpec(rel: string, opts: Opts = {}) {
   };
 
   const skip = (cond?: unknown, reason?: string) => {
-    if (typeof cond !== "string" && (cond === undefined || cond))
+    if (typeof cond !== "string" && (cond === undefined || cond)) {
       throw new Skip(reason);
+    }
   };
 
   const attach = async (name: string, o: { body?: unknown }) =>
@@ -291,7 +326,9 @@ export function loadSpec(rel: string, opts: Opts = {}) {
   const require = (id: string) => {
     const key = Object.keys(modules).find((k) => id.endsWith(k));
 
-    if (!key) throw new Error(`#2225 harness: unexpected import ${id}`);
+    if (!key) {
+      throw new Error(`#2225 harness: unexpected import ${id}`);
+    }
 
     return modules[key];
   };
@@ -305,13 +342,16 @@ export function loadSpec(rel: string, opts: Opts = {}) {
     steps.length = 0;
 
     try {
-      for (const h of hooks) await h({ page }, info);
+      for (const h of hooks) {
+        await h({ page }, info);
+      }
+
       await c.fn({ page, request: page.request }, info);
 
       return { outcome: "passed", error: "", steps: [...steps] };
-    } catch (e) {
-      const outcome = e instanceof Skip ? "skipped" : "failed";
-      const error = String((e as Error)?.message);
+    } catch (error_) {
+      const outcome = error_ instanceof Skip ? "skipped" : "failed";
+      const error = String((error_ as Error)?.message);
 
       return { outcome, error, steps: [...steps] };
     }
@@ -331,8 +371,9 @@ export async function runOne(rel: string, re: RegExp | number, o: Opts = {}) {
 
   const titles = fmt(found.map((t) => t.title));
 
-  if (found.length !== 1)
+  if (found.length !== 1) {
     throw new Error(`want one ${re} in ${rel}: ${titles}`);
+  }
 
   return { ...(await spec.run(found[0]!)), title: found[0]!.title };
 }
@@ -347,5 +388,7 @@ export const asserted = (steps: Step[], re: RegExp, m = /./) =>
 export function block(src: string, title: string) {
   const start = src.indexOf(`test("${title}"`);
 
-  return start < 0 ? "" : src.slice(start, src.indexOf("\n  });\n", start) + 6);
+  return start === -1
+    ? ""
+    : src.slice(start, src.indexOf("\n  });\n", start) + 6);
 }

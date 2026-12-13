@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
+const HERE = import.meta.dirname;
 
 const j = (...parts: string[]) => parts.join("");
 
@@ -53,7 +53,7 @@ describe("issue #2066 — DC8 reviewer grep over the #2066 acceptance files", ()
   it.each(FILES)(
     "DC8: %s contains no pinned threshold, local-file store, removed flag/env var or seeded-tenant allowlist",
     (name) => {
-      const text = readFileSync(path.join(HERE, name), "utf8");
+      const text = readFileSync(path.join(HERE, name), "utf-8");
 
       for (const literal of FORBIDDEN_LITERALS) {
         expect(text.includes(literal), `${name} contains ${literal}`).toBe(

@@ -33,7 +33,9 @@ export async function confirmPlatformOperator(input: {
   scope: RequestScope | null;
   client?: OperatorCheckClient;
 }): Promise<boolean> {
-  if (!requestCarriesSupabaseSession(input.request)) return false;
+  if (!requestCarriesSupabaseSession(input.request)) {
+    return false;
+  }
 
   const client =
     input.client ??
@@ -45,7 +47,10 @@ export async function confirmPlatformOperator(input: {
   const { data, error } = await client.rpc("platform_operator_session");
 
   if (error) {
-    if (error.code === "42501") return false;
+    if (error.code === "42501") {
+      return false;
+    }
+
     throw new Error(`The platform operator check failed: ${error.message}`);
   }
 

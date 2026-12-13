@@ -28,7 +28,10 @@ vi.mock("pg", () => {
     while (stack.length > 0) {
       const next = stack.pop() as string;
 
-      if (seen.has(next)) continue;
+      if (seen.has(next)) {
+        continue;
+      }
+
       seen.add(next);
       stack.push(...(fakePg.memberOf.get(next) ?? []));
     }
@@ -73,7 +76,7 @@ vi.mock("pg", () => {
         };
       }
 
-      if (/^set default_transaction_read_only/.test(text)) {
+      if (text.startsWith("set default_transaction_read_only")) {
         return { rows: [] };
       }
 

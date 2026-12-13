@@ -123,13 +123,13 @@ describe("GET /api/posts/[postId]/comments", () => {
     );
 
     expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({ error: "Post not found" });
+    await expect(response.json()).resolves.toEqual({ error: "Post not found" });
     expect(state.selected).toEqual([]);
     expect(state.rpcCalls).toEqual([]);
   });
 
   it("fails as a server error with a fixed sentence, not as a missing post or an empty list, when the post cannot be read (AL-2680, round 3, R1)", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const log = vi.spyOn(console, "error").mockReturnValue(undefined);
     state.postError = {
       code: "XX000",
       message: "relation detail from the database",

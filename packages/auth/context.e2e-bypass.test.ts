@@ -409,7 +409,7 @@ describe("getAuthContext E2E bypass", () => {
         getUser: vi.fn().mockResolvedValue({ data: { user: null } }),
       },
     });
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockReturnValue(undefined);
 
     const { cookies } = await import("next/headers");
     vi.mocked(cookies).mockResolvedValue({

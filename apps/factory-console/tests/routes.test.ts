@@ -14,8 +14,9 @@ function configure() {
     // A nonexistent CLI proves no process is needed for these paths.
     FACTORY_ARCHON_CLI: "/nonexistent/archon",
     FACTORY_CONTROL_SCRIPT: "/nonexistent/control.mjs",
-  }))
+  })) {
     vi.stubEnv(key, value);
+  }
 }
 
 function post(
@@ -169,7 +170,7 @@ describe("dispatch over the factory seams", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       outcome: "applied",
       observed: { recorded: true },
     });

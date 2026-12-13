@@ -24,10 +24,7 @@ const end = "<!-- END:core-reui-overlay -->";
 const provenancePath = "references/upstream.md";
 const manifestPath = "references/upstream-manifest.json";
 
-const repoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-);
+const repoRoot = path.resolve(import.meta.dirname, "..");
 
 function options(args) {
   const result = {};
@@ -102,7 +99,7 @@ function validateDisplayMetadata(content) {
 
   for (const line of lines) {
     const match =
-      /^  ([a-z_]+): ("(?:[^"\\\x00-\x1f]|\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})*")$/.exec(
+      /^  ([a-z_]+): ("(?:[^"\\\u0000-\u001F]|\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})*")$/.exec(
         line,
       );
 
@@ -116,7 +113,7 @@ function validateDisplayMetadata(content) {
     // Validate decoded Unicode, including escaped controls and lone surrogates.
     // ZWNJ/ZWJ remain valid for Persian/Indic spelling and joined emoji; other
     // format controls can hide or reorder display text and are not metadata.
-    const visibleValue = value.replace(/[\u200c\u200d]/gu, "");
+    const visibleValue = value.replaceAll(/[\u200C\u200D]/gu, "");
 
     if (
       !visibleValue.trim() ||
@@ -134,9 +131,11 @@ function validateDisplayMetadata(content) {
 }
 
 function validateBundle(bytes) {
-  if (bytes.length > maxBundleBytes)
+  if (bytes.length > maxBundleBytes) {
     throw new Error("ReUI bundle exceeds the size limit");
-  const bundle = JSON.parse(bytes.toString("utf8"));
+  }
+
+  const bundle = JSON.parse(bytes.toString("utf-8"));
 
   if (
     !bundle ||
@@ -172,12 +171,16 @@ function validateBundle(bytes) {
       );
     }
 
-    if (filePath === "agents/openai.yaml")
+    if (filePath === "agents/openai.yaml") {
       validateDisplayMetadata(file.content);
+    }
+
     const portablePath = filePath.toLowerCase();
 
-    if (portablePaths.has(portablePath))
+    if (portablePaths.has(portablePath)) {
       throw new Error("ReUI bundle contains duplicate file paths");
+    }
+
     portablePaths.add(portablePath);
 
     if (file.content.includes(begin) || file.content.includes(end)) {
@@ -214,8 +217,9 @@ function validateBundle(bytes) {
 function frontmatter(content) {
   const match = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(content);
 
-  if (!match)
+  if (!match) {
     throw new Error("ReUI skill or provenance frontmatter is missing");
+  }
 
   return match[0];
 }
@@ -255,8 +259,12 @@ async function readCanonical(directory, prefix = "") {
     }
 
     if (stat.isDirectory()) {
-      for (const [name, bytes] of await readCanonical(absolute, `${relative}/`))
+      for (const [name, bytes] of await readCanonical(
+        absolute,
+        `${relative}/`,
+      )) {
         files.set(name, bytes);
+      }
     } else {
       files.set(relative, await readFile(absolute));
     }
@@ -269,7 +277,9 @@ function overlay(content) {
   const starts = content.split(begin).length - 1;
   const ends = content.split(end).length - 1;
 
-  if (!starts && !ends) return null;
+  if (!starts && !ends) {
+    return null;
+  }
 
   if (
     starts !== 1 ||
@@ -289,19 +299,24 @@ function preserveOverlay(filePath, fresh, current) {
   const preserved = overlay(current);
 
   if (filePath === "SKILL.md") {
-    if (!preserved)
+    if (!preserved) {
       throw new Error("Canonical ReUI skill is missing its Core overlay");
+    }
 
     return `${frontmatter(current).trimEnd()}\n\n${preserved}\n\n${fresh.slice(frontmatter(fresh).length).trimStart()}`;
   }
 
-  if (!preserved) return fresh;
+  if (!preserved) {
+    return fresh;
+  }
+
   const title = /^# [^\r\n]+(?:\r?\n|$)/.exec(fresh);
 
-  if (!title)
+  if (!title) {
     throw new Error(
       "Updated ReUI file has no heading for its preserved Core overlay",
     );
+  }
 
   return `${title[0].trimEnd()}\n\n${preserved}\n\n${fresh.slice(title[0].length).trimStart()}`;
 }
@@ -319,7 +334,7 @@ function updateProvenance(content, fields) {
       );
     }
 
-    header = header.replace(pattern, `${key}: ${value}`);
+    header = header.replaceAll(pattern, `${key}: ${value}`);
   }
 
   return header + body;
@@ -368,7 +383,9 @@ async function assertScratchDestination(destination) {
   for (const relative of protectedTrees) {
     const protectedTree = await realpath(path.join(repoRoot, relative)).catch(
       (error) => {
-        if (error.code !== "ENOENT") throw error;
+        if (error.code !== "ENOENT") {
+          throw error;
+        }
 
         return path.join(physicalRoot, relative);
       },
@@ -428,7 +445,7 @@ async function main() {
   const currentFiles = await readCanonical(canonicalPath);
 
   const previous = JSON.parse(
-    currentFiles.get(manifestPath)?.toString("utf8") ?? "null",
+    currentFiles.get(manifestPath)?.toString("utf-8") ?? "null",
   );
 
   if (
@@ -452,7 +469,7 @@ async function main() {
       );
     }
 
-    const current = currentFiles.get(filePath)?.toString("utf8");
+    const current = currentFiles.get(filePath)?.toString("utf-8");
     staged.set(
       filePath,
       current ? preserveOverlay(filePath, fresh, current) : fresh,
@@ -461,7 +478,7 @@ async function main() {
 
   for (const [filePath, content] of currentFiles) {
     if (previousPaths.has(filePath)) {
-      if (!bundle.files.has(filePath) && overlay(content.toString("utf8"))) {
+      if (!bundle.files.has(filePath) && overlay(content.toString("utf-8"))) {
         throw new Error(
           "An upstream file with a Core overlay was removed; reconcile it manually before staging",
         );
@@ -477,8 +494,10 @@ async function main() {
     }
   }
 
-  if (!currentFiles.has("SKILL.md"))
+  if (!currentFiles.has("SKILL.md")) {
     throw new Error("Canonical ReUI entrypoint is missing");
+  }
+
   const stagedAt = new Date().toISOString();
   const bundleSha256 = sha256(bytes);
 
@@ -504,11 +523,13 @@ async function main() {
   delete manifest.reviewedAt;
   staged.set(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 
-  if (!currentFiles.has(provenancePath))
+  if (!currentFiles.has(provenancePath)) {
     throw new Error("Canonical ReUI provenance is missing");
+  }
+
   staged.set(
     provenancePath,
-    updateProvenance(currentFiles.get(provenancePath).toString("utf8"), {
+    updateProvenance(currentFiles.get(provenancePath).toString("utf-8"), {
       upstream_version: bundle.version,
       bundle_sha256: bundleSha256,
       last_refreshed: stagedAt.slice(0, 10),

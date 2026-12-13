@@ -119,20 +119,29 @@ function answerProbe(request: NextRequest) {
 
 async function organizationName(request: NextRequest) {
   if (request.nextUrl.pathname === DOMAIN_PROBE_PATH) {
-    return answerProbe(request);
+    return await answerProbe(request);
   }
 
   const resolved = resolvePublicSitePath(request.nextUrl.pathname);
 
-  if (resolved === null) return organizationNameRefusal();
+  if (resolved === null) {
+    return organizationNameRefusal();
+  }
 
-  if (isReservedPathInAnotherCase(resolved.pathname)) return frontNotFound();
+  if (isReservedPathInAnotherCase(resolved.pathname)) {
+    return frontNotFound();
+  }
 
   if (resolved.pathname === HOME_ALIAS_PATH) {
-    if (resolved.transport !== "none") return frontNotFound();
+    if (resolved.transport !== "none") {
+      return frontNotFound();
+    }
+
     const host = publicRequestHost(request.headers);
 
-    return host ? answerHomeAlias(request, host) : organizationNameRefusal();
+    return host
+      ? await answerHomeAlias(request, host)
+      : organizationNameRefusal();
   }
 
   const onPaths = isServeUnderPathsEnabled();
@@ -158,25 +167,34 @@ async function organizationName(request: NextRequest) {
   }
 
   if (resolved.pathname.startsWith(PUBLIC_MEDIA_PREFIX)) {
-    return anonymousPassThrough(cleaned, resolved.pathname, "donor");
+    return await anonymousPassThrough(cleaned, resolved.pathname, "donor");
   }
 
   const host = publicRequestHost(request.headers);
 
-  if (!host) return organizationNameRefusal();
-
-  if (isPublicReleaseAdmissionOn()) {
-    return admitOnOrganizationName(cleaned, host, resolved, onPaths);
+  if (!host) {
+    return organizationNameRefusal();
   }
 
-  if (isCatchAllOnlyPath(resolved.pathname)) return frontNotFound();
+  if (isPublicReleaseAdmissionOn()) {
+    return await admitOnOrganizationName(cleaned, host, resolved, onPaths);
+  }
+
+  if (isCatchAllOnlyPath(resolved.pathname)) {
+    return frontNotFound();
+  }
+
   const name = await lookUpVerifiedName(host, "website");
 
-  if (name.kind === "unavailable") return verifiedNameUnavailable();
+  if (name.kind === "unavailable") {
+    return verifiedNameUnavailable();
+  }
 
-  if (name.kind !== "admitted") return frontNotFound();
+  if (name.kind !== "admitted") {
+    return frontNotFound();
+  }
 
-  return anonymousPassThrough(
+  return await anonymousPassThrough(
     cleaned,
     resolved.pathname,
     "donor",
@@ -209,7 +227,9 @@ function applicationNotFound(
 
   headers.delete(ROLE_CLASS_HEADER);
 
-  for (const name of PAGE_SCOPE_HEADERS) headers.delete(name);
+  for (const name of PAGE_SCOPE_HEADERS) {
+    headers.delete(name);
+  }
 
   return NextResponse.rewrite(new URL(DONOR_NOT_FOUND_ROUTE, request.url), {
     headers: { "cache-control": "no-store" },
@@ -218,7 +238,9 @@ function applicationNotFound(
 }
 
 function refuseServiceWorker(request: NextRequest): NextResponse | null {
-  if (!request.headers.has("service-worker")) return null;
+  if (!request.headers.has("service-worker")) {
+    return null;
+  }
 
   return new NextResponse(null, {
     status: 403,
@@ -235,14 +257,23 @@ const SAFE_NEXT_PATH =
 const REQUEST_META_SYMBOL = Symbol.for("NextInternalRequestMeta");
 
 function extractRawPathname(url: string | undefined): string | null {
-  if (typeof url !== "string" || !url) return null;
+  if (typeof url !== "string" || !url) {
+    return null;
+  }
+
   const withoutFragment = url.split("#", 1)[0] ?? "";
   const withoutQuery = withoutFragment.split("?", 1)[0] ?? "";
 
-  if (withoutQuery.startsWith("/")) return withoutQuery;
+  if (withoutQuery.startsWith("/")) {
+    return withoutQuery;
+  }
+
   const schemeEnd = withoutQuery.indexOf("://");
 
-  if (schemeEnd === -1) return null;
+  if (schemeEnd === -1) {
+    return null;
+  }
+
   const pathStart = withoutQuery.indexOf("/", schemeEnd + 3);
 
   return pathStart === -1 ? "/" : withoutQuery.slice(pathStart);
@@ -258,7 +289,10 @@ function carriesInitUrl(meta: unknown): meta is { initURL: string } {
 }
 
 function requestMetaInitUrl(request: NextRequest): string | null {
-  if (!(REQUEST_META_SYMBOL in request)) return null;
+  if (!(REQUEST_META_SYMBOL in request)) {
+    return null;
+  }
+
   const meta = request[REQUEST_META_SYMBOL];
 
   return carriesInitUrl(meta) ? meta.initURL : null;
@@ -268,13 +302,18 @@ function rawCandidatePathnames(request: NextRequest): string[] {
   const candidates = [request.nextUrl.pathname];
   const fromUrl = extractRawPathname(request.url);
 
-  if (fromUrl && !candidates.includes(fromUrl)) candidates.push(fromUrl);
+  if (fromUrl && !candidates.includes(fromUrl)) {
+    candidates.push(fromUrl);
+  }
+
   const initUrl = requestMetaInitUrl(request);
 
   if (initUrl !== null) {
     const fromInit = extractRawPathname(initUrl);
 
-    if (fromInit && !candidates.includes(fromInit)) candidates.push(fromInit);
+    if (fromInit && !candidates.includes(fromInit)) {
+      candidates.push(fromInit);
+    }
   }
 
   return candidates;
@@ -304,13 +343,18 @@ function refuseNextTraversal(request: NextRequest): NextResponse | null {
 export async function proxy(request: NextRequest) {
   const serviceWorkerRefusal = refuseServiceWorker(request);
 
-  if (serviceWorkerRefusal) return serviceWorkerRefusal;
+  if (serviceWorkerRefusal) {
+    return serviceWorkerRefusal;
+  }
+
   const nextTraversalRefusal = refuseNextTraversal(request);
 
-  if (nextTraversalRefusal) return nextTraversalRefusal;
+  if (nextTraversalRefusal) {
+    return nextTraversalRefusal;
+  }
 
   if (isOrganizationNameRequest(request, process.env)) {
-    return organizationName(request);
+    return await organizationName(request);
   }
 
   const onPaths = isServeUnderPathsEnabled();
@@ -318,16 +362,20 @@ export async function proxy(request: NextRequest) {
   if (onPaths) {
     const routed = await routeToDashboard(request, process.env);
 
-    if (routed) return routed;
+    if (routed) {
+      return routed;
+    }
   }
 
   if (request.nextUrl.pathname === DOMAIN_PROBE_PATH) {
-    return answerProbe(request);
+    return await answerProbe(request);
   }
 
   const resolved = resolveDonorPath(request.nextUrl.pathname);
 
-  if (resolved === null) return frontNotFound();
+  if (resolved === null) {
+    return frontNotFound();
+  }
 
   if (resolved.pathname === HOME_ALIAS_PATH && resolved.transport === "none") {
     return homeRedirect(request);
@@ -342,7 +390,7 @@ export async function proxy(request: NextRequest) {
     return applicationNotFound(request, resolved, onPaths);
   }
 
-  return authProxy(
+  return await authProxy(
     withoutFrontHeaders(request, { stripForwardedHost: onPaths }),
   );
 }

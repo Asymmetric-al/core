@@ -75,9 +75,11 @@ vi.mock("pg", () => {
         });
       }
 
-      if (/\bpg_has_role\b/.test(text)) return Promise.resolve({ rows: [] });
+      if (/\bpg_has_role\b/.test(text)) {
+        return Promise.resolve({ rows: [] });
+      }
 
-      if (/^set default_transaction_read_only/.test(text)) {
+      if (text.startsWith("set default_transaction_read_only")) {
         return Promise.resolve({ rows: [] });
       }
 
@@ -105,10 +107,7 @@ const LOCAL_ENV = {
   DOCUMENT_CUTOVER_DATABASE_URL: `postgresql://${READER}:${PASSWORD}@127.0.0.1:54322/postgres`,
 };
 
-const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../../..",
-);
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 
 let output: string[] = [];
 let scratchDir: string | null = null;
@@ -131,7 +130,10 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
 
-  if (scratchDir) rmSync(scratchDir, { recursive: true, force: true });
+  if (scratchDir) {
+    rmSync(scratchDir, { recursive: true, force: true });
+  }
+
   scratchDir = null;
 });
 
@@ -176,7 +178,7 @@ describe("#2067 review r4340210576 — the reader setup and every read are bound
   it("the pg client gets a client-side query_timeout past statement_timeout", async () => {
     await runDocumentCutoverCommand({ argv: [], env: LOCAL_ENV });
     const config = fakePg.configs[0] ?? {};
-    expect(config.query_timeout).toBe(TEST_DEADLINE_MS + 5_000);
+    expect(config.query_timeout).toBe(TEST_DEADLINE_MS + 5000);
     expect(Number(config.query_timeout)).toBeGreaterThan(
       Number(config.statement_timeout),
     );
@@ -190,7 +192,7 @@ describe("#2067 review r4340210576 — the reader setup and every read are bound
     );
 
     expect(run.exitCode).toBe(1);
-    expect(run.elapsedMs).toBeLessThan(3_000);
+    expect(run.elapsedMs).toBeLessThan(3000);
     expect(output.join("\n")).toMatch(
       new RegExp(`timed out after ${TEST_DEADLINE_MS}ms`),
     );
@@ -198,7 +200,7 @@ describe("#2067 review r4340210576 — the reader setup and every read are bound
     expect(
       fakePg.queries.some((query) => query.includes("document_cutover.")),
     ).toBe(false);
-  }, 5_000);
+  }, 5000);
 
   it("--verify: a read-only setup query that never replies is rejected at the deadline and closes the reader", async () => {
     const proofPath = await cleanProofOnDisk();
@@ -212,12 +214,12 @@ describe("#2067 review r4340210576 — the reader setup and every read are bound
     );
 
     expect(run.exitCode).toBe(1);
-    expect(run.elapsedMs).toBeLessThan(3_000);
+    expect(run.elapsedMs).toBeLessThan(3000);
     const text = output.join("\n");
     expect(text).toMatch(new RegExp(`timed out after ${TEST_DEADLINE_MS}ms`));
     expect(text).not.toContain("VALID clean proof");
     expect(fakePg.ended).toBe(1);
-  }, 5_000);
+  }, 5000);
 
   it("assess: a target read that never replies is rejected through the serial reader at the deadline, not the library's 30s", async () => {
     fakePg.stallOn = /document_cutover\.schema_version/;
@@ -227,7 +229,7 @@ describe("#2067 review r4340210576 — the reader setup and every read are bound
     );
 
     expect(run.exitCode).toBe(1);
-    expect(run.elapsedMs).toBeLessThan(3_000);
+    expect(run.elapsedMs).toBeLessThan(3000);
     const text = output.join("\n");
     expect(text).toMatch(/Target schema version unreadable/);
     expect(text).toMatch(
@@ -237,5 +239,5 @@ describe("#2067 review r4340210576 — the reader setup and every read are bound
     );
     expect(text).toContain("STOP THE LINE");
     expect(fakePg.ended).toBe(1);
-  }, 5_000);
+  }, 5000);
 });

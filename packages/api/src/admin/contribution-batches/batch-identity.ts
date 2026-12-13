@@ -37,10 +37,16 @@ export function isUniqueViolation(
 }
 
 function recordIdsOf(snapshot: unknown): string[] | null {
-  if (!snapshot || typeof snapshot !== "object") return null;
+  if (!snapshot || typeof snapshot !== "object") {
+    return null;
+  }
+
   const records = (snapshot as { records?: unknown }).records;
 
-  if (!Array.isArray(records)) return null;
+  if (!Array.isArray(records)) {
+    return null;
+  }
+
   const ids: string[] = [];
 
   for (const record of records) {
@@ -49,7 +55,10 @@ function recordIdsOf(snapshot: unknown): string[] | null {
         ? (record as { id?: unknown }).id
         : undefined;
 
-    if (typeof id !== "string") return null;
+    if (typeof id !== "string") {
+      return null;
+    }
+
     ids.push(id.toLowerCase());
   }
 
@@ -97,11 +106,11 @@ export async function replayContributionBatch(input: {
   actorProfileId: string | null;
   actionType: string;
   recordIds: string[];
-  records?: Array<{
+  records?: {
     id: string;
     stagedGiftId?: string | null;
     payload?: Record<string, unknown>;
-  }>;
+  }[];
   reason?: string | null;
 }) {
   const { data, error } = await input.supabaseAdmin
@@ -113,9 +122,14 @@ export async function replayContributionBatch(input: {
     .eq("id", input.batchId)
     .maybeSingle();
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 
-  if (!data) return null;
+  if (!data) {
+    return null;
+  }
+
   const row = data as Record<string, unknown>;
 
   const storedIds = recordIdsOf(row.selection_snapshot);
@@ -206,20 +220,29 @@ export async function executePostedBatchItem(
 ): Promise<boolean> {
   const { actionType, payload } = input;
 
-  if (!isPostedBatchAction(actionType)) return false;
+  if (!isPostedBatchAction(actionType)) {
+    return false;
+  }
+
   const giftId = await findGift(input.contributionId);
 
-  if (!giftId) return false;
+  if (!giftId) {
+    return false;
+  }
 
-  if (!batchIdentity || !input.confirmationToken || !input.reason)
+  if (!batchIdentity || !input.confirmationToken || !input.reason) {
     throw new ApiHttpError(400, "Confirm this batch and give a reason.");
+  }
+
   const revision = z.number().int().nonnegative().safeParse(payload.revision);
 
-  if (!revision.success)
+  if (!revision.success) {
     throw new ApiHttpError(
       400,
       "Review the posted gift revision before continuing.",
     );
+  }
+
   const session = await staffSession();
 
   const hash = createHash("sha256")
@@ -235,8 +258,8 @@ export async function executePostedBatchItem(
   const key = [
     hash.slice(0, 8),
     hash.slice(8, 12),
-    "8" + hash.slice(13, 16),
-    "b" + hash.slice(17, 20),
+    `8${hash.slice(13, 16)}`,
+    `b${hash.slice(17, 20)}`,
     hash.slice(20, 32),
   ].join("-");
 
@@ -271,24 +294,27 @@ export async function executePostedBatchItem(
   });
 
   if (error) {
-    if (error.code === "42501")
+    if (error.code === "42501") {
       throw new ApiHttpError(
         error.hint === "SESSION_EXPIRED" ? 401 : 403,
         error.hint === "SESSION_EXPIRED"
           ? "Sign in again."
           : "A current, permitted staff assignment is required.",
       );
+    }
+
     throw new ApiHttpError(
       error.code === "P0002" ? 404 : error.code === "22023" ? 400 : 409,
       "The posted gift could not be changed. Refresh the gift before retrying.",
     );
   }
 
-  if (!postedExecutionResult.safeParse(data).success)
+  if (!postedExecutionResult.safeParse(data).success) {
     throw new ApiHttpError(
       502,
       "Could not confirm the posted change. Retry the same batch.",
     );
+  }
 
   return true;
 }

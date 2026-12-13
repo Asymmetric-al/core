@@ -13,8 +13,8 @@ export interface MissionControlAutomationRuleDto {
   name: string;
   mode: "simple" | "advanced";
   trigger: { kind: string };
-  conditions: Array<Record<string, unknown>>;
-  actions: Array<Record<string, unknown>>;
+  conditions: Record<string, unknown>[];
+  actions: Record<string, unknown>[];
   runMode: "automatic" | "review_first";
   enabled: boolean;
   activationStatus?: MissionControlAutomationActivationStatus;

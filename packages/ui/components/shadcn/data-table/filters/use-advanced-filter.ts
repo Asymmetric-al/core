@@ -3,13 +3,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
-  type AdvancedFilterState,
-  type FilterCondition,
-  type FilterFieldDefinition,
-  type FilterValue,
   createEmptyFilterState,
   serializeFilter,
   deserializeFilter,
+} from "./types";
+import type {
+  AdvancedFilterState,
+  FilterCondition,
+  FilterFieldDefinition,
+  FilterValue,
 } from "./types";
 
 import type { ColumnFiltersState } from "../tanstack";
@@ -78,7 +80,9 @@ export function useAdvancedFilter({
     (fieldId: string) => {
       const field = fields.find((f) => f.id === fieldId);
 
-      if (!field) return;
+      if (!field) {
+        return;
+      }
 
       const newCondition: FilterCondition = {
         id: crypto.randomUUID(),
@@ -122,19 +126,22 @@ export function useAdvancedFilter({
     [commit],
   );
 
-  const toColumnFilters = useCallback((): ColumnFiltersState => {
-    return filterState.conditions.map((condition: FilterCondition) => ({
-      id: condition.field,
-      value: {
-        operator: condition.operator,
-        value: condition.value,
-      },
-    }));
-  }, [filterState]);
+  const toColumnFilters = useCallback(
+    (): ColumnFiltersState =>
+      filterState.conditions.map((condition: FilterCondition) => ({
+        id: condition.field,
+        value: {
+          operator: condition.operator,
+          value: condition.value,
+        },
+      })),
+    [filterState],
+  );
 
-  const toUrlParam = useCallback((): string => {
-    return serializeFilter(filterState);
-  }, [filterState]);
+  const toUrlParam = useCallback(
+    (): string => serializeFilter(filterState),
+    [filterState],
+  );
 
   const fromUrlParam = useCallback(
     (param: string) => {
@@ -169,42 +176,69 @@ export function advancedFilterFn(
   const cellValue = row.getValue(columnId);
 
   switch (operator) {
-    case "equals":
+    case "equals": {
       return cellValue === value;
-    case "not_equals":
+    }
+
+    case "not_equals": {
       return cellValue !== value;
-    case "contains":
+    }
+
+    case "contains": {
       return String(cellValue ?? "")
         .toLowerCase()
         .includes(String(value ?? "").toLowerCase());
-    case "not_contains":
+    }
+
+    case "not_contains": {
       return !String(cellValue ?? "")
         .toLowerCase()
         .includes(String(value ?? "").toLowerCase());
-    case "starts_with":
+    }
+
+    case "starts_with": {
       return String(cellValue ?? "")
         .toLowerCase()
         .startsWith(String(value ?? "").toLowerCase());
-    case "ends_with":
+    }
+
+    case "ends_with": {
       return String(cellValue ?? "")
         .toLowerCase()
         .endsWith(String(value ?? "").toLowerCase());
-    case "is_empty":
+    }
+
+    case "is_empty": {
       return cellValue === null || cellValue === undefined || cellValue === "";
-    case "is_not_empty":
+    }
+
+    case "is_not_empty": {
       return cellValue !== null && cellValue !== undefined && cellValue !== "";
-    case "gt":
+    }
+
+    case "gt": {
       return Number(cellValue) > Number(value);
-    case "gte":
+    }
+
+    case "gte": {
       return Number(cellValue) >= Number(value);
-    case "lt":
+    }
+
+    case "lt": {
       return Number(cellValue) < Number(value);
-    case "lte":
+    }
+
+    case "lte": {
       return Number(cellValue) <= Number(value);
+    }
+
     case "between": {
       const range = value as { min: number | null; max: number | null } | null;
 
-      if (!range) return true;
+      if (!range) {
+        return true;
+      }
+
       const num = Number(cellValue);
       const minOk = range.min === null || num >= range.min;
       const maxOk = range.max === null || num <= range.max;
@@ -252,12 +286,17 @@ export function advancedFilterFn(
       return cellDate >= filterDate;
     }
 
-    case "is_true":
+    case "is_true": {
       return cellValue === true;
-    case "is_false":
+    }
+
+    case "is_false": {
       return cellValue === false;
-    default:
+    }
+
+    default: {
       return true;
+    }
   }
 }
 
@@ -268,7 +307,9 @@ export function createAdvancedFilterFn<TData>(
   getRowValue: (row: TData, columnId: string) => unknown,
 ) => boolean {
   return (row, getRowValue) => {
-    if (filter.conditions.length === 0) return true;
+    if (filter.conditions.length === 0) {
+      return true;
+    }
 
     const results = filter.conditions.map((condition: FilterCondition) => {
       const cellValue = getRowValue(row, condition.field);
@@ -281,8 +322,8 @@ export function createAdvancedFilterFn<TData>(
 
     if (filter.logic === "and") {
       return results.every(Boolean);
-    } else {
-      return results.some(Boolean);
     }
+
+    return results.some(Boolean);
   };
 }

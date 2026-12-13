@@ -46,11 +46,13 @@ function coreRoutes(answers: {
       body: init?.body ? JSON.parse(String(init.body)) : null,
     });
 
-    if (url.endsWith("/api/auth/sign-in") && method === "POST")
-      return (answers.signIn ?? (() => Response.json({ ok: true })))();
+    if (url.endsWith("/api/auth/sign-in") && method === "POST") {
+      return await (answers.signIn ?? (() => Response.json({ ok: true })))();
+    }
 
-    if (url.endsWith("/api/auth/session"))
-      return (answers.session ?? (() => Response.json({ user: null })))();
+    if (url.endsWith("/api/auth/session")) {
+      return await (answers.session ?? (() => Response.json({ user: null })))();
+    }
 
     if (url.endsWith("/api/auth/session?profile=1")) {
       return (
@@ -321,7 +323,7 @@ describe("the sign-in screen goes through Core (AL-2671 N4 PR 1)", () => {
     await waitFor(() =>
       expect(router.replace).toHaveBeenCalledWith("/donor-dashboard"),
     );
-    expect(router.refresh).toHaveBeenCalledTimes(1);
+    expect(router.refresh).toHaveBeenCalledOnce();
 
     const passwordSends = routes.sent.filter((request) =>
       JSON.stringify(request.body ?? "").includes("fixture-password"),
@@ -354,11 +356,11 @@ describe("the sign-in screen goes through Core (AL-2671 N4 PR 1)", () => {
     const view = renderLogin();
     signIn(view);
 
-    expect(
-      await screen.findByText(
+    await expect(
+      screen.findByText(
         "We couldn’t sign you in with that email and password.",
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(router.replace).not.toHaveBeenCalled();
   });
 
@@ -374,7 +376,7 @@ describe("the sign-in screen goes through Core (AL-2671 N4 PR 1)", () => {
     const view = renderLogin();
     signIn(view);
 
-    expect(await screen.findByText("Unable to sign in.")).toBeTruthy();
+    await expect(screen.findByText("Unable to sign in.")).resolves.toBeTruthy();
     expect(screen.queryByText(/failed to fetch/i)).toBeNull();
   });
 

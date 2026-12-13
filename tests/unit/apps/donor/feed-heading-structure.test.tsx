@@ -119,11 +119,15 @@ afterEach(() => {
 it.each(["error", "empty", "post"])(
   "keeps a coherent rendered heading outline in the %s state",
   (state) => {
-    if (state === "error") feed.error = new Error("Offline fixture");
+    if (state === "error") {
+      feed.error = new Error("Offline fixture");
+    }
 
-    if (state === "empty") feed.data = [];
+    if (state === "empty") {
+      feed.data = [];
+    }
 
-    if (state === "post")
+    if (state === "post") {
       feed.data = [
         {
           id: "post-anna",
@@ -137,6 +141,8 @@ it.each(["error", "empty", "post"])(
           comment_count: 0,
         },
       ];
+    }
+
     render(<DonorFeedPage />);
 
     const headings = screen.getAllByRole("heading");
@@ -152,7 +158,9 @@ it.each(["error", "empty", "post"])(
           : "Field update",
     );
 
-    if (state === "post") expect(screen.getByText("Anna")).toBeTruthy();
+    if (state === "post") {
+      expect(screen.getByText("Anna")).toBeTruthy();
+    }
   },
 );
 
@@ -437,7 +445,7 @@ it("offers more updates instead of claiming the end while more remain", () => {
   render(<DonorFeedPage />);
   expect(screen.queryByText("You’re all caught up.")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Load more updates" }));
-  expect(feed.loadMore).toHaveBeenCalledTimes(1);
+  expect(feed.loadMore).toHaveBeenCalledOnce();
 });
 
 it("hides loaded articles after access is denied", () => {
@@ -450,7 +458,7 @@ it("hides loaded articles after access is denied", () => {
     screen.getByRole("heading", { name: "Couldn’t load updates" }),
   ).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  expect(feed.retry).toHaveBeenCalledTimes(1);
+  expect(feed.retry).toHaveBeenCalledOnce();
 });
 
 it("says the donor is caught up only at the real end of the feed", () => {
@@ -477,7 +485,7 @@ it("keeps loaded updates and offers a retry when a later page fails", () => {
     "Couldn’t load more updates.",
   );
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  expect(feed.retry).toHaveBeenCalledTimes(1);
+  expect(feed.retry).toHaveBeenCalledOnce();
 });
 
 it("offers the update types as one group with a single tab stop and arrow keys", async () => {
@@ -599,7 +607,7 @@ it("keeps focus on Load more while it loads, then moves it to the first new upda
   const loadMore = screen.getByRole("button", { name: "Load more updates" });
   act(() => loadMore.focus());
   fireEvent.click(loadMore);
-  expect(feed.loadMore).toHaveBeenCalledTimes(1);
+  expect(feed.loadMore).toHaveBeenCalledOnce();
 
   feed.isLoadingMore = true;
   view.rerender(<DonorFeedPage />);
@@ -637,7 +645,7 @@ it("moves focus to Try again when a page fails, and on to the new update once it
   expect(document.activeElement).toBe(retry);
 
   fireEvent.click(retry);
-  expect(feed.retry).toHaveBeenCalledTimes(1);
+  expect(feed.retry).toHaveBeenCalledOnce();
   feed.isLoadingMore = true;
   view.rerender(<DonorFeedPage />);
   expect(retry.getAttribute("aria-disabled")).toBe("true");
@@ -676,7 +684,7 @@ it("moves focus to the first update when a retry loads the feed", () => {
   const retry = screen.getByRole("button", { name: "Try again" });
   act(() => retry.focus());
   fireEvent.click(retry);
-  expect(feed.retry).toHaveBeenCalledTimes(1);
+  expect(feed.retry).toHaveBeenCalledOnce();
 
   feed.error = null;
   feed.data = twoPosts();
@@ -700,7 +708,7 @@ it("shows Try again as busy while a loaded empty feed reloads, and reloads once"
   feed.data = [];
   const { view, retry } = failToLoadFeed();
   fireEvent.click(retry);
-  expect(feed.retry).toHaveBeenCalledTimes(1);
+  expect(feed.retry).toHaveBeenCalledOnce();
 
   // With a result cached, TanStack Query keeps the error while the reload
   // runs, and it is neither a first load nor a page load.
@@ -711,7 +719,7 @@ it("shows Try again as busy while a loaded empty feed reloads, and reloads once"
   expect(busy.getAttribute("aria-disabled")).toBe("true");
   expect(document.activeElement).toBe(busy);
   fireEvent.click(busy);
-  expect(feed.retry).toHaveBeenCalledTimes(1);
+  expect(feed.retry).toHaveBeenCalledOnce();
 
   feed.isFetching = false;
   feed.error = null;
@@ -791,7 +799,7 @@ it("keeps Try again busy while an offline reload waits for the connection", () =
   expect(screen.getByRole("alert")).toBe(alert);
   expect(screen.queryByRole("heading", { name: "No updates yet" })).toBeNull();
   fireEvent.click(busy);
-  expect(feed.retry).toHaveBeenCalledTimes(1);
+  expect(feed.retry).toHaveBeenCalledOnce();
 
   // The connection returns, so the reload runs and the updates arrive.
   feed.isPaused = false;
@@ -947,7 +955,10 @@ it.each([
   "moves focus to the first update when the feed recovers on its own %s while Try again has focus",
   (_case, freshLoad) => {
     // The feed loaded with no updates, then a refresh failed.
-    if (!freshLoad) feed.data = [];
+    if (!freshLoad) {
+      feed.data = [];
+    }
+
     const { view, retry } = failToLoadFeed();
     fireEvent.click(retry);
     feed.error = new Error("Still offline");
@@ -1142,7 +1153,7 @@ it("takes the reader to the new update when a page’s Try again waits offline",
   const retry = screen.getByRole("button", { name: "Try again" });
   act(() => retry.focus());
   fireEvent.click(retry);
-  expect(feed.retry).toHaveBeenCalledTimes(1);
+  expect(feed.retry).toHaveBeenCalledOnce();
 
   // With pages cached, the error stays while the retry waits and runs.
   feed.isPaused = true;
@@ -1178,7 +1189,7 @@ it("takes the reader to the first update when a refresh’s Try again waits offl
   const retry = screen.getByRole("button", { name: "Try again" });
   act(() => retry.focus());
   fireEvent.click(retry);
-  expect(feed.retry).toHaveBeenCalledTimes(1);
+  expect(feed.retry).toHaveBeenCalledOnce();
 
   feed.isPaused = true;
   view.rerender(<DonorFeedPage />);
@@ -1216,7 +1227,7 @@ it("says so again, with focus kept on Try again, when a page fails again", () =>
   const retry = screen.getByRole("button", { name: "Try again" });
   act(() => retry.focus());
   fireEvent.click(retry);
-  expect(feed.retry).toHaveBeenCalledTimes(1);
+  expect(feed.retry).toHaveBeenCalledOnce();
 
   // With pages cached, the error stays while the page loads again.
   feed.isLoadingMore = true;
@@ -1247,7 +1258,7 @@ it("shows a refresh’s Try again as busy until it answers, and says so again wh
   const retry = screen.getByRole("button", { name: "Try again" });
   act(() => retry.focus());
   fireEvent.click(retry);
-  expect(feed.retry).toHaveBeenCalledTimes(1);
+  expect(feed.retry).toHaveBeenCalledOnce();
 
   // Over cached pages the refresh is neither a first load nor a page load,
   // yet it runs until it answers. Another press would restart it.
@@ -1257,7 +1268,7 @@ it("shows a refresh’s Try again as busy until it answers, and says so again wh
   expect(retry.getAttribute("aria-disabled")).toBe("true");
   expect(document.activeElement).toBe(retry);
   fireEvent.click(retry);
-  expect(feed.retry).toHaveBeenCalledTimes(1);
+  expect(feed.retry).toHaveBeenCalledOnce();
 
   feed.isFetching = false;
   feed.error = new Error("Still offline");

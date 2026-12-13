@@ -185,7 +185,7 @@ export function profileQueryFilterHits(file: string, text: string): string[] {
 
   const report = (index: number, snippet: string) =>
     hits.push(
-      `${file}:${lineOf(index)} ${snippet.replace(/\s+/g, " ").trim().slice(0, 120)}`,
+      `${file}:${lineOf(index)} ${snippet.replaceAll(/\s+/g, " ").trim().slice(0, 120)}`,
     );
 
   for (const m of text.matchAll(/\.from\(\s*["'`]profiles["'`]\s*\)/g)) {
@@ -199,7 +199,10 @@ export function profileQueryFilterHits(file: string, text: string): string[] {
 
     const chain = ends.length > 0 ? rest.slice(0, Math.min(...ends)) : rest;
 
-    if (FILTER.test(chain)) report(m.index!, m[0] + chain);
+    if (FILTER.test(chain)) {
+      report(m.index!, m[0] + chain);
+    }
+
     const before = text.slice(0, m.index!);
     const assigned = /(?:let|const|var)\s+(\w+)\s*=\s*[\w.\s]*$/.exec(before);
 
@@ -211,35 +214,40 @@ export function profileQueryFilterHits(file: string, text: string): string[] {
         "g",
       );
 
-      for (const l of text.matchAll(later)) report(l.index!, l[0]);
+      for (const l of text.matchAll(later)) {
+        report(l.index!, l[0]);
+      }
     }
   }
 
   for (const m of text.matchAll(
     /\b\w*[Tt]enant\w*\(\s*[^,()]+,\s*["'`]profiles["'`]/g,
-  ))
+  )) {
     report(m.index!, m[0]);
+  }
 
   // A filter on profiles joined from another table.
   for (const m of text.matchAll(
     /\.(?:eq|neq|in|is|filter|not)\(\s*["'`]profiles\.(?:tenant_id|role)["'`]/g,
-  ))
+  )) {
     report(m.index!, m[0]);
+  }
 
   for (const m of text.matchAll(
     /\.or\(\s*(["'`])[^"'`]*\b(?:tenant_id|role)\.[^"'`]*\1\s*,\s*\{[^}]*\b(?:referencedTable|foreignTable)\s*:\s*["'`]profiles["'`]/g,
-  ))
+  )) {
     report(m.index!, m[0]);
+  }
 
   return hits;
 }
 
 export const read = (p: string) =>
-  existsSync(p) ? readFileSync(p, "utf8") : "";
+  existsSync(p) ? readFileSync(p, "utf-8") : "";
 
 /** SQL with comments removed (executable text only). */
 export const code = (sql: string) =>
-  sql.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/--[^\n]*/g, " ");
+  sql.replaceAll(/\/\*[\s\S]*?\*\//g, " ").replaceAll(/--[^\n]*/g, " ");
 
 /** Reads a pinned file after asserting it exists, so no scan passes on a missing file. */
 export function sqlFile(p: string): string {
@@ -254,7 +262,7 @@ export function body(p: string): string {
   const trimmed = lines.map((l) => l.trim());
   const b = trimmed.indexOf("BEGIN;");
   const c = trimmed.lastIndexOf("COMMIT;");
-  expect(b >= 0 && c > b, `${p}: BEGIN; ... COMMIT; lines`).toBe(true);
+  expect(b !== -1 && c > b, `${p}: BEGIN; ... COMMIT; lines`).toBe(true);
 
   return lines.slice(b + 1, c).join("\n");
 }
@@ -262,8 +270,8 @@ export function body(p: string): string {
 /** Top-level statements with comments removed, string literals blanked, whitespace collapsed. */
 export const statements = (sql: string) =>
   code(sql)
-    .replace(/\$\$[\s\S]*?\$\$/g, "$$$$")
-    .replace(/'(?:[^']|'')*'/g, "''")
+    .replaceAll(/\$\$[\s\S]*?\$\$/g, "$$$$")
+    .replaceAll(/'(?:[^']|'')*'/g, "''")
     .split(";")
-    .map((s) => s.replace(/\s+/g, " ").trim())
+    .map((s) => s.replaceAll(/\s+/g, " ").trim())
     .filter(Boolean);

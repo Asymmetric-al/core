@@ -19,9 +19,8 @@ import {
   refusal,
   role,
   seedTwoTenants,
-  type Fixture,
-  type Side,
 } from "./wp8a-p2r1a-harness";
+import type { Fixture, Side } from "./wp8a-p2r1a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -33,6 +32,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function newDonor(side: Side) {
@@ -97,7 +97,7 @@ describe.skipIf(!ADMIN_URL)(
         payment_account_binding_id: side.binding,
         provider_account_ref: side.account,
         livemode: false,
-        amount: 10300,
+        amount: 10_300,
         currency: "usd",
       };
 
@@ -166,8 +166,10 @@ describe.skipIf(!ADMIN_URL)(
         expect(o.ok, refusal(o)).toBe(true);
         stamped.push(`postgres:${await kindOf(o.rows[0]!.id as string)}`);
         const intake = await guardIntake(db, fx.A);
-        stamped.push(`tenant_guard:${await formatOf(intake.donationId)}`);
-        stamped.push(`tenant_guard:${await kindOf(intake.operationId)}`);
+        stamped.push(
+          `tenant_guard:${await formatOf(intake.donationId)}`,
+          `tenant_guard:${await kindOf(intake.operationId)}`,
+        );
         expect(stamped).toEqual([
           "postgres:legacy_header",
           "postgres:legacy_saga",
@@ -178,8 +180,8 @@ describe.skipIf(!ADMIN_URL)(
         const differing: string[] = [];
 
         for (const as of ["service_role", "postgres"]) {
-          differing.push(refusal(await legacyDonation(fx.A, as, "line_based")));
           differing.push(
+            refusal(await legacyDonation(fx.A, as, "line_based")),
             refusal(
               await legacyOutbox(fx.A, as, ownedId, donor, "provider_request"),
             ),
@@ -407,8 +409,10 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT public.claim_donation_saga_event_with_fee_quote($1, gen_random_uuid(), '{}'::jsonb)",
             [third.outbox_id],
           ],
-        ] as Array<[string, unknown[]]>)
+        ] as [string, unknown[]][]) {
           dropped.push((await attempt(db, sql, params)).code ?? "ok");
+        }
+
         expect(dropped).toEqual(Array.from({ length: 7 }, () => "42883"));
         await role(db, null);
         await db.query(
@@ -553,10 +557,12 @@ describe.skipIf(!ADMIN_URL)(
 
         const got: string[] = [];
 
-        for (const [label, columns] of cases)
+        for (const [label, columns] of cases) {
           got.push(
             `${label}: ${(await guardInsertDonation(fx.A, columns)).code}`,
           );
+        }
+
         expect(got).toEqual([
           "no entity: 23514",
           "no binding: 23514",
@@ -637,7 +643,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const sealed: [string, unknown][] = [
           ["tenant_id", fx.B.tenant],
-          ["amount", 10301],
+          ["amount", 10_301],
           ["currency", "eur"],
           ["fund_id", randomUUID()],
           ["missionary_id", randomUUID()],
@@ -648,9 +654,11 @@ describe.skipIf(!ADMIN_URL)(
         ];
 
         const as = async (who: string) => {
-          if (who === "tenant_guard")
+          if (who === "tenant_guard") {
             await enterAs(db, "tenant_guard", fx.A.tenant);
-          else await role(db, who === "postgres" ? null : who);
+          } else {
+            await role(db, who === "postgres" ? null : who);
+          }
         };
 
         const got: string[] = [];

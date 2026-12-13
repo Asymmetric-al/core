@@ -49,7 +49,9 @@ const VALID_APPROVAL_ARGS = [
 function withoutFlag(args: string[], flag: string): string[] {
   const index = args.indexOf(flag);
 
-  return index < 0 ? args : [...args.slice(0, index), ...args.slice(index + 2)];
+  return index === -1
+    ? args
+    : [...args.slice(0, index), ...args.slice(index + 2)];
 }
 
 /**
@@ -124,7 +126,7 @@ afterEach(() => {
 describe("issue #2066 — minimal test seam (spec §2)", () => {
   it("the command module exports main() or a thin adapter taking detectors, store, env and argv", async () => {
     const command = await loadCommand();
-    expect(typeof command.run).toBe("function");
+    expect(command.run).toBeTypeOf("function");
   });
 
   it("importing the command module does not run the command", async () => {
@@ -144,7 +146,7 @@ describe("issue #2066 — --help (addendum item 3)", () => {
       inspectSurface: async (surfaceId: string) => {
         calls.push(`${detector.detectorId}:${surfaceId}`);
 
-        return detector.inspectSurface(surfaceId);
+        return await detector.inspectSurface(surfaceId);
       },
     }));
 
@@ -159,7 +161,7 @@ describe("issue #2066 — --help (addendum item 3)", () => {
 
     expect(result.exitCode).toBe(0);
     expect(calls).toEqual([]);
-    expect(await store.list()).toEqual([]);
+    await expect(store.list()).resolves.toEqual([]);
   });
 });
 
@@ -197,7 +199,7 @@ describe("issue #2066 — DC3 exit codes", () => {
 
     expect(result.exitCode).not.toBe(0);
     expect(result.stdout).toMatch(/stop_the_line/);
-    expect(await store.list()).toEqual([]);
+    await expect(store.list()).resolves.toEqual([]);
   });
 
   it("DC3: exits non-zero on indeterminate/incomplete evidence", async () => {
@@ -248,7 +250,7 @@ describe("issue #2066 — DC3 exit codes", () => {
       });
 
       expect(result.exitCode).not.toBe(0);
-      expect(await store.list()).toEqual([]);
+      await expect(store.list()).resolves.toEqual([]);
     },
   );
 
@@ -263,7 +265,7 @@ describe("issue #2066 — DC3 exit codes", () => {
     });
 
     expect(result.exitCode).not.toBe(0);
-    expect(await store.list()).toEqual([]);
+    await expect(store.list()).resolves.toEqual([]);
   });
 
   it("DC3: --verify on a clean proof with exactly one byte changed exits non-zero", async () => {
@@ -308,7 +310,7 @@ describe("issue #2066 — DC4 stopped output", () => {
     fixture.seedStorageObject("acceptance-bucket/acceptance-object.bin");
     fixture.activeJobs = 1;
 
-    return runCommand({
+    return await runCommand({
       argv: [],
       env: LOCAL_TARGET_ENV,
       detectors: buildFixtureDetectors(fixture),

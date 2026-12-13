@@ -30,7 +30,7 @@ export const VERCEL_PROJECTS = Object.freeze([
 
 function run(command, args, options = {}) {
   return execFileSync(command, args, {
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: options.input
       ? ["pipe", "pipe", "pipe"]
       : ["ignore", "pipe", "pipe"],
@@ -197,7 +197,7 @@ export function writeSnapshotFile(statuses, options) {
   writeFileSync(
     snapshotPath,
     `${JSON.stringify(createSnapshotPayload(statuses, options), null, 2)}\n`,
-    "utf8",
+    "utf-8",
   );
 
   return snapshotPath;
@@ -283,9 +283,7 @@ export function formatReport(report) {
     lines.push(`- ${status} ${project.project}: ${details}${suffix}`);
   }
 
-  lines.push("");
-  lines.push(report.ok ? "Overall: READY" : "Overall: BLOCKED");
-  lines.push("");
+  lines.push("", report.ok ? "Overall: READY" : "Overall: BLOCKED", "");
 
   return lines.join("\n");
 }
@@ -390,8 +388,7 @@ function main() {
 }
 
 const isDirectRun =
-  process.argv[1] &&
-  fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+  process.argv[1] && import.meta.filename === path.resolve(process.argv[1]);
 
 if (isDirectRun) {
   try {

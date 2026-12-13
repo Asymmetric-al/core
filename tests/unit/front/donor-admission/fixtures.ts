@@ -115,7 +115,7 @@ export function donorRequest(
   init: Init = {},
 ) {
   const origin = `http://${host && host.trim() ? host.trim() : "placeholder.localhost:25160"}`;
-  const headers: Record<string, string> = { ...(init.headers ?? {}) };
+  const headers: Record<string, string> = { ...init.headers };
 
   if (host !== null && !("host" in headers)) {
     headers.host = host;
@@ -206,7 +206,7 @@ export function resetOnMode(state: AdmissionState) {
   vi.stubEnv("FRONT_STAMP_KEY_MISSIONARY", missionaryKey);
 }
 
-export const REFUSED_PROBES: Array<[string, string, Init]> = [
+export const REFUSED_PROBES: [string, string, Init][] = [
   ["a page", "/privacy", {}],
   ["an RSC request", "/privacy", { headers: { rsc: "1" } }],
   [
@@ -254,7 +254,7 @@ export function readInstalledNextTransport() {
   };
 
   const readDist = (rel: string) =>
-    readFileSync(path.join(nextDir, "dist", rel), "utf8");
+    readFileSync(path.join(nextDir, "dist", rel), "utf-8");
 
   return {
     constants,

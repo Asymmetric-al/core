@@ -76,7 +76,9 @@ function tokenize(source: string): Token[] {
       i += 1;
 
       for (;;) {
-        if (i >= source.length) throw new Error("Unterminated string literal");
+        if (i >= source.length) {
+          throw new Error("Unterminated string literal");
+        }
 
         if (source[i] === "'") {
           if (source[i + 1] === "'") {
@@ -136,7 +138,9 @@ export function unwrapExpression(source: string): string {
   const trimmed = source.trim();
   const match = /^\$\{\{([\s\S]*)\}\}$/.exec(trimmed);
 
-  if (match && !match[1]!.includes("${{")) return match[1]!.trim();
+  if (match && !match[1]!.includes("${{")) {
+    return match[1]!.trim();
+  }
 
   return trimmed;
 }
@@ -268,11 +272,17 @@ export function parseExpression(source: string): ExprNode {
     if (token.type === "word") {
       pos += 1;
 
-      if (token.value === "true") return { kind: "literal", value: true };
+      if (token.value === "true") {
+        return { kind: "literal", value: true };
+      }
 
-      if (token.value === "false") return { kind: "literal", value: false };
+      if (token.value === "false") {
+        return { kind: "literal", value: false };
+      }
 
-      if (token.value === "null") return { kind: "literal", value: null };
+      if (token.value === "null") {
+        return { kind: "literal", value: null };
+      }
 
       if (isOp("(")) {
         pos += 1;
@@ -309,13 +319,19 @@ export function parseExpression(source: string): ExprNode {
 
 /** Structural AST equality; `==` / `!=` operands compare order-insensitively. */
 export function exprEquals(a: ExprNode, b: ExprNode): boolean {
-  if (a.kind !== b.kind) return false;
+  if (a.kind !== b.kind) {
+    return false;
+  }
 
   switch (a.kind) {
-    case "literal":
+    case "literal": {
       return a.value === (b as typeof a).value;
-    case "ident":
+    }
+
+    case "ident": {
       return a.name === (b as typeof a).name;
+    }
+
     case "member": {
       const other = b as typeof a;
 
@@ -342,17 +358,23 @@ export function exprEquals(a: ExprNode, b: ExprNode): boolean {
       );
     }
 
-    case "not":
+    case "not": {
       return exprEquals(a.operand, (b as typeof a).operand);
+    }
+
     case "binary": {
       const other = b as typeof a;
 
-      if (a.op !== other.op) return false;
+      if (a.op !== other.op) {
+        return false;
+      }
 
       const direct =
         exprEquals(a.left, other.left) && exprEquals(a.right, other.right);
 
-      if (direct) return true;
+      if (direct) {
+        return true;
+      }
 
       return (
         (a.op === "==" || a.op === "!=") &&
@@ -379,30 +401,41 @@ export function walkExpression(
   visit(node);
 
   switch (node.kind) {
-    case "member":
+    case "member": {
       walkExpression(node.object, visit);
 
       return;
-    case "index":
+    }
+
+    case "index": {
       walkExpression(node.object, visit);
       walkExpression(node.index, visit);
 
       return;
-    case "call":
+    }
+
+    case "call": {
       node.args.forEach((arg) => walkExpression(arg, visit));
 
       return;
-    case "not":
+    }
+
+    case "not": {
       walkExpression(node.operand, visit);
 
       return;
-    case "binary":
+    }
+
+    case "binary": {
       walkExpression(node.left, visit);
       walkExpression(node.right, visit);
 
       return;
-    default:
+    }
+
+    default: {
       return;
+    }
   }
 }
 
@@ -411,7 +444,9 @@ export const STATUS_FUNCTIONS = ["always", "success", "failure", "cancelled"];
 export function usesStatusFunction(node: ExprNode): boolean {
   let found = false;
   walkExpression(node, (n) => {
-    if (n.kind === "call" && STATUS_FUNCTIONS.includes(n.name)) found = true;
+    if (n.kind === "call" && STATUS_FUNCTIONS.includes(n.name)) {
+      found = true;
+    }
   });
 
   return found;
@@ -424,23 +459,35 @@ export type EvalContext = {
 };
 
 export function truthy(value: ExprValue): boolean {
-  if (value === null || value === false || value === "" || value === 0)
+  if (value === null || value === false || value === "" || value === 0) {
     return false;
+  }
 
-  if (typeof value === "number" && Number.isNaN(value)) return false;
+  if (typeof value === "number" && Number.isNaN(value)) {
+    return false;
+  }
 
   return true;
 }
 
 function toNumber(value: ExprValue): number {
-  if (value === null) return 0;
+  if (value === null) {
+    return 0;
+  }
 
-  if (typeof value === "boolean") return value ? 1 : 0;
+  if (typeof value === "boolean") {
+    return value ? 1 : 0;
+  }
 
-  if (typeof value === "number") return value;
+  if (typeof value === "number") {
+    return value;
+  }
 
   if (typeof value === "string") {
-    if (value.trim() === "") return 0;
+    if (value.trim() === "") {
+      return 0;
+    }
+
     const n = Number(value);
 
     return Number.isNaN(n) ? Number.NaN : n;
@@ -452,9 +499,13 @@ function toNumber(value: ExprValue): number {
 type ValueKind = "null" | "boolean" | "number" | "string" | "object";
 
 function kindOf(value: ExprValue): ValueKind {
-  if (value === null) return "null";
+  if (value === null) {
+    return "null";
+  }
 
-  if (typeof value === "object") return "object";
+  if (typeof value === "object") {
+    return "object";
+  }
 
   return typeof value as "boolean" | "number" | "string";
 }
@@ -472,7 +523,9 @@ function coerceTypes(
   const leftKind = kindOf(left);
   const rightKind = kindOf(right);
 
-  if (leftKind === rightKind) return [left, right];
+  if (leftKind === rightKind) {
+    return [left, right];
+  }
 
   if (leftKind === "number" && rightKind === "string") {
     return [left, toNumber(right)];
@@ -525,7 +578,9 @@ function compareOrdinalIgnoreCase(a: string, b: string): number {
   const left = foldOrdinalIgnoreCase(a);
   const right = foldOrdinalIgnoreCase(b);
 
-  if (left === right) return 0;
+  if (left === right) {
+    return 0;
+  }
 
   return left < right ? -1 : 1;
 }
@@ -535,16 +590,23 @@ function looseEquals(a: ExprValue, b: ExprValue): boolean {
   const [left, right] = coerceTypes(a, b);
   const kind = kindOf(left);
 
-  if (kind !== kindOf(right)) return false;
+  if (kind !== kindOf(right)) {
+    return false;
+  }
 
   switch (kind) {
-    case "null":
+    case "null": {
       return true;
-    case "string":
+    }
+
+    case "string": {
       return compareOrdinalIgnoreCase(left as string, right as string) === 0;
-    default:
+    }
+
+    default: {
       // Numbers (NaN never equals anything), booleans, and arrays/objects by reference.
       return left === right;
+    }
   }
 }
 
@@ -553,17 +615,26 @@ function looseGreaterThan(a: ExprValue, b: ExprValue): boolean {
   const [left, right] = coerceTypes(a, b);
   const kind = kindOf(left);
 
-  if (kind !== kindOf(right)) return false;
+  if (kind !== kindOf(right)) {
+    return false;
+  }
 
   switch (kind) {
-    case "number":
+    case "number": {
       return (left as number) > (right as number);
-    case "string":
+    }
+
+    case "string": {
       return compareOrdinalIgnoreCase(left as string, right as string) > 0;
-    case "boolean":
+    }
+
+    case "boolean": {
       return left === true && right === false;
-    default:
+    }
+
+    default: {
       return false;
+    }
   }
 }
 
@@ -573,9 +644,13 @@ function looseLessThan(a: ExprValue, b: ExprValue): boolean {
 }
 
 function stringify(value: ExprValue): string {
-  if (value === null) return "";
+  if (value === null) {
+    return "";
+  }
 
-  if (typeof value === "object") return JSON.stringify(value);
+  if (typeof value === "object") {
+    return JSON.stringify(value);
+  }
 
   return String(value);
 }
@@ -583,16 +658,23 @@ function stringify(value: ExprValue): string {
 /** Render a member/index chain such as `github.event.pull_request.head` for errors. */
 function describeMember(node: ExprNode): string {
   switch (node.kind) {
-    case "ident":
+    case "ident": {
       return node.name;
-    case "member":
+    }
+
+    case "member": {
       return `${describeMember(node.object)}.${node.property}`;
-    case "index":
+    }
+
+    case "index": {
       return `${describeMember(node.object)}[${
         node.index.kind === "literal" ? JSON.stringify(node.index.value) : "…"
       }]`;
-    default:
+    }
+
+    default: {
       return "(expression)";
+    }
   }
 }
 
@@ -637,11 +719,17 @@ const contextObjectCache = new WeakMap<EvalContext, WeakSet<object>>();
 function contextObjects(ctx: EvalContext): WeakSet<object> {
   const cached = contextObjectCache.get(ctx);
 
-  if (cached) return cached;
-  const seen = new WeakSet<object>();
+  if (cached) {
+    return cached;
+  }
+
+  const seen = new WeakSet();
 
   const visit = (value: ExprValue) => {
-    if (value === null || typeof value !== "object" || seen.has(value)) return;
+    if (value === null || typeof value !== "object" || seen.has(value)) {
+      return;
+    }
+
     seen.add(value);
     Object.values(value).forEach(visit);
   };
@@ -683,8 +771,10 @@ export function evaluateExpression(
   ctx: EvalContext,
 ): ExprValue {
   switch (node.kind) {
-    case "literal":
+    case "literal": {
       return node.value;
+    }
+
     case "ident": {
       const name = foldOrdinalIgnoreCase(node.name);
 
@@ -701,8 +791,10 @@ export function evaluateExpression(
       return ctx.contexts[root]!;
     }
 
-    case "member":
+    case "member": {
       return lookup(evaluateExpression(node.object, ctx), node.property, node);
+    }
+
     case "index": {
       const object = evaluateExpression(node.object, ctx);
       const index = evaluateExpression(node.index, ctx);
@@ -737,8 +829,10 @@ export function evaluateExpression(
       return fn(args, ctx);
     }
 
-    case "not":
+    case "not": {
       return !truthy(evaluateExpression(node.operand, ctx));
+    }
+
     case "binary": {
       if (node.op === "&&") {
         const left = evaluateExpression(node.left, ctx);
@@ -756,18 +850,29 @@ export function evaluateExpression(
       const right = evaluateExpression(node.right, ctx);
 
       switch (node.op) {
-        case "==":
+        case "==": {
           return looseEquals(left, right);
-        case "!=":
+        }
+
+        case "!=": {
           return !looseEquals(left, right);
-        case "<":
+        }
+
+        case "<": {
           return looseLessThan(left, right);
-        case "<=":
+        }
+
+        case "<=": {
           return looseLessThan(left, right) || looseEquals(left, right);
-        case ">":
+        }
+
+        case ">": {
           return looseGreaterThan(left, right);
-        case ">=":
+        }
+
+        case ">=": {
           return looseGreaterThan(left, right) || looseEquals(left, right);
+        }
       }
     }
   }

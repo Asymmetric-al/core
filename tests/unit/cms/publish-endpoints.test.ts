@@ -76,9 +76,9 @@ function makeReq(
     method,
     headers: {
       cookie: "sb-token=1",
-      ...(body !== undefined ? { "content-type": "application/json" } : {}),
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
     },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   };
 
   return Object.assign(new Request(url, init), {
@@ -266,7 +266,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
 
       for (const response of [publish, withdraw]) {
         expect(response.status).toBe(hint === "SESSION_EXPIRED" ? 401 : 403);
-        expect(await response.json()).toMatchObject({ code: hint });
+        await expect(response.json()).resolves.toMatchObject({ code: hint });
         expect(response.headers.get("cache-control")).toContain("no-store");
         expect(response.headers.get("x-asym-fresh-proof")).toBe(
           hint === "FRESH_PROOF_REQUIRED" ? "required" : null,
@@ -358,7 +358,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         navigationUpdatedAt: navUpdatedAt,
       }),
     );
-    expect(await res.json()).toMatchObject({
+    await expect(res.json()).resolves.toMatchObject({
       intentId: INTENT,
       pageReleaseId: PAGE_REL,
       navigationReleaseId: NAV_REL,
@@ -450,8 +450,8 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     });
     const stale = await send({ ...base, expectedReleaseId: PAGE_REL });
     expect(stale.status).toBe(409);
-    expect(await stale.json()).toEqual({ error: message });
-    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+    await expect(stale.json()).resolves.toEqual({ error: message });
+    expect(mocks.rpc).toHaveBeenCalledOnce();
     expect(mocks.rpc).toHaveBeenCalledWith(
       "withdraw_site_release",
       expect.objectContaining({ p_expected_release_id: PAGE_REL }),
@@ -559,7 +559,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       p_tenant_id: TENANT,
       p_site_id: SITE,
     });
-    expect(await res.json()).toEqual({
+    await expect(res.json()).resolves.toEqual({
       canPublish: false,
       orgDefaultReach: "link_only",
       latestVersionId: PAGE_VER,
@@ -716,7 +716,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         },
       });
 
-      return webStudioPublishEndpoint.handler(
+      return await webStudioPublishEndpoint.handler(
         makeReq(
           "https://admin.test/web-studio/api/web-studio/publish",
           "POST",

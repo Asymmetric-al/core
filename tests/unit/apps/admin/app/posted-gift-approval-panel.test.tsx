@@ -46,7 +46,7 @@ function panel(id: string) {
 function show(write: () => Promise<Response>, read: unknown = gift) {
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) =>
     init?.method === "POST" || init?.method === "PATCH"
-      ? write()
+      ? await write()
       : Response.json(read),
   );
 
@@ -127,7 +127,9 @@ it("renders a hyphenless proposal fund ID as Selected fund alongside the other r
       },
     ],
   });
-  expect(await screen.findByText("Change fund · Selected fund")).toBeTruthy();
+  await expect(
+    screen.findByText("Change fund · Selected fund"),
+  ).resolves.toBeTruthy();
   expect(screen.getByText("Check this amount")).toBeTruthy();
   expect(screen.getAllByRole("listitem")).toHaveLength(2);
 });
@@ -137,8 +139,9 @@ it.each(["request", "decision"])(
   async (kind) => {
     show(async () => Response.json({}));
 
-    if (kind === "request") fireEvent.click(await fillRequest());
-    else {
+    if (kind === "request") {
+      fireEvent.click(await fillRequest());
+    } else {
       await fillDecision();
       fireEvent.click(screen.getByRole("button", { name: "Approve request" }));
     }
@@ -146,11 +149,12 @@ it.each(["request", "decision"])(
     expect((await screen.findByRole("alert")).textContent).toBeTruthy();
     expect(screen.queryByText("Request recorded.")).toBeNull();
 
-    if (kind === "request")
+    if (kind === "request") {
       expect(screen.getByLabelText("Request reason")).toHaveProperty(
         "value",
         "Check amount",
       );
+    }
   },
 );
 
@@ -175,7 +179,7 @@ it.each([
     render(panel(giftId));
     const submit = await fillRequest();
     fireEvent.click(submit);
-    await waitFor(() => expect(refresh.write).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(refresh.write).toHaveBeenCalledOnce());
     expect(submit).toHaveProperty("disabled", true);
     await act(async () =>
       refresh.finish(
@@ -206,7 +210,7 @@ it("locks the draft and sends only once until the request settles", async () => 
   const submit = await fillRequest();
   const form = submit.closest("form")!;
   fireEvent.submit(form);
-  await waitFor(() => expect(gate.write).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(gate.write).toHaveBeenCalledOnce());
   const reason = screen.getByLabelText("Request reason");
 
   for (const field of [
@@ -224,11 +228,11 @@ it("locks the draft and sends only once until the request settles", async () => 
   fireEvent.change(reason, { target: { value: "Different draft" } });
   expect(reason).toHaveProperty("value", "Check amount");
   fireEvent.submit(form);
-  expect(gate.write).toHaveBeenCalledTimes(1);
+  expect(gate.write).toHaveBeenCalledOnce();
   await act(async () =>
     gate.finish(Response.json({ id: requestId, status: "pending" })),
   );
-  expect(await screen.findByText("Request recorded.")).toBeTruthy();
+  await expect(screen.findByText("Request recorded.")).resolves.toBeTruthy();
 });
 
 it.each(["Approve request", "Refuse request"])(
@@ -255,7 +259,7 @@ it.each(["Approve request", "Refuse request"])(
       first.click();
       other.click();
     });
-    expect(write).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledOnce();
     await act(async () =>
       gate.finish(
         Response.json({ error: "Decision refused." }, { status: 403 }),
@@ -265,7 +269,7 @@ it.each(["Approve request", "Refuse request"])(
       "Decision refused.",
     );
     fireEvent.click(screen.getByRole("button", { name: "Approve request" }));
-    expect(await screen.findByText("Request approved.")).toBeTruthy();
+    await expect(screen.findByText("Request approved.")).resolves.toBeTruthy();
     expect(write).toHaveBeenCalledTimes(2);
   },
 );
@@ -277,8 +281,9 @@ it.each(["submit", "approve", "refuse"])(
     show(gate.write);
     let button;
 
-    if (kind === "submit") button = await fillRequest();
-    else {
+    if (kind === "submit") {
+      button = await fillRequest();
+    } else {
       await fillDecision();
       button = screen.getByRole("button", {
         name: kind === "approve" ? "Approve request" : "Refuse request",
@@ -322,21 +327,23 @@ it.each(["request", "decision"])(
     );
 
     vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) => {
-      if (init?.method === "POST" || init?.method === "PATCH")
+      if (init?.method === "POST" || init?.method === "PATCH") {
         return gate.write();
+      }
 
       return String(url).includes(nextId) ? readNext() : readOriginal();
     });
 
     const view = render(panel(giftId));
 
-    if (kind === "request") fireEvent.click(await fillRequest());
-    else {
+    if (kind === "request") {
+      fireEvent.click(await fillRequest());
+    } else {
       await fillDecision();
       fireEvent.click(screen.getByRole("button", { name: "Approve request" }));
     }
 
-    await waitFor(() => expect(gate.write).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(gate.write).toHaveBeenCalledOnce());
     view.rerender(panel(nextId));
     await screen.findByText("No change requests.");
     await act(async () =>
@@ -350,7 +357,7 @@ it.each(["request", "decision"])(
     await waitFor(() => expect(getQueryClient().isMutating()).toBe(0));
     view.rerender(panel(giftId));
     await waitFor(() => expect(readOriginal).toHaveBeenCalledTimes(2));
-    expect(readNext).toHaveBeenCalledTimes(1);
+    expect(readNext).toHaveBeenCalledOnce();
   },
 );
 
@@ -360,7 +367,7 @@ it("preserves the newly opened gift's draft when a previous gift's send finishes
     "fetch",
     vi.fn(async (url: RequestInfo | URL, init?: RequestInit) =>
       init?.method === "POST"
-        ? gate.write()
+        ? await gate.write()
         : Response.json({
             ...gift,
             giftId: String(url).includes(nextId) ? nextId : giftId,
@@ -371,7 +378,7 @@ it("preserves the newly opened gift's draft when a previous gift's send finishes
   await screen.findByLabelText("Amount in cents");
   view.rerender(panel(giftId));
   fireEvent.click(await fillRequest());
-  await waitFor(() => expect(gate.write).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(gate.write).toHaveBeenCalledOnce());
   view.rerender(panel(nextId));
   const reason = await screen.findByLabelText("Request reason");
   fireEvent.change(reason, { target: { value: "Review the second gift" } });

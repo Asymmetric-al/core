@@ -16,9 +16,8 @@ import {
   rowOf,
   seedTwoTenants,
   windowEndsIn,
-  type Fixture,
-  type Outcome,
 } from "./wp8a-p2r1a-harness";
+import type { Fixture, Outcome } from "./wp8a-p2r1a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -41,8 +40,12 @@ describe.skipIf(!ADMIN_URL)(
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const sessions: pg.Client[] = [];
     beforeAll(() => db.connect());
+
     afterAll(async () => {
-      for (const s of sessions) await s.end().catch(() => {});
+      for (const s of sessions) {
+        await s.end().catch(() => {});
+      }
+
       await db.end();
     });
 
@@ -69,7 +72,10 @@ describe.skipIf(!ADMIN_URL)(
         const out = await fn();
         await role(db, null);
 
-        for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+        for (const statement of GUARD_TEST_REVOKES) {
+          await db.query(statement);
+        }
+
         await db.query("COMMIT");
 
         return out;
@@ -116,7 +122,10 @@ describe.skipIf(!ADMIN_URL)(
         const settledEarly = early.settled;
 
         if (settledEarly !== undefined) {
-          if ("error" in settledEarly) throw settledEarly.error;
+          if ("error" in settledEarly) {
+            throw settledEarly.error;
+          }
+
           throw new Error(
             "the second session finished before it waited on the row lock",
           );
@@ -127,17 +136,24 @@ describe.skipIf(!ADMIN_URL)(
           [pid2],
         );
 
-        if (r.rows[0]?.wait_event_type === "Lock") break;
+        if (r.rows[0]?.wait_event_type === "Lock") {
+          break;
+        }
 
-        if (i === 199)
+        if (i === 199) {
           throw new Error("the second session never waited on the row lock");
+        }
+
         await new Promise((done) => setTimeout(done, 50));
       }
 
       await s1.query("COMMIT");
       const settled = await pending;
 
-      if ("error" in settled) throw settled.error;
+      if ("error" in settled) {
+        throw settled.error;
+      }
+
       const out2 = settled.value;
       await s2.query("COMMIT");
 
@@ -192,20 +208,20 @@ describe.skipIf(!ADMIN_URL)(
             (await s.query("SELECT 1 / 0 AS r")).rows[0].r as Outcome,
         ).then(
           () => "no error",
-          (e: { code?: string }) => e.code,
+          (error: { code?: string }) => error.code,
         );
 
         expect(rejected).toBe("22012");
 
         const succeededEarly = await race(quick, quick).then(
           () => "no error",
-          (e: Error) => e.message,
+          (error: Error) => error.message,
         );
 
         expect(succeededEarly).toBe(
           "the second session finished before it waited on the row lock",
         );
-        expect(Date.now() - started).toBeLessThan(5_000);
+        expect(Date.now() - started).toBeLessThan(5000);
       } finally {
         const open = sessions.splice(0);
         await Promise.all(open.map((s) => s.end().catch(() => {})));
@@ -299,7 +315,7 @@ describe.skipIf(!ADMIN_URL)(
           "parked",
           p1.case_id,
         ]);
-        expect(await committedState(fx)).toEqual({
+        await expect(committedState(fx)).resolves.toEqual({
           tasks: afterReport.tasks + 1,
           links: afterReport.links + 1,
           cases: afterReport.cases + 1,
@@ -378,7 +394,7 @@ describe.skipIf(!ADMIN_URL)(
           .query(call, [intake.operationId, JSON.stringify(succeeded(object))])
           .then(
             () => "no error",
-            (e: { code?: string }) => e.code,
+            (error: { code?: string }) => error.code,
           );
 
         await reporter.query("ROLLBACK");
@@ -394,8 +410,8 @@ describe.skipIf(!ADMIN_URL)(
           .query(call, [intake.operationId, JSON.stringify(succeeded(object))])
           .then(
             () => "no error",
-            (e: { code?: string; message?: string }) =>
-              `${e.code} ${e.message}`,
+            (error: { code?: string; message?: string }) =>
+              `${error.code} ${error.message}`,
           );
 
         for (let i = 0; i < 200; i += 1) {
@@ -404,10 +420,14 @@ describe.skipIf(!ADMIN_URL)(
             [pid],
           );
 
-          if (r.rows[0]?.wait_event_type === "Lock") break;
+          if (r.rows[0]?.wait_event_type === "Lock") {
+            break;
+          }
 
-          if (i === 199)
+          if (i === 199) {
             throw new Error("the report never waited on the intake");
+          }
+
           await new Promise((done) => setTimeout(done, 50));
         }
 
@@ -418,7 +438,7 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             () => "no error",
-            (e: { code?: string }) => e.code,
+            (error: { code?: string }) => error.code,
           );
 
         expect(requestRowLock).toBe("55P03");
@@ -428,7 +448,9 @@ describe.skipIf(!ADMIN_URL)(
           [intake.donationId, other],
         );
         await holder.query("COMMIT");
-        expect(await pending).toBe("23514 intake_names_another_object");
+        await expect(pending).resolves.toBe(
+          "23514 intake_names_another_object",
+        );
         await reporter.query("ROLLBACK");
         await role(db, null);
         expect(

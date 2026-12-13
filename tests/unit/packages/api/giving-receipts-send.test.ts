@@ -78,11 +78,11 @@ const cleanDonor = {
  * and the gate's consent lookup (`.limit().maybeSingle()`) from one row.
  */
 function buildAdmin(options?: {
-  corrections?: Array<Record<string, unknown>>;
+  corrections?: Record<string, unknown>[];
   adjustments?: Record<string, unknown>[];
   donor?: Record<string, unknown> | null;
-  suppressions?: Array<{ suppression_type: string }>;
-  giftReceiptFacts?: Array<Record<string, unknown>>;
+  suppressions?: { suppression_type: string }[];
+  giftReceiptFacts?: Record<string, unknown>[];
 }) {
   const donor = options?.donor === undefined ? cleanDonor : options.donor;
   const suppressions = options?.suppressions ?? [];
@@ -98,7 +98,7 @@ function buildAdmin(options?: {
     };
   };
 
-  const logs: Array<Record<string, unknown>> = [];
+  const logs: Record<string, unknown>[] = [];
 
   const giftRow: Record<string, unknown> = {
     tenant_id: "tenant-1",
@@ -224,6 +224,7 @@ describe("sendStagedGiftReceipt consent gate", () => {
     ).rejects.toThrow("Receipt donor not found");
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
+
   it("skips a do_not_contact donor as a transactional message and records an audit event", async () => {
     loadStagedGiftByIdMock.mockResolvedValue(gift);
     readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
@@ -328,7 +329,7 @@ describe("sendStagedGiftReceipt consent gate", () => {
 
     expect((await send()).status).toBe("already_sent");
     expect(storage).not.toHaveBeenCalled();
-    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    expect(sendEmailMock).toHaveBeenCalledOnce();
   });
 
   it.each([404, 503])(
@@ -352,15 +353,19 @@ describe("sendStagedGiftReceipt consent gate", () => {
         stagedGiftId: gift.id,
       });
 
-      if (status === 404)
+      if (status === 404) {
         await expect(send).rejects.toMatchObject({
           status: 409,
           code: "receipt_file_not_ready",
         });
-      else await expect(send).rejects.toThrow(/storage metadata/i);
+      } else {
+        await expect(send).rejects.toThrow(/storage metadata/i);
+      }
+
       expect(sendEmailMock).not.toHaveBeenCalled();
     },
   );
+
   it("proceeds with a normal send when consent allows it", async () => {
     loadStagedGiftByIdMock.mockResolvedValue(gift);
     readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
@@ -545,7 +550,7 @@ describe("sendStagedGiftReceipt consent gate", () => {
 
     const result = await sendStagedGiftReceipt(input);
 
-    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    expect(sendEmailMock).toHaveBeenCalledOnce();
     expect(admin.logs).toEqual([
       expect.objectContaining({
         id: "mail-1",
@@ -624,6 +629,7 @@ describe("sendStagedGiftReceipt consent gate", () => {
     );
     expect(admin.logs).toHaveLength(1);
   });
+
   it("does not send the original PDF for a corrected designation when payment completes again", async () => {
     loadStagedGiftByIdMock.mockResolvedValue({
       ...gift,
@@ -912,9 +918,9 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
   });
 
   it.each([
-    ["usd", 10000, "$100.00"],
-    ["jpy", 10000, "¥10,000"],
-    ["kwd", 10000, "KWD\u00a010.000"],
+    ["usd", 10_000, "$100.00"],
+    ["jpy", 10_000, "¥10,000"],
+    ["kwd", 10_000, "KWD\u00A010.000"],
   ] as const)(
     "formats posted %s minor units %i in receipt emails using ISO-4217 exponents (%s)",
     async (currency, totalAmountMinorUnits, expected) => {
@@ -996,7 +1002,7 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
 
       const storedPdf = await admin.storage
         .from("gift-files")
-        .download(gift.tenantId + "/file.pdf");
+        .download(`${gift.tenantId}/file.pdf`);
 
       const pdfBytes = new Uint8Array(await storedPdf.data!.arrayBuffer());
 
@@ -1127,7 +1133,7 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
 
       const storedPdf = await admin.storage
         .from("gift-files")
-        .download(gift.tenantId + "/file.pdf");
+        .download(`${gift.tenantId}/file.pdf`);
 
       const pdfBytes = new Uint8Array(await storedPdf.data!.arrayBuffer());
 

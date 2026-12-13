@@ -62,19 +62,20 @@ describe.skipIf(!ADMIN_URL)(
           code: null,
           message: "",
         };
-      } catch (e) {
-        const err = e as { code?: string; message?: string };
+      } catch (error) {
+        const err = error as { code?: string; message?: string };
         await db.query("rollback to savepoint mp2a_keep");
 
         return {
           rows: [],
           code: err.code ?? "?",
-          message: err.message ?? String(e),
+          message: err.message ?? String(error),
         };
       }
     }
 
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function setupDonorFixture() {
@@ -474,7 +475,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const claims = (
           claimRes.rows[0] as {
-            r: { claims: Array<{ storage_keys: string[] }> };
+            r: { claims: { storage_keys: string[] }[] };
           }
         ).r.claims;
 
@@ -1015,10 +1016,15 @@ describe.skipIf(!ADMIN_URL)(
               hint: null as string | null,
               message: "",
             };
-          } catch (e) {
+          } catch (error) {
             await db.query("rollback to savepoint mp2a_svc_detail");
             await db.query("release savepoint mp2a_svc_detail");
-            const err = e as { code?: string; hint?: string; message?: string };
+
+            const err = error as {
+              code?: string;
+              hint?: string;
+              message?: string;
+            };
 
             return {
               rows: [],

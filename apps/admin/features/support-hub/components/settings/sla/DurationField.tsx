@@ -10,7 +10,8 @@ import {
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
 
-import { DURATION_ERROR, type DurationParts } from "../../../lib/duration";
+import { DURATION_ERROR } from "../../../lib/duration";
+import type { DurationParts } from "../../../lib/duration";
 
 export function DurationField({
   id,
@@ -41,9 +42,9 @@ export function DurationField({
             min={0}
             step="any"
             value={value.amount}
-            aria-label={label + " amount"}
+            aria-label={`${label} amount`}
             aria-invalid={invalid}
-            aria-describedby={invalid ? id + "-error" : undefined}
+            aria-describedby={invalid ? `${id}-error` : undefined}
             onChange={(event) =>
               onChange({ ...value, amount: event.target.value })
             }
@@ -53,10 +54,12 @@ export function DurationField({
           items={units}
           value={value.unit}
           onValueChange={(unit) => {
-            if (unit) onChange({ ...value, unit });
+            if (unit) {
+              onChange({ ...value, unit });
+            }
           }}
         >
-          <SelectTrigger aria-label={label + " unit"}>
+          <SelectTrigger aria-label={`${label} unit`}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -69,7 +72,7 @@ export function DurationField({
         </Select>
       </div>
       {invalid ? (
-        <FieldError id={id + "-error"}>{DURATION_ERROR}</FieldError>
+        <FieldError id={`${id}-error`}>{DURATION_ERROR}</FieldError>
       ) : null}
     </div>
   );

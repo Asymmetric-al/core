@@ -1,8 +1,8 @@
 import {
   chargeRefundEvidence,
   getStripeObjectId,
-  type ChargeRefundReader,
 } from "./charge-refund-evidence";
+import type { ChargeRefundReader } from "./charge-refund-evidence";
 import {
   adoptLegacyRefundForReview,
   advanceContributionRefundAttempt,
@@ -12,8 +12,8 @@ import {
   convergePendingContributionRefundWorkflow,
   finalizeContributionRefundAttempt,
   loadContributionRefundAttemptByProviderReference,
-  type ContributionRefundAttempt,
 } from "../admin/contribution-operations/store";
+import type { ContributionRefundAttempt } from "../admin/contribution-operations/store";
 import { markStagedGiftRefunded } from "../giving/staged-gifts";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
@@ -155,7 +155,9 @@ export async function applyRefundedChargeToDonation(
     charge,
     options.knownRefundIds ?? [],
     async () => {
-      if (!options.stripe) throw new Error("No Stripe client supplied.");
+      if (!options.stripe) {
+        throw new Error("No Stripe client supplied.");
+      }
 
       return options.stripe;
     },
@@ -337,12 +339,16 @@ export async function reconcileStripeRefundLifecycle(params: {
     if (!charge) {
       const chargeId = getStripeObjectId(refund.charge);
 
-      if (!chargeId)
+      if (!chargeId) {
         throw new Error(
           "Stripe refund did not identify a charge to reconcile.",
         );
+      }
 
-      if (!stripe) throw new Error("No charge evidence supplied.");
+      if (!stripe) {
+        throw new Error("No charge evidence supplied.");
+      }
+
       charge = await stripe.charges.retrieve(chargeId);
     }
 
@@ -355,8 +361,9 @@ export async function reconcileStripeRefundLifecycle(params: {
     if (
       localOutcome.action === "charge_refund_missing_payment_intent" ||
       localOutcome.action === "charge_refund_not_matched"
-    )
+    ) {
       localFailure = REFUND_LOCAL_MATCH_FAILED;
+    }
   } catch {
     localFailure =
       "The provider refund succeeded but the local update failed. Reconcile this gift against the provider reference.";
@@ -375,7 +382,7 @@ export async function reconcileStripeRefundLifecycle(params: {
     },
   });
 
-  if (localFailure)
+  if (localFailure) {
     return {
       action: converged
         ? "refund_local_update_failed"
@@ -384,6 +391,7 @@ export async function reconcileStripeRefundLifecycle(params: {
       donationId: attempt.donationId,
       providerRefundId: refund.id,
     };
+  }
 
   return {
     ...localOutcome,
@@ -454,11 +462,16 @@ async function findProviderRefundForClaimedAttempt(params: {
       }
     }
 
-    if (!page.has_more) break;
+    if (!page.has_more) {
+      break;
+    }
+
     const next = page.data.at(-1)?.id;
 
-    if (!next || next === startingAfter)
+    if (!next || next === startingAfter) {
       throw new Error("Incomplete refund list.");
+    }
+
     startingAfter = next;
   }
 
@@ -488,17 +501,22 @@ async function findProviderRefundForClaimedAttempt(params: {
             `${params.attempt.idempotencyKey}:refund` &&
           candidates.has(event.data.object.id)
         ) {
-          return params.stripe.refunds.retrieve(event.data.object.id, {
+          return await params.stripe.refunds.retrieve(event.data.object.id, {
             expand: ["charge"],
           });
         }
       }
 
-      if (!events.has_more) break;
+      if (!events.has_more) {
+        break;
+      }
+
       const next = events.data.at(-1)?.id;
 
-      if (!next || next === cursor)
+      if (!next || next === cursor) {
         throw new Error("Incomplete refund event list.");
+      }
+
       cursor = next;
     }
   }
@@ -514,8 +532,9 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
   const { supabaseAdmin } = params;
   const attempt = await advanceContributionRefundAttempt(params);
 
-  if (!attempt)
+  if (!attempt) {
     return { action: "refund_claim_already_resolved", handled: true };
+  }
 
   const waiting = async (reason: string, needsPerson = true) => {
     await noteContributionRefundRecovery({
@@ -537,10 +556,12 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
   const stripe = params.stripe;
 
   try {
-    if (!stripe)
+    if (!stripe) {
       return await waiting(
         "Verify the legacy refund against the original payment. Do not resend.",
       );
+    }
+
     const parameters = attempt.recoveryContext?.parameters;
 
     if (attempt.providerReferenceId) {
@@ -556,7 +577,9 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
         .eq("id", attempt.donationId)
         .maybeSingle();
 
-      if (error) throw new Error("Could not read refund target.");
+      if (error) {
+        throw new Error("Could not read refund target.");
+      }
 
       const paymentIntentId =
         parameters?.payment_intent ??
@@ -565,10 +588,12 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
 
       const chargeId = parameters?.charge ?? donation?.stripe_charge_id ?? null;
 
-      if (!paymentIntentId && !chargeId)
+      if (!paymentIntentId && !chargeId) {
         return waiting(
           "The original payment cannot be identified. Posting remains blocked.",
         );
+      }
+
       matchedRefund = await findProviderRefundForClaimedAttempt({
         stripe,
         paymentIntentId,
@@ -640,7 +665,9 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
       } catch (error) {
         const rejection = describeStripeRefundError(error);
 
-        if (!rejection || rejection.ambiguous) throw error;
+        if (!rejection || rejection.ambiguous) {
+          throw error;
+        }
 
         const result = await finalizeContributionRefundAttempt({
           recovered: true,
@@ -664,12 +691,13 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
       }
     }
 
-    if (!matchedRefund)
+    if (!matchedRefund) {
       return waiting(
         "The provider has no refund that can be matched to this attempt. Finance must reconcile the original payment. Posting remains blocked.",
       );
+    }
   } catch {
-    return waiting(
+    return await waiting(
       "The provider outcome could not be confirmed. Recovery will check again. Posting remains blocked.",
       false,
     );
@@ -734,11 +762,11 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
     });
 
     return {
-      action: !result.applied
-        ? "refund_claim_already_resolved"
-        : outcomeStatus === "succeeded"
+      action: result.applied
+        ? outcomeStatus === "succeeded"
           ? "refund_succeeded"
-          : "refund_local_update_failed",
+          : "refund_local_update_failed"
+        : "refund_claim_already_resolved",
       donationId: attempt.donationId,
       handled: true,
       providerRefundId: matchedRefund.id,
@@ -761,13 +789,13 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
   });
 
   return {
-    action: !result.applied
-      ? "refund_claim_already_resolved"
-      : providerStatus === "canceled"
+    action: result.applied
+      ? providerStatus === "canceled"
         ? "refund_canceled"
         : providerStatus === "failed"
           ? "refund_failed"
-          : "refund_pending",
+          : "refund_pending"
+      : "refund_claim_already_resolved",
     donationId: attempt.donationId,
     handled: true,
     providerRefundId: matchedRefund.id,
@@ -818,7 +846,7 @@ export async function retrieveLiveChargeForRefund(
   input: RetrieveLiveChargeForRefundInput,
 ): Promise<Stripe.Charge | null> {
   if (input.chargeId) {
-    return input.stripe.charges.retrieve(input.chargeId);
+    return await input.stripe.charges.retrieve(input.chargeId);
   }
 
   if (!input.paymentIntentId) {

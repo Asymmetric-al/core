@@ -67,7 +67,7 @@ function domain(
   state: "claimed" | "ready" | "active",
   surfaces: string[],
 ) {
-  const proved = state !== "claimed" ? "2026-12-01T00:04:00Z" : null;
+  const proved = state === "claimed" ? null : "2026-12-01T00:04:00Z";
 
   return {
     host,
@@ -311,7 +311,7 @@ describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, 
     expect(links.map((link) => link.getAttribute("href"))).toEqual([
       "https://active.hope-missions.org/",
     ]);
-    expect(view.getAllByText(/sign-in refused: recorded/i).length).toBe(3);
+    expect(view.getAllByText(/sign-in refused: recorded/i)).toHaveLength(3);
   });
 
   it("Mission Control's operator panel starts a first name for the website only and shows no first-home designation", async () => {

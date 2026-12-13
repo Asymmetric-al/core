@@ -6,12 +6,9 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const defaultRepoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+const defaultRepoRoot = path.resolve(import.meta.dirname, "../..");
 
-const scriptPath = fileURLToPath(import.meta.url);
+const scriptPath = import.meta.filename;
 const STABLE_BUN_VERSION = /^\d+\.\d+\.\d+$/;
 const ENGINES_NODE_RANGE = /^>=(\d+)\.(\d+)\.(\d+) <(\d+)$/;
 const RELEASED_NODE_VERSION = /^v?(\d+)\.(\d+)\.(\d+)$/;
@@ -53,7 +50,7 @@ export function readExpectedVersion(root = defaultRepoRoot) {
     throw new Error(`missing root package.json at ${packageJsonPath}`);
   }
 
-  const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8"));
+  const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf-8"));
   const packageManager = packageJson.packageManager;
 
   if (!packageManager || typeof packageManager !== "string") {
@@ -82,7 +79,7 @@ export function readExpectedVersion(root = defaultRepoRoot) {
     throw new Error("missing .bun-version; it must match packageManager");
   }
 
-  const bunVersionFile = readFileSync(bunVersionPath, "utf8")
+  const bunVersionFile = readFileSync(bunVersionPath, "utf-8")
     .trim()
     .replace(/^v/i, "");
 
@@ -97,7 +94,7 @@ export function readExpectedVersion(root = defaultRepoRoot) {
 
 export function readEnginesNode(root = defaultRepoRoot) {
   const packageJson = JSON.parse(
-    readFileSync(path.join(root, "package.json"), "utf8"),
+    readFileSync(path.join(root, "package.json"), "utf-8"),
   );
 
   const range = packageJson.engines?.node;
@@ -169,15 +166,19 @@ function parseWorkflowYaml(source) {
       ["--eval", useShell ? `"${expression}"` : expression],
       {
         input: source,
-        encoding: "utf8",
+        encoding: "utf-8",
         shell: useShell,
         stdio: ["pipe", "pipe", "ignore"],
       },
     );
 
-    if (result.error) continue;
+    if (result.error) {
+      continue;
+    }
 
-    if (result.status !== 0) continue;
+    if (result.status !== 0) {
+      continue;
+    }
 
     return JSON.parse(result.stdout);
   }
@@ -190,7 +191,9 @@ function isMapping(value) {
 }
 
 function readWorkflowEnv(env, label, expected, errors) {
-  if (env == null) return {};
+  if (env == null) {
+    return {};
+  }
 
   if (!isMapping(env)) {
     errors.push(`${label} env must be a static mapping`);
@@ -210,7 +213,9 @@ function readWorkflowEnv(env, label, expected, errors) {
 export function collectGitHubWorkflowBunPinDrift(root, expected) {
   const workflowDir = path.join(root, ".github", "workflows");
 
-  if (!existsSync(workflowDir)) return [];
+  if (!existsSync(workflowDir)) {
+    return [];
+  }
 
   const errors = [];
 
@@ -221,7 +226,7 @@ export function collectGitHubWorkflowBunPinDrift(root, expected) {
 
     try {
       workflow = parseWorkflowYaml(
-        readFileSync(path.join(workflowDir, fileName), "utf8"),
+        readFileSync(path.join(workflowDir, fileName), "utf-8"),
       );
     } catch {
       errors.push(`${fileName} is not valid workflow YAML`);
@@ -250,7 +255,9 @@ export function collectGitHubWorkflowBunPinDrift(root, expected) {
 
       const jobEnv = readWorkflowEnv(job.env, jobLabel, expected, errors);
 
-      if (job.steps == null) continue;
+      if (job.steps == null) {
+        continue;
+      }
 
       if (!Array.isArray(job.steps)) {
         errors.push(`${jobLabel} steps must be an array`);
@@ -270,8 +277,9 @@ export function collectGitHubWorkflowBunPinDrift(root, expected) {
         if (
           typeof step.uses !== "string" ||
           !/^oven-sh\/setup-bun@/i.test(step.uses)
-        )
+        ) {
           continue;
+        }
 
         const version = step.with?.["bun-version"];
 
@@ -301,7 +309,7 @@ export function collectGitHubWorkflowBunPinDrift(root, expected) {
 function readInstalledVersion() {
   for (const candidate of candidateBunPaths()) {
     const result = spawnSync(candidate, ["--version"], {
-      encoding: "utf8",
+      encoding: "utf-8",
       shell: process.platform === "win32" && candidate.endsWith(".cmd"),
       stdio: ["ignore", "pipe", "ignore"],
     });
@@ -316,7 +324,7 @@ function readInstalledVersion() {
 
 function readPathVersion(command) {
   const result = spawnSync(command, ["--version"], {
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: ["ignore", "pipe", "ignore"],
   });
 

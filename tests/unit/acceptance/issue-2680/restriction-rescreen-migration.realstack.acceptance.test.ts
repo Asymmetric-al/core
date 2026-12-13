@@ -219,8 +219,10 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
         directFund,
         designation,
         rich,
-      ])
+      ]) {
         expected(id, "withdrawn", "worker_restriction");
+      }
+
       expected(unreadable, "withdrawn", "manual");
       expected(world.releases.home, "live", null);
       expected(foreign, "live", null);
@@ -239,7 +241,7 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
       )!;
 
       expect(legacyHead.status).toBe("live");
-      await db.query(await readFile(file, "utf8"));
+      await db.query(await readFile(file, "utf-8"));
       const afterUpgrade = await heads(db);
       expect(
         afterUpgrade.find((head) => head.id === legacyHead.id),
@@ -274,6 +276,7 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
       await replay.close();
     }
   }, 600_000);
+
   it("screens already-published index links on upgrade and again when home is restricted", async () => {
     const file = migration(SUFFIX);
     const replay = new Replay(ADMIN_URL!, true);
@@ -363,7 +366,11 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
 
         await add("/", {}, { site, subject: { kind: "project", fund } });
 
-        return add("/listed", { href: "/index" }, { site, reach: "listed" });
+        return await add(
+          "/listed",
+          { href: "/index" },
+          { site, reach: "listed" },
+        );
       };
 
       const closedFundLink = await organizationFundLink(
@@ -410,7 +417,7 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
 
       const original = (await history()).rows;
       expect(original).toHaveLength(releases.length);
-      await db.query(await readFile(file, "utf8"));
+      await db.query(await readFile(file, "utf-8"));
       const upgraded = await heads(db);
 
       const lookup = (rows: Head[], release: string) =>

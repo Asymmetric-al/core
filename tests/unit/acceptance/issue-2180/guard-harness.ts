@@ -63,7 +63,7 @@ export function realTree(): Workflows {
     readdirSync(WORKFLOW_DIR)
       .filter((f) => /\.ya?ml$/.test(f))
       .sort()
-      .map((f) => [f, readFileSync(`${WORKFLOW_DIR}/${f}`, "utf8")]),
+      .map((f) => [f, readFileSync(`${WORKFLOW_DIR}/${f}`, "utf-8")]),
   );
 }
 
@@ -105,7 +105,7 @@ export const PROXMOX = "[self-hosted, linux, x64, proxmox]";
 export const hostedJob = `    runs-on: ubuntu-latest\n${STEP}`;
 export const runsOnJob = (runsOn: string) => `    runs-on: ${runsOn}\n${STEP}`;
 
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const escape = (s: string) => s.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** `<file> <job|on> [R#] <reason>; see docs/ops/self-hosted-runners.md` (§1.1). */
 export const PROBLEM_FORMAT =

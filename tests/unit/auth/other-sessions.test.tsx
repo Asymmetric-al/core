@@ -102,7 +102,7 @@ describe("AL-2671 N6 PR 1, invariant 3: other sessions end on the server", () =>
       );
 
       expect(existsSync(file)).toBe(true);
-      expect(readFileSync(file, "utf8")).toBe(
+      expect(readFileSync(file, "utf-8")).toBe(
         'export { POST } from "@asym/api/auth/other-sessions";\n',
       );
     },

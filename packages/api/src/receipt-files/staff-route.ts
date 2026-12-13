@@ -7,10 +7,10 @@ import { resolveContributionCapabilities } from "../admin/contribution-operation
 import { assertReceiptSnapshotPdfCapability } from "../admin/contribution-operations/receipt-delivery";
 import { ApiHttpError, toErrorResponse } from "../shared/http-errors";
 import { asString, isRecord } from "../shared/json-coerce";
-import {
-  withPlatformOperation,
-  type OperationRouteContext,
-  type PlatformOperationContext,
+import { withPlatformOperation } from "../shared/with-operation";
+import type {
+  OperationRouteContext,
+  PlatformOperationContext,
 } from "../shared/with-operation";
 import { openReceiptFileStream } from "../storage/receipt-file-store";
 
@@ -58,7 +58,9 @@ async function contributionIdOf(
 }
 
 function assertRead(error: unknown, message: string) {
-  if (error) throw new Error(message);
+  if (error) {
+    throw new Error(message);
+  }
 }
 
 function pendingReason(value: unknown): ReceiptFilePendingReason {
@@ -113,7 +115,9 @@ async function loadCurrentReceiptFile({
   assertRead(gift.error, "Failed to load the posted gift.");
   const postedGiftId = isRecord(gift.data) ? asString(gift.data.id) : null;
 
-  if (!postedGiftId) throw new ApiHttpError(404, NOT_FOUND);
+  if (!postedGiftId) {
+    throw new ApiHttpError(404, NOT_FOUND);
+  }
 
   const facts = await supabaseAdmin
     .from("gift_receipt_facts")
@@ -162,7 +166,7 @@ async function loadCurrentReceiptFile({
   assertRead(file.error, "Failed to load the receipt file.");
   const fileRow = isRecord(file.data) ? file.data : null;
 
-  if (fileRow?.receipt_file_reissue_pending === true)
+  if (fileRow?.receipt_file_reissue_pending === true) {
     return {
       state: {
         state: "pending",
@@ -173,6 +177,8 @@ async function loadCurrentReceiptFile({
       storageKey: null,
       sha256: null,
     };
+  }
+
   const storageKey = fileRow ? asString(fileRow.storage_key) : null;
   const sha256 = fileRow ? asString(fileRow.sha256) : null;
   const byteSize = fileRow ? positiveNumber(fileRow.byte_size) : null;

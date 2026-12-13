@@ -22,7 +22,7 @@ import {
 
 const REPO_ROOT = join(__dirname, "..", "..");
 
-const BANNED_PATTERNS: Array<{ name: string; regex: RegExp; hint: string }> = [
+const BANNED_PATTERNS: { name: string; regex: RegExp; hint: string }[] = [
   {
     name: "transition-all",
     regex: /transition-all(?![a-zA-Z-])/,
@@ -60,9 +60,11 @@ describe("motion contract", () => {
       const offenders: string[] = [];
 
       for (const file of files) {
-        const lines = readFileSync(file, "utf8").split("\n");
+        const lines = readFileSync(file, "utf-8").split("\n");
         lines.forEach((line, index) => {
-          if (isCommentLine(line)) return;
+          if (isCommentLine(line)) {
+            return;
+          }
 
           if (regex.test(line)) {
             offenders.push(
@@ -86,7 +88,7 @@ describe("motion contract", () => {
     // nothing, and the animation degrades to the browser default.
     const css = readFileSync(
       join(REPO_ROOT, "packages", "ui", "styles", "globals.css"),
-      "utf8",
+      "utf-8",
     );
 
     const undotted = [
@@ -120,11 +122,17 @@ describe("motion contract", () => {
     const findings: string[] = [];
 
     for (const rel of listScanTargets()) {
-      if (!rel.endsWith(".tsx") && !rel.endsWith(".jsx")) continue;
-      const raw = readFileSync(join(REPO_ROOT, rel), "utf8");
+      if (!rel.endsWith(".tsx") && !rel.endsWith(".jsx")) {
+        continue;
+      }
+
+      const raw = readFileSync(join(REPO_ROOT, rel), "utf-8");
 
       for (const violation of scanMotionSource(rel, raw)) {
-        if (violation.kind !== "motion-layout-property") continue;
+        if (violation.kind !== "motion-layout-property") {
+          continue;
+        }
+
         findings.push(`${violation.file}:${violation.line}  ${violation.hint}`);
       }
     }

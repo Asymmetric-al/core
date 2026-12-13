@@ -97,7 +97,7 @@ export interface ResolvedAddress {
 
 export type ProbeLookupFn = (
   host: string,
-) => Promise<ReadonlyArray<ResolvedAddress>>;
+) => Promise<readonly ResolvedAddress[]>;
 
 export type ProbeHttpsRequestFn = (
   options: RequestOptions,
@@ -111,21 +111,21 @@ export interface ProbeTransportOptions {
   maxBodyBytes?: number;
 }
 
-export const PROBE_TIMEOUT_MS = 8_000;
+export const PROBE_TIMEOUT_MS = 8000;
 const DEADLINE_PASSED_REASON = "The check's deadline passed.";
-export const MAX_PROBE_BODY_BYTES = 4_096;
+export const MAX_PROBE_BODY_BYTES = 4096;
 
 function ipv4ToUint32(a: number, b: number, c: number, d: number): number {
   return ((a << 24) | (b << 16) | (c << 8) | d) >>> 0;
 }
 
 function inIpv4Cidr(ip: number, base: number, prefixLen: number): boolean {
-  const mask = prefixLen === 0 ? 0 : (0xffffffff << (32 - prefixLen)) >>> 0;
+  const mask = prefixLen === 0 ? 0 : (0xff_ff_ff_ff << (32 - prefixLen)) >>> 0;
 
   return (ip & mask) >>> 0 === (base & mask) >>> 0;
 }
 
-const IPV4_IANA_SPECIAL_PURPOSE: ReadonlyArray<readonly [number, number]> = [
+const IPV4_IANA_SPECIAL_PURPOSE: readonly (readonly [number, number])[] = [
   [ipv4ToUint32(0, 0, 0, 0), 8],
   [ipv4ToUint32(10, 0, 0, 0), 8],
   [ipv4ToUint32(100, 64, 0, 0), 10],
@@ -179,14 +179,23 @@ function isPublicIpv4Octets(
 function parseIpv4(ip: string): [number, number, number, number] | null {
   const parts = ip.split(".");
 
-  if (parts.length !== 4) return null;
+  if (parts.length !== 4) {
+    return null;
+  }
+
   const nums: number[] = [];
 
   for (const part of parts) {
-    if (!/^(0|[1-9]\d{0,2})$/.test(part)) return null;
+    if (!/^(0|[1-9]\d{0,2})$/.test(part)) {
+      return null;
+    }
+
     const value = Number(part);
 
-    if (!Number.isInteger(value) || value < 0 || value > 255) return null;
+    if (!Number.isInteger(value) || value < 0 || value > 255) {
+      return null;
+    }
+
     nums.push(value);
   }
 
@@ -194,14 +203,22 @@ function parseIpv4(ip: string): [number, number, number, number] | null {
 }
 
 function parseIpv6Groups(ip: string): number[] | null {
-  if (ip.includes("%")) return null;
+  if (ip.includes("%")) {
+    return null;
+  }
+
   const lower = ip.toLowerCase();
   const doubleColonParts = lower.split("::");
 
-  if (doubleColonParts.length > 2) return null;
+  if (doubleColonParts.length > 2) {
+    return null;
+  }
 
   const parseSegmentList = (segment: string): number[] | null => {
-    if (segment === "") return [];
+    if (segment === "") {
+      return [];
+    }
+
     const tokens = segment.split(":");
     const groups: number[] = [];
 
@@ -209,13 +226,22 @@ function parseIpv6Groups(ip: string): number[] | null {
       const token = tokens[i]!;
 
       if (token.includes(".")) {
-        if (i !== tokens.length - 1) return null;
+        if (i !== tokens.length - 1) {
+          return null;
+        }
+
         const v4 = parseIpv4(token);
 
-        if (!v4) return null;
+        if (!v4) {
+          return null;
+        }
+
         groups.push((v4[0] << 8) | v4[1], (v4[2] << 8) | v4[3]);
       } else {
-        if (!/^[0-9a-f]{1,4}$/.test(token)) return null;
+        if (!/^[0-9a-f]{1,4}$/.test(token)) {
+          return null;
+        }
+
         groups.push(Number.parseInt(token, 16));
       }
     }
@@ -232,10 +258,15 @@ function parseIpv6Groups(ip: string): number[] | null {
   const left = parseSegmentList(doubleColonParts[0]!);
   const right = parseSegmentList(doubleColonParts[1]!);
 
-  if (!left || !right) return null;
+  if (!left || !right) {
+    return null;
+  }
+
   const missing = 8 - (left.length + right.length);
 
-  if (missing < 1) return null;
+  if (missing < 1) {
+    return null;
+  }
 
   return [...left, ...Array.from({ length: missing }, () => 0), ...right];
 }
@@ -257,23 +288,27 @@ function inIpv6Cidr(value: bigint, base: bigint, prefixLen: number): boolean {
 }
 
 const IPV6_GLOBAL_UNICAST_BASE = ipv6GroupsToBigInt([
-  0x2000, 0, 0, 0, 0, 0, 0, 0,
+  0x20_00, 0, 0, 0, 0, 0, 0, 0,
 ]);
 
-const IPV6_IANA_SPECIAL_PURPOSE_IN_GLOBAL_UNICAST: ReadonlyArray<
-  readonly [bigint, number]
-> = [
-  [ipv6GroupsToBigInt([0x2001, 0x0000, 0, 0, 0, 0, 0, 0]), 23],
-  [ipv6GroupsToBigInt([0x2001, 0x0db8, 0, 0, 0, 0, 0, 0]), 32],
-  [ipv6GroupsToBigInt([0x2002, 0x0000, 0, 0, 0, 0, 0, 0]), 16],
-  [ipv6GroupsToBigInt([0x2620, 0x004f, 0x8000, 0, 0, 0, 0, 0]), 48],
-  [ipv6GroupsToBigInt([0x3fff, 0x0000, 0, 0, 0, 0, 0, 0]), 20],
+const IPV6_IANA_SPECIAL_PURPOSE_IN_GLOBAL_UNICAST: readonly (readonly [
+  bigint,
+  number,
+])[] = [
+  [ipv6GroupsToBigInt([0x20_01, 0x00_00, 0, 0, 0, 0, 0, 0]), 23],
+  [ipv6GroupsToBigInt([0x20_01, 0x0d_b8, 0, 0, 0, 0, 0, 0]), 32],
+  [ipv6GroupsToBigInt([0x20_02, 0x00_00, 0, 0, 0, 0, 0, 0]), 16],
+  [ipv6GroupsToBigInt([0x26_20, 0x00_4f, 0x80_00, 0, 0, 0, 0, 0]), 48],
+  [ipv6GroupsToBigInt([0x3f_ff, 0x00_00, 0, 0, 0, 0, 0, 0]), 20],
 ];
 
 function isPublicIpv6(ip: string): boolean {
   const g = parseIpv6Groups(ip);
 
-  if (!g) return false;
+  if (!g) {
+    return false;
+  }
+
   const value = ipv6GroupsToBigInt(g);
 
   if (!inIpv6Cidr(value, IPV6_GLOBAL_UNICAST_BASE, 3)) {
@@ -290,7 +325,10 @@ function isPublicIpv6(ip: string): boolean {
 }
 
 export function isPublicIpAddress(ip: string): boolean {
-  if (typeof ip !== "string" || ip.length === 0) return false;
+  if (typeof ip !== "string" || ip.length === 0) {
+    return false;
+  }
+
   const kind = net.isIP(ip);
 
   if (kind === 4) {
@@ -383,7 +421,7 @@ export function createManualAttachmentReadbackPort(): HostingProjectReadbackPort
 
 export type NodeAddressLookupFn = (
   host: string,
-) => Promise<Array<{ address: string; family: number }>>;
+) => Promise<{ address: string; family: number }[]>;
 
 export function createNodeProbeLookup(
   lookupFn?: NodeAddressLookupFn,
@@ -408,7 +446,7 @@ async function lookupWithin(
   host: string,
   lookup: ProbeLookupFn,
   timeoutMs: number,
-): Promise<ReadonlyArray<ResolvedAddress>> {
+): Promise<readonly ResolvedAddress[]> {
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const timedOut = new Promise<never>((_resolve, reject) => {
@@ -433,7 +471,7 @@ async function resolvePinnedPublicAddress(
   | { ok: true; target: ResolvedAddress }
   | { ok: false; reason: string; outage?: true }
 > {
-  let addresses: ReadonlyArray<ResolvedAddress>;
+  let addresses: readonly ResolvedAddress[];
 
   try {
     addresses = await lookupWithin(host, lookup, timeoutMs);
@@ -495,9 +533,13 @@ function readHeaderString(
 ): string | null {
   const value = headers[name.toLowerCase()];
 
-  if (typeof value === "string") return value;
+  if (typeof value === "string") {
+    return value;
+  }
 
-  if (Array.isArray(value) && typeof value[0] === "string") return value[0];
+  if (Array.isArray(value) && typeof value[0] === "string") {
+    return value[0];
+  }
 
   return null;
 }
@@ -541,11 +583,14 @@ export function createDefaultProbeTransportPort(
         return { ok: false, reason: DEADLINE_PASSED_REASON };
       }
 
-      return new Promise<SignedProbeResponse>((resolve) => {
+      return await new Promise<SignedProbeResponse>((resolve) => {
         let settled = false;
 
         const finish = (answer: SignedProbeResponse) => {
-          if (settled) return;
+          if (settled) {
+            return;
+          }
+
           settled = true;
           clearTimeout(timer);
           resolve(answer);
@@ -638,7 +683,7 @@ export function createDefaultProbeTransportPort(
               let bodyDigest: string | null = null;
 
               try {
-                const raw = Buffer.concat(chunks).toString("utf8");
+                const raw = Buffer.concat(chunks).toString("utf-8");
                 const parsed = JSON.parse(raw) as { digest?: unknown } | null;
                 bodyDigest =
                   typeof parsed?.digest === "string" ? parsed.digest : null;
@@ -711,11 +756,14 @@ export function createDefaultProbeTransportPort(
         return { kind: "failed", reason: DEADLINE_PASSED_REASON };
       }
 
-      return new Promise<RefusalProbeAnswer>((resolve) => {
+      return await new Promise<RefusalProbeAnswer>((resolve) => {
         let settled = false;
 
         const finish = (answer: RefusalProbeAnswer) => {
-          if (settled) return;
+          if (settled) {
+            return;
+          }
+
           settled = true;
           clearTimeout(timer);
           resolve(answer);
@@ -794,7 +842,10 @@ export function createDefaultProbeTransportPort(
           finish({ kind: "failed", reason: "Refusal request failed." });
         });
 
-        if (method === "POST") req.write("{}");
+        if (method === "POST") {
+          req.write("{}");
+        }
+
         req.end();
       });
     },

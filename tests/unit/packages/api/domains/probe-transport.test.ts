@@ -14,8 +14,10 @@ import {
   createManualAttachmentReadbackPort,
   createNodeDnsPort,
   isPublicIpAddress,
-  type ProbeHttpsRequestFn,
-  type ProbeLookupFn,
+} from "../../../../../packages/api/src/domains/ports";
+import type {
+  ProbeHttpsRequestFn,
+  ProbeLookupFn,
 } from "../../../../../packages/api/src/domains/ports";
 
 import type { RequestOptions } from "node:https";
@@ -113,7 +115,10 @@ function makeFakeResponse(input: {
 
   queueMicrotask(() => {
     for (const chunk of input.chunks ?? []) {
-      if (destroyed) return;
+      if (destroyed) {
+        return;
+      }
+
       res.emit("data", chunk);
     }
 
@@ -186,7 +191,7 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
   });
 
   it("A7: allows only global unicast addresses outside every IANA IPv4 and IPv6 special-purpose range", () => {
-    const specialPurposeRanges: ReadonlyArray<readonly [string, string]> = [
+    const specialPurposeRanges: readonly (readonly [string, string])[] = [
       ["IPv4 this network 0.0.0.0/8", "0.10.20.30"],
       ["IPv4 private 10.0.0.0/8", "10.1.2.3"],
       ["IPv4 CGNAT 100.64.0.0/10", "100.64.1.1"],
@@ -261,7 +266,7 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
   });
 
   it("refuses every non-public resolved address without opening a connection", async () => {
-    const refusedCases: Array<{ address: string; family: 4 | 6 }> = [
+    const refusedCases: { address: string; family: 4 | 6 }[] = [
       { address: "127.0.0.1", family: 4 },
       { address: "10.0.0.5", family: 4 },
       { address: "172.16.4.2", family: 4 },
@@ -341,7 +346,7 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
     });
 
     expect(mixedAnswer.ok).toBe(false);
-    expect(mixedLookup).toHaveBeenCalledTimes(1);
+    expect(mixedLookup).toHaveBeenCalledOnce();
     expect(fakeMixed.calls).toHaveLength(0);
 
     let lookupCount = 0;
@@ -367,7 +372,7 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
       expect(
         (options.headers as Record<string, string>)[DOMAIN_PROBE_HEADER],
       ).toBe("signed-probe");
-      expect(typeof options.lookup).toBe("function");
+      expect(options.lookup).toBeTypeOf("function");
 
       options.lookup!(
         "hope-missions.org",
@@ -412,7 +417,7 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
       probeHeader: "signed-probe",
     });
 
-    expect(rebindingLookup).toHaveBeenCalledTimes(1);
+    expect(rebindingLookup).toHaveBeenCalledOnce();
     expect(pinnedAll).toEqual([{ address: "76.76.21.21", family: 4 }]);
     expect(pinnedSingle).toEqual({ address: "76.76.21.21", family: 4 });
     expect(okAnswer).toEqual({
@@ -452,7 +457,9 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
 
       onResponse(res);
       queueMicrotask(() => {
-        if (wasDestroyed()) responseDestroyed = true;
+        if (wasDestroyed()) {
+          responseDestroyed = true;
+        }
       });
     });
 
@@ -530,10 +537,12 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
       resolveCname: enodata,
     });
 
-    expect(
-      await missingPort.resolveTxt("_asym-verify.hope-missions.org"),
-    ).toEqual([]);
-    expect(await missingPort.resolveAddress("hope-missions.org")).toEqual({
+    await expect(
+      missingPort.resolveTxt("_asym-verify.hope-missions.org"),
+    ).resolves.toEqual([]);
+    await expect(
+      missingPort.resolveAddress("hope-missions.org"),
+    ).resolves.toEqual({
       a: [],
       aaaa: [],
       cname: [],

@@ -9,11 +9,13 @@ function failureDetail(error: unknown): string {
   if (typeof error === "object" && error !== null) {
     const { code, status } = error as { code?: unknown; status?: unknown };
 
-    if (typeof code === "string" && /^[A-Za-z0-9_]{1,32}$/.test(code))
+    if (typeof code === "string" && /^[A-Za-z0-9_]{1,32}$/.test(code)) {
       return `code ${code}`;
+    }
 
-    if (typeof status === "number" && Number.isInteger(status))
+    if (typeof status === "number" && Number.isInteger(status)) {
       return `status ${status}`;
+    }
   }
 
   return "no code";
@@ -52,7 +54,10 @@ function parseArguments(argv: readonly string[]): ScriptArguments | null {
 }
 
 function databaseAddress(databaseUrl: string | undefined): URL | null {
-  if (!databaseUrl || !URL.canParse(databaseUrl)) return null;
+  if (!databaseUrl || !URL.canParse(databaseUrl)) {
+    return null;
+  }
+
   const address = new URL(databaseUrl);
 
   return address.hostname && ["http:", "https:"].includes(address.protocol)
@@ -67,11 +72,13 @@ function hostOfProject(host: string, projectRef: string): boolean {
 }
 
 function targetRefusal(parsed: ScriptArguments, host: string): string | null {
-  if (parsed.write && parsed.projectRef === null)
+  if (parsed.write && parsed.projectRef === null) {
     return `${STOPPED} --write needs --project-ref <ref>.`;
+  }
 
-  if (parsed.projectRef !== null && !hostOfProject(host, parsed.projectRef))
+  if (parsed.projectRef !== null && !hostOfProject(host, parsed.projectRef)) {
     return `${STOPPED} the database host is not the one --project-ref names.`;
+  }
 
   return null;
 }

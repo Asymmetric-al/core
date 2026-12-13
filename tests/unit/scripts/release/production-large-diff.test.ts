@@ -14,10 +14,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../../../..",
-);
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 
 const PRODUCTION_SCRIPT = path.join(
   REPO_ROOT,
@@ -40,7 +37,9 @@ function which(name: string): string {
   for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
     const candidate = path.join(dir, name);
 
-    if (dir && existsSync(candidate)) return candidate;
+    if (dir && existsSync(candidate)) {
+      return candidate;
+    }
   }
 
   throw new Error(`${name} not found on PATH`);
@@ -63,12 +62,12 @@ function cleanEnv(extra: Record<string, string>): Record<string, string> {
 }
 
 function dataBlock(content: string): string {
-  return `data ${Buffer.byteLength(content, "utf8")}\n${content}`;
+  return `data ${Buffer.byteLength(content, "utf-8")}\n${content}`;
 }
 
 interface FixtureOptions {
   productionPaths: string[];
-  developPaths: Array<{ path: string; mark: string }>;
+  developPaths: { path: string; mark: string }[];
 }
 
 const roots: string[] = [];
@@ -103,7 +102,7 @@ function createReleaseSandbox({
     const result = spawnSync("git", args, {
       cwd,
       env,
-      encoding: "utf8",
+      encoding: "utf-8",
       input,
       maxBuffer: 16 * 1024 * 1024,
     });
@@ -170,7 +169,7 @@ function createReleaseSandbox({
         {
           cwd: work,
           env,
-          encoding: "utf8",
+          encoding: "utf-8",
           timeout: 60_000,
         },
       );
@@ -198,7 +197,7 @@ describe("production release large diff handling", () => {
     const longSegment = "segment-".repeat(16);
 
     const archivedPaths = Array.from(
-      { length: 8_000 },
+      { length: 8000 },
       (_, index) =>
         `docs/large-release/${longSegment}/file-${String(index).padStart(5, "0")}.txt`,
     );
@@ -206,7 +205,7 @@ describe("production release large diff handling", () => {
     const appPath = "apps/admin/app/page.tsx";
 
     const expectedDiffBytes = [...archivedPaths, appPath].reduce(
-      (total, filePath) => total + Buffer.byteLength(filePath, "utf8") + 1,
+      (total, filePath) => total + Buffer.byteLength(filePath, "utf-8") + 1,
       0,
     );
 
@@ -240,7 +239,7 @@ describe("production release large diff handling", () => {
   });
 
   it("passes unquoted non-ASCII changed paths to deployment impact resolution", () => {
-    const nonAsciiPath = "apps/donor/docs/caf\u00e9.md";
+    const nonAsciiPath = "apps/donor/docs/caf\u00E9.md";
 
     const sandbox = createReleaseSandbox({
       productionPaths: [nonAsciiPath],

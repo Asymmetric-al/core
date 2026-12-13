@@ -22,10 +22,10 @@ const COMMANDS = [
 describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
   "Sites, claimed names and the home record through PostgREST",
   () => {
-    const tenant = randomUUID(),
-      membership = randomUUID(),
-      site = randomUUID(),
-      home = randomUUID();
+    const tenant = randomUUID();
+    const membership = randomUUID();
+    const site = randomUUID();
+    const home = randomUUID();
 
     const host = `ready.${tenant}.example.org`;
     let db: pg.Client | undefined;
@@ -40,7 +40,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       body?: object,
       method?: string,
     ) {
-      return fetch(`${url}/${path}`, {
+      return await fetch(`${url}/${path}`, {
         method: method ?? (body ? "POST" : "GET"),
         headers: {
           apikey: key,
@@ -76,8 +76,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ![url, database].every((value) =>
           ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
         )
-      )
-        throw Error("A disposable local Supabase stack is required");
+      ) {
+        throw new Error("A disposable local Supabase stack is required");
+      }
 
       const credentials = {
         email: `wp3-sites-${tenant}@example.test`,
@@ -154,10 +155,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               "public.site_domains",
               "public.sites",
               "authz.memberships",
-            ])
+            ]) {
               await db.query(`delete from ${table} where tenant_id=$1`, [
                 tenant,
               ]);
+            }
+
             await db.query("delete from public.tenants where id=$1", [tenant]);
             await db.query("commit");
           } catch (error) {
@@ -168,7 +171,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           }
         }
       } finally {
-        if (user && service)
+        if (user && service) {
           expect(
             (
               await api(
@@ -180,6 +183,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               )
             ).ok,
           ).toBe(true);
+        }
       }
     });
 
@@ -189,7 +193,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
 
       expect(lookup.status).toBe(200);
-      expect(await lookup.json()).toMatchObject([
+      await expect(lookup.json()).resolves.toMatchObject([
         {
           tenant_id: tenant,
           site_id: site,
@@ -255,7 +259,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "site_domains",
         "donor_portal_hosts",
         "donor_account_brands",
-      ])
+      ]) {
         for (const [label, key, bearer] of [
           ["anon", anon!, anon!],
           ["administrator", anon!, token],
@@ -264,8 +268,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           if (
             label === "service_role" &&
             (table === "site_domains" || table === "sites")
-          )
+          ) {
             continue;
+          }
 
           const response = await api(
             `rest/v1/${table}?select=tenant_id&tenant_id=eq.${tenant}`,
@@ -277,6 +282,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           expect(response.status, `${label} ${table}`).not.toBe(200);
           expect(body.code, `${label} ${table}`).toBe("42501");
         }
+      }
     });
 
     it("lets service_role read only the generation and organization of a verified name, nothing else of it (AL-2671 N4 2a; base: every column refused, 42501)", async () => {
@@ -338,11 +344,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         primary_domain: null,
       });
       created = second.id;
-      expect(await call("set_site_status")).toMatchObject({
+      await expect(call("set_site_status")).resolves.toMatchObject({
         id: created,
         status: "inactive",
       });
-      expect(await call("set_account_brand")).toEqual({
+      await expect(call("set_account_brand")).resolves.toEqual({
         tenant_id: tenant,
         display_name: "Renamed",
       });
@@ -362,7 +368,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
 
       expect(lookup.status).toBe(200);
-      expect(await lookup.json()).toMatchObject([
+      await expect(lookup.json()).resolves.toMatchObject([
         { tenant_id: tenant, site_id: site, is_home: false },
       ]);
     });
@@ -372,9 +378,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
   "The home read through PostgREST (WP3b part 2)",
   () => {
-    const tenant = randomUUID(),
-      site = randomUUID(),
-      homeRecord = randomUUID();
+    const tenant = randomUUID();
+    const site = randomUUID();
+    const homeRecord = randomUUID();
 
     const homeHost = `home.${tenant}.example.org`;
     const siteHost = `site.${tenant}.example.org`;
@@ -400,8 +406,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ![url, database].every((value) =>
           ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
         )
-      )
-        throw Error("A disposable local Supabase stack is required");
+      ) {
+        throw new Error("A disposable local Supabase stack is required");
+      }
+
       db = new pg.Client({ connectionString: database });
       await db.connect();
       await db.query("begin");
@@ -433,7 +441,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     afterAll(async () => {
-      if (!db) return;
+      if (!db) {
+        return;
+      }
+
       await db.query("begin");
 
       try {
@@ -441,8 +452,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           "public.donor_portal_hosts",
           "public.site_domains",
           "public.sites",
-        ])
+        ]) {
           await db.query(`delete from ${table} where tenant_id=$1`, [tenant]);
+        }
+
         await db.query("delete from public.tenants where id=$1", [tenant]);
         await db.query("commit");
       } catch (error) {
@@ -456,10 +469,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     it("lets anon read the home of an active Site name, 200 with the one row, and [] for the home itself", async () => {
       const site = await homeRead(siteHost.toUpperCase());
       expect(site.status).toBe(200);
-      expect(await site.json()).toEqual([{ primary_domain: homeHost }]);
+      await expect(site.json()).resolves.toEqual([
+        { primary_domain: homeHost },
+      ]);
       const itself = await homeRead(homeHost);
       expect(itself.status).toBe(200);
-      expect(await itself.json()).toEqual([]);
+      await expect(itself.json()).resolves.toEqual([]);
     });
 
     it("gives PUBLIC no EXECUTE on the home read", async () => {
@@ -484,14 +499,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
   "Mission Control's Sites read and routes on the person's own token (WP3b part 3, T2)",
   () => {
-    const tenant = randomUUID(),
-      membership = randomUUID(),
-      site = randomUUID(),
-      home = randomUUID(),
-      other = randomUUID(),
-      otherSite = randomUUID(),
-      otherHome = randomUUID(),
-      forgedAssignment = randomUUID();
+    const tenant = randomUUID();
+    const membership = randomUUID();
+    const site = randomUUID();
+    const home = randomUUID();
+    const other = randomUUID();
+    const otherSite = randomUUID();
+    const otherHome = randomUUID();
+    const forgedAssignment = randomUUID();
 
     const ENV_KEYS = [
       "NEXT_PUBLIC_SUPABASE_URL",
@@ -540,7 +555,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     async function loadRoutes() {
-      if (routes) return routes;
+      if (routes) {
+        return routes;
+      }
+
       vi.doMock("@asym/auth/context", async (original) => ({
         ...(await original<Record<string, unknown>>()),
         getAuthContext: async () =>
@@ -620,8 +638,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ![url, database].every((value) =>
           ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
         )
-      )
-        throw Error("A disposable local Supabase stack is required");
+      ) {
+        throw new Error("A disposable local Supabase stack is required");
+      }
 
       const authApi = (path: string, key: string, body: object) =>
         fetch(`${url}/auth/v1/${path}`, {
@@ -687,7 +706,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         throw error;
       }
 
-      for (const key of ENV_KEYS) savedEnv[key] = process.env[key];
+      for (const key of ENV_KEYS) {
+        savedEnv[key] = process.env[key];
+      }
+
       process.env.NEXT_PUBLIC_SUPABASE_URL = url;
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = anon;
       delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -695,8 +717,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     afterAll(async () => {
       for (const key of ENV_KEYS) {
-        if (savedEnv[key] === undefined) delete process.env[key];
-        else process.env[key] = savedEnv[key];
+        if (savedEnv[key] === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = savedEnv[key];
+        }
       }
 
       unmock?.();
@@ -713,11 +738,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               "public.donor_portal_hosts",
               "public.sites",
               "authz.memberships",
-            ])
+            ]) {
               await db.query(
                 `delete from ${table} where tenant_id = any($1::uuid[])`,
                 [[tenant, other]],
               );
+            }
+
             await db.query(
               "delete from public.tenants where id = any($1::uuid[])",
               [[tenant, other]],
@@ -731,7 +758,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           }
         }
       } finally {
-        if (user && service)
+        if (user && service) {
           expect(
             (
               await fetch(`${url}/auth/v1/admin/users/${user}`, {
@@ -743,6 +770,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               })
             ).ok,
           ).toBe(true);
+        }
       }
     });
 
@@ -778,8 +806,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const loaded = await read(await routeRequest("/api/admin/sites"));
       expect(loaded.status).toBe(200);
       expect(loaded.headers.get("cache-control")).toBe("no-store");
-      expect(await loaded.json()).toEqual({
-        sites: await siteSettingsOf(tenant),
+      const loadedBody: unknown = await loaded.json();
+      const expectedSites = await siteSettingsOf(tenant);
+      expect(loadedBody).toEqual({
+        sites: expectedSites,
         brand: { display_name: "Settings brand" },
       });
 
@@ -807,7 +837,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       expect(foreign.status).toBe(404);
       expect((await foreign.json()).code).toBe("SITE_NOT_FOUND");
-      expect(await sitesOf(other)).toEqual(before);
+      await expect(sitesOf(other)).resolves.toEqual(before);
 
       const renamed = await brand(
         await routeRequest("/api/admin/sites/brand", {
@@ -816,7 +846,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(renamed.status).toBe(200);
-      expect(await renamed.json()).toEqual({
+      await expect(renamed.json()).resolves.toEqual({
         brand: { display_name: "Renamed by route" },
       });
       expect(
@@ -856,13 +886,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
         expect(created.status).toBe(403);
         expect((await created.json()).code).toBe("FORBIDDEN");
-        expect(await snapshotOther()).toEqual(before);
+        await expect(snapshotOther()).resolves.toEqual(before);
 
-        const direct = await fetch(url + "/rest/v1/rpc/create_site", {
+        const direct = await fetch(`${url}/rest/v1/rpc/create_site`, {
           method: "POST",
           headers: {
             apikey: anon!,
-            authorization: "Bearer " + token,
+            authorization: `Bearer ${token}`,
             "Content-Type": "application/json",
             "x-asym-tenant": other,
             "x-asym-assignment": forgedAssignment,
@@ -874,12 +904,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         });
 
         expect(direct.status).toBe(403);
-        expect(await direct.json()).toMatchObject({ code: "42501" });
+        await expect(direct.json()).resolves.toMatchObject({ code: "42501" });
       } finally {
         forged = false;
       }
 
-      expect(await snapshotOther()).toEqual(before);
+      await expect(snapshotOther()).resolves.toEqual(before);
     });
   },
 );

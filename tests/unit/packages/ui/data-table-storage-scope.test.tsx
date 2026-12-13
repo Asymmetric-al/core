@@ -40,7 +40,9 @@ async function loadDocument(scope: typeof A | null) {
   // the page is at an address in it, as a signed-in page is.
   window.history.replaceState(null, "", scope ? scope.addressPrefix : "/");
 
-  if (scope) render(createElement(DocumentScopeProvider, { scope }, null));
+  if (scope) {
+    render(createElement(DocumentScopeProvider, { scope }, null));
+  }
 
   const [filters, resizing] = await Promise.all([
     import("../../../../packages/ui/components/shadcn/data-table/filters/saved-filters"),

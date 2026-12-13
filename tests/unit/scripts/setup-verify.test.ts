@@ -28,7 +28,10 @@ const legacyKey = (role: string) =>
   ].join(".");
 
 afterEach(() => {
-  for (const root of roots) rmSync(root, { recursive: true, force: true });
+  for (const root of roots) {
+    rmSync(root, { recursive: true, force: true });
+  }
+
   roots.clear();
 });
 
@@ -62,14 +65,16 @@ globalThis.fetch = async (url, options = {}) => {
 `,
   );
 
-  if (localEnv) writeFileSync(path.join(root, ".env.local"), localEnv);
+  if (localEnv) {
+    writeFileSync(path.join(root, ".env.local"), localEnv);
+  }
 
   const result = spawnSync(
     process.execPath,
     ["--import", pathToFileURL(preload).href, verifier],
     {
       cwd: root,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         PATH: process.env.PATH,
         NEXT_PUBLIC_SUPABASE_URL: url,
@@ -82,7 +87,7 @@ globalThis.fetch = async (url, options = {}) => {
     ...result,
     output: result.stdout + result.stderr,
     requests: existsSync(calls)
-      ? readFileSync(calls, "utf8")
+      ? readFileSync(calls, "utf-8")
           .trim()
           .split("\n")
           .map((line) => JSON.parse(line))

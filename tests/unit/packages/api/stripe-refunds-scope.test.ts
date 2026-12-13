@@ -91,12 +91,13 @@ const ROWS: Row[] = [
 
 function donationsDb(rows: Row[] = ROWS) {
   const reads: Row[] = [];
-  const updates: Array<{ values: Row; filters: Row }> = [];
+  const updates: { values: Row; filters: Row }[] = [];
 
   const client = {
     from(table: string) {
-      if (table !== "donations")
+      if (table !== "donations") {
         throw new Error(`The refund write must not touch ${table}`);
+      }
 
       return {
         select: () => {
@@ -115,7 +116,7 @@ function donationsDb(rows: Row[] = ROWS) {
                 Object.entries(filters).every(([c, v]) => row[c] === v),
               );
 
-              if (hits.length > 1)
+              if (hits.length > 1) {
                 return {
                   data: null,
                   error: {
@@ -123,6 +124,7 @@ function donationsDb(rows: Row[] = ROWS) {
                     message: "JSON object requested, multiple rows returned",
                   },
                 };
+              }
 
               return { data: hits[0] ?? null, error: null };
             },
@@ -374,6 +376,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       ]);
     },
   );
+
   it("converges a succeeded provider refund onto the owning organization's gift only", async () => {
     h.loadAttempt.mockResolvedValue(pending);
     const retrieve = vi.fn().mockResolvedValue(charge("pi_shared"));
@@ -576,7 +579,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
 
   it.each([
     ["60-second dispatch window", 60_000, 60_000],
-    ["23-hour holder cutoff", 23 * 3600_000, 0],
+    ["23-hour holder cutoff", 23 * 3_600_000, 0],
   ] as const)(
     "F5: %s refuses create at the boundary",
     async (_name, claimAge, tokenAge) => {
@@ -727,7 +730,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       attempt: unsubmitted,
       stripe,
     });
-    expect(h.release).toHaveBeenCalledTimes(1);
+    expect(h.release).toHaveBeenCalledOnce();
     expect(h.note).toHaveBeenLastCalledWith(
       expect.objectContaining({ needsPerson: false }),
     );
@@ -756,11 +759,11 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       action: "refund_claim_needs_review",
       reason: expect.stringMatching(/decision/i),
     });
-    expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledOnce();
 
     const expired = {
       ...submitted,
-      claimedAt: new Date(Date.now() - 24 * 3600000).toISOString(),
+      claimedAt: new Date(Date.now() - 24 * 3_600_000).toISOString(),
     };
 
     await reconcileAgedClaimedContributionRefundAttempt({
@@ -768,7 +771,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       attempt: expired,
       stripe,
     });
-    expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledOnce();
 
     h.finalizeAttempt.mockResolvedValue({
       attempt: { ...attempt, state: "finalized" },

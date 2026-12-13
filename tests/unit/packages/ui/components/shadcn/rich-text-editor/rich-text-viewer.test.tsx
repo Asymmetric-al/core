@@ -34,7 +34,7 @@ describe("rich-text-editor/rich-text-viewer", () => {
           expect(
             screen.getByRole("img", { name: "care" }).getAttribute("src"),
             saved,
-          ).toBe("/admin" + src);
+          ).toBe(`/admin${src}`);
           unmount();
         }
       } finally {
@@ -42,6 +42,7 @@ describe("rich-text-editor/rich-text-viewer", () => {
       }
     },
   );
+
   it("renders nothing for empty values", () => {
     const { container } = render(<RichTextViewer value="" />);
     expect(container.firstChild).toBeNull();
@@ -121,7 +122,7 @@ describe("rich-text-editor/rich-text-viewer", () => {
 
   it("falls back to SafeHtml for legacy HTML strings", () => {
     render(
-      <RichTextViewer value={"<h2>Legacy</h2><p><strong>Body</strong></p>"} />,
+      <RichTextViewer value="<h2>Legacy</h2><p><strong>Body</strong></p>" />,
     );
 
     expect(screen.getByRole("heading", { name: "Legacy" })).toBeTruthy();

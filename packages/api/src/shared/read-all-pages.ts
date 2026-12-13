@@ -18,9 +18,14 @@ export async function readAllPages<T>(
   for (let pages = 0; pages < MAX_PAGES; pages += 1) {
     const { data, error } = await page(rows.length, rows.length + pageSize - 1);
 
-    if (error) throw new Error(error.message);
+    if (error) {
+      throw new Error(error.message);
+    }
 
-    if (!data || data.length === 0) return rows;
+    if (!data || data.length === 0) {
+      return rows;
+    }
+
     rows.push(...data);
   }
 

@@ -138,7 +138,7 @@ describe("useAdminCrmReport", () => {
           });
         }
 
-        return fetchMock(input);
+        return await fetchMock(input);
       }),
     );
 

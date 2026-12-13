@@ -35,7 +35,9 @@ async function directory(kind: Kind, offset: number, signal: AbortSignal) {
     { signal },
   );
 
-  if (!result.ok) throw new Error("Could not load allocation destinations.");
+  if (!result.ok) {
+    throw new Error("Could not load allocation destinations.");
+  }
 
   if (kind === "fund") {
     const data: { funds: { id: string; name: string | null }[] } =
@@ -72,7 +74,9 @@ async function eligiblePage(
   const page = await directory(kind, offset, signal);
   const next = page.length === 100 ? offset + 100 : undefined;
 
-  if (!page.length || !decision.evidenceEventId) return { items: [], next };
+  if (!page.length || !decision.evidenceEventId) {
+    return { items: [], next };
+  }
 
   const query = new URLSearchParams({
     kind: decision.kind,
@@ -88,7 +92,10 @@ async function eligiblePage(
     { signal },
   );
 
-  if (!response.ok) throw new Error("Could not load allocation destinations.");
+  if (!response.ok) {
+    throw new Error("Could not load allocation destinations.");
+  }
+
   const ids: string[] = await response.json();
   const allowed = new Set(ids);
 
@@ -110,8 +117,8 @@ function AllocationRow({
   currency: string;
   decision: ParkedProviderWorkItem;
 }) {
-  const scope = useDocumentScope(),
-    id = useId();
+  const scope = useDocumentScope();
+  const id = useId();
 
   const options = useInfiniteQuery({
     queryKey: [
@@ -142,8 +149,9 @@ function AllocationRow({
         ]}
         value={line.kind}
         onValueChange={(kind) => {
-          if (kind === "fund" || kind === "missionary")
+          if (kind === "fund" || kind === "missionary") {
             change({ ...line, kind, target: "" });
+          }
         }}
       />
       <SearchableSelect

@@ -30,7 +30,9 @@ export type CrmReportAudience = "finance" | "identity_restricted";
 export function resolveCrmReportAudience(
   assignment: AuthenticatedContext["assignment"] | null | undefined,
 ): CrmReportAudience {
-  if (!assignment) return "identity_restricted";
+  if (!assignment) {
+    return "identity_restricted";
+  }
 
   return assignment.staffRole === "finance" ||
     membershipHasCapability(
@@ -74,7 +76,10 @@ export function serializeAdminCrmReportCsv(
       admits(policies, key, { binding: context, ceiling }),
   );
 
-  if (!keys.length) throw new Error("Missing exportable report policy");
+  if (!keys.length) {
+    throw new Error("Missing exportable report policy");
+  }
+
   const audience = resolveCrmReportAudience(assignment);
   // The audit row is readable by every staff member of the tenant, so a donor
   // who explicitly chose anonymity is audited only as a count, whoever
@@ -158,16 +163,16 @@ export function serializeAdminCrmReportCsv(
         ownership: notApplicable,
         relationship: notApplicable,
         anonymity:
-          report.slice !== "donors"
-            ? notApplicable
-            : {
+          report.slice === "donors"
+            ? {
                 kind: "applicable",
                 intent: anonymous ? "anonymous" : "named",
                 audience,
                 identityFields: ["id", "label"],
                 identityField: "id",
                 identityRequired: true,
-              },
+              }
+            : notApplicable,
         flags: notApplicable,
         state: notApplicable,
         predicates: [],
@@ -178,16 +183,18 @@ export function serializeAdminCrmReportCsv(
     // is a group that fails its binding (its revision, tenant or group), so
     // the export fails rather than answer with an incomplete file (fix
     // check G3).
-    if (resolved.kind !== "allowed")
+    if (resolved.kind !== "allowed") {
       throw new Error("A report group failed its binding");
+    }
 
     if (
       report.search &&
       !resolved.projection.label
         ?.toLowerCase()
         .includes(report.search.toLowerCase())
-    )
+    ) {
       continue;
+    }
 
     const cells = Object.entries(resolved.projection).filter(
       ([, value]) =>
@@ -195,11 +202,17 @@ export function serializeAdminCrmReportCsv(
         ["string", "number", "boolean"].includes(typeof value),
     );
 
-    if (!cells.length) continue;
+    if (!cells.length) {
+      continue;
+    }
+
     records.push(Object.fromEntries(cells));
 
-    if (report.slice === "donors" && anonymous) anonymousGroups += 1;
-    else groupIds.push(groupId);
+    if (report.slice === "donors" && anonymous) {
+      anonymousGroups += 1;
+    } else {
+      groupIds.push(groupId);
+    }
   }
 
   const lines = [

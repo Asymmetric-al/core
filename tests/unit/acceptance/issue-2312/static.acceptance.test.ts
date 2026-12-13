@@ -30,7 +30,7 @@ const count = (s: string, re: RegExp) => (s.match(re) ?? []).length;
 const DOLLAR = /\$(\w*)\$[\s\S]*?\$\1\$/g;
 
 /** Executable SQL outside DO-block bodies. */
-const topLevel = () => sql().replace(DOLLAR, "$$$$");
+const topLevel = () => sql().replaceAll(DOLLAR, "$$$$");
 
 /** DO-block bodies (pre/post-asserts and the catalog-driven drop). */
 const doBodies = () => sql().match(DOLLAR) ?? [];
@@ -58,11 +58,13 @@ function forwardViolations(text: string): string[] {
       rest,
     );
 
-    if (roles && /(^|[\s,"])(anon|public)("|\b)/i.test(roles[1]!))
+    if (roles && /(^|[\s,"])(anon|public)("|\b)/i.test(roles[1]!)) {
       out.push(`policy on ${m[1]} TO ${roles[1]!.trim()}`);
+    }
 
-    if (/USING\s*\(\s*\(?\s*true\s*\)?\s*\)/i.test(rest))
+    if (/USING\s*\(\s*\(?\s*true\s*\)?\s*\)/i.test(rest)) {
       out.push(`policy on ${m[1]} USING (true)`);
+    }
   }
 
   const grant = new RegExp(
@@ -70,8 +72,11 @@ function forwardViolations(text: string): string[] {
     "gi",
   );
 
-  for (const m of body.matchAll(grant))
-    if (/\banon\b/i.test(m[2] ?? "")) out.push(`grant on ${m[1]} to anon`);
+  for (const m of body.matchAll(grant)) {
+    if (/\banon\b/i.test(m[2] ?? "")) {
+      out.push(`grant on ${m[1]} to anon`);
+    }
+  }
 
   return out;
 }
@@ -159,7 +164,7 @@ describe("#2312 migration text (criterion 4)", () => {
     ).exec(body);
 
     expect(m, "follows policy").not.toBeNull();
-    const p = m![0].replace(/\s+/g, " ");
+    const p = m![0].replaceAll(/\s+/g, " ");
 
     for (const s of [
       /tenant_id IS NOT NULL AND tenant_id = \( ?SELECT authz\.current_tenant_id\(\) ?\)/i,
@@ -168,8 +173,10 @@ describe("#2312 migration text (criterion 4)", () => {
       /d\.tenant_id = follows\.tenant_id/i,
       /p\.user_id = \( ?SELECT auth\.uid\(\) ?\) OR p\.id = \( ?SELECT auth\.uid\(\) ?\)/i,
       /authz\.has_staff_membership\( ?follows\.tenant_id, NULL::authz\.staff_role\[\] ?\)/i,
-    ])
+    ]) {
       expect(p).toMatch(s);
+    }
+
     expect(p, "OQ2a: the followed missionary is not an owner").not.toMatch(
       /follows\.missionary_id/i,
     );
@@ -206,7 +213,9 @@ describe("#2312 migration text (criterion 4)", () => {
       "addendum 1 item 2: a post-assert DO block reads FORCE",
     ).not.toEqual([]);
     expect(
-      post.some((b) => /has_staff_membership/.test(b) && /auth\.uid/.test(b)),
+      post.some(
+        (b) => b.includes("has_staff_membership") && b.includes("auth.uid"),
+      ),
       "In 1.5: the follows post-assert checks has_staff_membership and auth.uid",
     ).toBe(true);
   });
@@ -214,7 +223,7 @@ describe("#2312 migration text (criterion 4)", () => {
   it("4 (In 1.6): nothing but BEGIN/COMMIT, DO blocks, REVOKE, GRANT and CREATE POLICY", () => {
     const top = topLevel()
       .split(";")
-      .map((s) => s.trim().replace(/\s+/g, " "))
+      .map((s) => s.trim().replaceAll(/\s+/g, " "))
       .filter(Boolean);
 
     expect(
@@ -241,6 +250,7 @@ describe("#2312 forward guard (criterion 5)", () => {
     "5: the guard catches the poison fixture '%s'",
     (_n, poison) => expect(forwardViolations(poison)).not.toEqual([]),
   );
+
   it("5: the guard passes the spec's own statements (no false positive)", () => {
     const clean = H.TABLES.map(
       (t) =>
@@ -250,6 +260,7 @@ describe("#2312 forward guard (criterion 5)", () => {
 
     expect(forwardViolations(clean)).toEqual([]);
   });
+
   it(`5: no forward migration above ${ver(H.MIGRATION_NAME)} re-opens anon, public or USING (true) on the five tables`, () => {
     const later = forward(readdirSync(H.MIG)).filter(
       (f) => ver(f) > ver(H.MIGRATION_NAME),
@@ -306,8 +317,10 @@ describe("#2312 unchanged (criterion 8)", () => {
     "8: legacy migration %s is byte-unchanged",
     (f, hash) => expect(sha256(readFileSync(`${H.MIG}/${f}`))).toBe(hash),
   );
+
   it("8: no missionaries.person_id read or write in the migration", () =>
     expect(sql()).not.toMatch(/person_id/i));
+
   it("8: #2253's service-role allowlist does not grow in either reviewed pool", () => {
     const a = (
       JSON.parse(H.read(H.ALLOWLIST)) as {
@@ -332,13 +345,16 @@ describe("#2312 unchanged (criterion 8)", () => {
       a.filter((entry) => entry.follow_up === "WP4b").length,
     ).toBeLessThanOrEqual(6);
   });
+
   it(`8 (addendum 1 item 4): '${STEP}' runs ${H.REALSTACK}`, () => {
     // The path must be a vitest argument, not just a word on the line.
     expectRealstackStep(STEP, [H.REALSTACK]);
   });
+
   it.todo(
     "8: the PR body contains `Closes #2312` (review check; not visible in the tree)",
   );
+
   it.todo(
     "9 (Handback): read-only development-project catalog check (pg_policies, has_table_privilege, schema_migrations); reviewed in the handback, not testable here",
   );

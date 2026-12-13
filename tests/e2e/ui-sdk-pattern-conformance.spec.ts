@@ -4,7 +4,8 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 // UI SDK's testing kit checks any rendered widget against its WAI-ARIA
 // pattern: roles, names, states, one tab stop, and the pattern's keys driven
@@ -46,11 +47,11 @@ test.beforeAll(async () => {
     ],
     { cwd: root, stdio: "pipe", timeout: 120_000 },
   );
-  javascript = await readFile(bundle, "utf8");
+  javascript = await readFile(bundle, "utf-8");
   const stylesheet = path.join(root, "packages/ui/styles/globals.css");
   css = (
     await postcss([tailwindPostcss({ base: root, optimize: false })]).process(
-      await readFile(stylesheet, "utf8"),
+      await readFile(stylesheet, "utf-8"),
       { from: stylesheet },
     )
   ).css;
@@ -65,7 +66,9 @@ test.afterAll(async () => {
 async function mount(page: Page) {
   const errors: string[] = [];
   page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
+    if (message.type() === "error") {
+      errors.push(message.text());
+    }
   });
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -326,7 +329,9 @@ test("an open multiple combobox follows the combobox pattern and keeps its selec
     ["ArrowUp", "Prayer request"],
     ["ArrowUp", "Billing"],
   ] as const) {
-    if (key) await page.keyboard.press(key);
+    if (key) {
+      await page.keyboard.press(key);
+    }
 
     if (name) {
       await expect(search).toHaveAttribute(

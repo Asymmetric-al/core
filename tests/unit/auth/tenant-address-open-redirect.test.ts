@@ -38,7 +38,7 @@ const EVIL = [
 
 /** An href the browser resolves on the app's own origin, with nothing a parser strips or turns into a slash. */
 function expectSameOrigin(href: string | null | undefined) {
-  expect(typeof href).toBe("string");
+  expect(href).toBeTypeOf("string");
   const value = href as string;
   expect(value.startsWith("/"), value).toBe(true);
   expect(/^[/\\]{2}/.test(value), value).toBe(false);
@@ -96,7 +96,9 @@ vi.mock("@supabase/ssr", () => ({
       }),
     },
     rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
 
       return { data: state.rows, error: null };
     },
@@ -185,7 +187,7 @@ async function openChooser(
     const rendered = (await choices.type(choices.props)) as {
       props: {
         children: {
-          props: { organizations: Array<{ options: Array<{ href: string }> }> };
+          props: { organizations: { options: { href: string }[] }[] };
         };
       };
     };
@@ -198,7 +200,10 @@ async function openChooser(
   } catch (error) {
     const to = (error as { to?: string }).to;
 
-    if (typeof to === "string") return { redirectedTo: to };
+    if (typeof to === "string") {
+      return { redirectedTo: to };
+    }
+
     throw error;
   }
 }
@@ -239,7 +244,9 @@ describe.each([
         const choices = await loadOrganizationChoices({ roleClass, next });
         expect(choices.kind).toBe("ok");
 
-        if (choices.kind !== "ok") continue;
+        if (choices.kind !== "ok") {
+          continue;
+        }
 
         for (const organization of choices.organizations) {
           for (const option of organization.options) {
@@ -257,7 +264,9 @@ describe.each([
       const opened = await openChooser(Page, next);
       expect("redirectedTo" in opened).toBe(true);
 
-      if ("redirectedTo" in opened) expectSameOrigin(opened.redirectedTo);
+      if ("redirectedTo" in opened) {
+        expectSameOrigin(opened.redirectedTo);
+      }
     },
   );
 
@@ -305,7 +314,9 @@ describe.each([
       // What sign-in returns to is only ever what safeNextParam lets through.
       const returnTo = safeNextParam(next);
 
-      if (returnTo !== null) expectSameOrigin(returnTo);
+      if (returnTo !== null) {
+        expectSameOrigin(returnTo);
+      }
     },
   );
 

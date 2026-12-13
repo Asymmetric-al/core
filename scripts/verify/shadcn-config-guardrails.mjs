@@ -3,10 +3,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 
 export const SHADCN_RSC_OVERRIDE_ENV = "SHADCN_ALLOW_RSC_DRIFT";
 
@@ -57,7 +54,7 @@ function toPosix(relativePath) {
 }
 
 function readJsonFile(relativePath) {
-  return JSON.parse(readFileSync(repoPath(relativePath), "utf8"));
+  return JSON.parse(readFileSync(repoPath(relativePath), "utf-8"));
 }
 
 function getPathValue(value, dottedPath) {
@@ -166,7 +163,7 @@ export function readAppGlobals(root = REPO_ROOT) {
         return [relativePath, undefined];
       }
 
-      return [relativePath, readFileSync(absolutePath, "utf8")];
+      return [relativePath, readFileSync(absolutePath, "utf-8")];
     }),
   );
 }
@@ -280,7 +277,7 @@ async function main() {
     appConfigFiles: findAppConfigFiles(),
     appGlobals: readAppGlobals(),
     missionaryStyles: existsSync(repoPath(MISSIONARY_STYLES))
-      ? readFileSync(repoPath(MISSIONARY_STYLES), "utf8")
+      ? readFileSync(repoPath(MISSIONARY_STYLES), "utf-8")
       : undefined,
     missionaryPackage: readJsonFile(MISSIONARY_PACKAGE),
     env: process.env,
@@ -298,6 +295,6 @@ async function main() {
 
 const executedPath = process.argv[1] ? path.resolve(process.argv[1]) : null;
 
-if (executedPath === fileURLToPath(import.meta.url)) {
+if (executedPath === import.meta.filename) {
   await main();
 }

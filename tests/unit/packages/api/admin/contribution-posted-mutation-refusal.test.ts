@@ -124,9 +124,9 @@ function makeAdminStub(options: {
   approvalMode?: "no_approval_required" | "separation_of_duties";
   receiptStatus?: string;
 }) {
-  const adjustmentInserts: Array<Record<string, unknown>> = [];
-  const requestInserts: Array<Record<string, unknown>> = [];
-  const refundAttemptInserts: Array<Record<string, unknown>> = [];
+  const adjustmentInserts: Record<string, unknown>[] = [];
+  const requestInserts: Record<string, unknown>[] = [];
+  const refundAttemptInserts: Record<string, unknown>[] = [];
 
   const donationRow = {
     id: DONATION_ID,
@@ -189,7 +189,7 @@ function makeAdminStub(options: {
             {
               donation_id: DONATION_ID,
               line_number: 1,
-              amount: 10000,
+              amount: 10_000,
               fund_id: FUND_ID,
               fund_name: "General",
               missionary_id: null,
@@ -967,13 +967,14 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
     const from = vi.mocked(client.from);
     const original = from.getMockImplementation()!;
     from.mockImplementation(((table: string) => {
-      if (table === "contribution_refund_attempts")
+      if (table === "contribution_refund_attempts") {
         return makeTableChain({
           data: [{ id: "live", state: "claimed" }],
           error: null,
         });
+      }
 
-      if (table === "contribution_operation_audit_events")
+      if (table === "contribution_operation_audit_events") {
         return makeTableChain({
           data: [
             {
@@ -989,6 +990,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
           ],
           error: null,
         });
+      }
 
       return original(table);
     }) as typeof client.from);

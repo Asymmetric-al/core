@@ -10,7 +10,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const root = join(import.meta.dirname, "..");
 
 const skipDir = new Set([
   "node_modules",
@@ -35,7 +35,10 @@ function* walkTsconfigs(dir) {
     const p = join(dir, e.name);
 
     if (e.isDirectory()) {
-      if (skipDir.has(e.name)) continue;
+      if (skipDir.has(e.name)) {
+        continue;
+      }
+
       yield* walkTsconfigs(p);
     } else if (e.isFile() && /^tsconfig.*\.json$/i.test(e.name)) {
       yield p;
@@ -46,7 +49,7 @@ function* walkTsconfigs(dir) {
 /** @param {string} path */
 function readJson(path) {
   try {
-    return JSON.parse(readFileSync(path, "utf8"));
+    return JSON.parse(readFileSync(path, "utf-8"));
   } catch {
     return null;
   }
@@ -61,11 +64,16 @@ const findings = {
 for (const file of walkTsconfigs(root)) {
   const rel = relative(root, file).replaceAll("\\", "/");
 
-  if (rel.startsWith("vendor/")) continue;
+  if (rel.startsWith("vendor/")) {
+    continue;
+  }
 
   const j = readJson(file);
 
-  if (!j?.compilerOptions) continue;
+  if (!j?.compilerOptions) {
+    continue;
+  }
+
   const o = j.compilerOptions;
 
   if (o.baseUrl !== undefined) {
@@ -77,11 +85,13 @@ for (const file of walkTsconfigs(root)) {
   if (typeof mr === "string") {
     const m = mr.toLowerCase();
 
-    if (m === "node" || m === "node10")
+    if (m === "node" || m === "node10") {
       findings.moduleResolutionDeprecated.push(rel);
+    }
 
-    if (m === "nodenext" || m === "node16")
+    if (m === "nodenext" || m === "node16") {
       findings.moduleResolutionModern.push(rel);
+    }
   }
 }
 

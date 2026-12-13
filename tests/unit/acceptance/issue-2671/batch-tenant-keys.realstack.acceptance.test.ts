@@ -207,7 +207,10 @@ it.skipIf(!ADMIN_URL)(
       await replay.build(
         (file) => file.slice(0, 14) > "20270152020000",
         async (file) => {
-          if (!file.startsWith(start + "_")) return;
+          if (!file.startsWith(`${start}_`)) {
+            return;
+          }
+
           const db = await replay.db();
           await db.query("begin");
           await plant(db, org, "upgrade");
@@ -220,16 +223,18 @@ it.skipIf(!ADMIN_URL)(
             [org.tenant, org.donor],
           );
           await db.query("commit");
-          expect(await replay.rows(row, [org.batch])).toEqual(expected);
+          await expect(replay.rows(row, [org.batch])).resolves.toEqual(
+            expected,
+          );
         },
       );
-      expect(await replay.rows(row, [org.batch])).toEqual(expected);
-      expect(
-        await replay.rows(
+      await expect(replay.rows(row, [org.batch])).resolves.toEqual(expected);
+      await expect(
+        replay.rows(
           "select conname from pg_constraint where conname = any($1::text[]) and convalidated and cardinality(conkey) = 2",
           [KEYS.map((key) => key.name)],
         ),
-      ).toHaveLength(KEYS.length);
+      ).resolves.toHaveLength(KEYS.length);
     } finally {
       await replay.close();
     }
@@ -273,10 +278,13 @@ describe.skipIf(!ADMIN_URL)(
 
         let result = await db.query(sql, params);
 
-        if (role === "service_role") await db.query("reset role");
+        if (role === "service_role") {
+          await db.query("reset role");
+        }
 
-        for (const [next, nextParams] of then)
+        for (const [next, nextParams] of then) {
           result = await db.query(next, nextParams);
+        }
 
         return { rows: result.rows };
       } catch (error) {
@@ -334,16 +342,18 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("refuses, for the route's service_role client, a batch item naming the other organization's donation (23503)", async () => {
-      expect(await insertItem(own, { donation_id: other.donation })).toEqual({
+      await expect(
+        insertItem(own, { donation_id: other.donation }),
+      ).resolves.toEqual({
         code: "23503",
         rows: [],
       });
     });
 
     it("refuses, for the route's service_role client, a batch item naming the other organization's staged gift (23503)", async () => {
-      expect(
-        await insertItem(own, { staged_gift_id: other.stagedGift }),
-      ).toEqual({ code: "23503", rows: [] });
+      await expect(
+        insertItem(own, { staged_gift_id: other.stagedGift }),
+      ).resolves.toEqual({ code: "23503", rows: [] });
     });
 
     it("refuses a batch item naming the other organization's audit event or follow-up task (23503)", async () => {
@@ -369,13 +379,13 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("refuses an audit event naming the other organization's donor, which the audit trigger never checked (23503)", async () => {
-      expect(
-        await attempt(
+      await expect(
+        attempt(
           "service_role",
           "insert into public.contribution_operation_audit_events (tenant_id, operation, source_surface, donor_id) values ($1, 'donor_relink', 'contribution_hub', $2) returning id",
           [own.tenant, other.donor],
         ),
-      ).toEqual({ code: "23503", rows: [] });
+      ).resolves.toEqual({ code: "23503", rows: [] });
     });
 
     it("refuses a batch whose activity audit event belongs to the other organization (23503)", async () => {
@@ -403,13 +413,13 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("refuses, as the table owner (the only role granted INSERT), a follower request naming the other organization's donor (23503)", async () => {
-      expect(
-        await attempt(
+      await expect(
+        attempt(
           "owner",
           "insert into public.follower_requests (tenant_id, donor_id) values ($1, $2) returning id",
           [own.tenant, other.donor],
         ),
-      ).toEqual({ code: "23503", rows: [] });
+      ).resolves.toEqual({ code: "23503", rows: [] });
     });
 
     it("still accepts every one of those rows inside one organization", async () => {
@@ -456,8 +466,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("nulls only donation_id, keeping tenant_id, when a donation a same-organization batch item names is deleted", async () => {
       const item = randomUUID();
-      expect(
-        await attempt(
+      await expect(
+        attempt(
           "owner",
           "insert into public.contribution_operation_batch_items (id, batch_id, tenant_id, donation_id) values ($1, $2, $3, $4)",
           [item, own.batch, own.tenant, own.donation],
@@ -467,7 +477,9 @@ describe.skipIf(!ADMIN_URL)(
             [item],
           ],
         ),
-      ).toEqual({ rows: [{ tenant_id: own.tenant, donation_id: null }] });
+      ).resolves.toEqual({
+        rows: [{ tenant_id: own.tenant, donation_id: null }],
+      });
     });
 
     it("nulls only the named column, keeping tenant_id, when any other SET NULL parent of these rows is deleted", async () => {
@@ -541,8 +553,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("removes a batch's items with the batch, as before", async () => {
       const item = randomUUID();
-      expect(
-        await attempt(
+      await expect(
+        attempt(
           "owner",
           "insert into public.contribution_operation_batch_items (id, batch_id, tenant_id) values ($1, $2, $3)",
           [item, own.batch, own.tenant],
@@ -555,12 +567,12 @@ describe.skipIf(!ADMIN_URL)(
             [item],
           ],
         ),
-      ).toEqual({ rows: [{ items: 0 }] });
+      ).resolves.toEqual({ rows: [{ items: 0 }] });
     });
 
     it("deletes a bulk-move operation that a retry points at, nulling only retry_of and keeping the retry's tenant_id", async () => {
-      expect(
-        await attempt(
+      await expect(
+        attempt(
           "owner",
           "delete from public.support_bulk_move_operations where id = $1",
           [own.operation],
@@ -569,7 +581,7 @@ describe.skipIf(!ADMIN_URL)(
             [own.retry],
           ],
         ),
-      ).toEqual({ rows: [{ tenant_id: own.tenant, retry_of: null }] });
+      ).resolves.toEqual({ rows: [{ tenant_id: own.tenant, retry_of: null }] });
     });
   },
 );

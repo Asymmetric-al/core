@@ -90,7 +90,7 @@ describe("useDataTableStateCore updaters", () => {
     });
 
     expect(result.current.sorting).toEqual([{ id: "name", desc: false }]);
-    expect(onSortingChange).toHaveBeenCalledTimes(1);
+    expect(onSortingChange).toHaveBeenCalledOnce();
     expect(onSortingChange).toHaveBeenCalledWith([{ id: "name", desc: false }]);
   });
 

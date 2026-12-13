@@ -4,9 +4,11 @@ import {
   crmReportExportHref,
   crmReportPeriodRange,
   useAdminCrmReport,
-  type CrmReportGroup,
-  type CrmReportPeriodKey,
-  type CrmReportSelection,
+} from "@asym/database/hooks";
+import type {
+  CrmReportGroup,
+  CrmReportPeriodKey,
+  CrmReportSelection,
 } from "@asym/database/hooks";
 import {
   MetricCard,
@@ -41,7 +43,8 @@ import {
 import { useOwnApiDownload } from "@asym/ui/hooks";
 import { AlertTriangle, ArrowDown, RotateCw } from "lucide-react";
 import { parseAsStringEnum, useQueryStates } from "nuqs";
-import { useId, useMemo, type ReactNode } from "react";
+import { useId, useMemo } from "react";
+import type { ReactNode } from "react";
 
 import { FundsGrid } from "./funds-grid";
 import { GivingSummaryDialog } from "./giving-summary-dialog";
@@ -101,10 +104,15 @@ const reportSearchParams = {
 function reportCompleteness(
   report: AdminCrmReportResponse | null,
 ): "complete" | "capped" | "unknown" | null {
-  if (!report) return null;
+  if (!report) {
+    return null;
+  }
+
   const complete = report.completeness?.complete;
 
-  if (complete === true) return "complete";
+  if (complete === true) {
+    return "complete";
+  }
 
   return complete === false ? "capped" : "unknown";
 }
@@ -412,8 +420,9 @@ export default function MissionControlReports({
             onValueChange={(values) => {
               const value = values[0];
 
-              if (GROUPS.includes(value as CrmReportGroup))
+              if (GROUPS.includes(value as CrmReportGroup)) {
                 void setSelection({ group: value as CrmReportGroup });
+              }
             }}
           >
             <ToggleGroupItem value="funds">Fund</ToggleGroupItem>
@@ -429,8 +438,9 @@ export default function MissionControlReports({
               onValueChange={(values) => {
                 const value = values[0];
 
-                if (FUNDS_SHOWN.includes(value as FundsShown))
+                if (FUNDS_SHOWN.includes(value as FundsShown)) {
                   void setSelection({ funds: value as FundsShown });
+                }
               }}
             >
               <ToggleGroupItem value="all">All funds</ToggleGroupItem>
@@ -444,7 +454,9 @@ export default function MissionControlReports({
             // Lets the trigger show "All time", not the stored key "all".
             items={PERIOD_LABELS}
             onValueChange={(value) => {
-              if (value) void setSelection({ period: value });
+              if (value) {
+                void setSelection({ period: value });
+              }
             }}
           >
             <SelectTrigger aria-label="Period">

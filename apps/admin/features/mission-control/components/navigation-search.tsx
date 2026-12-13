@@ -1,11 +1,7 @@
 "use client";
 
-import {
-  getNavItemsByRole,
-  type NavItem,
-  type NavSubItem,
-  type Role,
-} from "@asym/config/navigation";
+import { getNavItemsByRole } from "@asym/config/navigation";
+import type { NavItem, NavSubItem, Role } from "@asym/config/navigation";
 import { useOrganizationFundsSummary } from "@asym/database/hooks";
 import {
   useShortcut,
@@ -70,7 +66,10 @@ function OrganizationFundCommands({
 }) {
   const { summary } = useOrganizationFundsSummary(ALL_TIME_PERIOD);
 
-  if (!summary) return null;
+  if (!summary) {
+    return null;
+  }
+
   const pinned = pinnedOrganizationFunds(summary.funds);
   const pinnedIds = new Set(pinned.map((fund) => fund.id));
   const others = summary.funds.filter((fund) => !pinnedIds.has(fund.id));
@@ -185,8 +184,9 @@ export function MissionControlNavigationSearch({
         open={open}
         onOpenChange={setOpen}
         onOpenChangeComplete={(isOpen) => {
-          if (!isOpen && returnFocus.current?.isConnected)
+          if (!isOpen && returnFocus.current?.isConnected) {
             returnFocus.current.focus();
+          }
         }}
       >
         <CommandInput

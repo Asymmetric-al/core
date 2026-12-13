@@ -65,7 +65,7 @@ export function InboxReport() {
     snoozed,
   ]);
 
-  if (reportStatus.isError || reportStatus.isLoading)
+  if (reportStatus.isError || reportStatus.isLoading) {
     return (
       <div ref={rootRef} className="flex flex-col gap-6">
         <ReportFilters
@@ -97,6 +97,7 @@ export function InboxReport() {
         )}
       </div>
     );
+  }
 
   return (
     <div ref={rootRef} className="flex flex-col gap-6">

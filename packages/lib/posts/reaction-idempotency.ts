@@ -8,6 +8,6 @@ export function isDuplicateReactionError(
   return error?.code === "23505";
 }
 
-export function hasRemovedReactions(rows: Array<unknown> | null | undefined) {
+export function hasRemovedReactions(rows: unknown[] | null | undefined) {
   return (rows?.length ?? 0) > 0;
 }

@@ -9,17 +9,19 @@ import {
   doorwayResponse,
   doorwayUnavailable,
   refusedView,
-  type DoorwayContext,
-  type DoorwayProducer,
-  type DoorwayView,
+} from "./doorway-page";
+import type {
+  DoorwayContext,
+  DoorwayProducer,
+  DoorwayView,
 } from "./doorway-page";
 import {
   defaultHome,
   landingKey,
   linkOf,
   sharedOriginChanged,
-  type Supabase,
 } from "./doorway-password";
+import type { Supabase } from "./doorway-password";
 import { openWithLanding } from "./link-seal";
 import {
   advanceLoginLinkEpoch,
@@ -43,12 +45,13 @@ const refused = (context: DoorwayContext) =>
 async function routeOf(context: DoorwayContext): Promise<Route> {
   const opening = await openProtectedLanding(landingKey(context), KIND);
 
-  if (opening.status === "sealed" && !opening.awaitsConfirmation)
+  if (opening.status === "sealed" && !opening.awaitsConfirmation) {
     return {
       to: "claim",
       recipientUserId: opening.recipientUserId,
       sealed: opening.sealed,
     };
+  }
 
   return { to: "refused" };
 }
@@ -97,7 +100,9 @@ async function redeem(
       })
       .setHeader(TENANT_HEADER, context.tenantId);
 
-    if (error) return "unavailable";
+    if (error) {
+      return "unavailable";
+    }
 
     return (data as { status?: unknown } | null)?.status === "linked"
       ? "linked"
@@ -144,7 +149,9 @@ async function claim(
   route: Extract<Route, { to: "claim" }>,
   form: URLSearchParams,
 ): Promise<Response> {
-  if (form.get("step") !== "claim") return refused(context);
+  if (form.get("step") !== "claim") {
+    return refused(context);
+  }
 
   const token = openWithLanding(
     route.sealed,
@@ -152,15 +159,26 @@ async function claim(
     linkOf(context, KIND),
   );
 
-  if (!token) return refused(context);
+  if (!token) {
+    return refused(context);
+  }
+
   const supabase = await signedInAs(route.recipientUserId);
 
-  if (!supabase) return doorwayResponse(signInView(), { status: 401 });
+  if (!supabase) {
+    return doorwayResponse(signInView(), { status: 401 });
+  }
+
   const outcome = await redeem(context, supabase, token);
 
-  if (outcome === "unavailable") return doorwayUnavailable(claimPath());
+  if (outcome === "unavailable") {
+    return doorwayUnavailable(claimPath());
+  }
 
-  if (outcome === "refused") return refused(context);
+  if (outcome === "refused") {
+    return refused(context);
+  }
+
   await spendLanding(context, route.recipientUserId);
 
   return doorwayRedirect(defaultHome(context.surface), [
@@ -174,7 +192,9 @@ export const accountClaimProducer: DoorwayProducer = {
   async landing(context, error) {
     const route = await routeOf(context);
 
-    if (route.to === "refused") return refusedView(claimPath());
+    if (route.to === "refused") {
+      return refusedView(claimPath());
+    }
 
     return (await signedInAs(route.recipientUserId))
       ? claimView(context, error)
@@ -183,8 +203,10 @@ export const accountClaimProducer: DoorwayProducer = {
   async act(context, form) {
     const route = await routeOf(context);
 
-    if (route.to === "refused") return refused(context);
+    if (route.to === "refused") {
+      return refused(context);
+    }
 
-    return claim(context, route, form);
+    return await claim(context, route, form);
   },
 };

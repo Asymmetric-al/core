@@ -170,7 +170,7 @@ function FloatingEmoji({
         x: offsetX,
         rotate: offsetRotate,
       }}
-      transition={{ duration: 1.0, ease: "easeOut", times: [0, 0.2, 0.8, 1] }}
+      transition={{ duration: 1, ease: "easeOut", times: [0, 0.2, 0.8, 1] }}
       className="pointer-events-none absolute z-50 text-2xl drop-shadow-md"
       aria-hidden="true"
     >
@@ -507,14 +507,14 @@ function InteractiveReactionBar({
               0
             </span>
           </span>
-        ) : comments !== "hidden" ? (
+        ) : comments === "hidden" ? null : (
           <CommentsButton
             appearance={appearance}
             count={snapshot.commentCount}
             onOpen={openComments}
             describedBy={describedBy}
           />
-        ) : null}
+        )}
       </div>
       {(comments === "dialog" || comments === "read") && commentsMounted && (
         <CommentsDialog

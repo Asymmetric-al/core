@@ -31,9 +31,10 @@ export function SelectCell<TData extends RowData>({
 }: SelectCellProps<TData>) {
   const [open, setOpen] = useState(false);
 
-  const selectedOption = useMemo(() => {
-    return options.find((opt) => opt.value === value);
-  }, [options, value]);
+  const selectedOption = useMemo(
+    () => options.find((opt) => opt.value === value),
+    [options, value],
+  );
 
   const handleSelect = useCallback(
     (newValue: string) => {
@@ -59,7 +60,10 @@ export function SelectCell<TData extends RowData>({
         items={options}
         value={value ?? ""}
         onValueChange={(newValue) => {
-          if (newValue === null) return;
+          if (newValue === null) {
+            return;
+          }
+
           handleSelect(newValue);
         }}
         open={open}

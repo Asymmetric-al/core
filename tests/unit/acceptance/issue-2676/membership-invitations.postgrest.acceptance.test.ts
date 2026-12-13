@@ -53,13 +53,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "Content-Type": "application/json",
       };
 
-      if (options?.tenant !== undefined)
+      if (options?.tenant !== undefined) {
         headers["x-asym-tenant"] = options.tenant;
+      }
 
-      if (options?.assignment !== undefined)
+      if (options?.assignment !== undefined) {
         headers["x-asym-assignment"] = options.assignment;
+      }
 
-      return fetch(`${url}/${path}`, {
+      return await fetch(`${url}/${path}`, {
         method: options?.method ?? (options?.body ? "POST" : "GET"),
         headers,
         body: options?.body ? JSON.stringify(options.body) : undefined,
@@ -210,8 +212,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     it("exposes only the anchored service mint and returns a verifier once through PostgREST", async () => {
-      const invitation = randomUUID(),
-        dispatch = randomUUID();
+      const invitation = randomUUID();
+      const dispatch = randomUUID();
 
       const body = { p_dispatch_id: dispatch, p_attempt: 1 };
       const path = "rest/v1/rpc/mint_member_invitation";
@@ -250,7 +252,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(minted.status).toBe(200);
         const result = await minted.json();
         expect(result.invitation_id).toBe(invitation);
-        expect(typeof result.verifier).toBe("string");
+        expect(result.verifier).toBeTypeOf("string");
         const again = await call(service!, service!);
         expect(again.status).toBe(200);
         const replay = await again.json();
@@ -278,6 +280,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
       }
     });
+
     it("invites, lists without verifier_hash, revokes, refuses non-admin staff, and refuses revoked acceptance", async () => {
       const staffDenied = await api(
         "rest/v1/rpc/invite_member",
@@ -341,7 +344,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(listRes.status).toBe(200);
-      const list = (await listRes.json()) as Array<Record<string, unknown>>;
+      const list = (await listRes.json()) as Record<string, unknown>[];
       const listed = list.find((row) => row.id === invite.invitation_id);
       expect(listed).toBeDefined();
       expect(listed).not.toHaveProperty("verifier_hash");
@@ -390,7 +393,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(acceptRevoked.status).toBe(403);
-      expect(await acceptRevoked.json()).toMatchObject({
+      await expect(acceptRevoked.json()).resolves.toMatchObject({
         code: "42501",
         message: GENERIC_REFUSAL,
       });
@@ -439,7 +442,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
 
         expect(wrongTenantNoAssignment.status).toBe(403);
-        expect(await wrongTenantNoAssignment.json()).toMatchObject({
+        await expect(wrongTenantNoAssignment.json()).resolves.toMatchObject({
           code: "42501",
           message:
             "tenant_guard: request tenant scope is required and must match command tenant",
@@ -453,7 +456,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
 
         expect(wrongTenantWithBAssignment.status).toBe(403);
-        expect(await wrongTenantWithBAssignment.json()).toMatchObject({
+        await expect(wrongTenantWithBAssignment.json()).resolves.toMatchObject({
           code: "42501",
           message:
             "tenant_guard: request tenant scope is required and must match command tenant",
@@ -467,7 +470,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
 
         expect(noHeaders.status).toBe(403);
-        expect(await noHeaders.json()).toMatchObject({
+        await expect(noHeaders.json()).resolves.toMatchObject({
           code: "42501",
           message:
             "tenant_guard: request tenant scope is required and must match command tenant",
@@ -520,7 +523,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         } catch (cleanupError) {
           await db!.query("rollback").catch(() => {});
 
-          if (!testError) throw cleanupError;
+          if (!testError) {
+            throw cleanupError;
+          }
         }
       }
     });
@@ -583,11 +588,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const CRM_MSG =
         "Forbidden: CRM table preferences require a CRM role in this tenant.";
 
-      const calls: ReadonlyArray<{
+      const calls: readonly {
         rpc: string;
         message: string;
         body: (tag: string, deleteViewId?: string) => Record<string, unknown>;
-      }> = [
+      }[] = [
         {
           rpc: "tenant_member_directory",
           message:
@@ -678,11 +683,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           )
         ).rows[0];
 
-        const refusalVariants: ReadonlyArray<{
+        const refusalVariants: readonly {
           label: string;
           tenant?: string;
           assignment?: string;
-        }> = [
+        }[] = [
           {
             label: "wrong-tenant-named",
             tenant: tenantId,
@@ -708,10 +713,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             );
 
             expect(res.status, `${call.rpc} ${variant.label}`).toBe(403);
-            expect(
-              await res.json(),
-              `${call.rpc} ${variant.label}`,
-            ).toMatchObject({
+            await expect(res.json()).resolves.toMatchObject({
               code: "42501",
               message: call.message,
             });
@@ -723,7 +725,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           });
 
           expect(bad.status, `${call.rpc} malformed`).toBe(400);
-          expect(await bad.json(), `${call.rpc} malformed`).toMatchObject({
+          await expect(bad.json()).resolves.toMatchObject({
             code: "22P02",
             message: "authz: the tenant header is not a UUID",
           });
@@ -757,11 +759,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           pref_audit: 0,
         });
 
-        const servedTwins: ReadonlyArray<{
+        const servedTwins: readonly {
           label: string;
           tenant: string;
           assignment?: string;
-        }> = [
+        }[] = [
           { label: "tenant-only", tenant: tenantB },
           {
             label: "matching-tenant-and-assignment",
@@ -788,14 +790,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
             if (call.rpc === "tenant_member_directory") {
               expect(
-                (payload as Array<{ membership_id: string }>).map(
+                (payload as { membership_id: string }[]).map(
                   (r) => r.membership_id,
                 ),
               ).toContain(adminBMembershipId);
             } else if (call.rpc === "tenant_membership_invitations") {
-              expect(
-                (payload as Array<{ id: string }>).map((r) => r.id),
-              ).toContain(plantedInvitationId);
+              expect((payload as { id: string }[]).map((r) => r.id)).toContain(
+                plantedInvitationId,
+              );
             } else if (call.rpc === "create_crm_table_named_view") {
               const created = payload as { id: string; tenant_id: string };
               expect(created).toMatchObject({ tenant_id: tenantB });
@@ -849,7 +851,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         } catch (cleanupError) {
           await db!.query("rollback").catch(() => {});
 
-          if (!testError) throw cleanupError;
+          if (!testError) {
+            throw cleanupError;
+          }
         }
       }
     });
@@ -899,7 +903,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(softAccept.status).toBe(403);
-      expect(await softAccept.json()).toMatchObject({
+      await expect(softAccept.json()).resolves.toMatchObject({
         code: "42501",
         message: GENERIC_REFUSAL,
       });
@@ -956,7 +960,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(accepted.status).toBe(200);
-      expect(await accepted.json()).toMatchObject({
+      await expect(accepted.json()).resolves.toMatchObject({
         tenant_id: tenantId,
         user_id: donorInviteeId,
         role: "staff",
@@ -1002,10 +1006,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       expect(staffDirRes.status).toBe(200);
 
-      const directory = (await staffDirRes.json()) as Array<{
+      const directory = (await staffDirRes.json()) as {
         membership_id: string;
         updated_at: string;
-      }>;
+      }[];
 
       const staffRow = directory.find(
         (row) => row.membership_id === staffMembershipId,
@@ -1091,7 +1095,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(selfDemote.status).toBe(200);
-      expect(await selfDemote.json()).toMatchObject({
+      await expect(selfDemote.json()).resolves.toMatchObject({
         changed: true,
         is_tenant_admin: false,
       });

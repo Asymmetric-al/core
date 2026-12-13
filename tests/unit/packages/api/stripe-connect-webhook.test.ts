@@ -63,7 +63,9 @@ function request(rawBody: string, signature?: string) {
     "content-type": "application/json",
   };
 
-  if (signature !== undefined) headers["stripe-signature"] = signature;
+  if (signature !== undefined) {
+    headers["stripe-signature"] = signature;
+  }
 
   return new NextRequest(
     "https://admin.asymmetric.al/api/webhooks/stripe-connect",
@@ -99,10 +101,15 @@ function fakeProvider(
               retrieved.push(id);
               order.push(`fetch:${id}:${(params?.include ?? []).join("+")}`);
 
-              if (options.fail) throw new Error("Stripe unavailable");
+              if (options.fail) {
+                throw new Error("Stripe unavailable");
+              }
+
               const account = accounts[id];
 
-              if (!account) throw new Error("No such account");
+              if (!account) {
+                throw new Error("No such account");
+              }
 
               return account;
             },
@@ -118,20 +125,20 @@ function fakeProvider(
 
 function fakeDatabase(
   options: {
-    mappings?: Array<{
+    mappings?: {
       tenant_id: string;
       provider_account_id: string;
       livemode: boolean;
-    }>;
+    }[];
     claim?: Record<string, unknown>;
     applyError?: { code?: string; message: string };
     confirmOutcome?: string;
-    seed?: Array<Record<string, unknown>>;
+    seed?: Record<string, unknown>[];
   } = {},
 ) {
   const mappings = [...(options.mappings ?? [])];
-  const stored: Array<Record<string, unknown>> = [...(options.seed ?? [])];
-  const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
+  const stored: Record<string, unknown>[] = [...(options.seed ?? [])];
+  const rpcCalls: { fn: string; args: Record<string, unknown> }[] = [];
   const order: string[] = [];
   const tablesTouched: string[] = [];
   let seq = 0;
@@ -167,11 +174,13 @@ function fakeDatabase(
 
                 if (
                   stored.some((e) => e.stripe_event_id === row.stripe_event_id)
-                )
+                ) {
                   return {
                     data: null,
                     error: { code: "23505", message: "duplicate" },
                   };
+                }
+
                 seq += 1;
 
                 const saved = {
@@ -212,17 +221,18 @@ function fakeDatabase(
         const outcome = options.confirmOutcome ?? "confirmed";
         const snapshot = args.p_snapshot as { id: string; livemode: boolean };
 
-        if (outcome === "confirmed")
+        if (outcome === "confirmed") {
           mappings.push({
             tenant_id: TENANT_A,
             provider_account_id: snapshot.id,
             livemode: snapshot.livemode,
           });
+        }
 
         return { data: { outcome }, error: null };
       }
 
-      if (fn === "claim_provider_event")
+      if (fn === "claim_provider_event") {
         return {
           data: options.claim ?? {
             claimed: true,
@@ -232,16 +242,19 @@ function fakeDatabase(
           },
           error: null,
         };
+      }
 
       if (fn === "apply_account_event") {
-        if (options.applyError)
+        if (options.applyError) {
           return { data: null, error: options.applyError };
+        }
 
         return { data: { outcome: "applied", status: "active" }, error: null };
       }
 
-      if (fn === "record_provider_event_failure")
+      if (fn === "record_provider_event_failure") {
         return { data: { outcome: "failed" }, error: null };
+      }
 
       return { data: null, error: { message: `unexpected ${fn}` } };
     }),
@@ -289,7 +302,10 @@ const accountSnapshot = (
 
 function collectStripeWebhookRoutes(dir: string, acc: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === "node_modules" || entry.name === ".next") continue;
+    if (entry.name === "node_modules" || entry.name === ".next") {
+      continue;
+    }
+
     const full = path.join(dir, entry.name);
 
     if (entry.isDirectory()) {
@@ -470,7 +486,7 @@ describe("Connected-accounts webhook: thin v2 account events (W8-R3, W8-R10, R31
       const { rawBody, signature } = signed(thinEvent());
       const res = await handler(db, provider).POST(request(rawBody, signature));
       expect(res.status).toBe(503);
-      expect(await res.json()).toMatchObject({ outcome, retry: true });
+      await expect(res.json()).resolves.toMatchObject({ outcome, retry: true });
       expect(provider.retrieved).toEqual([]);
     },
   );
@@ -691,14 +707,14 @@ describe("Connected-accounts webhook: thin v2 account events (W8-R3, W8-R10, R31
         REPO_ROOT,
         "apps/admin/app/api/webhooks/stripe-connect/route.ts",
       ),
-      "utf8",
+      "utf-8",
     );
 
     expect(connectRoute).toContain("@asym/api/stripe/connect-webhook");
 
     const connectModule = readFileSync(
       path.join(REPO_ROOT, "packages/api/src/stripe/connect-webhook.ts"),
-      "utf8",
+      "utf-8",
     );
 
     expect(connectModule).toContain("STRIPE_CONNECT_WEBHOOK_SECRET");
@@ -710,8 +726,9 @@ describe("Connected-accounts webhook: thin v2 account events (W8-R3, W8-R10, R31
       "apps/admin/app/api/webhooks/stripe/route.ts",
       "apps/donor/app/api/webhooks/stripe/route.ts",
       "apps/missionary/app/api/webhooks/stripe/route.ts",
-    ])
+    ]) {
       expect(existsSync(path.join(REPO_ROOT, legacy))).toBe(false);
+    }
   });
 });
 
@@ -742,7 +759,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 29: a Stripe key that can
       ).POST(request(rawBody, signature));
 
       expect(res.status).toBe(503);
-      expect(await res.json()).toMatchObject({
+      await expect(res.json()).resolves.toMatchObject({
         outcome: "stripe_unavailable",
         retry: true,
       });
@@ -798,7 +815,7 @@ describe("AL-2681 WP8c addendum A8: a redelivered account event that already rea
       ).POST(request(rawBody, signature));
 
       expect(res.status).toBe(200);
-      expect(await res.json()).toMatchObject({
+      await expect(res.json()).resolves.toMatchObject({
         received: true,
         outcome: status,
       });
@@ -832,7 +849,7 @@ describe("AL-2681 WP8c addendum A8: a redelivered account event that already rea
     ).POST(request(rawBody, signature));
 
     expect(res.status).toBe(503);
-    expect(await res.json()).toMatchObject({
+    await expect(res.json()).resolves.toMatchObject({
       outcome: "stripe_unavailable",
       retry: true,
     });
@@ -870,7 +887,7 @@ describe("AL-2681 WP8c addendum A8: a redelivered account event that already rea
     const { rawBody, signature } = signed(event);
     const res = await POST(request(rawBody, signature));
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({
+    await expect(res.json()).resolves.toMatchObject({
       received: true,
       outcome: "ignored_unknown_account",
     });

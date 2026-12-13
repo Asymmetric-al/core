@@ -16,7 +16,9 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
+
     const { tx, partner, attempt, caller } = addPartnerHarness(db);
 
     it("WP5 rest 2 item zero (c): the command log keeps nothing a person typed: a new partner's command_payload is exactly the SHA-256 of the canonical payload, with no name, phone or location anywhere in the row; a true retry still answers the stored pair and other details are still a key conflict (red: the payload holds the name, phone and location)", () =>
@@ -45,8 +47,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(Object.keys(row.command_payload)).toEqual(["sha256"]);
         expect(row.digest_of_canonical).toBe(true);
 
-        for (const typed of ["Partner Pat", "555 0100", "Kampala"])
+        for (const typed of ["Partner Pat", "555 0100", "Kampala"]) {
           expect(row.whole).not.toContain(typed);
+        }
 
         const retry = await attempt(
           id,
@@ -72,12 +75,12 @@ describe.skipIf(!ADMIN_URL)(
       tx(async (id) => {
         const text = readFileSync(
           migration("_wp5_rest2_add_partner_digest"),
-          "utf8",
+          "utf-8",
         );
 
         const start = text.indexOf("-- payload digests: begin\n");
         const end = text.indexOf("-- payload digests: end\n");
-        expect(start >= 0 && end > start).toBe(true);
+        expect(start !== -1 && end > start).toBe(true);
         const key = randomUUID();
 
         const first = await attempt(
@@ -115,11 +118,11 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].n as number;
 
-        expect(await exposed()).toBe(3);
-        expect(await typedAnywhere()).toBe(3);
+        await expect(exposed()).resolves.toBe(3);
+        await expect(typedAnywhere()).resolves.toBe(3);
         await db.query(text.slice(start, end));
-        expect(await exposed()).toBe(0);
-        expect(await typedAnywhere()).toBe(0);
+        await expect(exposed()).resolves.toBe(0);
+        await expect(typedAnywhere()).resolves.toBe(0);
         expect(
           (
             await db.query(
@@ -179,15 +182,15 @@ describe.skipIf(!ADMIN_URL)(
       tx(async (id) => {
         const text = readFileSync(
           migration("_wp5_rest2_add_partner_digest"),
-          "utf8",
+          "utf-8",
         );
 
         const start = text.indexOf("-- preferred contact: begin\n");
         const end = text.indexOf("-- preferred contact: end\n");
-        expect(start >= 0 && end > start).toBe(true);
+        expect(start !== -1 && end > start).toBe(true);
         const added = [];
 
-        for (const phone of ["+1 555 0100", null, "+1 555 0102"])
+        for (const phone of ["+1 555 0100", null, "+1 555 0102"]) {
           added.push(
             (
               await attempt(
@@ -200,6 +203,8 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).r!.donorId as string,
           );
+        }
+
         await db.query(
           "update public.donors set preferred_contact = 'email' where id = any($1::uuid[])",
           [added],

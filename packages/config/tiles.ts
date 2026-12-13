@@ -1,4 +1,5 @@
-import { EVERY_ROLE, type Role } from "./navigation";
+import { EVERY_ROLE } from "./navigation";
+import type { Role } from "./navigation";
 
 export interface QuickAction {
   label: string;

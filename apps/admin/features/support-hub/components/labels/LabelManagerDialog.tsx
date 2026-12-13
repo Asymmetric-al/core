@@ -151,9 +151,11 @@ function LabelManagerDialogBody({ onDone }: { onDone: () => void }) {
                 <span className="flex shrink-0 items-center gap-1">
                   <Button
                     ref={(element) => {
-                      if (element)
+                      if (element) {
                         editButtonRefs.current.set(label.id, element);
-                      else editButtonRefs.current.delete(label.id);
+                      } else {
+                        editButtonRefs.current.delete(label.id);
+                      }
                     }}
                     type="button"
                     variant="ghost"

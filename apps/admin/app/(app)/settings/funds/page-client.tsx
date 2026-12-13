@@ -64,9 +64,11 @@ import {
   setOrganizationFundShortcuts,
   setOrganizationFundVisibility,
   updateOrganizationFund,
-  type FundRestrictionClass,
-  type FundVisibility,
-  type OrganizationFund,
+} from "./funds-api";
+import type {
+  FundRestrictionClass,
+  FundVisibility,
+  OrganizationFund,
 } from "./funds-api";
 
 import { RESTRICTION_CLASS_LABELS } from "@/features/mission-control/components/organization-fund-shortcuts";
@@ -161,7 +163,9 @@ function ChoiceGroup<T extends string>({
       <RadioGroup
         value={value}
         onValueChange={(next) => {
-          if (options.includes(next as T)) onChange(next as T);
+          if (options.includes(next as T)) {
+            onChange(next as T);
+          }
         }}
       >
         {options.map((option) => (
@@ -196,7 +200,10 @@ function useSubmission(onSettled: Settle, onDone: () => void) {
   const [error, setError] = useState<unknown>(null);
 
   const run = async (action: () => Promise<unknown>, success: string) => {
-    if (inFlightRef.current) return;
+    if (inFlightRef.current) {
+      return;
+    }
+
     inFlightRef.current = true;
     setPending(true);
     setError(null);
@@ -206,14 +213,16 @@ function useSubmission(onSettled: Settle, onDone: () => void) {
       await action();
       done = true;
       toast.success(success);
-    } catch (caught) {
-      setError(caught);
+    } catch (error_) {
+      setError(error_);
     } finally {
       await onSettled();
       inFlightRef.current = false;
       setPending(false);
 
-      if (done) onDone();
+      if (done) {
+        onDone();
+      }
     }
   };
 
@@ -280,7 +289,9 @@ function FundFormDialog({
     <Dialog
       open
       onOpenChange={(next) => {
-        if (!next && !submission.inFlightRef.current) onClose();
+        if (!next && !submission.inFlightRef.current) {
+          onClose();
+        }
       }}
     >
       <DialogContent initialFocus={nameRef}>
@@ -414,7 +425,9 @@ function VisibilityDialog({
     <Dialog
       open
       onOpenChange={(next) => {
-        if (!next && !submission.inFlightRef.current) onClose();
+        if (!next && !submission.inFlightRef.current) {
+          onClose();
+        }
       }}
     >
       <DialogContent>
@@ -525,7 +538,9 @@ function CloseFundDialog({
     <AlertDialog
       open
       onOpenChange={(next) => {
-        if (!next && !submission.inFlightRef.current) onClose();
+        if (!next && !submission.inFlightRef.current) {
+          onClose();
+        }
       }}
     >
       <AlertDialogContent>
@@ -592,8 +607,8 @@ function useShortcuts(funds: readonly OrganizationFund[], onSettled: Settle) {
 
     try {
       await setOrganizationFundShortcuts(fundIds);
-    } catch (caught) {
-      setError(caught);
+    } catch (error_) {
+      setError(error_);
     } finally {
       await onSettled();
       setPending(false);
@@ -604,7 +619,10 @@ function useShortcuts(funds: readonly OrganizationFund[], onSettled: Settle) {
     const from = pinnedIds.indexOf(fundId);
     const to = from + offset;
 
-    if (from < 0 || to < 0 || to >= pinnedIds.length) return;
+    if (from === -1 || to < 0 || to >= pinnedIds.length) {
+      return;
+    }
+
     const next = [...pinnedIds];
     [next[from], next[to]] = [next[to] as string, next[from] as string];
     void save(next);
@@ -899,7 +917,9 @@ function FundsScreen() {
     [queryClient],
   );
 
-  if (isNoAccessError(query.error)) return <FundsNoAccess />;
+  if (isNoAccessError(query.error)) {
+    return <FundsNoAccess />;
+  }
 
   let body: React.ReactNode;
 

@@ -53,7 +53,7 @@ afterEach(() => {
 });
 
 async function recordNoGo(marker: string) {
-  return runCommand({
+  return await runCommand({
     argv: decisionArgs("no_go", allowlistedOwner(), markedStatement(marker)),
     env: LOCAL_TARGET_ENV,
   });
@@ -109,14 +109,14 @@ describe("issue #2067 — DC1 append-only proof files under docs/ops/document-cu
     const firstName = first[0] as string;
     const firstPath = path.join(PROOFS_DIR, firstName);
     const firstBytes = readFileSync(firstPath);
-    expect(firstBytes.toString("utf8")).toContain(firstMarker);
+    expect(firstBytes.toString("utf-8")).toContain(firstMarker);
 
     const second = await recordNoGo(secondMarker);
 
     expect(second.exitCode).not.toBe(0);
     expect(newProofFiles(before, secondMarker)).toEqual([]);
     const afterBytes = readFileSync(firstPath);
-    expect(afterBytes.toString("utf8")).not.toContain(secondMarker);
+    expect(afterBytes.toString("utf-8")).not.toContain(secondMarker);
     expect(afterBytes.equals(firstBytes)).toBe(true);
   });
 });
@@ -126,11 +126,11 @@ describe("issue #2067 — DC2 provenance replaces attestation", () => {
     const minted = await mintCleanProof();
     const keys = collectKeys(minted.proof);
 
-    expect(typeof minted.proof.recordedBy).toBe("string");
+    expect(minted.proof.recordedBy).toBeTypeOf("string");
     expect(String(minted.proof.recordedBy).trim()).not.toBe("");
-    expect(typeof minted.proof.digest).toBe("string");
+    expect(minted.proof.digest).toBeTypeOf("string");
     expect(String(minted.proof.digest)).toMatch(/^[0-9a-f]{64}$/);
-    expect(typeof minted.proof.proofPath).toBe("string");
+    expect(minted.proof.proofPath).toBeTypeOf("string");
     expect(String(minted.proof.proofPath)).toContain(PROOFS_DIR_REL);
     expect(String(minted.proof.proofPath).endsWith(minted.name)).toBe(true);
     expect(keys.has("attestedBy")).toBe(false);
@@ -186,7 +186,10 @@ describe("issue #2067 — spec §2 proof output: --out default and .gitignore", 
       ]);
     } catch (error) {
       // `git check-ignore` exits 1 when the path is not ignored.
-      if ((error as { status?: number }).status !== 1) throw error;
+      if ((error as { status?: number }).status !== 1) {
+        throw error;
+      }
+
       ignored = false;
     }
 

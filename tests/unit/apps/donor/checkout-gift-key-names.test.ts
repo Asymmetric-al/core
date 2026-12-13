@@ -245,8 +245,13 @@ describe("the checkout's gift-key book names its locks and records exactly as be
 
     expect(declined.state).toBe("held");
 
-    if (declined.state !== "held") throw new Error("expected held claim");
-    expect(await knownBook.markHandedOut(sharedKnown, declined.key)).toBe(true);
+    if (declined.state !== "held") {
+      throw new Error("expected held claim");
+    }
+
+    await expect(
+      knownBook.markHandedOut(sharedKnown, declined.key),
+    ).resolves.toBe(true);
     rememberPayment(tabKnown, {
       key: declined.key,
       digest: declined.digest,
@@ -291,10 +296,13 @@ describe("the checkout's gift-key book names its locks and records exactly as be
 
     expect(pending.state).toBe("held");
 
-    if (pending.state !== "held") throw new Error("expected held claim");
-    expect(
-      await unresolvedBook.markHandedOut(sharedUnresolved, pending.key),
-    ).toBe(true);
+    if (pending.state !== "held") {
+      throw new Error("expected held claim");
+    }
+
+    await expect(
+      unresolvedBook.markHandedOut(sharedUnresolved, pending.key),
+    ).resolves.toBe(true);
     unresolvedBook.release(pending.key);
 
     const reconciled = await unresolvedBook.claim(withName, sharedUnresolved, {

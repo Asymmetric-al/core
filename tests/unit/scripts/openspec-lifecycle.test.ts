@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, expect, it } from "vitest";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
-const config = readFileSync(path.join(root, "openspec/config.yaml"), "utf8");
+const config = readFileSync(path.join(root, "openspec/config.yaml"), "utf-8");
 
 const cli = path.join(
   root,
@@ -49,7 +49,7 @@ function setup() {
   function run(...args: string[]) {
     const result = spawnSync(process.execPath, [cli, ...args, "--json"], {
       cwd: fixture,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         ...process.env,
         OPENSPEC_TELEMETRY: "0",
@@ -58,7 +58,10 @@ function setup() {
       },
     });
 
-    if (result.error) throw result.error;
+    if (result.error) {
+      throw result.error;
+    }
+
     expect(result.stdout.trim(), result.stderr).not.toBe("");
 
     return { status: result.status, data: JSON.parse(result.stdout) };
@@ -73,7 +76,7 @@ function setup() {
 
 it("provides scoped guidance and separate acceptance checks without changing the active tasks", () => {
   const { instructions, tasksFile } = setup();
-  const tasks = readFileSync(tasksFile, "utf8");
+  const tasks = readFileSync(tasksFile, "utf-8");
 
   const action = (id: string) => [
     expect.objectContaining({ id, mode: "auto" }),
@@ -98,7 +101,7 @@ it("provides scoped guidance and separate acceptance checks without changing the
       },
     },
   });
-  expect(readFileSync(tasksFile, "utf8")).toBe(tasks);
+  expect(readFileSync(tasksFile, "utf-8")).toBe(tasks);
 });
 
 it("exposes configuration errors even when the operation read succeeds, and reloads a repaired config", () => {

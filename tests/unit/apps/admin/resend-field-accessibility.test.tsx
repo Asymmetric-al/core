@@ -131,6 +131,7 @@ describe("Resend connected surface", () => {
       }
     },
   );
+
   it("preserves a session-only sender without offering to replace a saved key", () => {
     render(
       <ResendConnectedView

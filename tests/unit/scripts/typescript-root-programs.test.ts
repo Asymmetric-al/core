@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 
 const manifest: { scripts: Record<string, string> } = JSON.parse(
-  readFileSync(path.join(root, "package.json"), "utf8"),
+  readFileSync(path.join(root, "package.json"), "utf-8"),
 );
 
 const configs = [
@@ -40,7 +40,7 @@ describe("programs outside the workspaces compile", () => {
     (config) => {
       const result = spawnSync(tsc, ["-p", config], {
         cwd: root,
-        encoding: "utf8",
+        encoding: "utf-8",
         shell: process.platform === "win32",
         maxBuffer: 64 * 1024 * 1024,
       });

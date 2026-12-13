@@ -113,13 +113,17 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("savepoint change");
 
       try {
-        if (replica)
+        if (replica) {
           await db.query("set local session_replication_role = replica");
+        }
 
-        for (const statement of change) await db.query(statement);
+        for (const statement of change) {
+          await db.query(statement);
+        }
 
-        if (replica)
+        if (replica) {
           await db.query("set local session_replication_role = origin");
+        }
 
         return await read();
       } finally {
@@ -188,16 +192,18 @@ describe.skipIf(!ADMIN_URL)(
 
       const siteId = known ?? found[0]?.id ?? randomUUID();
 
-      if (known || found.length === 0)
+      if (known || found.length === 0) {
         await db.query(
           "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, $3, $4, 'active')",
           [siteId, tenant, name, !known],
         );
-      else
+      } else {
         await db.query("update public.sites set name = $2 where id = $1", [
           siteId,
           name,
         ]);
+      }
+
       await db.query(claimSql({ host, tenant, site: siteId }));
       await db.query(
         "update public.sites set primary_domain = $2 where id = $1",
@@ -209,7 +215,7 @@ describe.skipIf(!ADMIN_URL)(
 
     beforeAll(async () => {
       text = await Promise.resolve()
-        .then(() => readFileSync(migration("_wp7_4e_2_site_reads"), "utf8"))
+        .then(() => readFileSync(migration("_wp7_4e_2_site_reads"), "utf-8"))
         .catch(() => "");
       await db.connect();
       db.on("notice", (notice) => notices.push(notice.message ?? ""));
@@ -273,7 +279,7 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("the Site's own name and menu, to anyone", () => {
       it("is a postgres-owned STABLE definer with an empty search path, one host argument and two columns, executable by anon, authenticated and service_role and not by PUBLIC", async () => {
-        expect(await shape(SITE_READ)).toEqual([
+        await expect(shape(SITE_READ)).resolves.toEqual([
           {
             owner: "postgres",
             volatility: "s",
@@ -298,28 +304,28 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it("answers the Site's name and its live menu for the name admission answers", async () => {
-        expect(await site(hosts.a)).toEqual({
+        await expect(site(hosts.a)).resolves.toEqual({
           rows: [{ name: "Hope A", navigation: MENU_A }],
         });
       });
 
       it("reads the name as admission does, whatever its case or port", async () => {
-        expect(await site(`${hosts.a.toUpperCase()}:443`)).toEqual({
+        await expect(site(`${hosts.a.toUpperCase()}:443`)).resolves.toEqual({
           rows: [{ name: "Hope A", navigation: MENU_A }],
         });
       });
 
       it("answers each name for its own Site: a second Site of the same organization has its own name and menu", async () => {
-        expect(await site(hosts.a2)).toEqual({
+        await expect(site(hosts.a2)).resolves.toEqual({
           rows: [{ name: "A second", navigation: MENU_A2 }],
         });
       });
 
       it("never answers one organization's Site for another's name, and nothing for an unknown name", async () => {
-        expect(await site(hosts.b)).toEqual({
+        await expect(site(hosts.b)).resolves.toEqual({
           rows: [{ name: "Mission B", navigation: MENU_B }],
         });
-        expect(await site(hosts.unknown)).toEqual({ rows: [] });
+        await expect(site(hosts.unknown)).resolves.toEqual({ rows: [] });
       });
 
       it("drops the menu, not the name, on the next call after the menu is withdrawn", async () => {
@@ -387,7 +393,9 @@ describe.skipIf(!ADMIN_URL)(
       ])(
         "answers nothing, name and menu included, on the next call once %s",
         async (_, change, host) => {
-          expect(await after([change()], () => site(host()), true)).toEqual({
+          await expect(
+            after([change()], () => site(host()), true),
+          ).resolves.toEqual({
             rows: [],
           });
         },
@@ -463,7 +471,7 @@ describe.skipIf(!ADMIN_URL)(
             funds: [closed],
           });
 
-          return site(hosts.a3);
+          return await site(hosts.a3);
         });
 
         expect(answer).toEqual({
@@ -565,7 +573,7 @@ describe.skipIf(!ADMIN_URL)(
         ["about-us", "/about-us"],
         ["home", "/"],
       ])("the page path of %s is %s", async (slug, want) => {
-        expect(await pagePath(slug)).toBe(want);
+        await expect(pagePath(slug)).resolves.toBe(want);
       });
 
       it("reserves exactly the first segments TypeScript reserves", async () => {
@@ -635,12 +643,12 @@ describe.skipIf(!ADMIN_URL)(
         ["/donate/monthly", "a /donate/monthly"],
         ["/give/monthly", null],
       ])("admission answers a live page at %s: %s", async (path, key) => {
-        expect(
-          await asAnon(
-            "select release_id from public.admit_public_request($1, $2)",
-            [hosts.a, path],
-          ),
-        ).toEqual({
+        await expect(
+          asAnon("select release_id from public.admit_public_request($1, $2)", [
+            hosts.a,
+            path,
+          ]),
+        ).resolves.toEqual({
           rows: key === null ? [] : [{ release_id: releases[key] }],
         });
       });
@@ -672,7 +680,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const restore = /^-- {3}(UPDATE public\.field_policies[\s\S]*?;)$/m
             .exec(text)?.[1]
-            ?.replace(/\n--\s+/g, " ");
+            ?.replaceAll(/\n--\s+/g, " ");
 
           expect(restore).toBeTruthy();
 
@@ -680,7 +688,7 @@ describe.skipIf(!ADMIN_URL)(
             /CREATE OR REPLACE FUNCTION private\.normalize_site_page_path\(p_slug TEXT\)[\s\S]*?\n\$\$;/.exec(
               readFileSync(
                 migration("_wp7_restriction_rescreen_linear"),
-                "utf8",
+                "utf-8",
               ),
             )![0];
 
@@ -689,12 +697,13 @@ describe.skipIf(!ADMIN_URL)(
             restore!,
             "update public.field_policies set sensitivity_category = 'contact', editable = false where tenant_id is null and record_type = 'sites' and field_key = 'name'",
             before,
-          ])
+          ]) {
             await db.query(statement);
+          }
 
-          expect(await shape(SITE_READ)).toEqual([]);
-          expect(await pagePath("give")).toBeNull();
-          expect(await pagePath("donate")).toBeNull();
+          await expect(shape(SITE_READ)).resolves.toEqual([]);
+          await expect(pagePath("give")).resolves.toBeNull();
+          await expect(pagePath("donate")).resolves.toBeNull();
 
           const shown = await db.query<{
             field_key: string;
@@ -748,8 +757,8 @@ describe.skipIf(!ADMIN_URL)(
             counted.freed,
             counted.refused,
           ]);
-          expect(await pagePath("give")).toBe("/give");
-          expect(await site(hosts.a)).toEqual({
+          await expect(pagePath("give")).resolves.toBe("/give");
+          await expect(site(hosts.a)).resolves.toEqual({
             rows: [{ name: "Hope A", navigation: MENU_A }],
           });
         } finally {
@@ -849,11 +858,14 @@ describe.skipIf(!ADMIN_URL)(
 
         const restore = /^-- {3}(UPDATE public\.field_policies[\s\S]*?;)$/m
           .exec(text)![1]!
-          .replace(/\n--\s+/g, " ");
+          .replaceAll(/\n--\s+/g, " ");
 
         const before =
           /CREATE OR REPLACE FUNCTION private\.normalize_site_page_path\(p_slug TEXT\)[\s\S]*?\n\$\$;/.exec(
-            readFileSync(migration("_wp7_restriction_rescreen_linear"), "utf8"),
+            readFileSync(
+              migration("_wp7_restriction_rescreen_linear"),
+              "utf-8",
+            ),
           )![0];
 
         for (const statement of [
@@ -861,8 +873,10 @@ describe.skipIf(!ADMIN_URL)(
           restore,
           "update public.field_policies set sensitivity_category = 'contact', editable = false where tenant_id is null and record_type = 'sites' and field_key = 'name'",
           before,
-        ])
+        ]) {
           await db.query(statement);
+        }
+
         notices.length = 0;
         await db.query(text.replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, ""));
 
@@ -967,8 +981,9 @@ describe.skipIf(!ADMIN_URL)(
           const counted = await applyAgain();
           const statuses: Record<string, string | undefined> = {};
 
-          for (const [key, release] of Object.entries(linked))
+          for (const [key, release] of Object.entries(linked)) {
             statuses[key] = await status(release);
+          }
 
           return {
             admitted,
@@ -1021,8 +1036,9 @@ describe.skipIf(!ADMIN_URL)(
           await applyAgain();
           const statuses: Record<string, string | undefined> = {};
 
-          for (const [key, release] of Object.entries(kept))
+          for (const [key, release] of Object.entries(kept)) {
             statuses[key] = await status(release);
+          }
 
           return statuses;
         });

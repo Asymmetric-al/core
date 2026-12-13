@@ -8,7 +8,7 @@ import { donorLoginCopy } from "@/lib/auth/login-copy";
 import { hostLeafMetadata } from "@/lib/core-metadata";
 
 export async function generateMetadata(): Promise<Metadata> {
-  return hostLeafMetadata({
+  return await hostLeafMetadata({
     title: "Sign in",
     description: "Sign in to the donor portal.",
   });

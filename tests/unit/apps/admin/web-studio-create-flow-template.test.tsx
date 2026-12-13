@@ -80,13 +80,15 @@ function renderFlow(
   );
 
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-    if (init?.method === "POST") return create(url, init);
+    if (init?.method === "POST") {
+      return await create(url, init);
+    }
 
     if (url.includes("/site-presentations")) {
       return Response.json({ docs: [{ id: SITE }] });
     }
 
-    return directory(url);
+    return await directory(url);
   });
 
   vi.stubGlobal("fetch", fetchMock);
@@ -142,7 +144,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     await act(async () => {
       fireEvent.submit(form());
     });
-    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
     expect(JSON.parse(String(create.mock.calls[0]![1]!.body))).toEqual({
       starterKey: "standard",
       site: SITE,
@@ -193,7 +195,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     await act(async () => {
       fireEvent.submit(form());
     });
-    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
     expect(JSON.parse(String(create.mock.calls[0]![1]!.body))).toEqual({
       starterKey: "missionary-giving",
       site: SITE,
@@ -215,11 +217,9 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
           }),
     );
 
-    expect(
-      await screen.findByText(
-        "The missionary directory didn't load. Try again.",
-      ),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("The missionary directory didn't load. Try again."),
+    ).resolves.toBeTruthy();
     expect(
       screen
         .getByRole("combobox", { name: "Missionary" })
@@ -275,7 +275,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     await act(async () => {
       fireEvent.submit(form());
     });
-    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
     client.clear();
   });
 

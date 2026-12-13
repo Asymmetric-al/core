@@ -125,7 +125,7 @@ describe("Mission Control payment accounts screen", () => {
       "Reason required",
       expect.anything(),
     );
-    expect(mocks.ownApiFetch).toHaveBeenCalledTimes(1);
+    expect(mocks.ownApiFetch).toHaveBeenCalledOnce();
 
     const input = screen.getByLabelText("Audit reason");
     fireEvent.change(input, {
@@ -363,7 +363,7 @@ describe("Mission Control payment accounts screen", () => {
     expect(
       screen.getByText(/enter a tax identifier before saving/i),
     ).toBeTruthy();
-    expect(mocks.ownApiFetch).toHaveBeenCalledTimes(1);
+    expect(mocks.ownApiFetch).toHaveBeenCalledOnce();
 
     fireEvent.change(taxIdInput, { target: { value: " 12-3456789 " } });
     fireEvent.change(taxReasonInput, { target: { value: "no" } });
@@ -371,7 +371,7 @@ describe("Mission Control payment accounts screen", () => {
     expect(
       screen.getByText(/enter an audit reason of at least 3 characters/i),
     ).toBeTruthy();
-    expect(mocks.ownApiFetch).toHaveBeenCalledTimes(1);
+    expect(mocks.ownApiFetch).toHaveBeenCalledOnce();
 
     fireEvent.change(taxReasonInput, {
       target: { value: "Updated IRS EIN from determination letter" },

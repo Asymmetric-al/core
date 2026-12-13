@@ -3,12 +3,8 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import {
-  insertPostedGift,
-  seedTenant,
-  type GiftLine,
-  type Tenant,
-} from "./harness";
+import { insertPostedGift, seedTenant } from "./harness";
+import type { GiftLine, Tenant } from "./harness";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -17,8 +13,8 @@ import {
   inTx,
   refusal,
   role,
-  type Attempt,
 } from "../issue-2681/wp8a-p2r1a-harness";
+import type { Attempt } from "../issue-2681/wp8a-p2r1a-harness";
 import {
   asCaller,
   giftIntake,
@@ -77,11 +73,12 @@ describe.skipIf(!ADMIN_URL)(
       expect(a.ok, `${why}: ${refusal(a)}`).toBe(true);
       expect(a.rows, `${why} must write exactly one row`).toHaveLength(1);
 
-      if (expected)
+      if (expected) {
         expect(
           a.rows[0],
           `${why} must persist the written value`,
         ).toMatchObject(expected);
+      }
     };
 
     async function legacyDonation(side: Tenant) {
@@ -125,9 +122,11 @@ describe.skipIf(!ADMIN_URL)(
         const checked = await attempt(db, "SET CONSTRAINTS ALL IMMEDIATE");
 
         return checked.ok
-          ? attempt(db, "SELECT id FROM public.posted_gifts WHERE id = $1", [
-              gift,
-            ])
+          ? await attempt(
+              db,
+              "SELECT id FROM public.posted_gifts WHERE id = $1",
+              [gift],
+            )
           : checked;
       };
 

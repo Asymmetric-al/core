@@ -44,12 +44,13 @@ import {
   requireDisposableTarget,
 } from "../../../scripts/lib/environment-marker.mjs";
 
-const read = (file: string) => readFileSync(file, "utf8");
+const read = (file: string) => readFileSync(file, "utf-8");
 const roots: string[] = [];
 
 afterEach(() => {
-  for (const dir of roots.splice(0))
+  for (const dir of roots.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 describe("assessEnvironmentMarker", () => {
@@ -132,7 +133,7 @@ console.log(state === "unset" ? "" : state);
   );
 
   const calls = () =>
-    readFileSync(log, "utf8")
+    readFileSync(log, "utf-8")
       .trim()
       .split("\n")
       .map((l) => JSON.parse(l) as { args: string[]; password: string | null });
@@ -200,7 +201,9 @@ describe("requireDisposableDatabase reads the marker from the target (fake psql)
 
   it("requireDisposableTarget refuses an unreadable target and any kind but disposable", () => {
     const read = (kind: unknown) => () => {
-      if (kind instanceof Error) throw kind;
+      if (kind instanceof Error) {
+        throw kind;
+      }
 
       return kind as string | null;
     };
@@ -249,6 +252,7 @@ describe("require-disposable-database.mjs targets", () => {
 
 describe("every reset and reseed script checks the marker first", () => {
   const guard = "scripts/db/require-disposable-database.mjs";
+
   it("seed-demo.sh resets only through the repository runner, and its hosted mode runs nothing", () => {
     // AL-2672 (WP0) retired the hosted seed. The repository runner refuses to
     // reset any database that is not marked disposable (supabase-cli.test.ts),
@@ -315,7 +319,7 @@ describe("every reset and reseed script checks the marker first", () => {
     expect(src).toMatch(
       // Review M2: the hosted check now runs for every command on a hosted
       // address, so the disposable-marker check names the writes it is for.
-      /if \(isMigrationWrite && command !== "migrate"\)\s*requireDisposableDatabase\(\{\s*databaseUrl: markerUrl,/,
+      /if \(isMigrationWrite && command !== "migrate"\)\s*\{?\s*requireDisposableDatabase\(\{\s*databaseUrl: markerUrl,/,
     );
   });
 
@@ -333,7 +337,7 @@ describe("this file runs every case on every OS (AL-2671)", () => {
   it("holds no platform condition that could skip a case", () => {
     const text = readFileSync(
       "tests/unit/scripts/environment-marker.test.ts",
-      "utf8",
+      "utf-8",
     );
 
     const conditions = [
@@ -350,7 +354,8 @@ describe("this file runs every case on every OS (AL-2671)", () => {
       ["test.", "skip"],
     ].map((parts) => parts.join(""));
 
-    for (const condition of conditions)
+    for (const condition of conditions) {
       expect(text, condition).not.toContain(condition);
+    }
   });
 });

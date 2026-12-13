@@ -8,10 +8,10 @@ import { caller, claimSql, resolveAsAnon, snapshot } from "./site-fixture";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
-  type Caller,
   fixtureIds,
   fixtureSql,
 } from "../issue-2675/harness";
+import type { Caller } from "../issue-2675/harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -32,8 +32,10 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
     "UDUAL",
     "mDualA",
     "mDualB",
-  ])
+  ]) {
     id[key] = randomUUID();
+  }
+
   id.USEED = "33333333-3333-3333-3333-333333333333";
 
   const host = {
@@ -66,6 +68,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
     await db.connect();
     await db2.connect();
   });
+
   afterAll(async () => {
     await db.end();
     await db2.end();
@@ -117,8 +120,10 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
           surfaces: ["website", "donor_account"],
         }),
         claimSql({ host: host.hostB, tenant: id.TB!, site: id.siteB }),
-      ])
+      ]) {
         await db.query(claim);
+      }
+
       await db.query("update public.sites set primary_domain=$1 where id=$2", [
         host.readyA,
         id.siteA,
@@ -128,6 +133,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         [host.hostB, id.homeB],
       );
       await db.query("set constraints all immediate");
+
       await test();
     } finally {
       await db.query("rollback");
@@ -141,7 +147,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
     const before = await both();
     const result = await run("authenticated", who, sql);
     expect(result.code, `${sql}: ${result.message}`).toBe(code);
-    expect(await both(), sql).toEqual(before);
+    await expect(both()).resolves.toEqual(before);
   }
 
   async function changesOnlyA(who: Caller, sql: string) {
@@ -149,7 +155,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
     const result = await run("authenticated", who, sql, true);
     expect(result.code, `${sql}: ${result.message}`).toBeNull();
     await db.query("set constraints all immediate");
-    expect(await onlyB(), sql).toEqual(before);
+    await expect(onlyB()).resolves.toEqual(before);
 
     return result.rows[0]?.result as Record<string, unknown>;
   }
@@ -196,7 +202,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         status: "active",
         primary_domain: null,
       });
-      expect(await names()).toBe(before);
+      await expect(names()).resolves.toBe(before);
       expect(
         (
           await db.query(
@@ -225,19 +231,21 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         [ADM, id.TA!, host.readyA],
         [DEV, id.TA!, host.readyA],
         [ADM, id.TB!, host.hostB],
-      ] as [Caller, string, string | null][])
+      ] as [Caller, string, string | null][]) {
         await refused(who, designate(tenant, value), "42501");
+      }
+
       await forEachInactiveStatus(() =>
         refused(ADM, designate(id.TA!, host.readyA), "42501"),
       );
-      expect(await both()).toEqual(before);
-      expect(await resolveAsAnon(db, host.readyA)).toMatchObject([
+      await expect(both()).resolves.toEqual(before);
+      await expect(resolveAsAnon(db, host.readyA)).resolves.toMatchObject([
         { is_home: false },
       ]);
-      expect(await resolveAsAnon(db, host.hostB)).toMatchObject([
+      await expect(resolveAsAnon(db, host.hostB)).resolves.toMatchObject([
         { tenant_id: id.TB, is_home: true },
       ]);
-      expect(await audits()).toEqual([]);
+      await expect(audits()).resolves.toEqual([]);
     }));
 
   it("changes a Site's status, never the default Site's, and only in the entered tenant", () =>
@@ -260,13 +268,14 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         refused(ADM, status(id.TA!, second, "inactive"), "42501"),
       );
 
-      for (const value of ["inactive", "active"])
-        expect(
-          await changesOnlyA(ADM, status(id.TA!, second, value)),
-        ).toMatchObject({
+      for (const value of ["inactive", "active"]) {
+        await expect(
+          changesOnlyA(ADM, status(id.TA!, second, value)),
+        ).resolves.toMatchObject({
           id: second,
           status: value,
         });
+      }
     }));
 
   it("sets and replaces the account brand only in the entered tenant", () =>
@@ -280,11 +289,15 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         refused(ADM, brand(id.TA!, "New name"), "42501"),
       );
       await refused(ADM, brand(id.TA!, " padded "), "23514");
-      expect(await changesOnlyA(ADM, brand(id.TA!, "New name"))).toEqual({
+      await expect(
+        changesOnlyA(ADM, brand(id.TA!, "New name")),
+      ).resolves.toEqual({
         tenant_id: id.TA,
         display_name: "New name",
       });
-      expect(await changesOnlyA(ADM, brand(id.TA!, "Newer name"))).toEqual({
+      await expect(
+        changesOnlyA(ADM, brand(id.TA!, "Newer name")),
+      ).resolves.toEqual({
         tenant_id: id.TA,
         display_name: "Newer name",
       });
@@ -292,7 +305,9 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         "delete from public.donor_account_brands where tenant_id=$1",
         [id.TA],
       );
-      expect(await changesOnlyA(ADM, brand(id.TA!, "First name"))).toEqual({
+      await expect(
+        changesOnlyA(ADM, brand(id.TA!, "First name")),
+      ).resolves.toEqual({
         tenant_id: id.TA,
         display_name: "First name",
       });
@@ -336,7 +351,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         `select public.set_account_brand('${id.TA}','\t')`,
         "23514",
       );
-      expect(await audits()).toEqual([]);
+      await expect(audits()).resolves.toEqual([]);
 
       const site = await changesOnlyA(
         ADM,
@@ -416,11 +431,14 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         await db.query("savepoint lost_authority");
         await db.query(change, [id.mAdm]);
 
-        for (const command of commands) await refused(ADM, command, "42501");
+        for (const command of commands) {
+          await refused(ADM, command, "42501");
+        }
+
         await db.query("rollback to savepoint lost_authority");
       }
 
-      expect(await audits()).toEqual([]);
+      await expect(audits()).resolves.toEqual([]);
     }));
 
   it("acts only in the organization the request names, for a person who administers two", () =>
@@ -444,8 +462,10 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         `select public.set_site_status('${id.TB}','${id.siteB2}','inactive')`,
         `select public.set_account_brand('${id.TB}','X')`,
         `select public.designate_home('${id.TB}','${host.hostB}')`,
-      ])
+      ]) {
         await refused(fromA, command, "42501");
+      }
+
       await refused(
         { sub: "UDUAL", headers: {} },
         `select public.create_site('${id.TA}','X')`,
@@ -502,8 +522,8 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         await db2.query(sql, params);
 
         return null;
-      } catch (e) {
-        return (e as { code?: string }).code ?? "?";
+      } catch (error) {
+        return (error as { code?: string }).code ?? "?";
       }
     };
 
@@ -551,23 +571,25 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
       await db.query("begin");
 
       try {
-        if (prepare) await db.query(prepare);
+        if (prepare) {
+          await db.query(prepare);
+        }
+
         const result = await run("authenticated", who, sql, true);
         expect(result.code, `${label}: ${result.message}`).toBeNull();
-        expect(await held(), label).toEqual({
+        await expect(held()).resolves.toEqual({
           tenant: "55P03",
           assignment: "55P03",
         });
 
-        for (const [lock, value] of targets)
-          expect(await blocked(lock, [value]), `${label}: ${lock}`).toBe(
-            "55P03",
-          );
+        for (const [lock, value] of targets) {
+          await expect(blocked(lock, [value])).resolves.toBe("55P03");
+        }
       } finally {
         await db.query("rollback");
       }
 
-      expect(await held(), `${label} after rollback`).toEqual({
+      await expect(held()).resolves.toEqual({
         tenant: null,
         assignment: null,
       });
@@ -802,7 +824,9 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
       } catch (cleanupError) {
         await db.query("rollback").catch(() => {});
 
-        if (!testError) throw cleanupError;
+        if (!testError) {
+          throw cleanupError;
+        }
       }
     }
   });

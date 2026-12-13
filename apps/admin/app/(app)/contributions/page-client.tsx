@@ -72,7 +72,9 @@ const NETWORK_FAILURE =
 function describeLoadError(message: string | null): string {
   const trimmed = message?.trim() ?? "";
 
-  if (NETWORK_FAILURE.test(trimmed)) return NETWORK_ERROR_NEXT_STEP;
+  if (NETWORK_FAILURE.test(trimmed)) {
+    return NETWORK_ERROR_NEXT_STEP;
+  }
 
   return trimmed && !GENERIC_LOAD_ERROR.test(trimmed)
     ? trimmed
@@ -264,9 +266,9 @@ export default function ContributionsPage({
   const errorMessage =
     contributionsQuery.error instanceof Error
       ? contributionsQuery.error.message
-      : contributionsQuery.error != null
-        ? String(contributionsQuery.error)
-        : null;
+      : contributionsQuery.error == null
+        ? null
+        : String(contributionsQuery.error);
 
   const isLoadingOlder =
     !USE_MOCK_CONTRIBUTIONS_UI && Boolean(contributionsQuery.isLoadingOlder);

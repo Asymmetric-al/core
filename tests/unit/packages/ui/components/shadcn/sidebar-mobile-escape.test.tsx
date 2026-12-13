@@ -64,6 +64,7 @@ describe("Sidebar on phones", () => {
       expect(screen.queryByRole("button", { name: "Home" })).toBeNull(),
     );
   });
+
   it("offers a visible close control that closes the sheet", async () => {
     render(
       <SidebarProvider>

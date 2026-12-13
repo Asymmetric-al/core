@@ -8,8 +8,8 @@ import { prepareCandidateView } from "../pack/.shared/candidate-view.mjs";
 import { executeCandidateCheck } from "../pack/.shared/executor.mjs";
 
 export async function qualifyCandidateViews({ root, image }) {
-  assert(path.isAbsolute(root), "Explicit qualification root required");
-  assert(/^sha256:[a-f0-9]{64}$/.test(image), "Inspected image ID required");
+  assert.ok(path.isAbsolute(root), "Explicit qualification root required");
+  assert.ok(/^sha256:[a-f0-9]{64}$/.test(image), "Inspected image ID required");
   const repositoryDirectory = path.join(root, "repository");
   const disposableRoot = path.join(root, "views");
   await mkdir(root, { mode: 0o700 });
@@ -18,7 +18,7 @@ export async function qualifyCandidateViews({ root, image }) {
 
   const git = (...args) =>
     execFileSync("/usr/bin/git", ["-C", repositoryDirectory, ...args], {
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 10_000,
       maxBuffer: 65_536,
       env: {
@@ -98,11 +98,11 @@ export async function qualifyCandidateViews({ root, image }) {
   assert.equal(checked.status, "passed");
   assert.equal(checked.cleanupConfirmed, true);
   assert.equal(
-    await readFile(path.join(repositoryDirectory, "source.txt"), "utf8"),
+    await readFile(path.join(repositoryDirectory, "source.txt"), "utf-8"),
     "unfinished\n",
   );
   assert.equal(
-    await readFile(path.join(repositoryDirectory, ".env"), "utf8"),
+    await readFile(path.join(repositoryDirectory, ".env"), "utf-8"),
     "synthetic-private-sentinel\n",
   );
   const blob = git("rev-parse", `${candidateSha}:source.txt`);
@@ -126,13 +126,14 @@ export async function qualifyCandidateViews({ root, image }) {
   ]) {
     git("read-tree", candidateSha);
 
-    for (const relativePath of [firstPath, secondPath])
+    for (const relativePath of [firstPath, secondPath]) {
       git(
         "update-index",
         "--add",
         "--cacheinfo",
         `100644,${blob},${relativePath}`,
       );
+    }
 
     const collisionSha = git(
       "commit-tree",
@@ -186,7 +187,7 @@ export async function qualifyCandidateViews({ root, image }) {
 
   await writeFile(
     path.join(root, "qualification-receipt.json"),
-    JSON.stringify(receipt, null, 2) + "\n",
+    `${JSON.stringify(receipt, null, 2)}\n`,
     { flag: "wx", mode: 0o600 },
   );
 
@@ -196,7 +197,7 @@ export async function qualifyCandidateViews({ root, image }) {
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-)
+) {
   console.log(
     JSON.stringify(
       await qualifyCandidateViews({
@@ -205,3 +206,4 @@ if (
       }),
     ),
   );
+}

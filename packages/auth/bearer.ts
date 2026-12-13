@@ -14,7 +14,9 @@ export function getUserBearerToken(
 ): string | null {
   const token = getBearerToken(request);
 
-  if (!token) return null;
+  if (!token) {
+    return null;
+  }
 
   try {
     const claims = JSON.parse(

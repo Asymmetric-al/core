@@ -10,7 +10,7 @@ const migrationPath = path.resolve(
 
 describe("Eve engineering health monitor migration", () => {
   it("persists the exact six-type registry off and paused by default", async () => {
-    const sql = await readFile(migrationPath, "utf8");
+    const sql = await readFile(migrationPath, "utf-8");
 
     expect(sql).toContain(
       "CREATE TABLE public.eve_engineering_monitor_configs",
@@ -34,7 +34,7 @@ describe("Eve engineering health monitor migration", () => {
   });
 
   it("claims due schedules atomically with service-only leases", async () => {
-    const sql = await readFile(migrationPath, "utf8");
+    const sql = await readFile(migrationPath, "utf-8");
 
     expect(sql).toContain("claim_due_eve_engineering_monitors");
     expect(sql).toContain("FOR UPDATE SKIP LOCKED");
@@ -45,7 +45,7 @@ describe("Eve engineering health monitor migration", () => {
   });
 
   it("deduplicates safe findings inside the tenant and validates run ownership", async () => {
-    const sql = await readFile(migrationPath, "utf8");
+    const sql = await readFile(migrationPath, "utf-8");
 
     expect(sql).toContain("UNIQUE (tenant_id, dedupe_key)");
     expect(sql).toContain("ON CONFLICT (tenant_id, dedupe_key) DO UPDATE");
@@ -57,7 +57,7 @@ describe("Eve engineering health monitor migration", () => {
   });
 
   it("registers monitor collection under the active-runs budget boundary", async () => {
-    const sql = await readFile(migrationPath, "utf8");
+    const sql = await readFile(migrationPath, "utf-8");
 
     expect(sql).toContain("'engineering.monitor.collect'");
     expect(sql).toContain("'active_runs'");

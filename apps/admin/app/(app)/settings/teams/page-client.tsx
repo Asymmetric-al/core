@@ -5,10 +5,8 @@ import {
   memberRoleChangeReceiptSchema,
   membershipRevokeReceiptSchema,
 } from "@asym/api/admin/members/command-answers";
-import {
-  readableCreatedMembershipInvitationSchema,
-  type InvitationAnswerReason,
-} from "@asym/api/admin/members/invitation-answer";
+import { readableCreatedMembershipInvitationSchema } from "@asym/api/admin/members/invitation-answer";
+import type { InvitationAnswerReason } from "@asym/api/admin/members/invitation-answer";
 import { useRoutePathname } from "@asym/auth/tenant-navigation";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useMC } from "@asym/lib/mission-control/context";
@@ -18,9 +16,11 @@ import {
   DataGridSortSelect,
   dataGridFeatures,
   useTable,
-  type DataGridColumnDef,
-  type PaginationState,
-  type SortingState,
+} from "@asym/ui/components/data-grid-panel";
+import type {
+  DataGridColumnDef,
+  PaginationState,
+  SortingState,
 } from "@asym/ui/components/data-grid-panel";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import { DataGridColumnHeader } from "@asym/ui/components/reui/data-grid/data-grid-column-header";
@@ -83,9 +83,11 @@ import {
   staffName,
   staffRoleLabel,
   staffSubroleLabel,
-  type PendingInvitation,
-  type StaffAccount,
-  type StaffSubroleValue,
+} from "./staff-directory";
+import type {
+  PendingInvitation,
+  StaffAccount,
+  StaffSubroleValue,
 } from "./staff-directory";
 
 import {
@@ -103,10 +105,8 @@ import {
   READ_FAILED_TOO,
   UnconfirmedWriteAlert,
 } from "@/features/mission-control/unconfirmed-write-alert";
-import {
-  useRereadAfterUnknown,
-  type UnconfirmedWrite,
-} from "@/features/mission-control/use-reread-after-unknown";
+import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
+import type { UnconfirmedWrite } from "@/features/mission-control/use-reread-after-unknown";
 
 const MEMBERS_QUERY_KEY = ["admin", "members-directory"] as const;
 const INVITATIONS_QUERY_KEY = ["admin", "member-invitations"] as const;
@@ -122,7 +122,9 @@ function ReadAfterWriteFailed({
   readFailed,
   onReadAgain,
 }: Pick<AfterUnknownWrite, "readFailed" | "onReadAgain">) {
-  if (!readFailed) return null;
+  if (!readFailed) {
+    return null;
+  }
 
   return (
     <>
@@ -161,7 +163,10 @@ const mailDeliveryText: Record<
 };
 
 function isPendingInvitationLive(invitation: PendingInvitation): boolean {
-  if (invitation.status !== "issued") return false;
+  if (invitation.status !== "issued") {
+    return false;
+  }
+
   const expiresMs = Date.parse(invitation.expires_at);
 
   return Number.isNaN(expiresMs) ? true : expiresMs > Date.now();
@@ -170,7 +175,9 @@ function isPendingInvitationLive(invitation: PendingInvitation): boolean {
 function formatExpiry(iso: string): string {
   const date = new Date(iso);
 
-  if (Number.isNaN(date.getTime())) return iso;
+  if (Number.isNaN(date.getTime())) {
+    return iso;
+  }
 
   return date.toLocaleDateString(undefined, {
     month: "short",
@@ -383,8 +390,9 @@ function MembersDirectory({
           const isAdmin =
             Boolean(account.is_tenant_admin) || account.role === "admin";
 
-          if (Object.hasOwn(memberHolds, account.membership_id ?? ""))
+          if (Object.hasOwn(memberHolds, account.membership_id ?? "")) {
             return <Badge variant="outline">{NOT_CONFIRMED}</Badge>;
+          }
 
           return (
             <div className="flex flex-wrap items-center gap-1.5">
@@ -446,7 +454,7 @@ function MembersDirectory({
                   Give up admin
                 </Button>
               ) : null}
-              {!self ? (
+              {self ? null : (
                 <Button
                   type="button"
                   variant="outline"
@@ -457,7 +465,7 @@ function MembersDirectory({
                 >
                   Revoke
                 </Button>
-              ) : null}
+              )}
             </div>
           );
         },
@@ -627,7 +635,7 @@ function MembersDirectory({
                             Give up admin
                           </Button>
                         ) : null}
-                        {!self ? (
+                        {self ? null : (
                           <Button
                             type="button"
                             variant="outline"
@@ -639,7 +647,7 @@ function MembersDirectory({
                           >
                             Revoke
                           </Button>
-                        ) : null}
+                        )}
                       </ItemActions>
                     ) : null}
                   </Item>
@@ -787,7 +795,7 @@ function MembersDirectory({
           </section>
         ) : null}
 
-        {!canManage ? (
+        {canManage ? null : (
           <Alert role="note">
             <AlertTitle>Read-only directory</AlertTitle>
             <AlertDescription>
@@ -797,7 +805,7 @@ function MembersDirectory({
               </p>
             </AlertDescription>
           </Alert>
-        ) : null}
+        )}
       </div>
 
       {canManage ? (
@@ -895,15 +903,19 @@ function InviteMemberDialog({
     }
   }, [onOpenChange, pathname, resetForm]);
 
-  useEffect(() => {
-    return () => {
+  useEffect(
+    () => () => {
       requestIdRef.current += 1;
       setCreated(null);
-    };
-  }, []);
+    },
+    [],
+  );
 
   const handleOpenChange = (next: boolean) => {
-    if (!next) resetForm();
+    if (!next) {
+      resetForm();
+    }
+
     onOpenChange(next);
   };
 
@@ -924,8 +936,9 @@ function InviteMemberDialog({
 
       const draft = JSON.stringify(proposal);
 
-      if (issuance.current?.draft !== draft)
+      if (issuance.current?.draft !== draft) {
         issuance.current = { draft, key: crypto.randomUUID() };
+      }
 
       const body = JSON.stringify({
         ...proposal,
@@ -948,7 +961,10 @@ function InviteMemberDialog({
         routeErrorText,
       );
 
-      if (requestIdRef.current !== requestId) return;
+      if (requestIdRef.current !== requestId) {
+        return;
+      }
+
       setCreated({
         email: email.trim(),
         role: answer.invitation.role,
@@ -961,11 +977,14 @@ function InviteMemberDialog({
         expiresAt: answer.invitation.expires_at,
       });
       onInvited();
-    } catch (caught) {
-      const error = writeFailure(caught, "Could not create invitation.");
+    } catch (error_) {
+      const error = writeFailure(error_, "Could not create invitation.");
 
-      if (isUnknownOutcome(error)) onUnknown(error);
-      else if (requestIdRef.current === requestId) setError(error.message);
+      if (isUnknownOutcome(error)) {
+        onUnknown(error);
+      } else if (requestIdRef.current === requestId) {
+        setError(error.message);
+      }
     } finally {
       if (requestIdRef.current === requestId) {
         setSubmitting(false);
@@ -1105,7 +1124,9 @@ function InviteMemberDialog({
                   if (value === "staff" || value === "missionary") {
                     setRole(value);
 
-                    if (value === "missionary") setIsTenantAdmin(false);
+                    if (value === "missionary") {
+                      setIsTenantAdmin(false);
+                    }
                   }
                 }}
               >
@@ -1126,7 +1147,9 @@ function InviteMemberDialog({
                   <Select
                     value={staffRole}
                     onValueChange={(value) => {
-                      if (isStaffSubrole(value)) setStaffRole(value);
+                      if (isStaffSubrole(value)) {
+                        setStaffRole(value);
+                      }
                     }}
                   >
                     <SelectTrigger id={subroleId} className="w-full">
@@ -1275,8 +1298,8 @@ function ChangeRoleDialog({
       );
       onChanged();
       onClose();
-    } catch (caught) {
-      const error = writeFailure(caught, "Could not update member role.");
+    } catch (error_) {
+      const error = writeFailure(error_, "Could not update member role.");
 
       if (isUnknownOutcome(error)) {
         onUnknown(error, target.membership_id);
@@ -1345,14 +1368,16 @@ function ChangeRoleDialog({
             </Alert>
           ) : null}
 
-          {!isSelf ? (
+          {isSelf ? null : (
             <>
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor={subroleId}>Staff sub-role</Label>
                 <Select
                   value={staffRole}
                   onValueChange={(value) => {
-                    if (isStaffSubrole(value)) setStaffRole(value);
+                    if (isStaffSubrole(value)) {
+                      setStaffRole(value);
+                    }
                   }}
                 >
                   <SelectTrigger id={subroleId} className="w-full">
@@ -1379,7 +1404,7 @@ function ChangeRoleDialog({
                 <Label htmlFor={adminId}>Organization administrator</Label>
               </div>
             </>
-          ) : null}
+          )}
 
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={reasonId}>Reason</Label>
@@ -1440,7 +1465,10 @@ function RevokeMembershipDialog({
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
 
-    if (!target?.membership_id) return;
+    if (!target?.membership_id) {
+      return;
+    }
+
     setError(null);
     setSubmitting(true);
 
@@ -1465,11 +1493,14 @@ function RevokeMembershipDialog({
       );
       onRevoked();
       onClose();
-    } catch (caught) {
-      const error = writeFailure(caught, "Could not revoke membership.");
+    } catch (error_) {
+      const error = writeFailure(error_, "Could not revoke membership.");
 
-      if (isUnknownOutcome(error)) onUnknown(error, target.membership_id);
-      else setError(error.message);
+      if (isUnknownOutcome(error)) {
+        onUnknown(error, target.membership_id);
+      } else {
+        setError(error.message);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -1562,7 +1593,10 @@ function RevokeInvitationDialog({
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
 
-    if (!target) return;
+    if (!target) {
+      return;
+    }
+
     setError(null);
     setSubmitting(true);
 
@@ -1584,11 +1618,14 @@ function RevokeInvitationDialog({
       );
       onRevoked();
       onClose();
-    } catch (caught) {
-      const error = writeFailure(caught, "Could not revoke invitation.");
+    } catch (error_) {
+      const error = writeFailure(error_, "Could not revoke invitation.");
 
-      if (isUnknownOutcome(error)) onUnknown(error);
-      else setError(error.message);
+      if (isUnknownOutcome(error)) {
+        onUnknown(error);
+      } else {
+        setError(error.message);
+      }
     } finally {
       setSubmitting(false);
     }

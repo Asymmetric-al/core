@@ -39,28 +39,29 @@ test.beforeAll(async () => {
     ],
     { cwd: root, stdio: "pipe", timeout: 30_000 },
   );
-  javascript = await readFile(bundle, "utf8");
+  javascript = await readFile(bundle, "utf-8");
   const stylesheet = path.join(root, "packages/ui/styles/globals.css");
   css = (
     await postcss([tailwindPostcss({ base: root, optimize: false })]).process(
-      await readFile(stylesheet, "utf8"),
+      await readFile(stylesheet, "utf-8"),
       { from: stylesheet },
     )
   ).css;
 });
 
 test.afterAll(async () => {
-  if (temporaryDirectory)
+  if (temporaryDirectory) {
     await rm(temporaryDirectory, { recursive: true, force: true });
+  }
 });
 
-for (const width of [320, 1280])
+for (const width of [320, 1280]) {
   for (const theme of ["light", "dark"] as const) {
     test(`editable grid keeps Delete and Ctrl+C with its editor at ${width}px in ${theme}`, async ({
       page,
     }, testInfo) => {
-      const errors: string[] = [],
-        requests: string[] = [];
+      const errors: string[] = [];
+      const requests: string[] = [];
 
       page.on("pageerror", (error) => errors.push(error.message));
       await page.route("**/*", (route) => {
@@ -129,3 +130,4 @@ for (const width of [320, 1280])
       });
     });
   }
+}

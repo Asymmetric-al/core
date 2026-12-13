@@ -274,6 +274,7 @@ describe("Member Care overview", () => {
       within(followUp).getByText("Field nurse · Nairobi, Kenya"),
     ).toBeTruthy();
   });
+
   it("discloses capped counts and uses the full total for Field staff", () => {
     render(
       <CareOverview
@@ -286,6 +287,7 @@ describe("Member Care overview", () => {
     expect(screen.getByText("Newest 3 listed")).toBeTruthy();
     expect(screen.getByText("290")).toBeTruthy();
   });
+
   it("clears routine follow-up after logged contact but never after a thread post", () => {
     const overdue = person({ lastCheckIn: dateOnly(60) });
 
@@ -308,6 +310,7 @@ describe("Member Care overview", () => {
     );
     expect(screen.queryByText("Everyone is up to date")).toBeNull();
   });
+
   it("summarizes the team from the data shown", () => {
     render(<CareOverview personnel={PEOPLE} activities={ACTIVITY} />);
     const summary = screen.getByRole("region", { name: "Member Care summary" });

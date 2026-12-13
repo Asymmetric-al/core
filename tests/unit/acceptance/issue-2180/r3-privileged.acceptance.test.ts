@@ -202,6 +202,7 @@ describe("#2180 criterion 5: R3 privileged-trigger hygiene", () => {
 
       for (const [label, edit, slot] of MUTATIONS) {
         const want = slot === "job" ? job : slot;
+
         it(`${label} fails R3${want ? ` in slot ${want}` : ""}`, async () => {
           const g = await guard();
           const tree = treeWith(file, edit(source()));
@@ -227,6 +228,7 @@ describe("#2180 criterion 5: R3 privileged-trigger hygiene", () => {
       "release-source-gate",
     );
   });
+
   it("github.token stays allowed under read-only permissions (release-source.yml)", async () => {
     const g = await guard();
     expect(realTree()["release-source.yml"]).toContain("${{ github.token }}");

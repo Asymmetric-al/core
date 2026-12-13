@@ -46,7 +46,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 
   for (const key of Object.keys(process.env)) {
-    if (!(key in savedEnv)) delete process.env[key];
+    if (!(key in savedEnv)) {
+      delete process.env[key];
+    }
   }
 
   Object.assign(process.env, savedEnv);
@@ -64,7 +66,7 @@ function captureOutput() {
 }
 
 async function runAssessOnly(databaseUrl: string): Promise<number> {
-  return runDocumentCutoverCommand({
+  return await runDocumentCutoverCommand({
     argv: [],
     env: {
       SUPABASE_URL: "http://127.0.0.1:54321",

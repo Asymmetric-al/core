@@ -51,7 +51,7 @@ type Sanitize = (args: Record<string, unknown>) => {
 };
 
 type ColumnLookup = (args: Record<string, unknown>) => {
-  columns?: Array<{ idType: string }>;
+  columns?: { idType: string }[];
 };
 
 let sanitizeQueryValue: Sanitize;
@@ -127,7 +127,7 @@ function sanitizePolymorphic(operator: string, val: unknown[]) {
     relationOrPath: "document.value",
     val,
   }) as unknown as {
-    columns?: Array<{ value: unknown }>;
+    columns?: { value: unknown }[];
   };
 
   return (result.columns ?? []).map((column) => column.value);
@@ -135,7 +135,7 @@ function sanitizePolymorphic(operator: string, val: unknown[]) {
 
 describe("WP6 part 2b: the installed @payloadcms/drizzle accepts every PostgreSQL hex UUID in queries (D-16 ruling, payloadcms/payload#16483)", () => {
   it("registers the patch beside its file (root patchedDependencies)", () => {
-    const manifest = JSON.parse(readFileSync("package.json", "utf8")) as {
+    const manifest = JSON.parse(readFileSync("package.json", "utf-8")) as {
       patchedDependencies?: Record<string, string>;
     };
 

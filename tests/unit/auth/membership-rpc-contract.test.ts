@@ -16,7 +16,7 @@ import { describe, expect, it } from "vitest";
 const read = (relativePath: string) =>
   readFileSync(
     fileURLToPath(new URL(`../../../${relativePath}`, import.meta.url)),
-    "utf8",
+    "utf-8",
   );
 
 const MIGRATION =
@@ -45,7 +45,7 @@ describe("edge membership read stays inside the Data API", () => {
       "packages/auth/principal/reader.ts",
       "apps/admin/src/cms/auth/supabase-strategy.ts",
     ]) {
-      const source = read(file).replace(/\/\*[\s\S]*?\*\//g, "");
+      const source = read(file).replaceAll(/\/\*[\s\S]*?\*\//g, "");
       expect(source, file).not.toMatch(/\.schema\(/);
     }
 
@@ -53,8 +53,10 @@ describe("edge membership read stays inside the Data API", () => {
       "packages/auth/resolve-user-role.ts",
       "packages/auth/context.ts",
       "apps/admin/src/cms/auth/supabase-strategy.ts",
-    ])
+    ]) {
       expect(read(file), file).toMatch(/createRpcAssignmentReader\(/);
+    }
+
     expect(read("packages/auth/principal/reader.ts")).toMatch(
       /\.rpc\("current_user_assignments"\)/,
     );

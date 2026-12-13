@@ -5,8 +5,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({
   currency: "USD" as string | null,
-  amount: 70667,
-  expected: 141334,
+  amount: 70_667,
+  expected: 141_334,
 }));
 
 vi.mock("../../../../apps/missionary/app/donors/use-donors-page-view", () => ({
@@ -50,13 +50,13 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   fixture.currency = "USD";
-  fixture.amount = 70667;
-  fixture.expected = 141334;
+  fixture.amount = 70_667;
+  fixture.expected = 141_334;
 });
 
 describe("recurring gift currency", () => {
   it.each([
-    ["USD", 70667, "$706.67"],
+    ["USD", 70_667, "$706.67"],
     ["JPY", 1000, "¥1,000"],
     ["BHD", 1234, "1.234"],
     ["USD", Number.MAX_SAFE_INTEGER, "$90,071,992,547,409.91"],

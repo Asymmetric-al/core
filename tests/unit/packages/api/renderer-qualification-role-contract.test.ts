@@ -142,7 +142,7 @@ describe("renderer qualification role overlap contract", () => {
       ...input.roles,
       candidate_operators: {
         "P18-R-P": " approver-emerson ",
-        "P18-R-T": "approver-\u200bemerson",
+        "P18-R-T": "approver-\u200Bemerson",
         "P18-R-C": " approver-emerson ",
       },
     };

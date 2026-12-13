@@ -257,7 +257,7 @@ describe("querySupabaseCollectionOnce", () => {
 
       expect(result).toBe(delegatedResult);
       expect(calls).toEqual([]);
-      expect(supabaseQueryOnceMock).toHaveBeenCalledTimes(1);
+      expect(supabaseQueryOnceMock).toHaveBeenCalledOnce();
       expect(supabaseQueryOnceMock).toHaveBeenCalledWith(callback, client);
     },
   );
@@ -289,7 +289,7 @@ describe("querySupabaseCollectionOnce", () => {
 
     expect(result).toBe(delegatedResult);
     expect(calls).toEqual([]);
-    expect(supabaseQueryOnceMock).toHaveBeenCalledTimes(1);
+    expect(supabaseQueryOnceMock).toHaveBeenCalledOnce();
     expect(supabaseQueryOnceMock).toHaveBeenCalledWith(callback, client);
   });
 
@@ -518,7 +518,7 @@ describe("querySupabaseCollectionOnce", () => {
     const result = await querySupabaseCollectionOnce(callback, client);
 
     expect(result).toEqual([{ id: "post-1" }]);
-    expect(callback).toHaveBeenCalledTimes(1);
+    expect(callback).toHaveBeenCalledOnce();
     expect(calls).toEqual([
       ["from", "posts"],
       ["select", "*"],
@@ -548,12 +548,12 @@ describe("querySupabaseCollectionOnce", () => {
       ).rejects.toThrow(`${functionalClause} delegated`);
 
       expect(calls).toEqual([]);
-      expect(supabaseQueryOnceMock).toHaveBeenCalledTimes(1);
+      expect(supabaseQueryOnceMock).toHaveBeenCalledOnce();
       expect(supabaseQueryOnceMock).toHaveBeenCalledWith(callback, client);
     },
   );
 
-  const unsupportedWhereCases: Array<[string, Record<string, unknown>]> = [
+  const unsupportedWhereCases: [string, Record<string, unknown>][] = [
     [
       "or",
       {
@@ -648,7 +648,7 @@ describe("querySupabaseCollectionOnce", () => {
 
       expect(result).toBe(delegatedResult);
       expect(calls).toEqual([]);
-      expect(supabaseQueryOnceMock).toHaveBeenCalledTimes(1);
+      expect(supabaseQueryOnceMock).toHaveBeenCalledOnce();
       expect(supabaseQueryOnceMock).toHaveBeenCalledWith(callback, client);
     },
   );
@@ -671,7 +671,7 @@ describe("querySupabaseCollectionOnce", () => {
 
     expect(result).toBe(delegatedResult);
     expect(calls).toEqual([]);
-    expect(supabaseQueryOnceMock).toHaveBeenCalledTimes(1);
+    expect(supabaseQueryOnceMock).toHaveBeenCalledOnce();
     expect(supabaseQueryOnceMock).toHaveBeenCalledWith(callback, client);
   });
 
@@ -695,11 +695,11 @@ describe("querySupabaseCollectionOnce", () => {
     );
 
     expect(calls).toEqual([]);
-    expect(supabaseQueryOnceMock).toHaveBeenCalledTimes(1);
+    expect(supabaseQueryOnceMock).toHaveBeenCalledOnce();
     expect(supabaseQueryOnceMock).toHaveBeenCalledWith(callback, client);
   });
 
-  const delegatedQueryCases: Array<[string, Record<string, unknown>]> = [
+  const delegatedQueryCases: [string, Record<string, unknown>][] = [
     [
       "projection selects",
       createCollectionQuery({
@@ -742,7 +742,7 @@ describe("querySupabaseCollectionOnce", () => {
 
       expect(result).toBe(delegatedResult);
       expect(calls).toEqual([]);
-      expect(supabaseQueryOnceMock).toHaveBeenCalledTimes(1);
+      expect(supabaseQueryOnceMock).toHaveBeenCalledOnce();
       expect(supabaseQueryOnceMock).toHaveBeenCalledWith(callback, client);
     },
   );
@@ -751,7 +751,7 @@ describe("querySupabaseCollectionOnce", () => {
     const packageDir = path.resolve(__dirname, "../../../../packages/database");
 
     const packageJson = JSON.parse(
-      readFileSync(path.join(packageDir, "package.json"), "utf8"),
+      readFileSync(path.join(packageDir, "package.json"), "utf-8"),
     ) as {
       exports?: Record<string, { types?: string; default?: string }>;
     };
@@ -764,7 +764,7 @@ describe("querySupabaseCollectionOnce", () => {
       pathToFileURL(path.join(packageDir, "collections/query-once.ts")).href
     )) as Record<string, unknown>;
 
-    expect(typeof exportedModule.querySupabaseCollectionOnce).toBe("function");
+    expect(exportedModule.querySupabaseCollectionOnce).toBeTypeOf("function");
   });
 
   it("stays a server module: no client directive, and its client type comes from the server client module", () => {
@@ -773,7 +773,7 @@ describe("querySupabaseCollectionOnce", () => {
         __dirname,
         "../../../../packages/database/collections/query-once.ts",
       ),
-      "utf8",
+      "utf-8",
     );
 
     expect(source).not.toContain('"use client"');

@@ -1,8 +1,5 @@
-import {
-  getAuthContext,
-  requestScopeOf,
-  type AuthContext,
-} from "@asym/auth/context";
+import { getAuthContext, requestScopeOf } from "@asym/auth/context";
+import type { AuthContext } from "@asym/auth/context";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { createClient } from "@asym/database/supabase/server";
 import { createAuditLogger } from "@asym/lib/audit/logger";
@@ -172,7 +169,7 @@ describe("withOperation", () => {
     );
 
     expect(response.status).toBe(401);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       error: "A Supabase session is required.",
       code: "SESSION_REQUIRED",
       requestId: expect.any(String),
@@ -189,7 +186,7 @@ describe("withOperation", () => {
     const run = vi.fn();
     const response = await withOperation(run)(createRequest());
     expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       error: "Active assignment required",
       requestId: expect.any(String),
     });
@@ -214,7 +211,7 @@ describe("withOperation", () => {
       const run = vi.fn();
       const response = await wrap(run)(createRequest());
       expect(response.status).toBe(401);
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         error: "Unauthorized",
         requestId: expect.any(String),
       });
@@ -234,7 +231,7 @@ describe("withOperation", () => {
     )(createRequest());
 
     expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       error: "Forbidden",
       requestId: expect.any(String),
     });
@@ -395,7 +392,7 @@ describe("withOperation", () => {
       );
 
       expect(response.status).toBe(403);
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         error:
           "Forbidden: requires a platform operator whose session passed a second factor",
         requestId: expect.any(String),
@@ -420,8 +417,8 @@ describe("withOperation", () => {
 
     const asked = withOperation(
       async ({ isPlatformOperator }) => {
-        expect(await isPlatformOperator()).toBe(true);
-        expect(await isPlatformOperator()).toBe(true);
+        await expect(isPlatformOperator()).resolves.toBe(true);
+        await expect(isPlatformOperator()).resolves.toBe(true);
 
         return NextResponse.json({ ok: true });
       },
@@ -429,7 +426,7 @@ describe("withOperation", () => {
     );
 
     expect((await asked(createRequest())).status).toBe(200);
-    expect(operatorRpc).toHaveBeenCalledTimes(1);
+    expect(operatorRpc).toHaveBeenCalledOnce();
   });
 
   it("adds requestId to handler-returned JSON error responses", async () => {
@@ -470,7 +467,7 @@ describe("withOperation", () => {
     const handler = withOperation(
       async ({ auth, requestId }) => {
         expect(auth.userId).toBe("user-1");
-        expect(typeof requestId).toBe("string");
+        expect(requestId).toBeTypeOf("string");
 
         return NextResponse.json({ ok: true }, { status: 200 });
       },
@@ -482,7 +479,7 @@ describe("withOperation", () => {
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body).toEqual({ ok: true });
-    expect(mockedCreateAuditLogger).toHaveBeenCalledTimes(1);
+    expect(mockedCreateAuditLogger).toHaveBeenCalledOnce();
   });
 
   it("rethrows Next.js prerender bailout errors instead of returning 500", async () => {

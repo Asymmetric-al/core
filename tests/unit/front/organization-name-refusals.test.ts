@@ -48,7 +48,7 @@ vi.mock("@supabase/ssr", () => ({
     options: {
       cookies: {
         setAll: (
-          cookies: Array<{ name: string; value: string }>,
+          cookies: { name: string; value: string }[],
           headers: Record<string, string>,
         ) => void;
       };
@@ -88,7 +88,10 @@ vi.mock("@supabase/supabase-js", () => ({
 
     return {
       rpc: (fn: string, args: { p_host: string }) => {
-        if (fn !== "resolve_verified_host") throw new Error(fn);
+        if (fn !== "resolve_verified_host") {
+          throw new Error(fn);
+        }
+
         state.lookups.push(args.p_host);
         const answer = state.answer(args.p_host, state.lookups.length);
 
@@ -141,7 +144,7 @@ const JSON_POST: Init = {
   body: "{}",
 };
 
-const DONOR_PROTECTED: Array<[string, Init]> = [
+const DONOR_PROTECTED: [string, Init][] = [
   ["/login", {}],
   ["/login?next=%2Fdonor-dashboard", {}],
   ["/login", { headers: { rsc: "1" } }],
@@ -187,7 +190,7 @@ const DONOR_PROTECTED: Array<[string, Init]> = [
   ["/missionary/auth/callback?code=abc", {}],
 ];
 
-const DASHBOARD_PROTECTED: Array<[string, Init]> = [
+const DASHBOARD_PROTECTED: [string, Init][] = [
   ["/", {}],
   ["/login", {}],
   ["/register", {}],
@@ -225,7 +228,7 @@ function reset(mode: "off" | "on") {
 function withCookies(init: Init): Init {
   return {
     ...init,
-    headers: { cookie: EXPIRED_SESSION_COOKIES, ...(init.headers ?? {}) },
+    headers: { cookie: EXPIRED_SESSION_COOKIES, ...init.headers },
   };
 }
 
@@ -314,7 +317,7 @@ describe.each(["off", "on"] as const)(
             headers: { ...JSON_POST.headers, origin: `http://${ACTIVE}` },
           },
         ],
-      ] as Array<[string, Init]>) {
+      ] as [string, Init][]) {
         state.sessionReads = 0;
 
         const response = await donor.proxy(

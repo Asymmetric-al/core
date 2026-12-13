@@ -127,7 +127,7 @@ describe("Eve operations page gate", () => {
     mocks.confirmOperatorSession.mockResolvedValue(false);
 
     await expect(EvePage()).rejects.toThrow(RedirectSignal);
-    expect(mocks.confirmOperatorSession).toHaveBeenCalledTimes(1);
+    expect(mocks.confirmOperatorSession).toHaveBeenCalledOnce();
     expect(mocks.redirectInTenant).toHaveBeenCalledWith("/no-access");
   });
 

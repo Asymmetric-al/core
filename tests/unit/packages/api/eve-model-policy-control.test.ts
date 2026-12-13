@@ -132,10 +132,11 @@ describe("Eve model-policy control", () => {
       const control =
         await import("../../../../packages/api/src/eve/model-policy/control");
 
-      if (action === "activate") await control.activateEveModelPolicy(input);
-      else if (action === "rollback")
+      if (action === "activate") {
+        await control.activateEveModelPolicy(input);
+      } else if (action === "rollback") {
         await control.rollbackEveModelPolicy(input);
-      else
+      } else {
         await control.createEveModelBudgetOverride({
           ...input,
           overrideId: "00000000-0000-4000-8000-000000000010",
@@ -148,6 +149,8 @@ describe("Eve model-policy control", () => {
           additionalOutputTokens: 1,
           additionalUsdMicros: 1,
         });
+      }
+
       expect(assertPermissionMock).toHaveBeenCalledWith(
         expect.objectContaining({ action, platformOperator: true }),
       );
@@ -157,6 +160,7 @@ describe("Eve model-policy control", () => {
       );
     },
   );
+
   describe("an emergency allowance is applied once per identity (R1)", () => {
     const overrideId = "00000000-0000-4000-8000-000000000010";
 
@@ -186,7 +190,7 @@ describe("Eve model-policy control", () => {
           supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
         }),
       ).resolves.toBe(overrideId);
-      expect(rpc).toHaveBeenCalledTimes(1);
+      expect(rpc).toHaveBeenCalledOnce();
       expect(rpc).toHaveBeenCalledWith(
         "apply_eve_model_budget_override",
         expect.objectContaining({

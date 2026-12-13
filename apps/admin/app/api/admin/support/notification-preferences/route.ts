@@ -7,7 +7,7 @@ import {
 import { saveNotificationPreferencesSchema } from "@asym/api/admin/support-hub/schemas";
 
 export async function GET(request: Request) {
-  return withSupportHubAccess(request, async (context) => {
+  return await withSupportHubAccess(request, async (context) => {
     try {
       const [preferences, access] = await Promise.all([
         supportHubOwnership.listNotificationPreferences(context),
@@ -25,10 +25,12 @@ export async function GET(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  return withSupportHubAccess(request, async (context) => {
+  return await withSupportHubAccess(request, async (context) => {
     const body = await readJsonBody(request, saveNotificationPreferencesSchema);
 
-    if (!body.ok) return body.response;
+    if (!body.ok) {
+      return body.response;
+    }
 
     try {
       const preferences = await supportHubOwnership.saveNotificationPreferences(

@@ -27,8 +27,8 @@ describe("installed TanStack DB cohort", () => {
     const physicalRuntimes = consumers.map(dbRuntimeFrom);
     expect(new Set(physicalRuntimes).size).toBe(1);
 
-    const manifest = JSON.parse(readFileSync(databaseManifest, "utf8"));
-    const installed = JSON.parse(readFileSync(physicalRuntimes[0]!, "utf8"));
+    const manifest = JSON.parse(readFileSync(databaseManifest, "utf-8"));
+    const installed = JSON.parse(readFileSync(physicalRuntimes[0]!, "utf-8"));
     expect(installed.version).toBe(
       manifest.dependencies["@tanstack/db"].replace(/^\^/, ""),
     );

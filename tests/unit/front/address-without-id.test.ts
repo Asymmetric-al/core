@@ -29,7 +29,7 @@ const NAME_GEN = "x-asym-name-generation";
 const PREFIX = "x-asym-address-prefix";
 const PAYLOAD_SECRET = "unit-test-address-without-id-secret";
 
-let nextId = 0xe00;
+let nextId = 0xe_00;
 
 function row(
   tenant: string,
@@ -104,7 +104,9 @@ vi.mock("@supabase/ssr", () => ({
         return { data: false, error: null };
       }
 
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
 
       return { data: state.rows, error: null };
     },
@@ -115,7 +117,10 @@ vi.mock("@supabase/ssr", () => ({
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     rpc: (fn: string, args: { p_host: string }) => {
-      if (fn !== "resolve_verified_host") throw new Error(fn);
+      if (fn !== "resolve_verified_host") {
+        throw new Error(fn);
+      }
+
       state.lookups.push(args.p_host);
 
       return {
@@ -177,7 +182,7 @@ async function stamped(
     nextConfig: { basePath: `/${app}` },
   });
 
-  return (app === "admin" ? adminModule.proxy : missionaryModule.proxy)(
+  return await (app === "admin" ? adminModule.proxy : missionaryModule.proxy)(
     request,
   );
 }
@@ -255,7 +260,7 @@ describe("off: every case above is as today (guards)", () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
     vi.stubEnv("CORE_APP_BASE_PATH", "");
 
-    return adminModule.proxy(
+    return await adminModule.proxy(
       new NextRequest(`http://localhost:3030${path}`, {
         headers: { host: "localhost:3030", [PREFIX]: "", [NAME_GEN]: "6" },
       }),

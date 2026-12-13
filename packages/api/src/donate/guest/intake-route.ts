@@ -4,11 +4,11 @@ import { serverEnv } from "@asym/env";
 import { isProtectedDeployment } from "@asym/env/target-env";
 
 import { isGuestGivingOpen } from "./giving-open";
-import {
-  createGuestIntakeHandler,
-  type GuestActor,
-  type GuestIntakeCommand,
-  type GuestIntakeRpc,
+import { createGuestIntakeHandler } from "./intake-handler";
+import type {
+  GuestActor,
+  GuestIntakeCommand,
+  GuestIntakeRpc,
 } from "./intake-handler";
 import { providerUnavailable } from "../../auth/sign-in-answers";
 import {
@@ -20,7 +20,9 @@ import {
 export function serviceGivingRpc(): GuestIntakeRpc | null {
   const { client, error } = getAdminClient();
 
-  if (error || !client) return null;
+  if (error || !client) {
+    return null;
+  }
 
   return async (fn, args) => {
     const { data, error: rpcError } = await (
@@ -55,7 +57,9 @@ export async function sessionGiver(): Promise<GuestActor | null> {
     throw new Error("Session unavailable");
   }
 
-  if (error || !user) return null;
+  if (error || !user) {
+    return null;
+  }
 
   return {
     user_id: user.id,

@@ -3,13 +3,8 @@ import { randomUUID } from "node:crypto";
 import { NON_PAGE_FIRST_SEGMENTS } from "@asym/lib/payments/checkout-designations";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import {
-  ADMIN_URL,
-  IN_MIGRATE_JOB,
-  bootCmsStack,
-  type CmsStack,
-  type Person,
-} from "./cms-harness";
+import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
+import type { CmsStack, Person } from "./cms-harness";
 
 vi.mock(
   "@payload-config",
@@ -135,15 +130,16 @@ describe.skipIf(!ADMIN_URL)(
 
       for (const slug of FREED) {
         const site = await s.site(A);
-        expect(
-          await s.settle(s.page(A, site.id, { slug })),
-          `create ${slug}`,
-        ).toMatchObject({ ok: true });
+        await expect(
+          s.settle(s.page(A, site.id, { slug })),
+        ).resolves.toMatchObject({ ok: true });
       }
     });
 
     it("every name the database parser refuses is refused on create, update and historical version restore at the slug field", async () => {
-      for (const slug of databaseRefuses) await refusedAtTheSlug(slug);
+      for (const slug of databaseRefuses) {
+        await refusedAtTheSlug(slug);
+      }
     }, 600_000);
   },
 );

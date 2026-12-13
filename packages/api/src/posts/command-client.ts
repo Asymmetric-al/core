@@ -24,13 +24,19 @@ export interface SavedUpdate {
 }
 
 export function savedUpdate(data: unknown): SavedUpdate | null {
-  if (typeof data === "string" && data !== "")
+  if (typeof data === "string" && data !== "") {
     return { id: data, revision: null };
+  }
 
-  if (!data || typeof data !== "object") return null;
+  if (!data || typeof data !== "object") {
+    return null;
+  }
+
   const { id, revision } = data as { id?: unknown; revision?: unknown };
 
-  if (typeof id !== "string" || id === "") return null;
+  if (typeof id !== "string" || id === "") {
+    return null;
+  }
 
   return {
     id,

@@ -20,10 +20,8 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import {
-  viewMutationErrorToast,
-  type ViewSettingsPatch,
-} from "./crm-detail-shared";
+import { viewMutationErrorToast } from "./crm-detail-shared";
+import type { ViewSettingsPatch } from "./crm-detail-shared";
 
 import type { OperationDefinition } from "@asym/api/admin/contribution-operations/catalog";
 import type {
@@ -188,7 +186,7 @@ export function useGiftHistoryViewController({
     }
 
     switch (viewNameDialog.mode) {
-      case "create":
+      case "create": {
         createViewMutation.mutate(
           {
             name,
@@ -205,13 +203,17 @@ export function useGiftHistoryViewController({
           },
         );
         break;
-      case "rename":
+      }
+
+      case "rename": {
         updateViewMutation.mutate(
           { viewId: viewNameDialog.view.id, name },
           { onError: viewMutationErrorToast },
         );
         break;
-      case "duplicate":
+      }
+
+      case "duplicate": {
         createViewMutation.mutate(
           {
             name,
@@ -222,6 +224,8 @@ export function useGiftHistoryViewController({
           { onError: viewMutationErrorToast },
         );
         break;
+      }
+
       default: {
         const exhaustiveDialog: never = viewNameDialog;
 
@@ -382,14 +386,22 @@ function viewSettingsResetPatch(
   pendingReset: CrmViewSettingsScope,
 ): ViewSettingsPatch {
   switch (pendingReset) {
-    case "columns":
+    case "columns": {
       return { columns: null };
-    case "filtersSort":
+    }
+
+    case "filtersSort": {
       return { filtersSort: null };
-    case "pinnedAction":
+    }
+
+    case "pinnedAction": {
       return { pinnedActionId: null };
-    case "all":
+    }
+
+    case "all": {
       return { columns: null, filtersSort: null, pinnedActionId: null };
+    }
+
     default: {
       const exhaustiveScope: never = pendingReset;
 

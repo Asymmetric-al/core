@@ -69,7 +69,7 @@ const nowSeconds = () => Math.floor(Date.now() / 1000);
 const SIGNATURE = Buffer.from("fixture-signature").toString("base64url");
 
 function jwt(
-  amr: Array<{ method: string; timestamp: number }>,
+  amr: { method: string; timestamp: number }[],
   options: { sessionId?: string; signature?: string } = {},
 ) {
   const part = (value: unknown) =>
@@ -121,7 +121,9 @@ type Call = { method: string; url: string; auth: string | null; body: string };
 function sessionInJar(): { access_token: string } | null {
   const value = fixture.cookies.get("sb-password-fixture-auth-token");
 
-  if (!value?.startsWith("base64-")) return null;
+  if (!value?.startsWith("base64-")) {
+    return null;
+  }
 
   return JSON.parse(Buffer.from(value.slice(7), "base64url").toString());
 }
@@ -170,7 +172,7 @@ function fakeProvider(
     if (url.includes("/auth/v1/token?grant_type=password")) {
       const body = JSON.parse(call.body) as { email: string; password: string };
 
-      if (options.checkRefusal)
+      if (options.checkRefusal) {
         return Response.json(
           {
             code: 400,
@@ -182,6 +184,8 @@ function fakeProvider(
           },
           { status: 400 },
         );
+      }
+
       const fresh = stored !== CURRENT;
 
       if (
@@ -223,7 +227,7 @@ function fakeProvider(
     }
 
     if (url.includes("/auth/v1/logout")) {
-      if (ended.has(call.auth))
+      if (ended.has(call.auth)) {
         return Response.json(
           {
             code: 403,
@@ -232,12 +236,14 @@ function fakeProvider(
           },
           { status: 403 },
         );
+      }
 
       if (options.logoutEndsUnconfirmed) {
         ended.add(call.auth);
 
-        if (options.logoutEndsUnconfirmed === "dropped")
+        if (options.logoutEndsUnconfirmed === "dropped") {
           throw new TypeError("fetch failed");
+        }
 
         return Response.json(
           { code: 503, error_code: "unexpected_failure", msg: "unavailable" },
@@ -248,8 +254,9 @@ function fakeProvider(
       if (logoutsFailed < (options.failedLogouts ?? 0)) {
         logoutsFailed += 1;
 
-        if (options.logoutFailure === "dropped")
+        if (options.logoutFailure === "dropped") {
           throw new TypeError("fetch failed");
+        }
 
         return Response.json(
           { code: 503, error_code: "unexpected_failure", msg: "unavailable" },
@@ -265,14 +272,15 @@ function fakeProvider(
       call.method === "GET" &&
       options.refuseFreshUser &&
       issued.some((token) => call.auth === `Bearer ${token}`)
-    )
+    ) {
       return Response.json(
         { code: 403, error_code: "bad_jwt", msg: "invalid JWT" },
         { status: 403 },
       );
+    }
 
     if (url.endsWith("/auth/v1/user") && call.method === "PUT") {
-      if (options.updateRefusal)
+      if (options.updateRefusal) {
         return Response.json(
           {
             code: 422,
@@ -284,8 +292,9 @@ function fakeProvider(
           },
           { status: 422 },
         );
+      }
 
-      if (options.saveAnswer === "session not found")
+      if (options.saveAnswer === "session not found") {
         return Response.json(
           {
             code: 403,
@@ -294,8 +303,9 @@ function fakeProvider(
           },
           { status: 403 },
         );
+      }
 
-      if (options.saveAnswer === "429")
+      if (options.saveAnswer === "429") {
         return Response.json(
           {
             code: 429,
@@ -304,25 +314,32 @@ function fakeProvider(
           },
           { status: 429 },
         );
+      }
+
       stored = (JSON.parse(call.body) as { password: string }).password;
 
-      if (options.saveAnswer === "502 after saving")
+      if (options.saveAnswer === "502 after saving") {
         return new Response("Bad Gateway", { status: 502 });
+      }
 
-      if (options.saveAnswer === "500 after saving")
+      if (options.saveAnswer === "500 after saving") {
         return Response.json(
           { code: 500, error_code: "unexpected_failure", msg: "failure" },
           { status: 500 },
         );
+      }
 
-      if (options.saveAnswer === "dropped after saving")
+      if (options.saveAnswer === "dropped after saving") {
         throw new TypeError("fetch failed");
+      }
 
-      if (options.saveAnswer === "unreadable after saving")
+      if (options.saveAnswer === "unreadable after saving") {
         return new Response("<html>", { status: 200 });
+      }
 
-      if (options.saveAnswer === "no user after saving")
+      if (options.saveAnswer === "no user after saving") {
         return Response.json({});
+      }
 
       return Response.json(USER);
     }
@@ -333,14 +350,16 @@ function fakeProvider(
       if (
         options.userReadsAnswered !== undefined &&
         userReads > options.userReadsAnswered
-      )
+      ) {
         return new Response("Service Unavailable", { status: 503 });
+      }
 
-      if (!call.auth?.endsWith(`.${SIGNATURE}`))
+      if (!call.auth?.endsWith(`.${SIGNATURE}`)) {
         return Response.json(
           { code: 403, error_code: "bad_jwt", msg: "invalid JWT" },
           { status: 403 },
         );
+      }
 
       return Response.json(USER);
     }
@@ -398,10 +417,11 @@ beforeEach(() => {
   vi.stubGlobal("fetch", provider.fetch);
   logged.length = 0;
 
-  for (const level of ["log", "info", "warn", "error", "debug"] as const)
+  for (const level of ["log", "info", "warn", "error", "debug"] as const) {
     vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
       logged.push(args);
     });
+  }
 });
 
 afterEach(() => {
@@ -455,7 +475,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
     });
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true });
+    await expect(response.json()).resolves.toEqual({ ok: true });
     expect(response.headers.get("cache-control")).toContain("no-store");
 
     const order = provider.calls.map((call) =>
@@ -518,7 +538,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
     withSession("password");
     const ordinary = await change({ newPassword: NEXT });
     expect(ordinary.status).toBe(403);
-    expect(await ordinary.json()).toMatchObject({
+    await expect(ordinary.json()).resolves.toMatchObject({
       code: "CURRENT_PASSWORD_REQUIRED",
     });
     expect(updates()).toEqual([]);
@@ -581,7 +601,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
 
     const again = await change({ newPassword: "third account phrase" });
     expect(again.status).toBe(403);
-    expect(await again.json()).toMatchObject({
+    await expect(again.json()).resolves.toMatchObject({
       code: "CURRENT_PASSWORD_REQUIRED",
     });
   });
@@ -772,7 +792,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
       fixture.cookies.set("sb-password-fixture-auth-token", held);
       const second = await change({ newPassword: "a third account phrase" });
       expect(second.status).toBe(403);
-      expect(await second.json()).toMatchObject({
+      await expect(second.json()).resolves.toMatchObject({
         code: "CURRENT_PASSWORD_REQUIRED",
       });
       expect(updates()).toHaveLength(1);
@@ -803,7 +823,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
       });
 
       expect(response.status).toBe(502);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         ok: false,
         code: "PASSWORD_UNCONFIRMED",
       });
@@ -816,7 +836,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
       const recoveryToken = withSession("recovery", 60);
       const response = await change({ newPassword: NEXT });
       expect(response.status).toBe(502);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         ok: false,
         code: "PASSWORD_UNCONFIRMED",
       });
@@ -868,7 +888,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
         });
 
         expect(response.status).toBe(403);
-        expect(await response.json()).toEqual({
+        await expect(response.json()).resolves.toEqual({
           ok: false,
           code: "PASSWORD_CHECK_REFUSED",
           error:
@@ -893,7 +913,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
         });
 
         expect(response.status).toBe(403);
-        expect(await response.json()).toMatchObject({
+        await expect(response.json()).resolves.toMatchObject({
           code: "PASSWORD_CHECK_REFUSED",
         });
         expect(updates()).toEqual([]);
@@ -932,7 +952,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
         newPassword: NEXT,
       });
 
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         code: "CURRENT_PASSWORD_REFUSED",
       });
     });
@@ -947,7 +967,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
       });
 
       expect(response.status).toBe(401);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         code: "PASSWORD_SIGNED_OUT",
       });
     });
@@ -962,7 +982,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
       });
 
       expect(response.status).toBe(502);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         code: "PASSWORD_UNCONFIRMED",
       });
     });
@@ -997,7 +1017,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
         });
 
         expect(response.status).toBe(502);
-        expect(await response.json()).toEqual({
+        await expect(response.json()).resolves.toEqual({
           ok: false,
           code: "PASSWORD_UNCONFIRMED",
           error: CHANGE_UNCONFIRMED,
@@ -1011,7 +1031,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
       withSession("recovery", 60);
       const response = await change({ newPassword: NEXT });
       expect(response.status).toBe(502);
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         ok: false,
         code: "PASSWORD_UNCONFIRMED",
         error: RESET_UNCONFIRMED,
@@ -1028,7 +1048,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
       });
 
       expect(response.status).toBe(503);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         code: "PASSWORD_UNAVAILABLE",
       });
     });
@@ -1038,7 +1058,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
       withSession("recovery", 60);
       const response = await change({ newPassword: NEXT });
       expect(response.status).toBe(503);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         code: "PASSWORD_UNAVAILABLE",
       });
       expect(updates()).toEqual([]);

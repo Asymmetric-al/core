@@ -9,8 +9,8 @@ import {
   required,
   service,
   url,
-  type Person,
 } from "../issue-2678/identity-keys.postgrest-fixture";
+import type { Person } from "../issue-2678/identity-keys.postgrest-fixture";
 
 describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
   "AL-2680 WP7 4b NA-06: signed-in donors, missionaries and staff read the five post tables as before; since AL-2677 Wave 3 only staff read locations, and only their own tenant's",
@@ -45,11 +45,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ["post_likes", seeded.like],
         ["post_prayers", seeded.prayer],
         ["post_fires", seeded.fire],
-      ] as const)
+      ] as const) {
         await db.query(
           `insert into public.${table} (id, post_id, user_id, tenant_id) values ($1, $2, $3, $4)`,
           [id, fx.ids.postW, fx.user.donor, fx.TA],
         );
+      }
     });
 
     afterAll(async () => {
@@ -76,17 +77,18 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     it.each(["donor", "missionary", "admin"] as const)(
       "the %s of tenant A reads its tenant's approved posts and their comments, likes, prayers and fires",
       async (who) => {
-        expect(
-          await visible(who, "posts", [fx.ids.postW!, fx.ids.postX!]),
-        ).toEqual(sorted(fx.ids.postW!, fx.ids.postX!));
+        await expect(
+          visible(who, "posts", [fx.ids.postW!, fx.ids.postX!]),
+        ).resolves.toEqual(sorted(fx.ids.postW!, fx.ids.postX!));
 
         for (const [table, id] of [
           ["post_comments", seeded.comment],
           ["post_likes", seeded.like],
           ["post_prayers", seeded.prayer],
           ["post_fires", seeded.fire],
-        ] as const)
-          expect(await visible(who, table, [id]), table).toEqual([id]);
+        ] as const) {
+          await expect(visible(who, table, [id])).resolves.toEqual([id]);
+        }
       },
     );
 
@@ -99,34 +101,37 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     it.each(["donor", "missionary"] as const)(
       "the %s of tenant A reads no locations row through the data API, though rows of both tenants stand",
       async (who) => {
-        expect(await visible(who, "locations", allLocations())).toEqual([]);
+        await expect(
+          visible(who, "locations", allLocations()),
+        ).resolves.toEqual([]);
       },
     );
 
     it("the admin of tenant A reads its tenant's locations, published and draft, and none of tenant B's", async () => {
-      expect(await visible("admin", "locations", allLocations())).toEqual(
-        sorted(seeded.locationA, seeded.draftA),
-      );
+      await expect(
+        visible("admin", "locations", allLocations()),
+      ).resolves.toEqual(sorted(seeded.locationA, seeded.draftA));
     });
 
     it("staff of tenant B read only tenant B's locations", async () => {
-      expect(await visible("staffB", "locations", allLocations())).toEqual([
-        seeded.locationB,
-      ]);
+      await expect(
+        visible("staffB", "locations", allLocations()),
+      ).resolves.toEqual([seeded.locationB]);
     });
 
     it("staff of tenant B read none of tenant A's posts or their children", async () => {
-      expect(
-        await visible("staffB", "posts", [fx.ids.postW!, fx.ids.postX!]),
-      ).toEqual([]);
+      await expect(
+        visible("staffB", "posts", [fx.ids.postW!, fx.ids.postX!]),
+      ).resolves.toEqual([]);
 
       for (const [table, id] of [
         ["post_comments", seeded.comment],
         ["post_likes", seeded.like],
         ["post_prayers", seeded.prayer],
         ["post_fires", seeded.fire],
-      ] as const)
-        expect(await visible("staffB", table, [id]), table).toEqual([]);
+      ] as const) {
+        await expect(visible("staffB", table, [id])).resolves.toEqual([]);
+      }
     });
 
     it("anon still reads currency_metadata's six columns through the data API", async () => {
@@ -135,7 +140,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(response.status).toBe(200);
-      expect(await fx.body(response)).toEqual([
+      await expect(fx.body(response)).resolves.toEqual([
         expect.objectContaining({ code: "usd", exponent: 2 }),
       ]);
     });

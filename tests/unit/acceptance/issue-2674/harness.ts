@@ -27,13 +27,15 @@ export const GUARD_CLI = "scripts/db/require-disposable-database.mjs";
 export const CATALOG = "scripts/verify/tenant-rls-catalog.mjs";
 
 export const read = (file: string) =>
-  existsSync(file) ? readFileSync(file, "utf8") : "";
+  existsSync(file) ? readFileSync(file, "utf-8") : "";
 
 /** The statements between a migration's `BEGIN;` and `COMMIT;` lines. */
 export function migrationBody(file: string) {
   const m = /^BEGIN;$([\s\S]*)^COMMIT;$/m.exec(read(file));
 
-  if (!m) throw new Error(`${file} must wrap its body in BEGIN; ... COMMIT;`);
+  if (!m) {
+    throw new Error(`${file} must wrap its body in BEGIN; ... COMMIT;`);
+  }
 
   return m[1]!;
 }
@@ -42,7 +44,10 @@ export function migrationBody(file: string) {
 export function postAssert(file: string, tag: string) {
   const start = read(file).indexOf(`DO $$\n-- post-assert: ${tag}\n`);
 
-  if (start < 0) throw new Error(`${file} has no post-assert "${tag}"`);
+  if (start === -1) {
+    throw new Error(`${file} has no post-assert "${tag}"`);
+  }
+
   const end = read(file).indexOf("$$;", start + "DO $$".length);
 
   return read(file).slice(start, end + "$$;".length);
@@ -57,8 +62,9 @@ export function postAssert(file: string, tag: string) {
 export function fixtureIds() {
   const id: Record<string, string> = {};
 
-  for (const k of "TA TB U1 U2 U3 m1 m2a m2b m2c m2d m3".split(" "))
+  for (const k of "TA TB U1 U2 U3 m1 m2a m2b m2c m2d m3".split(" ")) {
     id[k] = randomUUID();
+  }
 
   return id;
 }
@@ -146,13 +152,13 @@ export function asRole(db: pg.Client, id: Record<string, string>) {
         code: null,
         message: "",
       };
-    } catch (e) {
-      const err = e as { code?: string; message?: string };
+    } catch (error) {
+      const err = error as { code?: string; message?: string };
 
       return {
         rows: [],
         code: err.code ?? "?",
-        message: err.message ?? String(e),
+        message: err.message ?? String(error),
       };
     } finally {
       await db.query("rollback to savepoint acc2674");

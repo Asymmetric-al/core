@@ -55,17 +55,26 @@ export function ReportScopeSelect({
 
   const options = React.useMemo(() => {
     switch (activeKind) {
-      case "inbox":
+      case "inbox": {
         return inboxes.map((row) => ({ id: row.id, name: row.name }));
-      case "agent":
+      }
+
+      case "agent": {
         return agents.map((row) => ({ id: row.id, name: row.name }));
-      case "label":
+      }
+
+      case "label": {
         return labels.map((row) => ({ id: row.id, name: row.name }));
-      case "team":
+      }
+
+      case "team": {
         return teams.data.map((row) => ({ id: row.id, name: row.name }));
+      }
+
       case "all":
-      default:
+      default: {
         return [];
+      }
     }
   }, [activeKind, agents, inboxes, labels, teams.data]);
 
@@ -87,7 +96,7 @@ export function ReportScopeSelect({
 
   return (
     <div className="flex flex-wrap items-end gap-2">
-      {!lockKind ? (
+      {lockKind ? null : (
         <div className="flex w-35 flex-col gap-1.5">
           <Select<SupportReportScopeKind>
             items={kinds.map((kind) => ({
@@ -96,7 +105,10 @@ export function ReportScopeSelect({
             }))}
             value={activeKind}
             onValueChange={(value) => {
-              if (value === null) return;
+              if (value === null) {
+                return;
+              }
+
               setState({
                 scopeKind: value,
                 scopeId: "",
@@ -116,7 +128,7 @@ export function ReportScopeSelect({
             </SelectContent>
           </Select>
         </div>
-      ) : null}
+      )}
       {activeKind === "team" &&
       (teams.isError || teams.isLoading || teams.data.length === 0) ? (
         <p role="status" className="text-sm text-muted-foreground">

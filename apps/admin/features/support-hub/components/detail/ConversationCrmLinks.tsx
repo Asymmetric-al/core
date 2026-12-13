@@ -28,7 +28,9 @@ export function ConversationCrmLinks({
 }: ConversationCrmLinksProps) {
   const links = buildCrmLinks(contact, donorEmail ?? null);
 
-  if (links.length === 0) return null;
+  if (links.length === 0) {
+    return null;
+  }
 
   return (
     <ul

@@ -19,13 +19,20 @@ function filterCareImages(node: JSONContent): JSONContent | null {
   if (node.type === "image") {
     const allowed = careImageSource(node.attrs?.src);
 
-    if (!allowed) return null;
+    if (!allowed) {
+      return null;
+    }
+
     const rawAttrs = node.attrs ?? {};
     const safeAttrs: Record<string, unknown> = { src: allowed };
 
-    if (typeof rawAttrs.alt === "string") safeAttrs.alt = rawAttrs.alt;
+    if (typeof rawAttrs.alt === "string") {
+      safeAttrs.alt = rawAttrs.alt;
+    }
 
-    if (typeof rawAttrs.title === "string") safeAttrs.title = rawAttrs.title;
+    if (typeof rawAttrs.title === "string") {
+      safeAttrs.title = rawAttrs.title;
+    }
 
     if (rawAttrs.width !== undefined) {
       safeAttrs.width = normalizeImageWidth(rawAttrs.width);
@@ -37,13 +44,18 @@ function filterCareImages(node: JSONContent): JSONContent | null {
     };
   }
 
-  if (!Array.isArray(node.content)) return node;
+  if (!Array.isArray(node.content)) {
+    return node;
+  }
+
   const nextContent: JSONContent[] = [];
 
   for (const child of node.content) {
     const filtered = filterCareImages(child);
 
-    if (filtered) nextContent.push(filtered);
+    if (filtered) {
+      nextContent.push(filtered);
+    }
   }
 
   return { ...node, content: nextContent };
@@ -95,7 +107,9 @@ export function RichTextViewer({
     }
   }, [content, imagePolicy]);
 
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
 
   if (typeof content !== "object") {
     return (

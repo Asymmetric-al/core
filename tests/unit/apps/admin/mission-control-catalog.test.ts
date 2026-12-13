@@ -10,7 +10,9 @@ describe("Mission Control supported destinations", () => {
     const appRoot = resolve("apps/admin/app/(app)");
 
     for (const tile of tiles) {
-      if (tile.unavailableReason) continue;
+      if (tile.unavailableReason) {
+        continue;
+      }
 
       for (const href of [
         tile.route,
@@ -29,6 +31,7 @@ describe("Mission Control supported destinations", () => {
       }
     }
   });
+
   it("does not promise a create or download workflow through a browse destination", () => {
     const crm = tiles.find((tile) => tile.id === "crm")!;
     const contributions = tiles.find((tile) => tile.id === "contributions")!;

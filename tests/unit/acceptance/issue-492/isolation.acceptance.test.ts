@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { CAP_DIR, MODULES, load, read } from "./harness";
 
 const git = (cmd: string) =>
-  spawnSync("git", cmd.split(" "), { encoding: "utf8", maxBuffer: 1 << 28 })
+  spawnSync("git", cmd.split(" "), { encoding: "utf-8", maxBuffer: 1 << 28 })
     .stdout.split("\n")
     .filter(Boolean);
 
@@ -73,7 +73,9 @@ describe("#492 criterion 14: names never authorize", () => {
       const file = `${CAP_DIR}/${m}.ts`;
       expect(existsSync(file), file).toBe(true);
 
-      for (const re of BANNED) expect(read(file), file).not.toMatch(re);
+      for (const re of BANNED) {
+        expect(read(file), file).not.toMatch(re);
+      }
     },
   );
 });

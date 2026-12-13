@@ -1,4 +1,5 @@
-import { expect, test, type Page, type Response } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page, Response } from "@playwright/test";
 
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
 
@@ -86,10 +87,15 @@ async function linksToDeletedAddresses(page: Page): Promise<string[]> {
   );
 
   return anchors.flatMap(({ raw, resolved }) => {
-    if (raw.startsWith("#")) return [];
+    if (raw.startsWith("#")) {
+      return [];
+    }
+
     const url = new URL(resolved);
 
-    if (url.origin !== origin) return [];
+    if (url.origin !== origin) {
+      return [];
+    }
 
     return isDeletedPath(url.pathname) ? [raw] : [];
   });
@@ -132,7 +138,7 @@ test("Core's donor root sends a signed-out visitor to sign-in", async ({
   expect(redirect).not.toBeNull();
   const first = await redirect!.response();
   expect(first?.status()).toBe(307);
-  expect(first?.headers()["location"]).toBe("/login");
+  expect(first?.headers().location).toBe("/login");
   expect(first?.headers()["cache-control"]).toBe("no-store");
   expect(new URL(page.url()).pathname).toBe("/login");
   await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
@@ -152,7 +158,7 @@ test("Core's donor root sends a signed-in donor to the dashboard", async ({
   expect(redirect).not.toBeNull();
   const first = await redirect!.response();
   expect(first?.status()).toBe(307);
-  expect(first?.headers()["location"]).toBe("/donor-dashboard");
+  expect(first?.headers().location).toBe("/donor-dashboard");
   expect(first?.headers()["cache-control"]).toBe("no-store");
   expect(new URL(page.url()).pathname).toBe("/donor-dashboard");
 });

@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  listPublicOrganizationFundsForHost,
-  type PublicOrganizationFundsRpc,
-} from "../../../../../packages/api/src/donate/public-organization-funds";
+import { listPublicOrganizationFundsForHost } from "../../../../../packages/api/src/donate/public-organization-funds";
+import type { PublicOrganizationFundsRpc } from "../../../../../packages/api/src/donate/public-organization-funds";
 
 const FUND_1 = "11111111-1111-4111-8111-111111111111";
 const FUND_2 = "22222222-2222-4222-8222-222222222222";
@@ -61,10 +59,10 @@ describe("AL-2681 WP8d PR 1: host-resolved public organization-level funds reade
     const emojiNote501 = `${"b".repeat(495)}${"🙏".repeat(6)}`;
     const emojiName161 = `${"M".repeat(155)}${"🙏".repeat(6)}`;
 
-    expect([...emojiNote495].length).toBe(495);
-    expect(emojiNote495.length).toBe(501);
-    expect([...emojiName160].length).toBe(160);
-    expect(emojiName160.length).toBe(166);
+    expect([...emojiNote495]).toHaveLength(495);
+    expect(emojiNote495).toHaveLength(501);
+    expect([...emojiName160]).toHaveLength(160);
+    expect(emojiName160).toHaveLength(166);
 
     const rpc = vi.fn<PublicOrganizationFundsRpc>(async () => ({
       data: [
@@ -112,16 +110,16 @@ describe("AL-2681 WP8d PR 1: host-resolved public organization-level funds reade
       error: { message: "boom" },
     }));
 
-    expect(await listPublicOrganizationFundsForHost("   ", () => rpc)).toEqual(
-      [],
-    );
+    await expect(
+      listPublicOrganizationFundsForHost("   ", () => rpc),
+    ).resolves.toEqual([]);
     expect(rpc).not.toHaveBeenCalled();
 
-    expect(
-      await listPublicOrganizationFundsForHost("give.example.test", () => null),
-    ).toEqual([]);
-    expect(
-      await listPublicOrganizationFundsForHost("give.example.test", () => rpc),
-    ).toEqual([]);
+    await expect(
+      listPublicOrganizationFundsForHost("give.example.test", () => null),
+    ).resolves.toEqual([]);
+    await expect(
+      listPublicOrganizationFundsForHost("give.example.test", () => rpc),
+    ).resolves.toEqual([]);
   });
 });

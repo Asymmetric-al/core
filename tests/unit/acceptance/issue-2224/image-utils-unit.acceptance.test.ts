@@ -14,26 +14,30 @@ import {
   IMAGE_UTILS,
   IMAGE_UTILS_MUTANTS,
   UNIT_FILE_CANDIDATES,
-  type UnitRun,
   read,
   runUnitFile,
   unitFile,
 } from "./harness";
+import type { UnitRun } from "./harness";
 
 const file = unitFile();
 const runs = new Map<string, UnitRun>();
 
 beforeAll(async () => {
-  if (!file) return;
+  if (!file) {
+    return;
+  }
+
   const original = read(IMAGE_UTILS);
 
   const jobs: [string, string | undefined][] = [
     ["original", undefined],
     ...IMAGE_UTILS_MUTANTS.map((m): [string, string] => {
-      if (!original.includes(m.from))
+      if (!original.includes(m.from)) {
         throw new Error(
           `mutant ${m.id}: "${m.from}" not found in image-utils.ts`,
         );
+      }
 
       return [m.id, original.replace(m.from, m.to)];
     }),
@@ -42,8 +46,9 @@ beforeAll(async () => {
   const queue = [...jobs];
   await Promise.all(
     Array.from({ length: 4 }, async () => {
-      for (let job = queue.shift(); job; job = queue.shift())
+      for (let job = queue.shift(); job; job = queue.shift()) {
         runs.set(job[0], await runUnitFile(file, job[1]));
+      }
     }),
   );
 }, 600_000);

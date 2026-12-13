@@ -37,7 +37,7 @@ async function sealInitial(
   actor: string,
   sealedAt = "2026-07-22T12:30:00.000Z",
 ): Promise<SealedCandidateSubmission> {
-  return sealCandidateSubmission({
+  return await sealCandidateSubmission({
     charter,
     expected_manifest_digest: charter.manifest_digest,
     candidate_id: candidateId,
@@ -122,7 +122,9 @@ describe("post-seal held-back evaluation access", () => {
     await expect(recordHeldBackEvaluationAccess(request)).rejects.toMatchObject(
       { code: "held_back_access_not_ready" },
     );
-    expect(await store.listHeldBackEvaluationAccesses()).toHaveLength(0);
+    await expect(store.listHeldBackEvaluationAccesses()).resolves.toHaveLength(
+      0,
+    );
 
     await sealInitial(charter, store, "P18-R-C", "operator-control");
     await expect(
@@ -165,12 +167,12 @@ describe("post-seal held-back evaluation access", () => {
         store,
       }),
     ).rejects.toMatchObject({ code: "held_back_access_not_ready" });
-    expect(await store.listHeldBackEvaluationAccesses()).toHaveLength(0);
-    expect(
-      await InMemoryRendererQualificationStore.prototype.listSubmissions.call(
-        store,
-      ),
-    ).toHaveLength(0);
+    await expect(store.listHeldBackEvaluationAccesses()).resolves.toHaveLength(
+      0,
+    );
+    await expect(
+      InMemoryRendererQualificationStore.prototype.listSubmissions.call(store),
+    ).resolves.toHaveLength(0);
   });
 
   it("rejects a pre-seal or invalid access clock without reserving the operation", async () => {
@@ -220,7 +222,9 @@ describe("post-seal held-back evaluation access", () => {
         now: () => new Date(Number.NaN),
       }),
     ).rejects.toMatchObject({ code: "held_back_access_invalid" });
-    expect(await store.listHeldBackEvaluationAccesses()).toHaveLength(0);
+    await expect(store.listHeldBackEvaluationAccesses()).resolves.toHaveLength(
+      0,
+    );
 
     await expect(
       recordHeldBackEvaluationAccess({
@@ -275,7 +279,9 @@ describe("post-seal held-back evaluation access", () => {
         submission_id: "P18-R-T-submission",
       }),
     ).rejects.toMatchObject({ code: "held_back_access_invalid" });
-    expect(await store.listHeldBackEvaluationAccesses()).toHaveLength(0);
+    await expect(store.listHeldBackEvaluationAccesses()).resolves.toHaveLength(
+      0,
+    );
   });
 
   it("replays exact operations, rejects changed evidence, and returns clones", async () => {
@@ -322,7 +328,9 @@ describe("post-seal held-back evaluation access", () => {
     const listed = await store.listHeldBackEvaluationAccesses();
     listed[0]!.accessed_by = "also-mutated";
 
-    expect(await store.listHeldBackEvaluationAccesses()).toEqual([replay]);
+    await expect(store.listHeldBackEvaluationAccesses()).resolves.toEqual([
+      replay,
+    ]);
     expect("appendHeldBackEvaluationAccess" in store).toBe(false);
   });
 
@@ -350,7 +358,9 @@ describe("post-seal held-back evaluation access", () => {
     ]);
 
     expect(left).toEqual(right);
-    expect(await store.listHeldBackEvaluationAccesses()).toEqual([left]);
+    await expect(store.listHeldBackEvaluationAccesses()).resolves.toEqual([
+      left,
+    ]);
   });
 
   it("permits a candidate-scoped remediation evaluation only after its revised seal", async () => {
@@ -484,7 +494,7 @@ describe("post-seal held-back evaluation access", () => {
       generateId: () => "access-new-id",
     });
 
-    expect(await store.listHeldBackEvaluationAccesses()).toEqual([
+    await expect(store.listHeldBackEvaluationAccesses()).resolves.toEqual([
       first,
       second,
     ]);

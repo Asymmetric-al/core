@@ -76,7 +76,10 @@ function useLocalTime(timeZone: string) {
     minuteClock.getServerSnapshot,
   );
 
-  if (minute === null) return null;
+  if (minute === null) {
+    return null;
+  }
+
   const now = new Date(minute * 60_000);
 
   try {
@@ -105,7 +108,7 @@ function CareFactsCard({
   rows,
 }: {
   title: string;
-  rows: Array<[string, React.ReactNode]>;
+  rows: [string, React.ReactNode][];
 }) {
   const headingId = useId();
 

@@ -32,7 +32,7 @@ function browserTest(options: {
     outcome: () => options.outcome,
     results: options.results.map((attempt, retry) => ({
       retry,
-      duration: 1_000,
+      duration: 1000,
       annotations: [],
       ...attempt,
     })),
@@ -75,7 +75,7 @@ function report(
   reporter.onBegin(config, { allTests: () => tests });
   reporter.onEnd({ status });
 
-  return existsSync(summary) ? readFileSync(summary, "utf8") : "";
+  return existsSync(summary) ? readFileSync(summary, "utf-8") : "";
 }
 
 describe("the Playwright step summary", () => {
@@ -101,7 +101,7 @@ describe("the Playwright step summary", () => {
           results: [
             { status: "timedOut", duration: 30_600 },
             { status: "timedOut", duration: 30_600 },
-            { status: "passed", duration: 6_900 },
+            { status: "passed", duration: 6900 },
           ],
         }),
       ],
@@ -205,7 +205,7 @@ describe("the Playwright step summary", () => {
             title: "stopped mid-run",
             line: 20,
             outcome: "skipped",
-            results: [{ status: "interrupted", duration: 4_000 }],
+            results: [{ status: "interrupted", duration: 4000 }],
           }),
           browserTest({
             title: "never started",
@@ -257,8 +257,8 @@ describe("the Playwright step summary", () => {
           line: 20,
           outcome: "unexpected",
           results: [
-            { status: "failed", duration: 2_000 },
-            { status: "interrupted", duration: 4_000 },
+            { status: "failed", duration: 2000 },
+            { status: "interrupted", duration: 4000 },
           ],
         }),
       ],
@@ -308,7 +308,7 @@ describe("the Playwright step summary", () => {
   it("leaves a run that never reported an outcome marked incomplete", () => {
     const reporter = new PlaywrightFailureSummary();
     reporter.onBegin(config, { allTests: () => [passing("one", 10)] });
-    const text = readFileSync(summary, "utf8");
+    const text = readFileSync(summary, "utf-8");
     expect(text).toContain(
       "Started 1 test. Incomplete unless an outcome line follows.",
     );
@@ -337,7 +337,7 @@ describe("the Playwright step summary", () => {
             },
             {
               status: "passed",
-              duration: 5_400,
+              duration: 5400,
               annotations: [
                 { type: "issue", description: "unrelated annotation" },
                 {

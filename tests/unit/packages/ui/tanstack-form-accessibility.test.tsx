@@ -160,7 +160,7 @@ describe("shared form accessible relationships", () => {
     expect(pending.hasAttribute("disabled")).toBe(true);
     fireEvent.click(pending);
     fireEvent.submit(screen.getByRole("form", { name: "Pending contract" }));
-    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit).toHaveBeenCalledOnce();
     await act(async () => {
       complete();
     });
@@ -170,6 +170,7 @@ describe("shared form accessible relationships", () => {
         .hasAttribute("disabled"),
     ).toBe(false);
   });
+
   it.each([
     ["textbox", "Full name"],
     ["textbox", "Amount"],
@@ -183,7 +184,9 @@ describe("shared form accessible relationships", () => {
     expect(screen.getAllByLabelText(name)).toContain(control);
     expect(control.id).not.toBe("");
 
-    if (name === "Amount") expect(control.id).toBe("custom-amount");
+    if (name === "Amount") {
+      expect(control.id).toBe("custom-amount");
+    }
   });
 
   it("links visible validation errors and descriptions, then removes resolved errors", async () => {

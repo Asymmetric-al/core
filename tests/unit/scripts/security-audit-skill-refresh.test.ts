@@ -23,7 +23,7 @@ function git(cwd: string, args: string[]) {
   const result = spawnSync("git", args, {
     cwd,
     env: cleanEnv,
-    encoding: "utf8",
+    encoding: "utf-8",
   });
 
   expect(result.status, result.stderr).toBe(0);
@@ -56,7 +56,7 @@ async function fixture(
   });
   await rm(path.join(skill, "references"), { recursive: true, force: true });
 
-  const raw = (await readFile(path.join(skill, "SKILL.md"), "utf8")).replace(
+  const raw = (await readFile(path.join(skill, "SKILL.md"), "utf-8")).replace(
     /<!-- CORE-OVERLAY-START -->[\s\S]*?<!-- CORE-OVERLAY-END -->\n*/u,
     "",
   );
@@ -66,10 +66,9 @@ async function fixture(
   // Refresh must not run lifecycle hooks or imported executable/test files.
   const marker = path.join(root, "TARGET_EXECUTED");
 
-  const payload =
-    'require("node:fs").writeFileSync(' +
-    JSON.stringify(marker) +
-    ', "executed");';
+  const payload = `require("node:fs").writeFileSync(${JSON.stringify(
+    marker,
+  )}, "executed");`;
 
   await writeFile(
     path.join(source, "package.json"),
@@ -78,7 +77,9 @@ async function fixture(
   await writeFile(path.join(source, "never-execute.cjs"), payload);
   await writeFile(path.join(skill, "validate-findings.test.cjs"), payload);
 
-  if (options.missing) await rm(path.join(skill, options.missing));
+  if (options.missing) {
+    await rm(path.join(skill, options.missing));
+  }
 
   if (options.linked) {
     await rm(path.join(skill, options.linked));
@@ -104,13 +105,13 @@ async function fixture(
     : git(source, ["rev-parse", "HEAD"]);
 
   const script = path.join(root, "scripts/refresh-upstream-skills.mjs");
-  let text = await readFile(script, "utf8");
+  let text = await readFile(script, "utf-8");
   text = text.replace(
     'repo: "https://github.com/cloudflare/security-audit-skill.git"',
-    "repo: " + JSON.stringify(source),
+    `repo: ${JSON.stringify(source)}`,
   );
   const helper = path.join(root, "scripts/lib/security-audit-source.mjs");
-  const helperText = await readFile(helper, "utf8");
+  const helperText = await readFile(helper, "utf-8");
   expect(helperText).toContain(reviewed);
   await writeFile(helper, helperText.replace(reviewed, pin));
   await writeFile(script, text);
@@ -140,7 +141,7 @@ function run(root: string) {
     {
       cwd: root,
       env: cleanEnv,
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 30_000,
     },
   );
@@ -157,25 +158,22 @@ describe("reviewed security-audit refresh", () => {
     const { root, canonical, marker } = await fixture();
     const result = run(root);
     expect(result.status, result.stdout + result.stderr).toBe(0);
-    expect(await readFile(path.join(canonical, "SKILL.md"), "utf8")).toContain(
-      "Fixture Core overlay.",
-    );
-    expect(
-      await readFile(
-        path.join(canonical, "VALIDATION-AND-REPORTING.md"),
-        "utf8",
-      ),
-    ).toContain("findings");
-    expect(
-      await readFile(path.join(canonical, "references/LICENSE.md"), "utf8"),
-    ).toBe("MIT fixture license\n");
+    await expect(
+      readFile(path.join(canonical, "SKILL.md"), "utf-8"),
+    ).resolves.toContain("Fixture Core overlay.");
+    await expect(
+      readFile(path.join(canonical, "VALIDATION-AND-REPORTING.md"), "utf-8"),
+    ).resolves.toContain("findings");
+    await expect(
+      readFile(path.join(canonical, "references/LICENSE.md"), "utf-8"),
+    ).resolves.toBe("MIT fixture license\n");
     await expect(
       readFile(path.join(canonical, "obsolete.md")),
     ).rejects.toMatchObject({ code: "ENOENT" });
     await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
 
     const lock = JSON.parse(
-      await readFile(path.join(root, "skills-lock.json"), "utf8"),
+      await readFile(path.join(root, "skills-lock.json"), "utf-8"),
     );
 
     expect(lock.skills["security-audit"]).toMatchObject({
@@ -183,12 +181,12 @@ describe("reviewed security-audit refresh", () => {
       skillPath: "skills/security-audit/SKILL.md",
     });
     expect(lock.skills["security-audit"].treeHash).toMatch(/^[a-f0-9]{64}$/u);
-    const first = await readFile(path.join(canonical, "SKILL.md"), "utf8");
+    const first = await readFile(path.join(canonical, "SKILL.md"), "utf-8");
     const repeated = run(root);
     expect(repeated.status, repeated.stderr).toBe(0);
-    expect(await readFile(path.join(canonical, "SKILL.md"), "utf8")).toBe(
-      first,
-    );
+    await expect(
+      readFile(path.join(canonical, "SKILL.md"), "utf-8"),
+    ).resolves.toBe(first);
   });
 
   it.each([
@@ -200,7 +198,7 @@ describe("reviewed security-audit refresh", () => {
     "rejects incompatible or unpinned source without changing canonical content or lock: %j",
     async (options) => {
       const { root, canonical, lock } = await fixture(options);
-      const before = await readFile(path.join(canonical, "SKILL.md"), "utf8");
+      const before = await readFile(path.join(canonical, "SKILL.md"), "utf-8");
       const result = run(root);
       expect(result.status, result.stdout + result.stderr).not.toBe(0);
       expect(result.stderr).toContain(
@@ -210,23 +208,23 @@ describe("reviewed security-audit refresh", () => {
             ? "regular files"
             : "inventory",
       );
-      expect(await readFile(path.join(canonical, "SKILL.md"), "utf8")).toBe(
-        before,
-      );
-      expect(await readFile(path.join(canonical, "obsolete.md"), "utf8")).toBe(
-        "old companion",
-      );
-      expect(await readFile(path.join(root, "skills-lock.json"), "utf8")).toBe(
-        lock,
-      );
+      await expect(
+        readFile(path.join(canonical, "SKILL.md"), "utf-8"),
+      ).resolves.toBe(before);
+      await expect(
+        readFile(path.join(canonical, "obsolete.md"), "utf-8"),
+      ).resolves.toBe("old companion");
+      await expect(
+        readFile(path.join(root, "skills-lock.json"), "utf-8"),
+      ).resolves.toBe(lock);
     },
   );
 
   it("rolls back canonical files and lock metadata after a partial lock write", async () => {
     const { root, canonical, lock } = await fixture();
-    const before = await readFile(path.join(canonical, "SKILL.md"), "utf8");
+    const before = await readFile(path.join(canonical, "SKILL.md"), "utf-8");
     const script = path.join(root, "scripts/refresh-upstream-skills.mjs");
-    let text = await readFile(script, "utf8");
+    let text = await readFile(script, "utf-8");
     text = text.replace(
       "  writeFile,\n",
       "  writeFile as originalWriteFile,\n",
@@ -248,14 +246,14 @@ describe("reviewed security-audit refresh", () => {
     const result = run(root);
     expect(result.stderr).toContain("REACHED_LOCK_WRITE_FAILURE");
     expect(result.status).not.toBe(0);
-    expect(await readFile(path.join(canonical, "SKILL.md"), "utf8")).toBe(
-      before,
-    );
-    expect(await readFile(path.join(canonical, "obsolete.md"), "utf8")).toBe(
-      "old companion",
-    );
-    expect(await readFile(path.join(root, "skills-lock.json"), "utf8")).toBe(
-      lock,
-    );
+    await expect(
+      readFile(path.join(canonical, "SKILL.md"), "utf-8"),
+    ).resolves.toBe(before);
+    await expect(
+      readFile(path.join(canonical, "obsolete.md"), "utf-8"),
+    ).resolves.toBe("old companion");
+    await expect(
+      readFile(path.join(root, "skills-lock.json"), "utf-8"),
+    ).resolves.toBe(lock);
   });
 });

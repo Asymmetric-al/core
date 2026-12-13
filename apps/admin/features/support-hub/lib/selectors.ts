@@ -18,7 +18,10 @@ export function labelsWithoutName(
   labels: SupportLabel[],
   name: string | null | undefined,
 ): SupportLabel[] {
-  if (!name) return labels;
+  if (!name) {
+    return labels;
+  }
+
   const shown = name.trim().toLowerCase();
 
   return labels.filter((label) => label.name.trim().toLowerCase() !== shown);
@@ -34,7 +37,9 @@ export function selectByStatus(
   rows: SupportConversation[],
   status: SupportConversationStatus | "all",
 ): SupportConversation[] {
-  if (status === "all") return rows;
+  if (status === "all") {
+    return rows;
+  }
 
   return rows.filter((row) => row.status === status);
 }
@@ -43,7 +48,9 @@ export function selectMine(
   rows: SupportConversation[],
   agentId: string | null | undefined,
 ): SupportConversation[] {
-  if (!agentId) return [];
+  if (!agentId) {
+    return [];
+  }
 
   return rows.filter((row) => row.assignee?.id === agentId);
 }
@@ -61,7 +68,9 @@ export function selectPastDue(
   now: Date | string = new Date(),
 ): SupportConversation[] {
   return rows.filter((row) => {
-    if (!isActiveStatus(row.status)) return false;
+    if (!isActiveStatus(row.status)) {
+      return false;
+    }
 
     if (row.firstRespondedAt === null) {
       return isPastDue(row.firstResponseDueAt, now);
@@ -109,16 +118,26 @@ export function selectByView(
   now: Date | string = new Date(),
 ): SupportConversation[] {
   switch (view) {
-    case "all":
+    case "all": {
       return rows;
-    case "mine":
+    }
+
+    case "mine": {
       return selectMine(rows, agentId);
-    case "unassigned":
+    }
+
+    case "unassigned": {
       return selectUnassigned(rows);
-    case "past-due":
+    }
+
+    case "past-due": {
       return selectPastDue(rows, now);
-    case "escalated":
+    }
+
+    case "escalated": {
       return selectEscalated(rows);
+    }
+
     default: {
       const _exhaustive: never = view;
 
@@ -165,14 +184,18 @@ function filterByAssignee(
   assignee: string,
   agentId: string | null,
 ): SupportConversation[] {
-  if (assignee.length === 0) return rows;
+  if (assignee.length === 0) {
+    return rows;
+  }
 
   if (assignee === "unassigned") {
     return rows.filter((row) => row.assignee === null);
   }
 
   if (assignee === "me") {
-    if (!agentId) return [];
+    if (!agentId) {
+      return [];
+    }
 
     return rows.filter((row) => row.assignee?.id === agentId);
   }
@@ -184,7 +207,10 @@ function filterByLabelSlugs(
   rows: SupportConversation[],
   labelSlugs: string[],
 ): SupportConversation[] {
-  if (labelSlugs.length === 0) return rows;
+  if (labelSlugs.length === 0) {
+    return rows;
+  }
+
   const wanted = new Set(labelSlugs);
 
   return rows.filter((row) =>
@@ -198,7 +224,9 @@ function filterByQuery(
 ): SupportConversation[] {
   const term = q.trim().toLowerCase();
 
-  if (term.length === 0) return rows;
+  if (term.length === 0) {
+    return rows;
+  }
 
   return rows.filter((row) => {
     const haystack = [
@@ -269,16 +297,27 @@ export function computeAverageFirstResponseMinutes(
   const minutes: number[] = [];
 
   for (const row of rows) {
-    if (row.firstRespondedAt === null) continue;
+    if (row.firstRespondedAt === null) {
+      continue;
+    }
+
     const delta = minutesBetween(row.firstMessageAt, row.firstRespondedAt);
 
-    if (delta === null) continue;
+    if (delta === null) {
+      continue;
+    }
 
-    if (!Number.isFinite(delta) || delta < 0) continue;
+    if (!Number.isFinite(delta) || delta < 0) {
+      continue;
+    }
+
     minutes.push(delta);
   }
 
-  if (minutes.length === 0) return 0;
+  if (minutes.length === 0) {
+    return 0;
+  }
+
   const sum = minutes.reduce((acc, value) => acc + value, 0);
 
   return Math.round(sum / minutes.length);
@@ -296,9 +335,13 @@ export function countResolvedSince(
   let count = 0;
 
   for (const row of rows) {
-    if (row.resolvedAt === null) continue;
+    if (row.resolvedAt === null) {
+      continue;
+    }
 
-    if (toDate(row.resolvedAt).getTime() >= cutoff) count += 1;
+    if (toDate(row.resolvedAt).getTime() >= cutoff) {
+      count += 1;
+    }
   }
 
   return count;

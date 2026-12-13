@@ -5,12 +5,8 @@ import * as React from "react";
 
 import { cn } from "@asym/ui/lib/utils";
 
-import {
-  type Row,
-  type RowData,
-  type Table as TanStackTable,
-  flexRender,
-} from "./tanstack";
+import { flexRender } from "./tanstack";
+import type { Row, RowData, Table as TanStackTable } from "./tanstack";
 import { Button } from "../button";
 import {
   Table,
@@ -23,9 +19,9 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "../toggle-group";
 import { getDataTableRowActionKey } from "./data-table-row-action-key";
 import { DataTableToolbarResponsive } from "./data-table-toolbar-responsive";
-import {
-  type getKeyboardNavigationStyles,
-  type UseDataTableKeyboardReturn,
+import type {
+  getKeyboardNavigationStyles,
+  UseDataTableKeyboardReturn,
 } from "./hooks/use-data-table-keyboard";
 import { useDataTableVirtualization } from "./hooks/use-data-table-virtualization";
 
@@ -61,7 +57,9 @@ export function DataTableViewModeToggle({
         onValueChange={(next: unknown[]) => {
           const [mode] = next;
 
-          if (mode === "table" || mode === "card") onViewModeChange(mode);
+          if (mode === "table" || mode === "card") {
+            onViewModeChange(mode);
+          }
         }}
       >
         <ToggleGroupItem value="table" aria-label="Table view">
@@ -118,7 +116,9 @@ export function DataTableResponsiveToolbar<TData extends RowData>({
   onViewModeChange: (mode: ViewMode) => void;
   urlStatePending?: boolean;
 }) {
-  if (!enableFilters) return null;
+  if (!enableFilters) {
+    return null;
+  }
 
   return (
     toolbar ?? (
@@ -583,7 +583,7 @@ function ResponsiveTableHeader<TData extends RowData>({
                 )}
                 style={{
                   width:
-                    header.getSize() !== 150 ? header.getSize() : undefined,
+                    header.getSize() === 150 ? undefined : header.getSize(),
                 }}
                 role="columnheader"
                 aria-sort={

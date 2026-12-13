@@ -120,7 +120,7 @@ describe("missionary portal model", () => {
         },
         {
           donor_id: "donor-1",
-          amount: 9_000,
+          amount: 9000,
           currency: "USD",
           frequency: "monthly",
           status: "active",

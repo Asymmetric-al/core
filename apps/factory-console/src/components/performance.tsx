@@ -87,9 +87,9 @@ export function Performance({ active }: { active: boolean }) {
         <PerformanceBody view={view} />
       ) : read.isPending && read.fetchStatus !== "idle" ? (
         <LoadingRows label="Loading performance…" rows={6} />
-      ) : !read.isError ? (
+      ) : read.isError ? null : (
         <Unavailable>Performance has not been read yet.</Unavailable>
-      ) : null}
+      )}
     </div>
   );
 }
@@ -240,7 +240,7 @@ function PerformanceBody({
 }
 
 function StatisticText({ value, min }: { value: Statistic; min: number }) {
-  if (!value.enough || value.median === null)
+  if (!value.enough || value.median === null) {
     return (
       <span>
         Not enough history: {value.n} of {min} comparable verified deliveries.
@@ -252,6 +252,7 @@ function StatisticText({ value, min }: { value: Statistic; min: number }) {
         ) : null}
       </span>
     );
+  }
 
   return (
     <span>

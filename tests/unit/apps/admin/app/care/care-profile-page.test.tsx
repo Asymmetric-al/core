@@ -157,6 +157,7 @@ describe("Care profile page", () => {
       screen.getByText("Name not set · Field nurse · Nairobi, Kenya"),
     ).toBeTruthy();
   });
+
   it("shows a retryable load error instead of not found on a failed detail read", () => {
     const refetch = vi.fn();
     detailQuery.mockReturnValue({
@@ -171,6 +172,7 @@ describe("Care profile page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(refetch).toHaveBeenCalledOnce();
   });
+
   it("keeps true missing profiles distinct from errors", () => {
     detailQuery.mockReturnValue({
       data: {
@@ -186,6 +188,7 @@ describe("Care profile page", () => {
     render(<CareProfilePage />);
     expect(screen.getByText("This care profile does not exist")).toBeTruthy();
   });
+
   it("puts status, last check-in and local time before the health signals, so phones see them first", () => {
     render(<CareProfilePage />);
 

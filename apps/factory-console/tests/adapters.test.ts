@@ -16,11 +16,8 @@ import {
   factoryEnvironment,
   readFactoryPolicy,
 } from "../src/server/factory-config";
-import {
-  argvText,
-  runProcess,
-  type ProcessRunner,
-} from "../src/server/process";
+import { argvText, runProcess } from "../src/server/process";
+import type { ProcessRunner } from "../src/server/process";
 import { StateUnavailable, cliStateReader } from "../src/server/state";
 
 function recorder(stdout: string, code: number | null = 0) {
@@ -115,8 +112,9 @@ describe("factory configuration", () => {
 describe("factory configuration file (owners and admission limit)", () => {
   const folders: string[] = [];
   afterEach(() => {
-    for (const folder of folders.splice(0))
+    for (const folder of folders.splice(0)) {
       rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   function configFile(content: unknown) {
@@ -175,7 +173,7 @@ describe("factory configuration file (owners and admission limit)", () => {
     expect(noLimit.capacity).toBeNull();
     expect(noLimit.reason).toMatch(/limits\.admittedIssues/);
 
-    for (const admittedIssues of [0, -1, 1.5, "2", null])
+    for (const admittedIssues of [0, -1, 1.5, "2", null]) {
       expect(
         (
           await readFactoryPolicy(
@@ -186,6 +184,7 @@ describe("factory configuration file (owners and admission limit)", () => {
           )
         ).capacity,
       ).toBeNull();
+    }
 
     for (const owners of [
       undefined,
@@ -310,7 +309,7 @@ describe("Archon CLI state reader", () => {
 
     const error = await cliStateReader(config, failing.run)
       .get("core/factory")
-      .catch((caught) => caught);
+      .catch((error_) => error_);
 
     expect(error).toBeInstanceOf(StateUnavailable);
     expect(error.message).toBe("Factory state read failed (Archon CLI exit 2)");

@@ -18,9 +18,11 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function OperatorAreaPage() {
   const admission = await readOperatorAdmission();
 
-  if (!admission.admitted) notFound();
+  if (!admission.admitted) {
+    notFound();
+  }
 
-  return bindSignedInDocument(
+  return await bindSignedInDocument(
     <main data-slot="operator-area" className="mx-auto w-full max-w-3xl">
       <PageShell title="Operator area">
         <OperatorAreaClient />

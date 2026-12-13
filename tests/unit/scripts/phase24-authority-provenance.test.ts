@@ -37,7 +37,7 @@ function git(root: string, args: string[]) {
   const result = spawnSync(
     "git",
     ["--no-optional-locks", "-C", root, ...args],
-    { env, encoding: "utf8", shell: false },
+    { env, encoding: "utf-8", shell: false },
   );
 
   expect(result.status, result.stderr).toBe(0);
@@ -52,7 +52,7 @@ function checkout() {
   const catalog = JSON.parse(
     readFileSync(
       path.join(repository, base, "phase-24-authority-contract.json"),
-      "utf8",
+      "utf-8",
     ),
   ) as { authorities: Record<string, string> };
 
@@ -65,8 +65,11 @@ function checkout() {
     ...Object.values(catalog.authorities),
   ]);
 
-  for (const name of readdirSync(path.join(repository, base)))
-    if (/^phase-24-.*\.md$/.test(name)) files.add(`${base}/${name}`);
+  for (const name of readdirSync(path.join(repository, base))) {
+    if (/^phase-24-.*\.md$/.test(name)) {
+      files.add(`${base}/${name}`);
+    }
+  }
 
   for (const relative of files) {
     mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
@@ -108,7 +111,7 @@ function run(root: string, sha: string) {
     {
       cwd: root,
       env,
-      encoding: "utf8",
+      encoding: "utf-8",
       shell: false,
       timeout: 20_000,
       maxBuffer: 4 * 1024 * 1024,
@@ -117,8 +120,9 @@ function run(root: string, sha: string) {
 }
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 it("accepts clean committed proof bytes without modifying the Git index", () => {
@@ -180,12 +184,12 @@ it.each(cases)(
     const report = JSON.parse(result.stdout) as {
       outcome: string;
       candidateSha: string;
-      diagnostics: Array<{
+      diagnostics: {
         file: string;
         owner: string;
         token: string;
         correction: string;
-      }>;
+      }[];
     };
 
     expect(report).toMatchObject({ candidateSha: sha, outcome: "failed" });
@@ -214,8 +218,10 @@ it.skipIf(process.platform === "win32")(
       .map((directory) => path.join(directory, "git"))
       .find((filename) => existsSync(filename));
 
-    if (!actualGit)
+    if (!actualGit) {
       throw new Error("The test requires the installed Git executable.");
+    }
+
     const bin = mkdtempSync(path.join(tmpdir(), "phase24-git-transport ' -"));
     roots.push(bin);
     const marker = path.join(bin, "calls.jsonl");
@@ -241,7 +247,7 @@ exec ${shellQuote(realpathSync(actualGit))} "$@"
     ]) {
       const rejected = spawnSync(executable, ["--version"], {
         env: { ...env, PATH: bin, ...retained },
-        encoding: "utf8",
+        encoding: "utf-8",
         shell: false,
         timeout: 20_000,
       });
@@ -267,7 +273,7 @@ exec ${shellQuote(realpathSync(actualGit))} "$@"
           GIT_WORK_TREE: bin,
           STRIPE_SECRET_KEY: "synthetic-transport-only-canary",
         },
-        encoding: "utf8",
+        encoding: "utf-8",
         shell: false,
         timeout: 20_000,
         maxBuffer: 4 * 1024 * 1024,
@@ -284,7 +290,7 @@ exec ${shellQuote(realpathSync(actualGit))} "$@"
       "The proof must use the Git executable selected by PATH.",
     ).toBe(true);
 
-    const calls = readFileSync(marker, "utf8")
+    const calls = readFileSync(marker, "utf-8")
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line) as { path: string; isolated: boolean });

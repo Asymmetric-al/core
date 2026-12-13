@@ -34,29 +34,41 @@ import {
   checkDomainVerification,
   isWebsiteName,
   loadDomainOnboarding,
-  type AttemptView,
-  type DomainSurface,
-  type DomainView,
-  type HostingProviderVerification,
+} from "./domain-onboarding-api";
+import type {
+  AttemptView,
+  DomainSurface,
+  DomainView,
+  HostingProviderVerification,
 } from "./domain-onboarding-api";
 
 import type { SiteSummary } from "./site-settings-api";
 
 function surfaceLabel(surface: DomainSurface): string {
   switch (surface) {
-    case "website":
+    case "website": {
       return "Website";
-    case "donor_account":
+    }
+
+    case "donor_account": {
       return "Donor account";
-    case "staff":
+    }
+
+    case "staff": {
       return "Mission Control";
-    case "missionary":
+    }
+
+    case "missionary": {
       return "Missionary workspace";
+    }
   }
 }
 
 function isAttemptExpired(attempt: AttemptView): boolean {
-  if (attempt.attempt_status === "expired") return true;
+  if (attempt.attempt_status === "expired") {
+    return true;
+  }
+
   const expiresMs = Date.parse(attempt.expires_at);
 
   return !Number.isNaN(expiresMs) && expiresMs <= Date.now();
@@ -218,7 +230,10 @@ export function DomainOnboardingSection({
   async function handleAdd(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (busyKey) return;
+    if (busyKey) {
+      return;
+    }
+
     setBusyKey("add");
     setFeedback(null);
     setHostingPrompt(null);
@@ -243,7 +258,10 @@ export function DomainOnboardingSection({
   }
 
   async function handleCheckAttempt(attempt: AttemptView) {
-    if (busyKey) return;
+    if (busyKey) {
+      return;
+    }
+
     setBusyKey(`attempt:${attempt.id}`);
     setFeedback(null);
     setHostingPrompt(null);
@@ -279,7 +297,10 @@ export function DomainOnboardingSection({
   }
 
   async function handleCancelAttempt(attempt: AttemptView) {
-    if (busyKey) return;
+    if (busyKey) {
+      return;
+    }
+
     setBusyKey(`cancel:${attempt.id}`);
     setFeedback(null);
 
@@ -299,7 +320,10 @@ export function DomainOnboardingSection({
   }
 
   async function handleCheckDomain(domain: DomainView) {
-    if (busyKey) return;
+    if (busyKey) {
+      return;
+    }
+
     setBusyKey(`check:${domain.host}`);
     setFeedback(null);
     setHostingPrompt(null);
@@ -337,7 +361,10 @@ export function DomainOnboardingSection({
   }
 
   async function handleActivate(domain: DomainView) {
-    if (busyKey) return;
+    if (busyKey) {
+      return;
+    }
+
     setBusyKey(`activate:${domain.host}`);
     setFeedback(null);
     setHostingPrompt(null);
@@ -362,7 +389,10 @@ export function DomainOnboardingSection({
   }
 
   async function handleRestartAttempt(attempt: AttemptView) {
-    if (busyKey) return;
+    if (busyKey) {
+      return;
+    }
+
     setBusyKey(`restart:${attempt.id}`);
     setFeedback(null);
     setHostingPrompt(null);
@@ -709,12 +739,7 @@ export function DomainOnboardingSection({
                 <CardContent className="flex flex-col gap-3">
                   <ProofChecklist domain={domain} />
 
-                  {!isWebsiteName(domain) ? (
-                    <p className="text-sm text-muted-foreground">
-                      Read-only here; Core now serves an organization&apos;s
-                      name only as its website.
-                    </p>
-                  ) : (
+                  {isWebsiteName(domain) ? (
                     <>
                       {domain.pointing.visible &&
                       domain.pointing.records.length > 0 ? (
@@ -747,7 +772,7 @@ export function DomainOnboardingSection({
                       )}
 
                       <div className="flex flex-wrap items-center gap-2">
-                        {domain.state !== "active" ? (
+                        {domain.state === "active" ? null : (
                           <Button
                             type="button"
                             variant="outline"
@@ -757,7 +782,7 @@ export function DomainOnboardingSection({
                           >
                             Check again
                           </Button>
-                        ) : null}
+                        )}
 
                         {domain.reviewUrl ? (
                           <a
@@ -782,6 +807,11 @@ export function DomainOnboardingSection({
                         ) : null}
                       </div>
                     </>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      Read-only here; Core now serves an organization&apos;s
+                      name only as its website.
+                    </p>
                   )}
                 </CardContent>
               </Card>

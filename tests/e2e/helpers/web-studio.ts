@@ -29,7 +29,7 @@ export const NO_IDLE_CONNECTION = { connection: "close" };
 
 const STUB_CONTROL_LIMIT_MS = 15_000;
 const HYDRATION_LIMIT_MS = 90_000;
-const LOOK_AGAIN_MS = 1_000;
+const LOOK_AGAIN_MS = 1000;
 const DATABASE_CONFIGURATION_CARD = "Web Studio can’t open right now";
 
 function stubAccessToken(userId: string, expiresAt: number) {
@@ -104,7 +104,9 @@ export async function stubControl(
     signal: AbortSignal.timeout(STUB_CONTROL_LIMIT_MS),
   });
 
-  if (!response.ok) throw new Error(`stub ${route}: ${response.status}`);
+  if (!response.ok) {
+    throw new Error(`stub ${route}: ${response.status}`);
+  }
 }
 
 export { fixturePerson, signInAs, signsInThroughStub } from "./tenant-address";
@@ -174,7 +176,7 @@ function watchLanding(page: Page) {
     if (
       seen.committed &&
       url.origin === origin &&
-      SESSION_READ.test(url.pathname) &&
+      url.pathname.endsWith("/web-studio/api/principal-links/me") &&
       request.frame() === page.mainFrame()
     ) {
       sessionReads.add(request);
@@ -192,21 +194,33 @@ function watchLanding(page: Page) {
   };
 
   const onResponse = (response: Response) => {
-    if (!sessionReads.has(response.request())) return;
+    if (!sessionReads.has(response.request())) {
+      return;
+    }
 
-    if (response.ok()) seen.sessionRead = true;
-    else refusal = response.status();
+    if (response.ok()) {
+      seen.sessionRead = true;
+    } else {
+      refusal = response.status();
+    }
+
     check();
   };
 
   const onLoad = () => {
-    if (!seen.document) return;
+    if (!seen.document) {
+      return;
+    }
+
     seen.load = true;
     check();
   };
 
   const onFailure = (text: string) => {
-    if (!seen.document || !DATABASE_FAILURE_TEXT.test(text)) return;
+    if (!seen.document || !DATABASE_FAILURE_TEXT.test(text)) {
+      return;
+    }
+
     seen.failure = true;
     check();
   };
@@ -241,7 +255,10 @@ function watchLanding(page: Page) {
         within === undefined ? undefined : setTimeout(resolve, within);
 
       check = () => {
-        if (!done()) return;
+        if (!done()) {
+          return;
+        }
+
         clearTimeout(pause);
         resolve();
       };
@@ -269,7 +286,10 @@ function watchLanding(page: Page) {
         const started = () => seen.sessionRead || seen.failure;
 
         while (seen.load && !late && !started()) {
-          if (await failureCard.isVisible()) return;
+          if (await failureCard.isVisible()) {
+            return;
+          }
+
           await reach(() => started() || late, LOOK_AGAIN_MS);
         }
 
@@ -336,7 +356,7 @@ export async function chooseOrganization(
 }
 
 function escape(value: string) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return value.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /** Goes to the Web Studio chooser and picks an organization; lands on `next`. */
@@ -369,7 +389,7 @@ async function json(response: APIResponse) {
     throw new Error(`${response.status()} ${await response.text()}`);
   }
 
-  return response.json();
+  return await response.json();
 }
 
 export async function siteOf(
@@ -382,12 +402,13 @@ export async function siteOf(
       `${baseURL}/web-studio/api/site-presentations?limit=1&depth=0&sort=id`,
       { headers: { ...headers, ...NO_IDLE_CONNECTION }, maxRetries: 1 },
     ),
-  )) as { docs: Array<{ id: string }> };
+  )) as { docs: { id: string }[] };
 
   const site = body.docs[0]?.id;
 
-  if (!site)
+  if (!site) {
     throw new Error("The selected organization has no Site presentation.");
+  }
 
   return String(site);
 }
@@ -406,7 +427,7 @@ export async function createDraftPage(
       },
       data: {
         title,
-        slug: title.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+        slug: title.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-"),
         site: await siteOf(page, baseURL),
         family: "standard",
         _status: "draft",
@@ -428,12 +449,14 @@ export async function labelSeededMedia(
       `${baseURL}/web-studio/api/media?limit=1&depth=0&sort=createdAt`,
       { headers: NO_IDLE_CONNECTION },
     ),
-  )) as { docs: Array<{ id: string; alt: string }> };
+  )) as { docs: { id: string; alt: string }[] };
 
   const record = body.docs[0];
 
-  if (!record)
+  if (!record) {
     throw new Error("The selected organization has no media record.");
+  }
+
   await json(
     await page.request.patch(`${baseURL}/web-studio/api/media/${record.id}`, {
       headers: {
@@ -453,7 +476,7 @@ export async function restoreMediaAlt(
   id: string,
   alt: string,
 ) {
-  return page.request.patch(`${baseURL}/web-studio/api/media/${id}`, {
+  return await page.request.patch(`${baseURL}/web-studio/api/media/${id}`, {
     headers: { ...(await writeHeaders(page, baseURL)), ...NO_IDLE_CONNECTION },
     data: { alt },
   });
@@ -474,7 +497,7 @@ export async function restTitles(
   );
 
   const body = (await json(response)) as {
-    docs: Array<Record<string, string>>;
+    docs: Record<string, string>[];
   };
 
   return body.docs.map((doc) => doc[field]).sort();
@@ -487,8 +510,14 @@ export async function deleteDocument(
   id: string,
   { maxRetries = 0 }: { maxRetries?: number } = {},
 ) {
-  return page.request.delete(`${baseURL}/web-studio/api/${collection}/${id}`, {
-    headers: { ...(await writeHeaders(page, baseURL)), ...NO_IDLE_CONNECTION },
-    maxRetries,
-  });
+  return await page.request.delete(
+    `${baseURL}/web-studio/api/${collection}/${id}`,
+    {
+      headers: {
+        ...(await writeHeaders(page, baseURL)),
+        ...NO_IDLE_CONNECTION,
+      },
+      maxRetries,
+    },
+  );
 }

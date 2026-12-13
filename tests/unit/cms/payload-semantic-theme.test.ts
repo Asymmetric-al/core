@@ -8,7 +8,7 @@ const root = process.cwd();
 
 const styles = readFileSync(
   path.join(root, "apps/admin/src/styles/payloadStyles.css"),
-  "utf8",
+  "utf-8",
 );
 
 const adminRequire = createRequire(path.join(root, "apps/admin/package.json"));
@@ -18,12 +18,12 @@ const upstream = readFileSync(
     path.dirname(adminRequire.resolve("@payloadcms/ui/css/app.css")),
     "colors.css",
   ),
-  "utf8",
+  "utf-8",
 );
 
 const shared = readFileSync(
   path.join(root, "packages/ui/styles/globals.css"),
-  "utf8",
+  "utf-8",
 );
 
 function declarations(source: string) {

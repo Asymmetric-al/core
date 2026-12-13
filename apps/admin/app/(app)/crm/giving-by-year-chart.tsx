@@ -6,13 +6,14 @@ import {
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
-  type ChartConfig,
 } from "@asym/ui/components/shadcn/chart";
+import type { ChartConfig } from "@asym/ui/components/shadcn/chart";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import dynamic from "next/dynamic";
 import { useId } from "react";
 
-import { crmGivingByYear, type CrmGivingYear } from "./giving-by-year";
+import { crmGivingByYear } from "./giving-by-year";
+import type { CrmGivingYear } from "./giving-by-year";
 
 import type { CrmDonorDetailResponse } from "@asym/database/types";
 
@@ -167,7 +168,9 @@ export function GivingByYearChart({
 
   const giving = crmGivingByYear(detail, calendarStart(yearKey).getFullYear());
 
-  if (giving.kind === "none") return null;
+  if (giving.kind === "none") {
+    return null;
+  }
 
   const heading = (
     <h3 id={headingId} className="text-sm font-semibold text-foreground">

@@ -32,7 +32,7 @@ export const BUCKET = "document-uploads";
 
 /** packages/auth/constants.ts DEMO_TENANT_ID (asserted equal in static). */
 export const DEMO = "00000000-0000-0000-0000-000000000001";
-export const LIMIT = 5242880;
+export const LIMIT = 5_242_880;
 export const TYPES = ["image/gif", "image/jpeg", "image/png", "image/webp"];
 
 /** Stand-in for recorded hosted limits (criterion 11): non-NULL. */
@@ -54,11 +54,13 @@ export const OLD_POLICIES = [
 export const DELETE_POLICY = "Owner delete document-uploads";
 
 export const read = (p: string) =>
-  existsSync(p) ? readFileSync(p, "utf8") : "";
+  existsSync(p) ? readFileSync(p, "utf-8") : "";
 
 /** SQL text without comments, so commented-out statements never count. */
-export const code = (s: string) => s.replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ");
-export const squash = (s: string) => s.replace(/\s+/g, " ").trim();
+export const code = (s: string) =>
+  s.replaceAll(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ");
+
+export const squash = (s: string) => s.replaceAll(/\s+/g, " ").trim();
 
 /** Realstack case rows "label|role|actor|name" (criterion 3, M1-M4, M2 demo).
  * `name` tokens: {editor:T:A} (purpose:tenant:user via Stack.path), {demo}
@@ -113,8 +115,8 @@ export const table = (
 
       const resolved = name
         .replaceAll("{demo}", DEMO)
-        .replace(/\{id:(\w+)\}/g, (_, k) => s.ids[k]!)
-        .replace(/\{([\w-]+):([\w-]+):([\w-]+)\}/g, (_, p, t, u) =>
+        .replaceAll(/\{id:(\w+)\}/g, (_, k) => s.ids[k]!)
+        .replaceAll(/\{([\w-]+):([\w-]+):([\w-]+)\}/g, (_, p, t, u) =>
           s.path(p, t, u),
         )
         .replaceAll("{file}", file());
@@ -186,7 +188,7 @@ export class Stack {
         ...PSQL_ARGS,
         file,
       ],
-      { encoding: "utf8", env, timeout: 60_000 },
+      { encoding: "utf-8", env, timeout: 60_000 },
     );
 
     // Never echo stderr: connection failures may contain credentials.
@@ -213,15 +215,19 @@ export class Stack {
         .map((f) => `${MIG}/${f}`);
 
       for (const file of [BOOTSTRAP, ...files]) {
-        if (file === FORWARD) await this.beforeForward();
+        if (file === FORWARD) {
+          await this.beforeForward();
+        }
 
         // Criteria 2 and 10 compare the other buckets and their policies with
         // the pre-#2407 snapshot, and criterion 11 rolls back only this
         // migration, so no later migration may run inside that window. Added
         // by AL-2674, whose later migration limits the email-assets bucket and
         // drops its public-read policy; #2406's harness keeps the same window.
-        if (file.startsWith(`${MIG}/`) && file.slice(MIG.length + 1) > NAME)
+        if (file.startsWith(`${MIG}/`) && file.slice(MIG.length + 1) > NAME) {
           continue;
+        }
+
         const r = this.psql(file);
         expect(
           r.status,
@@ -229,7 +235,10 @@ export class Stack {
         ).toBe(0);
       }
 
-      if (!this.connected) await this.beforeForward();
+      if (!this.connected) {
+        await this.beforeForward();
+      }
+
       await this.db.query(
         "insert into public.tenants(id,name,slug) values ('00000000-0000-0000-0000-000000000001','Fixture signup','fixture-signup') on conflict (id) do nothing",
       );
@@ -251,10 +260,11 @@ export class Stack {
       .query(`GRANT USAGE ON SCHEMA storage TO anon, authenticated, service_role;
       GRANT SELECT, INSERT, UPDATE, DELETE ON storage.objects TO anon, authenticated;`);
 
-    if (this.hosted)
+    if (this.hosted) {
       await this.db
         .query(`GRANT ALL ON storage.objects, storage.buckets TO anon, authenticated, service_role;
         ALTER DEFAULT PRIVILEGES IN SCHEMA private GRANT ALL ON TABLES TO anon, authenticated;`);
+    }
 
     const [cols] = await this.rows(
       `select count(*)::int as n from information_schema.columns where table_schema='storage'
@@ -275,15 +285,19 @@ export class Stack {
     };
   }
   async close() {
-    if (this.closed) return;
+    if (this.closed) {
+      return;
+    }
+
     this.closed = true;
     await (this.connected ? this.db.end() : Promise.resolve()).finally(
       async () => {
         try {
-          if (this.created)
+          if (this.created) {
             await this.admin.query(
               `DROP DATABASE ${this.database} WITH (FORCE)`,
             );
+          }
         } finally {
           await this.admin.end();
         }
@@ -333,16 +347,19 @@ export class Stack {
       "insert into auth.users(id) select unnest($1::uuid[])",
       "delete from public.profiles where id = any($1::uuid[]) or user_id = any($1::uuid[])",
       "delete from authz.memberships where user_id = any($1::uuid[])",
-    ])
+    ]) {
       await this.db.query(sql, [users]);
+    }
 
     for (const [actor, tenant, role] of PROFILES.split(" ").map((p) =>
       p.split(":"),
-    ))
+    )) {
       await this.db.query(
         "insert into public.profiles(id,user_id,tenant_id,role) values($1,$2,$3,$4)",
         [this.profiles[actor!], id[actor!], tenant ? id[tenant] : null, role],
       );
+    }
+
     await this.db.query(
       `insert into authz.memberships(user_id,tenant_id,role,staff_role,is_active) values
        ($1,$5,'staff','finance',true),($2,$5,'staff','member_care',true),($3,$6,'staff','finance',true),($4,$5,'missionary',null,true)`,

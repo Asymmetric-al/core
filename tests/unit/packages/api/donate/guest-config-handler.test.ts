@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  createGivingConfigHandler,
-  type GivingConfigDeps,
-} from "../../../../../packages/api/src/donate/guest/config-handler";
+import { createGivingConfigHandler } from "../../../../../packages/api/src/donate/guest/config-handler";
+import type { GivingConfigDeps } from "../../../../../packages/api/src/donate/guest/config-handler";
 
 const FUND = "11111111-1111-4111-8111-111111111111";
 const UNAVAILABLE = { error: "giving_unavailable" };
@@ -42,7 +40,7 @@ describe("AL-2681 PR 2a: the anonymous config read's route (W8-R18) (D-18, AL-26
     const s = setup();
     const res = await s.handler(request({ targets: [{ fundId: FUND }] }));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({
+    await expect(res.json()).resolves.toEqual({
       publishableKey: "pk_test_51abc",
       connectedAccountId: "acct_alpha1",
       wayBackHost: null,
@@ -57,7 +55,7 @@ describe("AL-2681 PR 2a: the anonymous config read's route (W8-R18) (D-18, AL-26
   });
 
   it("every other case is the same generic unavailable: switch off, no key, a live key, no database, no row, an error, two rows, a malformed body", async () => {
-    const cases: Array<[string, ReturnType<typeof setup>, unknown]> = [
+    const cases: [string, ReturnType<typeof setup>, unknown][] = [
       [
         "switch off",
         setup({ enabled: () => false }),
@@ -110,7 +108,7 @@ describe("AL-2681 PR 2a: the anonymous config read's route (W8-R18) (D-18, AL-26
     for (const [label, s, payload] of cases) {
       const res = await s.handler(request(payload));
       expect(res.status, label).toBe(503);
-      expect(await res.json(), label).toEqual(UNAVAILABLE);
+      await expect(res.json()).resolves.toEqual(UNAVAILABLE);
     }
   });
 
@@ -162,11 +160,11 @@ describe("AL-2681 PR 2a: the anonymous config read's route (W8-R18) (D-18, AL-26
           );
         },
       },
-    ] as Array<Partial<GivingConfigDeps>>) {
+    ] as Partial<GivingConfigDeps>[]) {
       const s = setup(over);
       const res = await s.handler(request({ targets: [{ fundId: FUND }] }));
       expect(res.status).toBe(503);
-      expect(await res.json()).toEqual(UNAVAILABLE);
+      await expect(res.json()).resolves.toEqual(UNAVAILABLE);
       expect(s.rpc).not.toHaveBeenCalled();
     }
   });
@@ -191,25 +189,25 @@ describe("AL-2681 part C item 48: the config read names the recipient the databa
     const named = setup({ rows: row("Field Team North") });
     const res = await named.handler(request({ targets: [{ fundId: FUND }] }));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({
+    await expect(res.json()).resolves.toEqual({
       publishableKey: "pk_test_51abc",
       connectedAccountId: "acct_alpha1",
       wayBackHost: null,
       recipientName: "Field Team North",
     });
     const unnamed = setup({ rows: row(null) });
-    expect(
-      await (
+    await expect(
+      (
         await unnamed.handler(request({ targets: [{ missionaryId: FUND }] }))
       ).json(),
-    ).toMatchObject({ recipientName: null });
+    ).resolves.toMatchObject({ recipientName: null });
   });
 
   it("a refusal is byte for byte the refusal of before: no name, no account, whatever id was asked", async () => {
     for (const targets of [[{ missionaryId: FUND }], [{ fundId: FUND }]]) {
       const res = await setup({ rows: [] }).handler(request({ targets }));
       expect(res.status).toBe(503);
-      expect(await res.text()).toBe(JSON.stringify(UNAVAILABLE));
+      await expect(res.text()).resolves.toBe(JSON.stringify(UNAVAILABLE));
     }
   });
 
@@ -220,7 +218,7 @@ describe("AL-2681 part C item 48: the config read names the recipient the databa
       );
 
       expect(res.status, JSON.stringify(recipient)).toBe(503);
-      expect(await res.json()).toEqual(UNAVAILABLE);
+      await expect(res.json()).resolves.toEqual(UNAVAILABLE);
     }
   });
 });
@@ -239,7 +237,7 @@ describe("AL-2681 part C fix round F6: an over-long name never takes the giving 
       }).handler(request({ targets: [{ missionaryId: FUND }] }));
 
       expect(res.status, String(recipient.length)).toBe(200);
-      expect(await res.json()).toEqual({
+      await expect(res.json()).resolves.toEqual({
         publishableKey: "pk_test_51abc",
         connectedAccountId: "acct_alpha1",
         wayBackHost: null,
@@ -261,13 +259,13 @@ describe("AL-2681 part C fix round F6: an over-long name never takes the giving 
       ],
     }).handler(request({ targets: [{ missionaryId: FUND }] }));
 
-    expect(await res.json()).toMatchObject({ recipientName: name });
+    await expect(res.json()).resolves.toMatchObject({ recipientName: name });
   });
 });
 
 describe("AL-2681 part C item zero, item 69: a recipient's name with a control character is never shown", () => {
   const answer = async (recipient: string) =>
-    (
+    await (
       await setup({
         rows: [
           {
@@ -282,21 +280,23 @@ describe("AL-2681 part C item zero, item 69: a recipient's name with a control c
   it.each([
     ["a NUL", "Field\u0000Team"],
     ["a bell", "Field\u0007Team"],
-    ["an escape", "Field\u001b[31mTeam"],
+    ["an escape", "Field\u001B[31mTeam"],
     ["a line feed", "Field\nTeam"],
     ["a tab", "Field\tTeam"],
-    ["a delete", "Field\u007fTeam"],
+    ["a delete", "Field\u007FTeam"],
     ["a C1 next-line", "Field\u0085Team"],
     ["a right-to-left override", "Field\u202ETeam"],
     ["a left-to-right isolate", "Field\u2066Team"],
     ["a right-to-left mark", "Field\u200FTeam"],
-    ["an Arabic letter mark (fix round F4)", "Field\u061cTeam"],
+    ["an Arabic letter mark (fix round F4)", "Field\u061CTeam"],
     ["a line separator (fix round F4)", "Field\u2028Team"],
     ["a paragraph separator (fix round F4)", "Field\u2029Team"],
     ["only spaces", "   "],
     ["only a no-break space", " "],
   ])("%s: the answer names no one", async (_label, recipient) => {
-    expect(await answer(recipient)).toMatchObject({ recipientName: null });
+    await expect(answer(recipient)).resolves.toMatchObject({
+      recipientName: null,
+    });
   });
 
   it("rejects control and bidi characters in a fund target's f.name too (WP8d PR 1, item 69)", async () => {
@@ -317,7 +317,7 @@ describe("AL-2681 part C item zero, item 69: a recipient's name with a control c
       }).handler(request({ targets: [{ fundId: FUND }] }));
 
       expect(res.status).toBe(200);
-      expect(await res.json()).toMatchObject({ recipientName: null });
+      await expect(res.json()).resolves.toMatchObject({ recipientName: null });
     }
 
     const ok = await setup({
@@ -331,7 +331,7 @@ describe("AL-2681 part C item zero, item 69: a recipient's name with a control c
     }).handler(request({ targets: [{ fundId: FUND }] }));
 
     expect(ok.status).toBe(200);
-    expect(await ok.json()).toMatchObject({
+    await expect(ok.json()).resolves.toMatchObject({
       recipientName: "General Ministry Fund",
     });
   });
@@ -344,7 +344,7 @@ describe("AL-2681 part C item zero, item 69: a recipient's name with a control c
   ])(
     "%s: the name is shown as the database gave it",
     async (_label, recipient) => {
-      expect(await answer(recipient)).toMatchObject({
+      await expect(answer(recipient)).resolves.toMatchObject({
         recipientName: recipient,
       });
     },

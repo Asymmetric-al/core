@@ -45,14 +45,20 @@ export function applyMergeVariables(
   template: string,
   context: MergeVariableContext,
 ): string {
-  if (!template || template.length === 0) return template;
+  if (!template || template.length === 0) {
+    return template;
+  }
 
-  return template.replace(TOKEN_PATTERN, (match, path: string) => {
+  return template.replaceAll(TOKEN_PATTERN, (match, path: string) => {
     const value = resolvePath(context, path);
 
-    if (value === undefined) return match;
+    if (value === undefined) {
+      return match;
+    }
 
-    if (value === null) return "";
+    if (value === null) {
+      return "";
+    }
 
     return String(value);
   });
@@ -95,15 +101,24 @@ function resolvePath(
   let current: unknown = context;
 
   for (const segment of segments) {
-    if (current === null || current === undefined) return undefined;
+    if (current === null || current === undefined) {
+      return undefined;
+    }
 
-    if (typeof current !== "object") return undefined;
+    if (typeof current !== "object") {
+      return undefined;
+    }
+
     current = (current as Record<string, unknown>)[segment];
   }
 
-  if (current === undefined) return undefined;
+  if (current === undefined) {
+    return undefined;
+  }
 
-  if (current === null) return null;
+  if (current === null) {
+    return null;
+  }
 
   if (typeof current === "string" || typeof current === "number") {
     return String(current);

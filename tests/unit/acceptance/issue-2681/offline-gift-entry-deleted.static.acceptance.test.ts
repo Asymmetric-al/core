@@ -28,19 +28,30 @@ function routePattern(file: string): RegExp | null {
         .replace(/\.[^.]+$/, "")
         .split("/");
 
-  if (!isApp && segments.at(-1) === "index") segments.pop();
+  if (!isApp && segments.at(-1) === "index") {
+    segments.pop();
+  }
+
   let pattern = "";
 
   for (const segment of segments) {
-    if (isApp && segment.startsWith("_")) return null;
+    if (isApp && segment.startsWith("_")) {
+      return null;
+    }
 
-    if (isApp && (/^\(.*\)$/.test(segment) || segment.startsWith("@")))
+    if (isApp && (/^\(.*\)$/.test(segment) || segment.startsWith("@"))) {
       continue;
+    }
 
-    if (/^\[\[\.\.\..+\]\]$/.test(segment)) pattern += "(?:/[^/]+)*";
-    else if (/^\[\.\.\..+\]$/.test(segment)) pattern += "(?:/[^/]+)+";
-    else if (/^\[.+\]$/.test(segment)) pattern += "/[^/]+";
-    else pattern += `/${segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`;
+    if (/^\[\[\.\.\..+\]\]$/.test(segment)) {
+      pattern += "(?:/[^/]+)*";
+    } else if (/^\[\.\.\..+\]$/.test(segment)) {
+      pattern += "(?:/[^/]+)+";
+    } else if (/^\[.+\]$/.test(segment)) {
+      pattern += "/[^/]+";
+    } else {
+      pattern += `/${segment.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")}`;
+    }
   }
 
   return new RegExp(`^${pattern || "/"}$`);
@@ -57,7 +68,7 @@ function adminRoutesAnswering(
   ),
 ): string[] {
   return files
-    .map((file) => file.replace(/\\/g, "/"))
+    .map((file) => file.replaceAll("\\", "/"))
     .filter((file) => routePattern(file)?.test(path))
     .sort();
 }
@@ -94,7 +105,7 @@ describe("AL-2681: the staff offline gift entry, whose every save answered 501, 
 
   it("packages/api exports no offline entry module", () => {
     const { exports } = ApiManifest.parse(
-      JSON.parse(readFileSync("packages/api/package.json", "utf8")),
+      JSON.parse(readFileSync("packages/api/package.json", "utf-8")),
     );
 
     expect(Object.keys(exports).filter((key) => /offline/i.test(key))).toEqual(
@@ -110,7 +121,7 @@ describe("AL-2681: the staff offline gift entry, whose every save answered 501, 
     ).toEqual([]);
 
     const { entries } = Allowlist.parse(
-      JSON.parse(readFileSync(ALLOWLIST_PATH, "utf8")),
+      JSON.parse(readFileSync(ALLOWLIST_PATH, "utf-8")),
     );
 
     expect(entries.filter((entry) => entry.file === OFFLINE_HANDLER)).toEqual(

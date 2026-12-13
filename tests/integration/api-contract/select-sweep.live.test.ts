@@ -22,9 +22,10 @@ import {
   compactSelect as compact,
   triageFailures,
   verifySessionSelects,
-  type SelectFailure as Failure,
 } from "./select-failures";
-import { inventorySelects, type SelectSite } from "./select-inventory";
+import type { SelectFailure as Failure } from "./select-failures";
+import { inventorySelects } from "./select-inventory";
+import type { SelectSite } from "./select-inventory";
 import { SESSION_READ_SELECTS } from "./session-read-selects";
 
 const repoRoot = path.resolve(import.meta.dirname, "../../..");
@@ -92,7 +93,9 @@ describeLive("packages/api selects against the migrated schema", (stack) => {
       for (let group = queue.shift(); group; group = queue.shift()) {
         const error = await probe(client, group[0]!);
 
-        if (error) serviceFailures.push({ sites: group, ...error });
+        if (error) {
+          serviceFailures.push({ sites: group, ...error });
+        }
       }
     };
 
@@ -140,10 +143,12 @@ describeLive("packages/api selects against the migrated schema", (stack) => {
       KNOWN_SELECT_DEFECTS,
     );
 
-    if (known.length > 0)
+    if (known.length > 0) {
       console.info(
         `Known product defects, reported and not yet fixed (known-defects.ts):\n${formatFailures(known.map((k) => k.failure))}`,
       );
+    }
+
     expect(unexpected, formatFailures(unexpected)).toEqual([]);
     expect(
       ambiguous.map(({ entry, failures: matched }) => ({

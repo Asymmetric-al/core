@@ -3,8 +3,8 @@ import {
   mapNeedsAttentionRow,
   RETIRED_NEEDS_ATTENTION_ISSUE_TYPES,
   withoutRetiredNeedsAttention,
-  type NeedsAttentionRow,
 } from "./read-model";
+import type { NeedsAttentionRow } from "./read-model";
 import { createMissionControlTask } from "./service";
 import { asString, isRecord } from "../../shared/json-coerce";
 
@@ -64,7 +64,7 @@ export async function createMissionControlTaskInSupabase(input: {
     name: "Finance Operations",
   });
 
-  return createMissionControlTask({
+  return await createMissionControlTask({
     tenantId: input.tenantId,
     source: "contribution_operations",
     issueType: input.issueType,
@@ -101,7 +101,9 @@ export async function createMissionControlTaskInSupabase(input: {
         return asString(data.id) ?? "";
       },
       insertLinks: async (taskId, records) => {
-        if (records.length === 0) return;
+        if (records.length === 0) {
+          return;
+        }
 
         const { error } = await input.supabaseAdmin
           .from("mission_control_task_links")
@@ -116,7 +118,9 @@ export async function createMissionControlTaskInSupabase(input: {
             })),
           );
 
-        if (error) throw new Error(error.message);
+        if (error) {
+          throw new Error(error.message);
+        }
       },
       appendEvent: async (taskId, event) => {
         const { error } = await input.supabaseAdmin
@@ -129,7 +133,9 @@ export async function createMissionControlTaskInSupabase(input: {
             details: event,
           });
 
-        if (error) throw new Error(error.message);
+        if (error) {
+          throw new Error(error.message);
+        }
       },
     },
   });

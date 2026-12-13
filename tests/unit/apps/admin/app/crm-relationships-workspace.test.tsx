@@ -168,6 +168,7 @@ describe("CRM relationships workspace", () => {
       get: () => 6000,
     });
   });
+
   afterAll(() => {
     if (clientHeight) {
       Object.defineProperty(
@@ -297,7 +298,7 @@ describe("CRM relationships workspace", () => {
       formatCrmCommitment(
         makeRow(0, {
           recordKind: "commitment",
-          commitmentAmountCents: 1_234,
+          commitmentAmountCents: 1234,
           commitmentCurrency: "USD",
           commitmentFrequency: "Quarterly",
         }),
@@ -952,7 +953,7 @@ describe("CRM relationships workspace", () => {
       ]);
       // Refresh stays on phones as a named icon button beside the search.
       fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
-      expect(state.onRefresh).toHaveBeenCalledTimes(1);
+      expect(state.onRefresh).toHaveBeenCalledOnce();
     });
   });
 
@@ -1092,7 +1093,7 @@ describe("CRM relationships workspace", () => {
           activeCommitments: {
             monthlyByCurrency: [
               { currency: "USD", monthlyCents: 10_000, pledgeCount: 2 },
-              { currency: "CAD", monthlyCents: 5_000, pledgeCount: 1 },
+              { currency: "CAD", monthlyCents: 5000, pledgeCount: 1 },
             ],
             pledgeCount: 4,
             unknownFrequencyCount: 1,

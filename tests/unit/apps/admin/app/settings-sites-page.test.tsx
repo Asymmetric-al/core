@@ -92,9 +92,9 @@ function deferred<T>() {
 }
 
 const server = {
-  reads: [] as Array<Reply | Promise<Reply>>,
+  reads: [] as (Reply | Promise<Reply>)[],
   lastRead: { status: 200, body: settings() } as Reply,
-  posts: {} as Record<string, Array<Reply | Promise<Reply>>>,
+  posts: {} as Record<string, (Reply | Promise<Reply>)[]>,
 };
 
 const NOT_JSON = Symbol("a body that is not JSON");
@@ -104,7 +104,9 @@ function respond(reply: Reply) {
     ok: reply.status >= 200 && reply.status < 300,
     status: reply.status,
     json: async () => {
-      if (reply.body === NOT_JSON) throw new SyntaxError("Unexpected token <");
+      if (reply.body === NOT_JSON) {
+        throw new SyntaxError("Unexpected token <");
+      }
 
       return reply.body;
     },
@@ -161,7 +163,9 @@ beforeEach(() => {
         if (next) {
           const reply = await next;
 
-          if (reply.status === 200) server.lastRead = reply;
+          if (reply.status === 200) {
+            server.lastRead = reply;
+          }
 
           return respond(reply);
         }
@@ -252,7 +256,7 @@ describe("Mission Control's Sites screen (T4)", () => {
   it("shows the no-access note when the read answers 403 with no code", async () => {
     server.reads.push({ status: 403, body: { error: "Forbidden" } });
     const view = show();
-    expect(await view.findByText("No access to Sites")).toBeTruthy();
+    await expect(view.findByText("No access to Sites")).resolves.toBeTruthy();
     expect(view.queryByRole("table")).toBeNull();
   });
 
@@ -265,7 +269,7 @@ describe("Mission Control's Sites screen (T4)", () => {
       },
     });
     const view = show();
-    expect(await view.findByText("No access to Sites")).toBeTruthy();
+    await expect(view.findByText("No access to Sites")).resolves.toBeTruthy();
   });
 
   it("shows a busy region while the read loads", async () => {
@@ -283,9 +287,9 @@ describe("Mission Control's Sites screen (T4)", () => {
   it("offers Try again when the read fails, and loads on retry", async () => {
     server.reads.push({ status: 500, body: { code: "SITES_UNAVAILABLE" } });
     const view = show();
-    expect(
-      await view.findByText("Sites can't be loaded right now."),
-    ).toBeTruthy();
+    await expect(
+      view.findByText("Sites can't be loaded right now."),
+    ).resolves.toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: "Try again" }));
     await view.findByRole("table", { name: "Sites in this organization" });
     expect(reads()).toHaveLength(2);
@@ -294,7 +298,7 @@ describe("Mission Control's Sites screen (T4)", () => {
   it("shows the empty state and an empty donor account name when there is neither", async () => {
     server.lastRead = { status: 200, body: { sites: [], brand: null } };
     const view = show();
-    expect(await view.findByText("No Sites yet")).toBeTruthy();
+    await expect(view.findByText("No Sites yet")).resolves.toBeTruthy();
     expect(view.getByRole("button", { name: "Create Site" })).toBeTruthy();
 
     const field = view.getByRole("textbox", {
@@ -397,9 +401,9 @@ describe("Mission Control's Sites screen (T4)", () => {
     await waitFor(() =>
       expect(view.queryByRole("dialog", { name: "Create a Site" })).toBeNull(),
     );
-    expect(
-      await view.findByRole("cell", { name: "Refetched site" }),
-    ).toBeTruthy();
+    await expect(
+      view.findByRole("cell", { name: "Refetched site" }),
+    ).resolves.toBeTruthy();
     expect(view.queryByText("Answered site")).toBeNull();
     expect(view.queryByText("Typed site")).toBeNull();
     expect(h.toastSuccess).toHaveBeenCalledWith(
@@ -446,13 +450,13 @@ describe("Mission Control's Sites screen (T4)", () => {
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Create Site" }),
     );
-    expect(
-      await within(dialog).findByText(
+    await expect(
+      within(dialog).findByText(
         "Use 1 to 160 characters, with nothing invisible and no spaces at the start or end.",
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(view.getByRole("dialog", { name: "Create a Site" })).toBeTruthy();
-    await waitFor(() => expect(reads().length).toBe(before + 1));
+    await waitFor(() => expect(reads()).toHaveLength(before + 1));
   });
 
   it("asks before deactivating: Cancel and Escape send nothing, confirm sends one POST and stays open while pending", async () => {
@@ -552,11 +556,11 @@ describe("Mission Control's Sites screen (T4)", () => {
       },
     ];
     fireEvent.click(within(dialog).getByRole("button", { name: "Deactivate" }));
-    expect(
-      await within(dialog).findByText(
+    await expect(
+      within(dialog).findByText(
         "This Site isn't in this organization any more. Reload to see the current list.",
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(view.getByRole("alertdialog")).toBeTruthy();
   });
 
@@ -585,9 +589,9 @@ describe("Mission Control's Sites screen (T4)", () => {
         body: { site: { ...OLD, status: "active" } },
       });
     });
-    expect(
-      await view.findByRole("button", { name: "Deactivate Old site" }),
-    ).toBeTruthy();
+    await expect(
+      view.findByRole("button", { name: "Deactivate Old site" }),
+    ).resolves.toBeTruthy();
     expect(h.toastSuccess).toHaveBeenCalledWith("Old site is now active.");
   });
 
@@ -680,11 +684,11 @@ describe("Mission Control's Sites screen (T4)", () => {
       },
     ];
     fireEvent.click(save);
-    expect(
-      await view.findByText(
+    await expect(
+      view.findByText(
         "Use 1 to 160 characters, with nothing invisible and no spaces at the start or end.",
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(postBody(0, "/api/admin/sites/brand")).toEqual({ displayName: "" });
     expect(field.getAttribute("aria-invalid")).toBe("true");
   });
@@ -848,7 +852,7 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
     await act(async () => {
       first.resolve(INVALID_NAME_REPLY);
     });
-    expect(await view.findByText(INVALID_NAME_TEXT)).toBeTruthy();
+    await expect(view.findByText(INVALID_NAME_TEXT)).resolves.toBeTruthy();
     expect(nameField(view).getAttribute("aria-invalid")).toBe("true");
   });
 
@@ -970,9 +974,9 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
     async (_what, body) => {
       server.reads.push({ status: 200, body });
       const view = show();
-      expect(
-        await view.findByText("Sites can't be loaded right now."),
-      ).toBeTruthy();
+      await expect(
+        view.findByText("Sites can't be loaded right now."),
+      ).resolves.toBeTruthy();
       expect(view.getByRole("button", { name: "Try again" })).toBeTruthy();
       expect(view.queryByRole("table")).toBeNull();
     },
@@ -995,7 +999,9 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
       fireEvent.click(
         within(dialog).getByRole("button", { name: "Create Site" }),
       );
-      expect(await within(dialog).findByText(UNAVAILABLE_TEXT)).toBeTruthy();
+      await expect(
+        within(dialog).findByText(UNAVAILABLE_TEXT),
+      ).resolves.toBeTruthy();
       expect(view.getByRole("dialog", { name: "Create a Site" })).toBeTruthy();
       expect(h.toastSuccess).not.toHaveBeenCalled();
     },
@@ -1006,7 +1012,7 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
     fireEvent.change(nameField(view), { target: { value: "Hope Givers" } });
     server.posts[BRAND] = [{ status: 200, body: { brand: {} } }];
     fireEvent.click(view.getByRole("button", { name: "Save" }));
-    expect(await view.findByText(UNAVAILABLE_TEXT)).toBeTruthy();
+    await expect(view.findByText(UNAVAILABLE_TEXT)).resolves.toBeTruthy();
     expect(h.toastSuccess).not.toHaveBeenCalled();
   });
 
@@ -1024,7 +1030,9 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
       { status: 200, body: { site: { id: SPANISH.id } } },
     ];
     fireEvent.click(within(dialog).getByRole("button", { name: "Deactivate" }));
-    expect(await within(dialog).findByText(UNAVAILABLE_TEXT)).toBeTruthy();
+    await expect(
+      within(dialog).findByText(UNAVAILABLE_TEXT),
+    ).resolves.toBeTruthy();
     expect(view.getByRole("alertdialog")).toBeTruthy();
     expect(h.toastSuccess).not.toHaveBeenCalled();
   });
@@ -1033,7 +1041,7 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
     const view = await loaded();
     server.posts[STATUS] = [{ status: 200, body: { site: { id: OLD.id } } }];
     fireEvent.click(view.getByRole("button", { name: "Reactivate Old site" }));
-    expect(await view.findByText(UNAVAILABLE_TEXT)).toBeTruthy();
+    await expect(view.findByText(UNAVAILABLE_TEXT)).resolves.toBeTruthy();
     expect(h.toastSuccess).not.toHaveBeenCalled();
   });
 });
@@ -1047,11 +1055,11 @@ describe("Mission Control's Sites screen, the last round of pull request 2827", 
     ];
     server.reads.push({ status: 500, body: { code: "SITES_UNAVAILABLE" } });
     fireEvent.click(view.getByRole("button", { name: "Save" }));
-    expect(
-      await view.findByText(
+    await expect(
+      view.findByText(
         "Couldn’t refresh Sites. Showing the last loaded settings.",
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     await waitFor(() =>
       expect(h.toastSuccess).toHaveBeenCalledWith(
         "Donor account name saved as Hope Givers (saved).",
@@ -1403,11 +1411,11 @@ describe("AL-2671 N2 part 3 PR A: Site public identity and default-off footer cr
         },
       });
     });
-    expect(
-      await within(dialog).findByText(
+    await expect(
+      within(dialog).findByText(
         "Use 1 to 160 characters, with nothing invisible and no spaces at the start or end.",
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     await waitFor(() => {
       expect(nameInput.disabled).toBe(false);
       expect(document.activeElement).toBe(nameInput);

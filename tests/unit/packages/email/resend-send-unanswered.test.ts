@@ -47,9 +47,9 @@ describe("AL-2681 P3 F3: the transport reports the attempts for a key that ended
     });
 
     mockCreateResendClientInstance.mockReturnValue({ emails: { send } });
-    expect(
-      await sendEmail("re_test_key", BASE_SEND, onProviderCall),
-    ).toMatchObject({ success: true });
+    await expect(
+      sendEmail("re_test_key", BASE_SEND, onProviderCall),
+    ).resolves.toMatchObject({ success: true });
     expect(send).toHaveBeenCalledOnce();
   });
 

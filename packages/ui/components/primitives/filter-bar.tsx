@@ -52,7 +52,10 @@ export function FilterBar({
   React.useEffect(() => {
     const index = pendingFocusIndex.current;
 
-    if (index === null) return;
+    if (index === null) {
+      return;
+    }
+
     pendingFocusIndex.current = null;
 
     const removeButtons =

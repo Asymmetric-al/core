@@ -94,7 +94,9 @@ const PUBLIC_SOURCES = {
 const roots: string[] = [];
 
 afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true });
+  for (const root of roots.splice(0)) {
+    rmSync(root, { recursive: true });
+  }
 });
 
 function sandbox(state: Partial<State> = {}, list: unknown = LIST) {
@@ -120,7 +122,7 @@ function sandbox(state: Partial<State> = {}, list: unknown = LIST) {
 
   const run = (env: Record<string, string> = {}) => {
     const result = spawnSync("node", [SCRIPT, listFile], {
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
         HOME: root,
@@ -134,7 +136,7 @@ function sandbox(state: Partial<State> = {}, list: unknown = LIST) {
     return { ...result, output: `${result.stdout}\n${result.stderr}` };
   };
 
-  const read = () => JSON.parse(readFileSync(stateFile, "utf8")) as State;
+  const read = () => JSON.parse(readFileSync(stateFile, "utf-8")) as State;
 
   return { run, read };
 }
@@ -272,9 +274,11 @@ describe("mirror-ci-images: copies each listed image by digest into the organiza
     const box = sandbox();
     expect(box.run().status).toBe(0);
 
-    for (const call of box.read().calls)
-      if (call.args[0] === "inspect" || call.args[0] === "copy")
+    for (const call of box.read().calls) {
+      if (call.args[0] === "inspect" || call.args[0] === "copy") {
         expect(call.args.join(" ")).toContain("--retry-times 3");
+      }
+    }
   });
 });
 
@@ -296,7 +300,10 @@ describe("mirror-ci-images: the token", () => {
     });
     expect(calls.at(-1)?.args).toEqual(["logout", "ghcr.io"]);
 
-    for (const call of calls) expect(call.args.join(" ")).not.toContain(TOKEN);
+    for (const call of calls) {
+      expect(call.args.join(" ")).not.toContain(TOKEN);
+    }
+
     expect(result.output).not.toContain(TOKEN);
   });
 
@@ -318,6 +325,7 @@ describe("mirror-ci-images: the token", () => {
 
 describe("mirror-ci-images: the list is checked before anything is copied", () => {
   const entry = LIST.images[0]!;
+
   it.each([
     ["an empty list", { images: [] }, "lists no images"],
     [

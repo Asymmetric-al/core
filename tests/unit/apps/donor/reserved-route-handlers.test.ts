@@ -33,11 +33,11 @@ describe.each([
           (request: unknown, context: unknown) => Response | Promise<Response>
         >;
 
-        expect(typeof module[method], method).toBe("function");
+        expect(module[method]).toBeTypeOf("function");
         const response = await module[method]!(untouchable, untouchable);
         expect(response.status).toBe(404);
         expect(response.headers.get("cache-control")).toBe("no-store");
-        expect(await response.text()).toBe("");
+        await expect(response.text()).resolves.toBe("");
       },
     );
   },

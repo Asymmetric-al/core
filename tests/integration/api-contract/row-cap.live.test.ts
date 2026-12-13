@@ -10,11 +10,8 @@ import path from "node:path";
 
 import { afterAll, beforeAll, expect, it } from "vitest";
 
-import {
-  createTenantFixture,
-  removeTenantFixture,
-  type TenantFixture,
-} from "./fixtures";
+import { createTenantFixture, removeTenantFixture } from "./fixtures";
+import type { TenantFixture } from "./fixtures";
 import { adminDatabase, describeLive, serviceClient } from "./live-stack";
 import { readApiSettings } from "../../../scripts/api-contract/stack.mjs";
 
@@ -24,7 +21,7 @@ const repoRoot = path.resolve(import.meta.dirname, "../../..");
 
 describeLive("the Data API row cap", (stack) => {
   const { maxRows } = readApiSettings(
-    readFileSync(path.join(repoRoot, "supabase/config.toml"), "utf8"),
+    readFileSync(path.join(repoRoot, "supabase/config.toml"), "utf-8"),
   );
 
   let db: pg.Client;

@@ -26,10 +26,8 @@ import {
   stepTestPaths,
 } from "./realstack-step";
 import { SETUP_READY } from "../../helpers/local-supabase-steps";
-import {
-  loadWorkflowJobs,
-  type WorkflowStep,
-} from "../../helpers/workflow-yaml";
+import { loadWorkflowJobs } from "../../helpers/workflow-yaml";
+import type { WorkflowStep } from "../../helpers/workflow-yaml";
 
 const A = "tests/unit/acceptance";
 const F2250 = `${A}/issue-2250/tenant-guard.realstack.acceptance.test.ts`;
@@ -312,16 +310,17 @@ const REAL_DATABASE_NAME =
 
 /** Real-database test files on disk, so a new one cannot go unwired. */
 const discovered = (directory = "tests/unit"): string[] =>
-  readdirSync(directory, { recursive: true, encoding: "utf8" })
+  readdirSync(directory, { recursive: true, encoding: "utf-8" })
     .map((f) => `tests/unit/${f.split(path.sep).join("/")}`)
     .filter((f) => REAL_DATABASE_NAME.test(f))
     .sort();
 
 function requiredDatabaseFiles(files = discovered()): string[] {
-  if (files.length < MINIMUM_REAL_DATABASE_FILES)
+  if (files.length < MINIMUM_REAL_DATABASE_FILES) {
     throw new Error(
       `found ${files.length} real-database files; expected at least ${MINIMUM_REAL_DATABASE_FILES}`,
     );
+  }
 
   return files;
 }
@@ -362,9 +361,12 @@ const withLocalImports = (
 ): { file: string; text: string }[] => {
   const normalized = path.normalize(file);
 
-  if (seen.has(normalized)) return [];
+  if (seen.has(normalized)) {
+    return [];
+  }
+
   seen.add(normalized);
-  const text = readFileSync(file, "utf8");
+  const text = readFileSync(file, "utf-8");
 
   const local = [...text.matchAll(/\bfrom\s+["'](\.\.?\/[^"']+)["']/g)]
     .map((match) => path.join(path.dirname(file), `${match[1]!}.ts`))
@@ -411,12 +413,15 @@ const readDatabaseUrlVariables = (
 
     let name: string | undefined;
 
-    if (ts.isPropertyAccessExpression(node)) name = node.name.text;
-    else if (ts.isStringLiteralLike(node.argumentExpression)) {
+    if (ts.isPropertyAccessExpression(node)) {
+      name = node.name.text;
+    } else if (ts.isStringLiteralLike(node.argumentExpression)) {
       name = node.argumentExpression.text;
     }
 
-    if (name && /^[A-Z_]*DATABASE_URL$/.test(name)) variables.push(name);
+    if (name && /^[A-Z_]*DATABASE_URL$/.test(name)) {
+      variables.push(name);
+    }
   };
 
   visit(source);
@@ -557,6 +562,7 @@ describe("required PostgREST suites run on the local Supabase stack (#2706)", ()
 
 describe("#2714's real-stack steps (AL-2671 stage 1)", () => {
   const MIGRATED = "${{ env.DATABASE_URL }}";
+
   it.each([
     ["2670-2674", /\/issue-267[0-4]\//],
     ["2675-2679", /\/issue-267[5-9]\//],
@@ -576,6 +582,7 @@ describe("#2714's real-stack steps (AL-2671 stage 1)", () => {
       expect(stepTestPaths(step).sort()).toEqual(files.sort());
     },
   );
+
   it("the release step runs the release database and CMS role suites", () => {
     expectRealstackStep(
       "Verify release job database steps, schema fingerprint and CMS roles (real stack)",

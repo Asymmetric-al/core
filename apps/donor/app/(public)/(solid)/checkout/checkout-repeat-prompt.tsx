@@ -23,7 +23,10 @@ export function CheckoutRepeatPrompt(props: {
   useEffect(() => {
     const node = panel.current;
 
-    if (!node) return;
+    if (!node) {
+      return;
+    }
+
     node.focus();
     node.scrollIntoView?.({ block: "nearest" });
   }, []);

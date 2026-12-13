@@ -8,8 +8,8 @@ import {
   readBody,
   sitesFailure,
   withNoStore,
-  type SitesRpcClient,
 } from "./contract";
+import type { SitesRpcClient } from "./contract";
 import { withOperation } from "../../shared/with-operation";
 
 export const POST = withNoStore(
@@ -17,7 +17,10 @@ export const POST = withNoStore(
     async ({ auth, request, sessionClient, requestId }) => {
       const body = await readBody(request, brandBodySchema, "displayName");
 
-      if (!body.ok) return body.response;
+      if (!body.ok) {
+        return body.response;
+      }
+
       const client = sessionClient as unknown as SitesRpcClient;
 
       const { data, error } = await client.rpc("set_account_brand", {
@@ -26,7 +29,7 @@ export const POST = withNoStore(
       });
 
       if (error) {
-        return commandRefusal(
+        return await commandRefusal(
           "brand",
           error,
           { "23514": "INVALID_NAME", "23502": "INVALID_NAME" },
@@ -36,7 +39,9 @@ export const POST = withNoStore(
 
       const brand = brandFromCommand(data, auth.tenantId);
 
-      if (!brand) return sitesFailure("brand", null, requestId);
+      if (!brand) {
+        return await sitesFailure("brand", null, requestId);
+      }
 
       return NextResponse.json({ brand }, { status: 200 });
     },

@@ -23,7 +23,7 @@ const packageDir = path.dirname(
   fileURLToPath(new URL("../../src/cms/public/index.ts", import.meta.url)),
 );
 
-function readPackageSources(): Array<{ file: string; source: string }> {
+function readPackageSources(): { file: string; source: string }[] {
   // Recursive so a future subdirectory (or .tsx/.mts module) cannot slip
   // beneath the guard.
   return readdirSync(packageDir, { recursive: true, withFileTypes: true })
@@ -33,7 +33,7 @@ function readPackageSources(): Array<{ file: string; source: string }> {
 
       return {
         file: path.relative(packageDir, absolutePath),
-        source: readFileSync(absolutePath, "utf8"),
+        source: readFileSync(absolutePath, "utf-8"),
       };
     });
 }
@@ -82,8 +82,8 @@ describe("public-content contract package boundary", () => {
     for (const { file, source } of sources) {
       // Comments may explain the rule; code may not carry the field.
       const codeOnly = source
-        .replace(/\/\*[\s\S]*?\*\//g, "")
-        .replace(/^\s*\/\/.*$/gm, "");
+        .replaceAll(/\/\*[\s\S]*?\*\//g, "")
+        .replaceAll(/^\s*\/\/.*$/gm, "");
 
       expect(
         /party_type|partyType/.test(codeOnly),
@@ -95,7 +95,7 @@ describe("public-content contract package boundary", () => {
   it("is exported as @asym/api/cms/public with the server-only dependency", () => {
     const packageJsonPath = path.join(packageDir, "../../../package.json");
 
-    const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8")) as {
+    const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf-8")) as {
       exports?: Record<string, string>;
       dependencies?: Record<string, string>;
     };

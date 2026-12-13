@@ -130,7 +130,7 @@ describe.each([
     await expect(response.json()).resolves.toEqual({
       code: "SESSION_UNAVAILABLE",
     });
-    expect(h.rpc).toHaveBeenCalledTimes(1);
+    expect(h.rpc).toHaveBeenCalledOnce();
   });
 
   it("checks the session cookie beside an unrelated authorization scheme", async () => {

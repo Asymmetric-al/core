@@ -53,8 +53,9 @@ type ProtectedRow = {
 const encoded = (text: string, times: number) => {
   let value = text;
 
-  for (let round = 1; round < times; round += 1)
-    value = value.replace(/%/g, "%25");
+  for (let round = 1; round < times; round += 1) {
+    value = value.replaceAll("%", "%25");
+  }
 
   return value;
 };
@@ -198,7 +199,7 @@ describe.each(MODES)(
     beforeEach(() => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", mode.name === "on" ? "1" : "0");
       vi.stubEnv("CORE_APP_BASE_PATH", mode.base);
-      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      vi.spyOn(console, "error").mockReturnValue(undefined);
     });
 
     it.each(PROTECTED_ROWS.map((row) => [row.shape, row.path, row] as const))(
@@ -289,7 +290,7 @@ describe.each(MODES)(
     beforeEach(() => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", mode.name === "on" ? "1" : "0");
       vi.stubEnv("CORE_APP_BASE_PATH", mode.base);
-      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      vi.spyOn(console, "error").mockReturnValue(undefined);
     });
 
     it.each(TENANT_CONTAINED)(
@@ -370,7 +371,9 @@ const SUB_ROLE_CONTAINED = SUB_ROLE_FORMS.flatMap(([shape, path, plain]) =>
 );
 
 async function answerOf(response: Response | null) {
-  if (response === null) return null;
+  if (response === null) {
+    return null;
+  }
 
   return {
     status: response.status,
@@ -385,7 +388,7 @@ describe.each(MODES)(
     beforeEach(() => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", mode.name === "on" ? "1" : "0");
       vi.stubEnv("CORE_APP_BASE_PATH", mode.base);
-      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      vi.spyOn(console, "error").mockReturnValue(undefined);
     });
 
     it.each(SUB_ROLE_CONTAINED)(
@@ -395,22 +398,21 @@ describe.each(MODES)(
           state.user = user;
 
           for (const host of [OPS, "unlisted.example"]) {
-            expect(
-              await answerOf(
-                await admitOperatorArea(
-                  request(mode, path, { host }),
-                  process.env,
-                ),
-              ),
-              `${path} on ${host}`,
-            ).toEqual(
-              await answerOf(
-                await admitOperatorArea(
-                  request(mode, plain, { host }),
-                  process.env,
-                ),
+            const normalizedAnswer = await answerOf(
+              await admitOperatorArea(
+                request(mode, path, { host }),
+                process.env,
               ),
             );
+
+            const plainAnswer = await answerOf(
+              await admitOperatorArea(
+                request(mode, plain, { host }),
+                process.env,
+              ),
+            );
+
+            expect(normalizedAnswer).toEqual(plainAnswer);
           }
         }
       },

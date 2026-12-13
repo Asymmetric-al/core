@@ -48,14 +48,14 @@ function fnv1a32(input: string, seed: number): string {
 
   for (let i = 0; i < input.length; i += 1) {
     hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
+    hash = Math.imul(hash, 0x01_00_01_93) >>> 0;
   }
 
   return hash.toString(16).padStart(8, "0");
 }
 
 export function opaqueReloadAddressKey(href: string): string {
-  return `h:${fnv1a32(href, 0x811c9dc5)}${fnv1a32(`${href.length}:${href}`, 0x01000193)}`;
+  return `h:${fnv1a32(href, 0x81_1c_9d_c5)}${fnv1a32(`${href.length}:${href}`, 0x01_00_01_93)}`;
 }
 
 function readClaims(key: string, now: number): Record<string, number> {
@@ -113,7 +113,10 @@ export function claimDocumentReload(
     if (cause === "refused") {
       const marker = opaqueReloadAddressKey(href);
 
-      if (marker in claims) return false;
+      if (marker in claims) {
+        return false;
+      }
+
       window.sessionStorage.setItem(key, JSON.stringify({ [marker]: now }));
 
       return true;
@@ -121,7 +124,10 @@ export function claimDocumentReload(
 
     const newCrossing = loadedByReload() === false;
 
-    if (href in claims && !newCrossing) return false;
+    if (href in claims && !newCrossing) {
+      return false;
+    }
+
     claims[href] = now;
     window.sessionStorage.setItem(key, JSON.stringify(claims));
 
@@ -144,11 +150,13 @@ export function forgetDocumentReload(): void {
 }
 
 export function pruneRefusedDocumentReloadClaims(
-  currentHref: string | null = typeof window !== "undefined"
-    ? window.location.href
-    : null,
+  currentHref: string | null = typeof window === "undefined"
+    ? null
+    : window.location.href,
 ): void {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined") {
+    return;
+  }
 
   try {
     const key = RELOAD_CLAIMS.refused;
@@ -186,9 +194,14 @@ let reloadBegun = false;
 export function requestDocumentReload(
   cause: DocumentReloadCause = "crossing",
 ): boolean {
-  if (reloadBegun) return true;
+  if (reloadBegun) {
+    return true;
+  }
 
-  if (!claimDocumentReload(cause)) return false;
+  if (!claimDocumentReload(cause)) {
+    return false;
+  }
+
   reloadBegun = true;
   reloadDocument();
 

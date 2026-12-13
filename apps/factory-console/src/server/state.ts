@@ -1,8 +1,7 @@
-import {
-  factoryEnvironment,
-  type FactoryConfiguration,
-} from "./factory-config";
-import { runProcess, type ProcessRunner } from "./process";
+import { factoryEnvironment } from "./factory-config";
+import type { FactoryConfiguration } from "./factory-config";
+import { runProcess } from "./process";
+import type { ProcessRunner } from "./process";
 
 export type StateDocument = {
   name: string;
@@ -32,17 +31,22 @@ const waiting: (() => void)[] = [];
 async function gated<T>(work: () => Promise<T>): Promise<T> {
   // A finishing process hands its slot straight to the next waiter, so the
   // limit holds even when new callers arrive in between.
-  if (active >= CLI_CONCURRENCY)
+  if (active >= CLI_CONCURRENCY) {
     await new Promise<void>((resolve) => waiting.push(resolve));
-  else active += 1;
+  } else {
+    active += 1;
+  }
 
   try {
     return await work();
   } finally {
     const next = waiting.shift();
 
-    if (next) next();
-    else active -= 1;
+    if (next) {
+      next();
+    } else {
+      active -= 1;
+    }
   }
 }
 
@@ -51,10 +55,15 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 function documentFrom(raw: unknown): StateDocument | null {
-  if (!record(raw) || typeof raw.name !== "string") return null;
+  if (!record(raw) || typeof raw.name !== "string") {
+    return null;
+  }
+
   const revision = raw.revision ?? 0;
 
-  if (!Number.isSafeInteger(revision) || (revision as number) < 0) return null;
+  if (!Number.isSafeInteger(revision) || (revision as number) < 0) {
+    return null;
+  }
 
   const lease =
     record(raw.lease) && typeof raw.lease.runId === "string"
@@ -97,21 +106,25 @@ export function cliStateReader(
       }),
     );
 
-    if (result.timedOut)
+    if (result.timedOut) {
       throw new StateUnavailable("Factory state read timed out");
+    }
 
-    if (result.overflow)
+    if (result.overflow) {
       throw new StateUnavailable(
         "Factory state read exceeded the Console output limit",
       );
+    }
 
-    if (result.code === null)
+    if (result.code === null) {
       throw new StateUnavailable("The Archon CLI could not be started");
+    }
 
-    if (result.code !== 0)
+    if (result.code !== 0) {
       throw new StateUnavailable(
         `Factory state read failed (Archon CLI exit ${result.code})`,
       );
+    }
 
     try {
       return JSON.parse(result.stdout) as unknown;
@@ -122,8 +135,9 @@ export function cliStateReader(
 
   return {
     async get(name) {
-      if (!NAME.test(name) || name.includes(".."))
+      if (!NAME.test(name) || name.includes("..")) {
         throw new StateUnavailable("Invalid state document name");
+      }
 
       const document = documentFrom(
         await invoke(
@@ -132,14 +146,16 @@ export function cliStateReader(
         ),
       );
 
-      if (!document || document.name !== name)
+      if (!document || document.name !== name) {
         throw new StateUnavailable("Archon returned another state document");
+      }
 
       return document;
     },
     async list(prefix) {
-      if (!NAME.test(prefix) || prefix.includes(".."))
+      if (!NAME.test(prefix) || prefix.includes("..")) {
         throw new StateUnavailable("Invalid state document prefix");
+      }
 
       const raw = await invoke(
         [
@@ -154,17 +170,21 @@ export function cliStateReader(
         LIST_OUTPUT_LIMIT,
       );
 
-      if (!record(raw) || !Array.isArray(raw.documents))
+      if (!record(raw) || !Array.isArray(raw.documents)) {
         throw new StateUnavailable("Archon returned a malformed state list");
+      }
+
       const documents: StateDocument[] = [];
 
       for (const entry of raw.documents) {
         const document = documentFrom(entry);
 
-        if (!document || !document.name.startsWith(prefix))
+        if (!document || !document.name.startsWith(prefix)) {
           throw new StateUnavailable(
             "Archon listed a document outside the prefix",
           );
+        }
+
         documents.push(document);
       }
 

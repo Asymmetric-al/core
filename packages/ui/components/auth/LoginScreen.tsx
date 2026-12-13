@@ -8,8 +8,8 @@ import {
   getDefaultPostLoginPathForApp,
   getDemoRoleForApp,
   safeNextParam,
-  type AppId,
 } from "@asym/auth/demo-login";
+import type { AppId } from "@asym/auth/demo-login";
 import { useTenantRouter } from "@asym/auth/tenant-navigation";
 import { ownApiFetch } from "@asym/database/own-api";
 import { fetchJsonResult, readJsonBody } from "@asym/lib/http/fetch-result";
@@ -78,7 +78,9 @@ async function signInThroughCore(
       error?: unknown;
     }>(response);
 
-    if (ok && body?.ok === true) return null;
+    if (ok && body?.ok === true) {
+      return null;
+    }
 
     return typeof body?.error === "string" && body.error.trim()
       ? body.error
@@ -223,7 +225,10 @@ export function LoginScreen({
   const { isDemoEnabled, existingUser } = useLoginReads(demoRole, demoOnly);
 
   React.useEffect(() => {
-    if (!existingUser) return;
+    if (!existingUser) {
+      return;
+    }
+
     replace(targetPath);
     refresh();
   }, [existingUser, refresh, replace, targetPath]);
@@ -251,8 +256,8 @@ export function LoginScreen({
       runSessionChangeCleanups();
       replace(targetPath);
       refresh();
-    } catch (cause) {
-      setError(toSafeUiError(cause, "Demo login unavailable."));
+    } catch (error_) {
+      setError(toSafeUiError(error_, "Demo login unavailable."));
     } finally {
       setIsDemoSubmitting(false);
     }
@@ -262,7 +267,10 @@ export function LoginScreen({
     async (event: React.FormEvent<HTMLFormElement>) => {
       event.preventDefault();
 
-      if (submissionInFlight.current) return;
+      if (submissionInFlight.current) {
+        return;
+      }
+
       submissionInFlight.current = true;
       setError(null);
       setIsSubmitting(true);

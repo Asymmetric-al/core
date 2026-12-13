@@ -165,12 +165,12 @@ describe("storage target integration with the stable guard", () => {
   it("refuses missing policy without probing, even for a loadable legacy config", async () => {
     const check = vi.fn(ready);
     const readMountInfo = vi.fn(() => rootMount);
-    expect(
-      await checkFactoryStorage(
+    await expect(
+      checkFactoryStorage(
         { ...context(), config: install() },
         { check, readMountInfo },
       ),
-    ).toEqual({ ok: false, code: "STORAGE_POLICY_MISSING" });
+    ).resolves.toEqual({ ok: false, code: "STORAGE_POLICY_MISSING" });
     expect(check).not.toHaveBeenCalled();
     expect(readMountInfo).not.toHaveBeenCalled();
   });
@@ -180,9 +180,9 @@ describe("storage target integration with the stable guard", () => {
     current.config.storage.reserves.artifacts.minAvailableInodes = 0;
     const check = vi.fn(ready);
     const readMountInfo = vi.fn(() => rootMount);
-    expect(
-      await checkFactoryStorage(current, { check, readMountInfo }),
-    ).toEqual({ ok: false, code: "STORAGE_POLICY_INVALID" });
+    await expect(
+      checkFactoryStorage(current, { check, readMountInfo }),
+    ).resolves.toEqual({ ok: false, code: "STORAGE_POLICY_INVALID" });
     expect(check).not.toHaveBeenCalled();
     expect(readMountInfo).not.toHaveBeenCalled();
   });
@@ -191,12 +191,12 @@ describe("storage target integration with the stable guard", () => {
     "probes actual native, factory, cache and effective artifacts paths for %s",
     async (operation) => {
       const check = vi.fn(ready);
-      expect(
-        await checkFactoryStorage(context(operation), {
+      await expect(
+        checkFactoryStorage(context(operation), {
           check,
           readMountInfo: () => rootMount,
         }),
-      ).toMatchObject({ ok: true, code: "STORAGE_READY", operation });
+      ).resolves.toMatchObject({ ok: true, code: "STORAGE_READY", operation });
 
       const targets = check.mock.calls.flatMap(
         ([request]: any[]) => request.targets,
@@ -234,10 +234,11 @@ describe("storage target integration with the stable guard", () => {
         "/native/archon/workflow-source",
         "/factory/outbox.git",
         "/factory/cache/bun",
-      ])
+      ]) {
         expect(probed).not.toContain(never);
+      }
 
-      if (operation !== "admission")
+      if (operation !== "admission") {
         expect(targets).toEqual(
           expect.arrayContaining([
             { path: "/external/artifacts/run-12/round", ...reserve(22) },
@@ -246,6 +247,8 @@ describe("storage target integration with the stable guard", () => {
             { path: "/checkouts/12/outbox.git", ...reserve(33) },
           ]),
         );
+      }
+
       expect(
         check.mock.calls.every(
           ([request]: any[]) =>
@@ -265,12 +268,12 @@ describe("storage target integration with the stable guard", () => {
       mounted("/checkouts/12/repo/node_modules", 4) +
       mounted("/external/artifacts/run-12/child", 5);
 
-    expect(
-      await checkFactoryStorage(context("publish"), {
+    await expect(
+      checkFactoryStorage(context("publish"), {
         check,
         readMountInfo: () => mounts,
       }),
-    ).toMatchObject({ ok: true });
+    ).resolves.toMatchObject({ ok: true });
     expect(
       check.mock.calls.flatMap(([request]: any[]) => request.targets),
     ).toEqual(
@@ -290,12 +293,12 @@ describe("storage target integration with the stable guard", () => {
     ];
     const mounts = rootMount + mounted("/factory/cache/large\\040cache/nested");
     const check = vi.fn(ready);
-    expect(
-      await checkFactoryStorage(current, {
+    await expect(
+      checkFactoryStorage(current, {
         check,
         readMountInfo: () => mounts,
       }),
-    ).toMatchObject({ ok: true });
+    ).resolves.toMatchObject({ ok: true });
     expect(
       check.mock.calls.flatMap(([request]: any[]) => request.targets),
     ).toContainEqual({
@@ -312,12 +315,12 @@ describe("storage target integration with the stable guard", () => {
       ).join("");
 
     const check = vi.fn(ready);
-    expect(
-      await checkFactoryStorage(context(), {
+    await expect(
+      checkFactoryStorage(context(), {
         check,
         readMountInfo: () => mounts,
       }),
-    ).toEqual({ ok: false, code: "STORAGE_TARGETS_EXCEEDED" });
+    ).resolves.toEqual({ ok: false, code: "STORAGE_TARGETS_EXCEEDED" });
     expect(check).not.toHaveBeenCalled();
   });
 
@@ -329,12 +332,12 @@ describe("storage target integration with the stable guard", () => {
       "not mountinfo",
       rootMount + mounted("relative"),
     ]) {
-      expect(
-        await checkFactoryStorage(context(), {
+      await expect(
+        checkFactoryStorage(context(), {
           check,
           readMountInfo: () => mounts,
         }),
-      ).toEqual({ ok: false, code: "STORAGE_MOUNTS_UNAVAILABLE" });
+      ).resolves.toEqual({ ok: false, code: "STORAGE_MOUNTS_UNAVAILABLE" });
     }
 
     expect(check).not.toHaveBeenCalled();
@@ -344,21 +347,21 @@ describe("storage target integration with the stable guard", () => {
       .mockReturnValueOnce(rootMount)
       .mockReturnValue(rootMount + mounted("/factory/cache/bun/late"));
 
-    expect(
-      await checkFactoryStorage(context(), { check, readMountInfo }),
-    ).toEqual({ ok: false, code: "STORAGE_MOUNTS_CHANGED" });
+    await expect(
+      checkFactoryStorage(context(), { check, readMountInfo }),
+    ).resolves.toEqual({ ok: false, code: "STORAGE_MOUNTS_CHANGED" });
   });
 
   it("refuses unavailable mount reads without exposing raw filesystem errors", async () => {
     const check = vi.fn(ready);
-    expect(
-      await checkFactoryStorage(context(), {
+    await expect(
+      checkFactoryStorage(context(), {
         check,
         readMountInfo: () => {
           throw new Error("/private/mounts");
         },
       }),
-    ).toEqual({ ok: false, code: "STORAGE_MOUNTS_UNAVAILABLE" });
+    ).resolves.toEqual({ ok: false, code: "STORAGE_MOUNTS_UNAVAILABLE" });
     expect(check).not.toHaveBeenCalled();
   });
 
@@ -371,9 +374,9 @@ describe("storage target integration with the stable guard", () => {
       });
 
     const check = vi.fn(ready);
-    expect(
-      await checkFactoryStorage(batched(), { check, readMountInfo }),
-    ).toEqual({ ok: false, code: "STORAGE_MOUNTS_UNAVAILABLE" });
+    await expect(
+      checkFactoryStorage(batched(), { check, readMountInfo }),
+    ).resolves.toEqual({ ok: false, code: "STORAGE_MOUNTS_UNAVAILABLE" });
     expect(check).toHaveBeenCalledTimes(2);
   });
 
@@ -385,24 +388,24 @@ describe("storage target integration with the stable guard", () => {
       .mockReturnValueOnce(rootMount)
       .mockReturnValue(changedRoot);
 
-    expect(
-      await checkFactoryStorage(context(), {
+    await expect(
+      checkFactoryStorage(context(), {
         check: ready,
         readMountInfo: relevant,
       }),
-    ).toEqual({ ok: false, code: "STORAGE_MOUNTS_CHANGED" });
+    ).resolves.toEqual({ ok: false, code: "STORAGE_MOUNTS_CHANGED" });
 
     const unrelated = vi
       .fn()
       .mockReturnValueOnce(rootMount)
       .mockReturnValue(rootMount + mounted("/unrelated"));
 
-    expect(
-      await checkFactoryStorage(context(), {
+    await expect(
+      checkFactoryStorage(context(), {
         check: ready,
         readMountInfo: unrelated,
       }),
-    ).toMatchObject({ ok: true, code: "STORAGE_READY" });
+    ).resolves.toMatchObject({ ok: true, code: "STORAGE_READY" });
   });
 
   it.each([
@@ -422,12 +425,12 @@ describe("storage target integration with the stable guard", () => {
         detail: "/private/secret",
       });
 
-      expect(
-        await checkFactoryStorage(context(), {
+      await expect(
+        checkFactoryStorage(context(), {
           check,
           readMountInfo: () => rootMount,
         }),
-      ).toEqual({
+      ).resolves.toEqual({
         ok: false,
         code,
         targetIndex: 1,
@@ -444,12 +447,16 @@ describe("storage target integration with the stable guard", () => {
       targetIndex: 0,
     });
 
-    expect(
-      await checkFactoryStorage(batched("merge"), {
+    await expect(
+      checkFactoryStorage(batched("merge"), {
         check,
         readMountInfo: () => rootMount,
       }),
-    ).toMatchObject({ ok: false, code: "STORAGE_BYTES_LOW", targetIndex: 16 });
+    ).resolves.toMatchObject({
+      ok: false,
+      code: "STORAGE_BYTES_LOW",
+      targetIndex: 16,
+    });
 
     for (const result of [
       null,
@@ -457,29 +464,29 @@ describe("storage target integration with the stable guard", () => {
       { ok: true, code: "STORAGE_READY", operation: "other" },
       { ok: false, code: "/private/error" },
     ]) {
-      expect(
-        await checkFactoryStorage(context(), {
+      await expect(
+        checkFactoryStorage(context(), {
           check: () => result,
           readMountInfo: () => rootMount,
         }),
-      ).toEqual({ ok: false, code: "STORAGE_IO_UNAVAILABLE" });
+      ).resolves.toEqual({ ok: false, code: "STORAGE_IO_UNAVAILABLE" });
     }
 
-    expect(
-      await checkFactoryStorage(context(), {
+    await expect(
+      checkFactoryStorage(context(), {
         check: () => {
           throw new Error("/private/error");
         },
         readMountInfo: () => rootMount,
       }),
-    ).toEqual({ ok: false, code: "STORAGE_IO_UNAVAILABLE" });
+    ).resolves.toEqual({ ok: false, code: "STORAGE_IO_UNAVAILABLE" });
   });
 
   it.each([-1, 16, 0.5])(
     "refuses a malformed target index %s instead of emitting an unbounded role",
     async (targetIndex) => {
-      expect(
-        await checkFactoryStorage(context(), {
+      await expect(
+        checkFactoryStorage(context(), {
           check: () => ({
             ok: false,
             code: "STORAGE_PROBE_FAILED",
@@ -487,13 +494,13 @@ describe("storage target integration with the stable guard", () => {
           }),
           readMountInfo: () => rootMount,
         }),
-      ).toEqual({ ok: false, code: "STORAGE_IO_UNAVAILABLE" });
+      ).resolves.toEqual({ ok: false, code: "STORAGE_IO_UNAVAILABLE" });
     },
   );
 
   it("preserves a finite capability refusal without requiring a target index", async () => {
-    expect(
-      await checkFactoryStorage(context(), {
+    await expect(
+      checkFactoryStorage(context(), {
         check: () => ({
           ok: false,
           code: "STORAGE_NOFOLLOW_UNAVAILABLE",
@@ -501,7 +508,7 @@ describe("storage target integration with the stable guard", () => {
         }),
         readMountInfo: () => rootMount,
       }),
-    ).toEqual({ ok: false, code: "STORAGE_NOFOLLOW_UNAVAILABLE" });
+    ).resolves.toEqual({ ok: false, code: "STORAGE_NOFOLLOW_UNAVAILABLE" });
   });
 
   it.each([
@@ -514,12 +521,12 @@ describe("storage target integration with the stable guard", () => {
     "refuses incomplete or noncanonical actual writer context",
     async (change) => {
       const check = vi.fn(ready);
-      expect(
-        await checkFactoryStorage(
+      await expect(
+        checkFactoryStorage(
           { ...context(), ...change },
           { check, readMountInfo: () => rootMount },
         ),
-      ).toEqual({ ok: false, code: "STORAGE_CONTEXT_INVALID" });
+      ).resolves.toEqual({ ok: false, code: "STORAGE_CONTEXT_INVALID" });
       expect(check).not.toHaveBeenCalled();
     },
   );

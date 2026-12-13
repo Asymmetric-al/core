@@ -51,7 +51,9 @@ const isFailureStatus = (status) =>
 const getErrorMessage = (result) => {
   const error = result?.error || result?.errors?.[0];
 
-  if (!error) return "Unknown error";
+  if (!error) {
+    return "Unknown error";
+  }
 
   return error.message || error.value || error.stack || "Unknown error";
 };
@@ -101,11 +103,15 @@ const collectFailures = (suite, parents = [], notRun = []) => {
     for (const test of spec.tests || []) {
       const results = test.results || [];
 
-      if (test.status !== "skipped" && !results.length)
+      if (test.status !== "skipped" && !results.length) {
         notRun.push(testTitleBase);
+      }
 
       // `status` is the aggregate outcome; only "unexpected" is a failure.
-      if (test.status !== "unexpected") continue;
+      if (test.status !== "unexpected") {
+        continue;
+      }
+
       // The last failing attempt is the terminal outcome of a retried test.
       const last = results.at(-1);
 
@@ -146,57 +152,88 @@ const findInvalidNested = (suites, at = "suites") => {
   for (const [i, suite] of suites.entries()) {
     const s = `${at}[${i}]`;
 
-    if (!isObject(suite)) return s;
+    if (!isObject(suite)) {
+      return s;
+    }
 
-    if (badList(suite, "suites")) return `${s}.suites`;
+    if (badList(suite, "suites")) {
+      return `${s}.suites`;
+    }
 
-    if (badList(suite, "specs")) return `${s}.specs`;
+    if (badList(suite, "specs")) {
+      return `${s}.specs`;
+    }
 
     for (const [j, spec] of (suite.specs || []).entries()) {
       const p = `${s}.specs[${j}]`;
 
-      if (!isObject(spec)) return p;
+      if (!isObject(spec)) {
+        return p;
+      }
 
-      if (badList(spec, "tests")) return `${p}.tests`;
+      if (badList(spec, "tests")) {
+        return `${p}.tests`;
+      }
 
       for (const [k, test] of (spec.tests || []).entries()) {
         const t = `${p}.tests[${k}]`;
 
-        if (!isObject(test)) return t;
+        if (!isObject(test)) {
+          return t;
+        }
 
-        if (badList(test, "results")) return `${t}.results`;
+        if (badList(test, "results")) {
+          return `${t}.results`;
+        }
+
         // Each attempt must be an object before collectFailures reads it.
         const r = (test.results || []).findIndex((entry) => !isObject(entry));
 
-        if (r !== -1) return `${t}.results[${r}]`;
+        if (r !== -1) {
+          return `${t}.results[${r}]`;
+        }
 
         // Aggregate status: "interrupted" etc. are per-attempt statuses only.
-        if (!STATS.includes(test.status)) return `${t}.status`;
+        if (!STATS.includes(test.status)) {
+          return `${t}.status`;
+        }
       }
     }
 
     const nested = findInvalidNested(suite.suites || [], `${s}.suites`);
 
-    if (nested) return nested;
+    if (nested) {
+      return nested;
+    }
   }
 
   return null;
 };
 
 const findInvalidField = (report) => {
-  if (!isObject(report)) return "(root)";
+  if (!isObject(report)) {
+    return "(root)";
+  }
 
-  if (!Array.isArray(report.suites)) return "suites";
+  if (!Array.isArray(report.suites)) {
+    return "suites";
+  }
 
-  if (!Array.isArray(report.errors)) return "errors";
+  if (!Array.isArray(report.errors)) {
+    return "errors";
+  }
 
-  if (!report.stats || typeof report.stats !== "object") return "stats";
+  if (!report.stats || typeof report.stats !== "object") {
+    return "stats";
+  }
 
   const key = STATS.find(
     (k) => !Number.isInteger(report.stats[k]) || report.stats[k] < 0,
   );
 
-  if (key) return `stats.${key}`;
+  if (key) {
+    return `stats.${key}`;
+  }
 
   return findInvalidNested(report.suites);
 };
@@ -208,7 +245,9 @@ const countListed = (
 ) => {
   for (const suite of suites) {
     for (const spec of suite.specs || []) {
-      for (const test of spec.tests || []) counts[test.status] += 1;
+      for (const test of spec.tests || []) {
+        counts[test.status] += 1;
+      }
     }
 
     countListed(suite.suites || [], counts);
@@ -358,11 +397,13 @@ const isEntrypoint = () => {
   try {
     return (
       fs.realpathSync(path.resolve(process.argv[1])) ===
-      fs.realpathSync(fileURLToPath(import.meta.url))
+      fs.realpathSync(import.meta.filename)
     );
   } catch {
     return false;
   }
 };
 
-if (process.argv[1] && isEntrypoint()) main();
+if (process.argv[1] && isEntrypoint()) {
+  main();
+}

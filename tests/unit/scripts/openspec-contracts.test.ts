@@ -21,9 +21,9 @@ import {
 
 const roots: string[] = [];
 
-const body =
-  "The system MUST preserve exact tenant authority. " +
-  "It MUST NOT infer consent or bypass the owner gate. ".repeat(12);
+const body = `The system MUST preserve exact tenant authority. ${"It MUST NOT infer consent or bypass the owner gate. ".repeat(
+  12,
+)}`;
 
 const scenario =
   "#### Scenario: Tenant denial\n\n- **WHEN** another tenant attempts access\n- **THEN** access is denied";
@@ -53,6 +53,7 @@ describe("OpenSpec binding contract views", () => {
       access(path.join(root, "openspec/contracts/tenants.md")),
     ).rejects.toMatchObject({ code: "ENOENT" });
   });
+
   it.each([false, true])(
     "leaves companions unchanged after rejected generation (existing: %s)",
     async (existing) => {
@@ -60,14 +61,16 @@ describe("OpenSpec binding contract views", () => {
       roots.push(root);
       const file = path.join(root, "openspec/contracts/tenants.md");
 
-      if (existing)
+      if (existing) {
         await renderContractView({
           repoRoot: root,
           capability: "tenants",
           content: delta,
           write: true,
         });
-      const before = existing ? await readFile(file, "utf8") : null;
+      }
+
+      const before = existing ? await readFile(file, "utf-8") : null;
       await expect(
         renderContractView({
           repoRoot: root,
@@ -77,8 +80,11 @@ describe("OpenSpec binding contract views", () => {
         }),
       ).rejects.toThrow(/missing|misidentified/i);
 
-      if (existing) expect(await readFile(file, "utf8")).toBe(before);
-      else await expect(access(file)).rejects.toThrow();
+      if (existing) {
+        await expect(readFile(file, "utf-8")).resolves.toBe(before);
+      } else {
+        await expect(access(file)).rejects.toThrow();
+      }
     },
   );
 
@@ -97,10 +103,11 @@ describe("OpenSpec binding contract views", () => {
         write: true,
       }),
     ).rejects.toThrow(/symlink|repository/i);
-    expect(await readFile(path.join(outside, "tenants.md"), "utf8")).toBe(
-      "untouched",
-    );
+    await expect(
+      readFile(path.join(outside, "tenants.md"), "utf-8"),
+    ).resolves.toBe("untouched");
   });
+
   it.each([
     ["omitted", (line: string) => ""],
     ["misspelled", (line: string) => line.replace("contracts/", "contractz/")],
@@ -158,6 +165,7 @@ describe("OpenSpec binding contract views", () => {
       digest("MUST emit:\n```\na b\n```"),
     );
   });
+
   it("preserves every clause and scenario, checks without writing, and is idempotent", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "openspec-contract-"));
     roots.push(root);
@@ -182,24 +190,24 @@ describe("OpenSpec binding contract views", () => {
     expect(compact).toContain("MUST apply without exception");
     expect(compact.endsWith(`${scenario}\n`)).toBe(true);
     const file = path.join(root, "openspec/contracts/tenants.md");
-    const before = await readFile(file, "utf8");
+    const before = await readFile(file, "utf-8");
     expect(before).toContain(`\n\n${body.trim()}\n\n`);
-    expect(
-      await renderContractView({
+    await expect(
+      renderContractView({
         repoRoot: root,
         capability: "tenants",
         content: delta,
       }),
-    ).toBe(compact);
-    expect(
-      await renderContractView({
+    ).resolves.toBe(compact);
+    await expect(
+      renderContractView({
         repoRoot: root,
         capability: "tenants",
         content: compact,
         write: true,
       }),
-    ).toBe(compact);
-    expect(await readFile(file, "utf8")).toBe(before);
+    ).resolves.toBe(compact);
+    await expect(readFile(file, "utf-8")).resolves.toBe(before);
     await verifyContractReferences(root, "tenants", compact);
     await writeFile(file, before.replace('id="contract-', 'id="missing-'));
     await expect(

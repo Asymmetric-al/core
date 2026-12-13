@@ -287,7 +287,7 @@ function stubStudioFetch(
 
       if (override != null) {
         if (typeof (override as { then?: unknown }).then === "function") {
-          return override as Promise<unknown>;
+          return await (override as Promise<unknown>);
         }
 
         return jsonOk(override);
@@ -338,7 +338,7 @@ function pressKey(init: KeyboardEventInit) {
 
 /** UI SDK wraps hints in left-to-right isolates so a right-to-left page never reorders them. */
 const plain = (text: string | null | undefined) =>
-  (text ?? "").replace(/[⁦⁩]/g, "");
+  (text ?? "").replaceAll(/[⁦⁩]/g, "");
 
 async function shownHint(name: string) {
   const trigger = () => screen.getByRole("button", { name, exact: true });
@@ -367,7 +367,7 @@ async function openMoreActions() {
     screen.getByRole("button", { name: /more email template actions/i }),
   );
 
-  return screen.findByRole("menu");
+  return await screen.findByRole("menu");
 }
 
 async function closeMenu(menu: HTMLElement) {
@@ -685,7 +685,9 @@ describe("EmailStudio page", () => {
     expect(editorHandle.loadDesign).not.toHaveBeenCalled();
 
     expect(pressKey({ key: "s", ctrlKey: true })).toBe(true);
-    expect(await screen.findByText("Save email template")).toBeTruthy();
+    await expect(
+      screen.findByText("Save email template"),
+    ).resolves.toBeTruthy();
   });
 
   it("keeps Save disabled until the remounted editor is ready when switching React Email templates", async () => {
@@ -1160,7 +1162,7 @@ describe("EmailStudio page", () => {
     expect(editorHandle.undo).toHaveBeenCalledOnce();
 
     expect(pressKey({ key: "e", ctrlKey: true })).toBe(true);
-    expect(await screen.findByText("Exported HTML")).toBeTruthy();
+    await expect(screen.findByText("Exported HTML")).resolves.toBeTruthy();
   });
 
   it("takes Save from the browser while typing in a field and while a dialog holds focus", async () => {
@@ -1173,7 +1175,9 @@ describe("EmailStudio page", () => {
 
     screen.getByPlaceholderText("Untitled email").focus();
     expect(pressKey({ key: "s", ctrlKey: true })).toBe(true);
-    expect(await screen.findByText("Save email template")).toBeTruthy();
+    await expect(
+      screen.findByText("Save email template"),
+    ).resolves.toBeTruthy();
     await dismissDialog();
     expect(screen.queryByText("Save email template")).toBeNull();
 
@@ -1264,7 +1268,9 @@ describe("EmailStudio page", () => {
 
     (document.activeElement as HTMLElement | null)?.blur();
     expect(pressKey({ key: "s", ctrlKey: true })).toBe(true);
-    expect(await screen.findByText("Save email template")).toBeTruthy();
+    await expect(
+      screen.findByText("Save email template"),
+    ).resolves.toBeTruthy();
   });
 
   it("never opens Save over a dialog the studio does not track", async () => {
@@ -1293,7 +1299,9 @@ describe("EmailStudio page", () => {
     outsideDialog.unmount();
     (document.activeElement as HTMLElement | null)?.blur();
     expect(pressKey({ key: "s", ctrlKey: true })).toBe(true);
-    expect(await screen.findByText("Save email template")).toBeTruthy();
+    await expect(
+      screen.findByText("Save email template"),
+    ).resolves.toBeTruthy();
   });
 
   it("submits the open Save dialog from the keyboard instead of opening another", async () => {
@@ -1351,9 +1359,9 @@ describe("EmailStudio page", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Preview", exact: true }),
     );
-    expect(
-      await screen.findByRole("dialog", { name: "Email preview" }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("dialog", { name: "Email preview" }),
+    ).resolves.toBeTruthy();
   });
 
   it("keeps Save from the browser while the key is held down", async () => {
@@ -1365,7 +1373,9 @@ describe("EmailStudio page", () => {
     await screen.findByTestId("react-email-editor");
 
     expect(pressKey({ key: "s", ctrlKey: true })).toBe(true);
-    expect(await screen.findByText("Save email template")).toBeTruthy();
+    await expect(
+      screen.findByText("Save email template"),
+    ).resolves.toBeTruthy();
     expect(pressKey({ key: "s", ctrlKey: true, repeat: true })).toBe(true);
   });
 
@@ -1452,7 +1462,9 @@ describe("EmailStudio page", () => {
       expect(pressKey({ key: "s", [otherModifier]: true })).toBe(false);
       expect(screen.queryByText("Save email template")).toBeNull();
       expect(pressKey({ key: "s", [modifier]: true })).toBe(true);
-      expect(await screen.findByText("Save email template")).toBeTruthy();
+      await expect(
+        screen.findByText("Save email template"),
+      ).resolves.toBeTruthy();
     },
   );
 
@@ -1871,6 +1883,7 @@ describe("EmailStudio page", () => {
       (screen.getByLabelText(/recipient/i) as HTMLInputElement).value,
     ).toBe("");
   });
+
   it("keeps a failed test send in the dialog and clears the error on retry and reopen", async () => {
     let fail = true;
     stubStudioFetch((url, method) => {
@@ -1902,7 +1915,9 @@ describe("EmailStudio page", () => {
       target: { value: "qa@example.com" },
     });
     fireEvent.submit(screen.getByLabelText(/recipient/i).closest("form")!);
-    expect(await screen.findByText("Resend is not connected")).toBeTruthy();
+    await expect(
+      screen.findByText("Resend is not connected"),
+    ).resolves.toBeTruthy();
     expect(
       screen
         .getByRole("link", { name: "Check Resend connection" })
@@ -1920,6 +1935,7 @@ describe("EmailStudio page", () => {
     fireEvent.click(screen.getByRole("button", { name: /send test email/i }));
     expect(screen.queryByText("Resend is not connected")).toBeNull();
   });
+
   describe("a write whose outcome is unknown is never offered again until what is stored has been read (rule A)", () => {
     const UNKNOWN_SAVE =
       "The template may have been saved, but its answer couldn’t be read. The saved templates are being read again: check them before you save again.";
@@ -1957,7 +1973,7 @@ describe("EmailStudio page", () => {
       fireEvent.click(screen.getByRole("button", { name: /save template/i }));
     }
 
-    const unknownSaves: Array<[string, () => Promise<unknown>]> = [
+    const unknownSaves: [string, () => Promise<unknown>][] = [
       [
         "an answer cut off",
         async () => ({
@@ -2115,7 +2131,9 @@ describe("EmailStudio page", () => {
       await saveAs("April campaign");
 
       const dialog = await screen.findByRole("dialog");
-      expect(await within(dialog).findByText(READ_FAILED_TOO)).toBeTruthy();
+      await expect(
+        within(dialog).findByText(READ_FAILED_TOO),
+      ).resolves.toBeTruthy();
       expect(
         within(dialog).getByText("Template may have been saved"),
       ).toBeTruthy();
@@ -2127,7 +2145,7 @@ describe("EmailStudio page", () => {
       ).toBe(true);
 
       await dismissDialog();
-      expect(await screen.findByText(READ_FAILED_TOO)).toBeTruthy();
+      await expect(screen.findByText(READ_FAILED_TOO)).resolves.toBeTruthy();
       expect(screen.getByText("Template may have been saved")).toBeTruthy();
 
       readable = true;
@@ -2145,7 +2163,7 @@ describe("EmailStudio page", () => {
       ).toBe(false);
     });
 
-    const unknownTestSends: Array<[string, () => Promise<unknown>]> = [
+    const unknownTestSends: [string, () => Promise<unknown>][] = [
       [
         "the provider's unanswered reply",
         async () => ({
@@ -2188,9 +2206,9 @@ describe("EmailStudio page", () => {
         fireEvent.change(recipient, { target: { value: "qa@example.com" } });
         fireEvent.submit(recipient.closest("form")!);
 
-        expect(
-          await screen.findByText("The test email may have been sent"),
-        ).toBeTruthy();
+        await expect(
+          screen.findByText("The test email may have been sent"),
+        ).resolves.toBeTruthy();
         expect(screen.getByText(UNKNOWN_TEST_SEND)).toBeTruthy();
         expect(
           screen.queryByText("The test email could not be queued"),
@@ -2224,9 +2242,9 @@ describe("EmailStudio page", () => {
         target: { value: "qa@example.com" },
       });
       fireEvent.submit(screen.getByLabelText(/recipient/i).closest("form")!);
-      expect(
-        await screen.findByText("The test email may have been sent"),
-      ).toBeTruthy();
+      await expect(
+        screen.findByText("The test email may have been sent"),
+      ).resolves.toBeTruthy();
       await dismissDialog();
 
       fireEvent.click(screen.getByRole("button", { name: /send test email/i }));
@@ -2301,7 +2319,9 @@ describe("EmailStudio page", () => {
       );
       await saveAs("April campaign");
       const dialog = await screen.findByRole("dialog");
-      expect(await within(dialog).findByText(READ_FAILED_TOO)).toBeTruthy();
+      await expect(
+        within(dialog).findByText(READ_FAILED_TOO),
+      ).resolves.toBeTruthy();
       await dismissDialog();
 
       fireEvent.click(screen.getByRole("button", { name: /open template/i }));
@@ -2355,11 +2375,11 @@ describe("EmailStudio page", () => {
       await saveAs("April campaign");
 
       const dialog = await screen.findByRole("dialog");
-      expect(
-        await within(dialog).findByRole("button", {
+      await expect(
+        within(dialog).findByRole("button", {
           name: "Save another anyway",
         }),
-      ).toBeTruthy();
+      ).resolves.toBeTruthy();
       expect(
         within(dialog).queryByRole("button", { name: /save template/i }),
       ).toBeNull();
@@ -2391,11 +2411,9 @@ describe("EmailStudio page", () => {
       await saveAs("April campaign");
 
       const dialog = await screen.findByRole("dialog");
-      expect(
-        await within(dialog).findByText(
-          "No stored template matches this draft.",
-        ),
-      ).toBeTruthy();
+      await expect(
+        within(dialog).findByText("No stored template matches this draft."),
+      ).resolves.toBeTruthy();
       expect(
         unavailable(
           within(dialog).getByRole("button", { name: /save template/i }),
@@ -2422,9 +2440,9 @@ describe("EmailStudio page", () => {
         target: { value: "qa@example.com" },
       });
       fireEvent.submit(screen.getByLabelText(/recipient/i).closest("form")!);
-      expect(
-        await screen.findByText("The test email may have been sent"),
-      ).toBeTruthy();
+      await expect(
+        screen.findByText("The test email may have been sent"),
+      ).resolves.toBeTruthy();
       first.unmount();
 
       render(

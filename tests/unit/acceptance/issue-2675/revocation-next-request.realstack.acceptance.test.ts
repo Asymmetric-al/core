@@ -42,6 +42,7 @@ describe.skipIf(!ADMIN_URL)(
       vi.stubEnv("E2E_AUTH_BYPASS", "");
       await db.connect();
     });
+
     afterAll(async () => {
       vi.unstubAllEnvs();
       await db.end();
@@ -102,9 +103,9 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("release savepoint call");
 
         return { rows: r.rows, code: null, message: "" };
-      } catch (e) {
+      } catch (error) {
         await db.query("rollback to savepoint call");
-        const err = e as { code?: string; message?: string };
+        const err = error as { code?: string; message?: string };
 
         return { rows: [], code: err.code ?? "?", message: err.message ?? "" };
       }
@@ -113,7 +114,9 @@ describe.skipIf(!ADMIN_URL)(
     const readerFor = (who: string) =>
       createRpcAssignmentReader({
         rpc: async (fn: string) => {
-          if (fn !== "current_user_assignments") throw new Error(fn);
+          if (fn !== "current_user_assignments") {
+            throw new Error(fn);
+          }
 
           const out = await call(
             who,
@@ -178,7 +181,9 @@ describe.skipIf(!ADMIN_URL)(
             }),
           },
           rpc: async (fn: string) => {
-            if (fn !== "current_user_assignments") throw new Error(fn);
+            if (fn !== "current_user_assignments") {
+              throw new Error(fn);
+            }
 
             try {
               return {
@@ -256,7 +261,9 @@ describe.skipIf(!ADMIN_URL)(
         req,
       } as never);
 
-      if (user) return { admitted: true };
+      if (user) {
+        return { admitted: true };
+      }
 
       const forbidden = Object.assign(new Error("Forbidden"), {
         name: "Forbidden",
@@ -280,12 +287,14 @@ describe.skipIf(!ADMIN_URL)(
 
     it("an administrator revokes a staff row with revoke_membership; at the next request Mission Control, the Data API and Web Studio all refuse", () =>
       tx(async () => {
-        expect(await missionControl("UDEV", "mDev")).toEqual([
+        await expect(missionControl("UDEV", "mDev")).resolves.toEqual([
           "admitted",
           "admitted",
         ]);
-        expect(await notes("UDEV", "mDev")).toEqual([1, 1, 0]);
-        expect(await webStudio("UDEV", "mDev")).toEqual({ admitted: true });
+        await expect(notes("UDEV", "mDev")).resolves.toEqual([1, 1, 0]);
+        await expect(webStudio("UDEV", "mDev")).resolves.toEqual({
+          admitted: true,
+        });
 
         const revoked = await call(
           "UADM",
@@ -299,12 +308,12 @@ describe.skipIf(!ADMIN_URL)(
           membership_id: id.mDev,
         });
 
-        expect(await missionControl("UDEV", "mDev")).toEqual([
+        await expect(missionControl("UDEV", "mDev")).resolves.toEqual([
           "not_owned_or_inactive",
           "no_assignment",
         ]);
-        expect(await notes("UDEV", "mDev")).toEqual([0, 0, 0]);
-        expect(await webStudio("UDEV", "mDev")).toEqual({
+        await expect(notes("UDEV", "mDev")).resolves.toEqual([0, 0, 0]);
+        await expect(webStudio("UDEV", "mDev")).resolves.toEqual({
           admitted: false,
           refusal: "no_selection",
           status: 403,
@@ -315,8 +324,8 @@ describe.skipIf(!ADMIN_URL)(
           }),
         });
 
-        expect(await notes("UFC", "mFin")).toEqual([1, 0, 0]);
-        expect(await notes("UADM", "mAdm")).toEqual([1, 1, 0]);
+        await expect(notes("UFC", "mFin")).resolves.toEqual([1, 0, 0]);
+        await expect(notes("UADM", "mAdm")).resolves.toEqual([1, 1, 0]);
       }));
   },
 );

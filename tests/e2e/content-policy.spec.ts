@@ -7,9 +7,11 @@ import {
   expect,
   POLICY_REPORT_ROUTE,
   test,
-  type ContentPolicyRecorder,
-  type PolicyViolation,
-  type ReportEvidence,
+} from "./helpers/content-policy";
+import type {
+  ContentPolicyRecorder,
+  PolicyViolation,
+  ReportEvidence,
 } from "./helpers/content-policy";
 import { sortViolations } from "./helpers/policy-violation";
 import {
@@ -61,7 +63,7 @@ async function showsStorageImage(page: Page) {
     const image = new Image();
     image.src = source;
 
-    return image.decode().then(
+    return await image.decode().then(
       () => true,
       () => false,
     );
@@ -82,7 +84,7 @@ async function showsAvatar(page: Page) {
 }
 
 async function uploadsToStorage(page: Page) {
-  return page.evaluate(async (address) => {
+  return await page.evaluate(async (address) => {
     const response = await fetch(address, {
       method: "PUT",
       body: new Blob(["proof"], { type: "image/png" }),
@@ -99,11 +101,17 @@ async function readsDatabaseDirectly(page: Page) {
 }
 
 function admittedEvidence(evidence: ReportEvidence, own: string): boolean {
-  if (evidence.origin === "null") return evidence.site === "same-origin";
+  if (evidence.origin === "null") {
+    return evidence.site === "same-origin";
+  }
 
-  if (evidence.origin !== null) return evidence.origin === own;
+  if (evidence.origin !== null) {
+    return evidence.origin === own;
+  }
 
-  if (evidence.site !== null && evidence.site !== "same-origin") return false;
+  if (evidence.site !== null && evidence.site !== "same-origin") {
+    return false;
+  }
 
   if (evidence.referer !== null) {
     return new URL(evidence.referer).origin === own;
@@ -365,9 +373,10 @@ async function tunnelRefusesWithNoBody(
 async function refusesServiceWorkerRequests(
   request: APIRequestContext,
   entryPath: string,
-  extraStaticPaths: ReadonlyArray<
-    string | { path: string; expectedBody: string }
-  >,
+  extraStaticPaths: readonly (
+    | string
+    | { path: string; expectedBody: string }
+  )[],
   redirectPath: string,
 ) {
   const entry = await request.fetch(entryPath, { maxRedirects: 0 });
@@ -459,7 +468,7 @@ function rawHttpGet(
       },
       (res) => {
         let body = "";
-        res.setEncoding("utf8");
+        res.setEncoding("utf-8");
         res.on("data", (chunk) => {
           body += chunk;
         });
@@ -566,7 +575,7 @@ test.describe("Mission Control on its production build", () => {
     });
 
     const worker = page.waitForEvent("worker", {
-      predicate: (started) => /\/maplibre\//.test(started.url()),
+      predicate: (started) => started.url().includes("/maplibre/"),
       timeout: 60_000,
     });
 
@@ -619,7 +628,7 @@ test.describe("Mission Control on its production build", () => {
   }) => {
     const provider = readFileSync(
       "tests/e2e/fixtures/unlayer-document-provider.js",
-      "utf8",
+      "utf-8",
     );
 
     const frame = `const createEditor = window.unlayer.createEditor;

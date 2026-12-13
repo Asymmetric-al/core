@@ -53,7 +53,10 @@ function ok(body: unknown) {
 }
 
 function receipt(init: RequestInit, view: View) {
-  if (init.method === "DELETE") return { ...view, mutation: { deleted: true } };
+  if (init.method === "DELETE") {
+    return { ...view, mutation: { deleted: true } };
+  }
+
   const body = JSON.parse(String(init.body)) as { action?: string };
 
   return body.action === "set_auto_save"
@@ -168,7 +171,7 @@ describe("Eve memory entry inline edit focus", () => {
       "fetch",
       vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
         init?.method === "DELETE"
-          ? new Promise((resolve) => {
+          ? await new Promise((resolve) => {
               resolveDelete = resolve;
             })
           : ok(createView()),
@@ -195,7 +198,9 @@ describe("Eve memory entry inline edit focus", () => {
         json: async () => ({ error: "Synthetic delete failure" }),
       });
     });
-    expect(await screen.findByText("Synthetic delete failure")).toBeTruthy();
+    await expect(
+      screen.findByText("Synthetic delete failure"),
+    ).resolves.toBeTruthy();
     expect(document.activeElement).toBe(remove);
   });
 

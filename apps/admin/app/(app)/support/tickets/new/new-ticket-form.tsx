@@ -3,8 +3,8 @@
 import {
   supportTicketCreatedAnswerSchema,
   supportTicketListAnswerSchema,
-  type SupportTicketListAnswer,
 } from "@asym/api/admin/support/ticket-answers";
+import type { SupportTicketListAnswer } from "@asym/api/admin/support/ticket-answers";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { ownApiFetch } from "@asym/database/own-api";
 import {
@@ -49,10 +49,8 @@ import {
   writeRoute,
 } from "@/features/mission-control/route-answer";
 import { READ_FAILED_TOO } from "@/features/mission-control/unconfirmed-write-alert";
-import {
-  useRereadAfterUnknown,
-  type ReadResult,
-} from "@/features/mission-control/use-reread-after-unknown";
+import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
+import type { ReadResult } from "@/features/mission-control/use-reread-after-unknown";
 
 interface NewTicketFormProps {
   contacts: {
@@ -88,7 +86,10 @@ function createThing({ subject, email, queueId }: CreateAttempt) {
 }
 
 function attemptOf(thing: string): CreateAttempt | null {
-  if (!thing.startsWith(CREATE_PREFIX)) return null;
+  if (!thing.startsWith(CREATE_PREFIX)) {
+    return null;
+  }
+
   let fields: unknown;
 
   try {
@@ -99,7 +100,10 @@ function attemptOf(thing: string): CreateAttempt | null {
 
   const parsed = createAttemptSchema.safeParse(fields);
 
-  if (!parsed.success) return null;
+  if (!parsed.success) {
+    return null;
+  }
+
   const [subject, email, queueId] = parsed.data;
 
   return { subject, email, queueId };
@@ -158,7 +162,7 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
   const invalidProps = (field: keyof typeof fieldErrors) => ({
     "aria-invalid": Boolean(fieldErrors[field]),
     "aria-describedby": fieldErrors[field]
-      ? pendingActionLabelId + "-" + field + "-error"
+      ? `${pendingActionLabelId}-${field}-error`
       : undefined,
   });
 
@@ -178,7 +182,10 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
     (things, tickets) => {
       const attempt = things.map(attemptOf).find((each) => each !== null);
 
-      if (!attempt || !tickets) return;
+      if (!attempt || !tickets) {
+        return;
+      }
+
       setFound({
         ticket:
           tickets.find((ticket) => matchesAttempt(ticket, attempt)) ?? null,
@@ -198,7 +205,10 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (submissionInFlight.current || createHeld) return;
+    if (submissionInFlight.current || createHeld) {
+      return;
+    }
+
     const form = event.currentTarget;
     setError(null);
     setSuccess(null);
@@ -242,7 +252,9 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
 
     setFieldErrors(missing);
 
-    if (Object.values(missing).some(Boolean)) return;
+    if (Object.values(missing).some(Boolean)) {
+      return;
+    }
 
     submissionInFlight.current = true;
     setIsSubmitting(true);
@@ -270,10 +282,10 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
       setCreatedId(ticket.id.trim());
       setSuccess(`Created ticket ${ticket.id}`.trim());
       form.reset();
-    } catch (caught) {
-      if (isUnknownOutcome(caught)) {
+    } catch (error_) {
+      if (isUnknownOutcome(error_)) {
         creates.afterWriteError(
-          caught,
+          error_,
           createThing({
             subject,
             email: contactEmail.trim().toLowerCase(),
@@ -281,7 +293,7 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
           }),
         );
       } else {
-        setError(caught instanceof Error ? caught.message : CREATE_REFUSED);
+        setError(error_ instanceof Error ? error_.message : CREATE_REFUSED);
       }
     } finally {
       submissionInFlight.current = false;
@@ -378,7 +390,9 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
               clearFieldError("contactName");
               clearFieldError("contactEmail");
 
-              if (value !== null) setContactValue(value);
+              if (value !== null) {
+                setContactValue(value);
+              }
             }}
             id="support-contact"
             name="contact"
@@ -397,7 +411,7 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
               <SelectItem value={NEW_CONTACT}>Someone new</SelectItem>
             </SelectContent>
           </Select>
-          <FieldError id={pendingActionLabelId + "-contact-error"}>
+          <FieldError id={`${pendingActionLabelId}-contact-error`}>
             {fieldErrors.contact}
           </FieldError>
         </Field>
@@ -415,7 +429,7 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
               {...invalidProps("contactName")}
               onChange={() => clearFieldError("contactName")}
             />
-            <FieldError id={pendingActionLabelId + "-contactName-error"}>
+            <FieldError id={`${pendingActionLabelId}-contactName-error`}>
               {fieldErrors.contactName}
             </FieldError>
           </Field>
@@ -432,7 +446,7 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
               {...invalidProps("contactEmail")}
               onChange={() => clearFieldError("contactEmail")}
             />
-            <FieldError id={pendingActionLabelId + "-contactEmail-error"}>
+            <FieldError id={`${pendingActionLabelId}-contactEmail-error`}>
               {fieldErrors.contactEmail}
             </FieldError>
           </Field>
@@ -449,7 +463,7 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
           placeholder="Briefly describe the support request"
           required
         />
-        <FieldError id={pendingActionLabelId + "-subject-error"}>
+        <FieldError id={`${pendingActionLabelId}-subject-error`}>
           {fieldErrors.subject}
         </FieldError>
       </Field>
@@ -465,7 +479,9 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
             onValueChange={(value) => {
               clearFieldError("queueId");
 
-              if (value !== null) setQueueValue(value);
+              if (value !== null) {
+                setQueueValue(value);
+              }
             }}
             id="support-queue"
             name="queueId"
@@ -483,7 +499,7 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
               ))}
             </SelectContent>
           </Select>
-          <FieldError id={pendingActionLabelId + "-queueId-error"}>
+          <FieldError id={`${pendingActionLabelId}-queueId-error`}>
             {fieldErrors.queueId}
           </FieldError>
         </Field>
@@ -498,7 +514,9 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
             onValueChange={(value) => {
               clearFieldError("priority");
 
-              if (value !== null) setPriorityValue(value);
+              if (value !== null) {
+                setPriorityValue(value);
+              }
             }}
             id="support-priority"
             name="priority"
@@ -516,7 +534,7 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
               ))}
             </SelectContent>
           </Select>
-          <FieldError id={pendingActionLabelId + "-priority-error"}>
+          <FieldError id={`${pendingActionLabelId}-priority-error`}>
             {fieldErrors.priority}
           </FieldError>
         </Field>
@@ -532,7 +550,7 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
           placeholder="Describe the request and the next best action."
           required
         />
-        <FieldError id={pendingActionLabelId + "-summary-error"}>
+        <FieldError id={`${pendingActionLabelId}-summary-error`}>
           {fieldErrors.summary}
         </FieldError>
       </Field>

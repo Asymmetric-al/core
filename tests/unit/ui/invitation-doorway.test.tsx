@@ -63,7 +63,7 @@ describe("InvitationDoorway", () => {
     fireEvent.click(button);
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(fetchSpy).toHaveBeenCalledOnce();
     });
 
     const [calledUrl, calledInit] = fetchSpy.mock.calls[0] as [
@@ -195,11 +195,9 @@ describe("InvitationDoorway", () => {
       expect((button as HTMLButtonElement).disabled).toBe(false),
     );
     fireEvent.click(button);
-    expect(
-      await screen.findByText(
-        "This organization is busy right now. Try again.",
-      ),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("This organization is busy right now. Try again."),
+    ).resolves.toBeTruthy();
     expect(screen.queryByText(/invalid or no longer available/i)).toBeNull();
     await waitFor(() =>
       expect((button as HTMLButtonElement).disabled).toBe(false),
@@ -335,7 +333,7 @@ describe("InvitationDoorway", () => {
       expect((button as HTMLButtonElement).disabled).toBe(false),
     );
     fireEvent.click(button);
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledOnce());
     const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
     expect(init.body).toBe(
       JSON.stringify({ selector: SELECTOR, verifier: VERIFIER }),

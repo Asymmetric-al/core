@@ -13,14 +13,18 @@ import { usePathname } from "../routing";
 import "./studio-stock-views.css";
 
 function pluralLabel(label: unknown, fallback: string): string {
-  if (typeof label === "string" && label.length > 0) return label;
+  if (typeof label === "string" && label.length > 0) {
+    return label;
+  }
 
   if (label && typeof label === "object") {
     const first = Object.values(label as Record<string, unknown>).find(
       (value): value is string => typeof value === "string" && value.length > 0,
     );
 
-    if (first) return first;
+    if (first) {
+      return first;
+    }
   }
 
   return fallback;

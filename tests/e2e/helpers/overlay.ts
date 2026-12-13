@@ -1,4 +1,5 @@
-import { expect, type Locator } from "@playwright/test";
+import { expect } from "@playwright/test";
+import type { Locator } from "@playwright/test";
 
 export async function waitForOverlayOpen(overlay: Locator) {
   await expect(overlay).toBeVisible();
@@ -16,7 +17,10 @@ export async function waitForOverlayOpen(overlay: Locator) {
             animation.effect?.getComputedTiming().endTime !== Infinity,
         );
 
-      if (opening.length === 0) return;
+      if (opening.length === 0) {
+        return;
+      }
+
       await Promise.allSettled(opening.map((animation) => animation.finished));
     }
   });

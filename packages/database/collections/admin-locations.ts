@@ -58,7 +58,7 @@ export async function fetchAdminLocationsResponse(): Promise<AdminLocationsRespo
     },
   });
 
-  return parseJsonResponse<AdminLocationsResponse>(response);
+  return await parseJsonResponse<AdminLocationsResponse>(response);
 }
 
 export const adminLocationsCollection = createCollection(

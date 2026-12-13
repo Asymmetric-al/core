@@ -58,7 +58,7 @@ describe("Contributions needs attention panel", () => {
       "Couldn't check Needs attention; open issues may be missing.",
     );
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(onRetry).toHaveBeenCalledOnce();
   });
 
   it("names every other kind on phones, where only the most urgent shows", () => {

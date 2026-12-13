@@ -25,7 +25,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 
 type Failure = { code: string; table?: string; detail?: string };
 
-const json = (file: string) => JSON.parse(readFileSync(file, "utf8"));
+const json = (file: string) => JSON.parse(readFileSync(file, "utf-8"));
 
 const CURRENCY_COLUMNS = [
   "code",
@@ -114,7 +114,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("the tenant RLS catalog gate passes with the six tables closed", async () => {
-      expect(await catalogGate()).toEqual([]);
+      await expect(catalogGate()).resolves.toEqual([]);
     });
 
     it("the catalog gate fails when posts is given back to anon (probe)", async () => {

@@ -24,9 +24,8 @@ import {
   seedTwoTenants,
   storeEvent,
   work,
-  type Outcome,
-  type Side,
 } from "./wp8a-rest1-harness";
+import type { Outcome, Side } from "./wp8a-rest1-harness";
 import { TABLE_RULES } from "../../packages/api/admin/contribution-receipt-stub";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -39,6 +38,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function eventCases(tenant: string) {
@@ -118,10 +118,10 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const { intake, op } = await parkedCreate(fx.A, "known");
-        expect(await disconnect(fx.A)).toMatchObject({
+        await expect(disconnect(fx.A)).resolves.toMatchObject({
           status: "disconnected",
         });
-        expect(await requestRow(db, op)).toMatchObject({
+        await expect(requestRow(db, op)).resolves.toMatchObject({
           status: "parked",
           park_reason: "binding_disconnected",
         });
@@ -133,7 +133,7 @@ describe.skipIf(!ADMIN_URL)(
           metadata: { asym_operation: op, asym_intake: intake.donationId },
         });
 
-        expect(await work(db, event.id)).toMatchObject({
+        await expect(work(db, event.id)).resolves.toMatchObject({
           outcome: "case_opened",
           kind: "paid_while_parked",
         });
@@ -147,15 +147,15 @@ describe.skipIf(!ADMIN_URL)(
             links: 1,
           }),
         ]);
-        expect(await giftOf(db, intake.donationId)).toBeUndefined();
-        expect(await intakeRow(db, intake.donationId)).toMatchObject({
+        await expect(giftOf(db, intake.donationId)).resolves.toBeUndefined();
+        await expect(intakeRow(db, intake.donationId)).resolves.toMatchObject({
           status: "pending",
         });
-        expect(await coreReplay(fx.A.tenant, event.id)).toMatchObject({
+        await expect(coreReplay(fx.A.tenant, event.id)).resolves.toMatchObject({
           outcome: "case_opened",
           case_id: cases[0]!.id,
         });
-        expect(await eventCases(fx.A.tenant)).toHaveLength(1);
+        await expect(eventCases(fx.A.tenant)).resolves.toHaveLength(1);
       }));
 
     it("item 1: a paid event for a parked create whose outcome is unknown stays the evidence of that request's open repair case", () =>
@@ -174,7 +174,9 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await makeDue(db, op);
-        expect(await claim(db, op)).toMatchObject({ outcome: "parked" });
+        await expect(claim(db, op)).resolves.toMatchObject({
+          outcome: "parked",
+        });
         const [repair] = await casesOf(db, op);
         const caseId = repair!.id as string;
 
@@ -184,11 +186,11 @@ describe.skipIf(!ADMIN_URL)(
           metadata: { asym_operation: op, asym_intake: intake.donationId },
         });
 
-        expect(await work(db, event.id)).toMatchObject({
+        await expect(work(db, event.id)).resolves.toMatchObject({
           outcome: "case_evidence",
           case_id: caseId,
         });
-        expect(await eventCases(fx.A.tenant)).toEqual([]);
+        await expect(eventCases(fx.A.tenant)).resolves.toEqual([]);
       }));
 
     it("item 2: a success after a staff abandonment opens its paid_after_abandon case also when the create request is parked", () =>
@@ -218,18 +220,18 @@ describe.skipIf(!ADMIN_URL)(
           ).ok,
         ).toBe(true);
         const event = await storeEvent(db, fx.A, { pi, amount: intake.amount });
-        expect(await work(db, event.id)).toMatchObject({
+        await expect(work(db, event.id)).resolves.toMatchObject({
           outcome: "case_opened",
           kind: "paid_after_abandon",
         });
-        expect(await eventCases(fx.A.tenant)).toEqual([
+        await expect(eventCases(fx.A.tenant)).resolves.toEqual([
           expect.objectContaining({
             kind: "paid_after_abandon",
             donation_id: intake.donationId,
             links: 1,
           }),
         ]);
-        expect(await giftOf(db, intake.donationId)).toBeUndefined();
+        await expect(giftOf(db, intake.donationId)).resolves.toBeUndefined();
       }));
 
     it("item 14: the apply's audit row names the cancel requests its update changed", () =>
@@ -249,7 +251,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
         const event = await storeEvent(db, fx.A, { pi, amount: intake.amount });
-        expect(await work(db, event.id)).toMatchObject({
+        await expect(work(db, event.id)).resolves.toMatchObject({
           outcome: "applied",
           status: "completed",
         });
@@ -264,9 +266,9 @@ describe.skipIf(!ADMIN_URL)(
         ).rows;
 
         expect(audited).toEqual([{ cancels: [swept.cancel_operation_id] }]);
-        expect(
-          await requestRow(db, swept.cancel_operation_id as string),
-        ).toMatchObject({ status: "abandoned" });
+        await expect(
+          requestRow(db, swept.cancel_operation_id as string),
+        ).resolves.toMatchObject({ status: "abandoned" });
       }));
 
     it("item 4: the database keeps one receipt snapshot per correction and kind: a second of the same kind is refused 23505, the other kind is admitted", () =>
@@ -328,13 +330,15 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(flags).toHaveLength(4);
 
-        for (const flag of flags)
+        for (const flag of flags) {
           expect([
             flag.field_key,
             flag.surface,
             flag.visible,
             flag.granted,
           ]).toEqual([flag.field_key, flag.surface, true, true]);
+        }
+
         expect(
           (
             await db.query(
@@ -355,6 +359,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     it("each table the stub writes has exactly the stub's NOT NULL columns, those of them without a default, and its unique keys; the send log's status is NOT NULL, so the stub's neq is the database's <> (D-18, AL-2671: send logs and staged gifts also key tenant_id and id for notification and batch references)", async () => {
@@ -367,7 +372,7 @@ describe.skipIf(!ADMIN_URL)(
               WHERE table_schema = 'public' AND table_name = $1 AND is_nullable = 'NO'`,
             [table],
           )
-        ).rows as Array<{ name: string; defaulted: boolean }>;
+        ).rows as { name: string; defaulted: boolean }[];
 
         expect(columns.map((c) => c.name).sort(), table).toEqual(
           [...rules.notNull].sort(),

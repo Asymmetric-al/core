@@ -13,7 +13,7 @@ const GEN = {
   "x-asym-scope-generation": "7",
 } as const;
 
-let next = 0x700;
+let next = 0x7_00;
 
 function row(
   tenant: string,
@@ -71,7 +71,9 @@ function client() {
       getUser: async () => ({ data: { user: mocks.user }, error: null }),
     },
     from: (table: string) => {
-      if (table !== "profiles") throw new Error(table);
+      if (table !== "profiles") {
+        throw new Error(table);
+      }
 
       return {
         select: () => ({
@@ -82,7 +84,10 @@ function client() {
       };
     },
     rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
+
       mocks.rpcCalls += 1;
 
       return { data: mocks.rows, error: null };
@@ -435,7 +440,7 @@ describe("the assistant's routes never read the name", () => {
           import.meta.url,
         ),
       ),
-      "utf8",
+      "utf-8",
     );
 
     expect(source).toMatch(
@@ -584,8 +589,10 @@ describe.each([
           mocks.rows = rows;
           const claims: Record<string, string> = { ...headers };
 
-          if ("x-asym-assignment" in claims)
+          if ("x-asym-assignment" in claims) {
             claims["x-asym-assignment"] = P_DEV_B.id;
+          }
+
           const without = await getAuthContext(apiRequest(claims));
 
           const withName = await getAuthContext(
@@ -609,7 +616,7 @@ describe.each([
       mocks.headers.set("x-asym-address-prefix", `/${TA}`);
       const scope = await readDocumentScope(withName);
       mocks.headers.delete(NAME);
-      expect(await readDocumentScope(without)).toEqual(scope);
+      await expect(readDocumentScope(without)).resolves.toEqual(scope);
     });
   },
 );

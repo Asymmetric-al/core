@@ -18,7 +18,7 @@ describe("global app boundaries", () => {
   it.each(globalBoundaryFiles)(
     "%s imports local global styles and renders complete document markup",
     (filePath) => {
-      const source = fs.readFileSync(path.join(repoRoot, filePath), "utf8");
+      const source = fs.readFileSync(path.join(repoRoot, filePath), "utf-8");
 
       expect(source).toContain('import "./globals.css";');
       expect(source).toContain("<html");

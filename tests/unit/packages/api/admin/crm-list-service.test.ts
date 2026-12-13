@@ -219,12 +219,13 @@ describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
     const calls: Call[] = [];
     const builder: Record<string, unknown> = {};
 
-    for (const method of ["select", "eq", "order", "in", "not", "is", "or"])
+    for (const method of ["select", "eq", "order", "in", "not", "is", "or"]) {
       builder[method] = (...args: unknown[]) => {
         calls.push({ args, method });
 
         return builder;
       };
+    }
 
     builder.limit = async () => ({ data: rows, error: null });
 
@@ -235,10 +236,11 @@ describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
         rpc(method: string, args: Record<string, unknown>) {
           calls.push({ method, args: [args] });
 
-          if (method === "crm_donor_posted_summaries")
+          if (method === "crm_donor_posted_summaries") {
             return Promise.resolve({ data: [], error: null });
+          }
 
-          if (method === "crm_missionary_labels")
+          if (method === "crm_missionary_labels") {
             return Promise.resolve({
               data: (args.p_ids as string[])
                 .filter((id) => id === "assignment-a")
@@ -251,6 +253,7 @@ describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
                 })),
               error: null,
             });
+          }
 
           return builder;
         },
@@ -403,7 +406,7 @@ describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
             data: [
               {
                 donor_id: "donor-a",
-                posted_cents: 10000,
+                posted_cents: 10_000,
                 last_posted_at: "2026-11-20T00:00:00.000Z",
               },
               {
@@ -442,7 +445,7 @@ describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
     expect(result.rows).toEqual([
       expect.objectContaining({
         id: "donor-a",
-        lifetimeGiving: 15000,
+        lifetimeGiving: 15_000,
         lastGiftAt: "2026-11-20T00:00:00.000Z",
       }),
       expect.objectContaining({

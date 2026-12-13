@@ -70,12 +70,12 @@ describe("Shadscan shared runtime and framework conventions", () => {
     (app) => {
       const layout = fs.readFileSync(
         path.join(process.cwd(), "apps", app, "app/layout.tsx"),
-        "utf8",
+        "utf-8",
       );
 
       const config = fs.readFileSync(
         path.join(process.cwd(), "apps", app, "next.config.ts"),
-        "utf8",
+        "utf-8",
       );
 
       expect(layout).toContain('from "@asym/ui/components/shadcn/sonner"');

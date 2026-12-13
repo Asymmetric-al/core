@@ -35,10 +35,8 @@ import {
   staff,
   uniqueEmail,
   worker,
-  type Fixture,
-  type Side,
-  type Staff,
 } from "./wp8a-rest1-harness";
+import type { Fixture, Side, Staff } from "./wp8a-rest1-harness";
 import { blockedBy, pidOf } from "./wp8a-rest2a-harness";
 import { createContributionActionDependencies } from "../../../../packages/api/src/admin/contribution-operations/dependencies";
 
@@ -160,7 +158,7 @@ describe.skipIf(!ADMIN_URL)(
         const intake = await giftIntake(db, fx.A, {
           contact: { email, first: "Pat", last: "Donor" },
           lines: [
-            { missionary: workerAId, amount: 10000 },
+            { missionary: workerAId, amount: 10_000 },
             { fund: fx.A.fund, amount: 5000 },
             { fund: feeId, amount: 450, fee: true },
           ],
@@ -531,7 +529,7 @@ describe.skipIf(!ADMIN_URL)(
         const intake = await giftIntake(db, fx.A, {
           contact: { email, first: "Split", last: "Donor" },
           lines: [
-            { fund: fx.A.fund, amount: 10000 },
+            { fund: fx.A.fund, amount: 10_000 },
             { fund: feeId, amount: 300, fee: true },
           ],
         });
@@ -888,14 +886,14 @@ describe.skipIf(!ADMIN_URL)(
 
         const inReview = await giftIntake(db, fx.A, {
           contact: { email: emailA, first: "Alpha", last: "Donor R3" },
-          lines: [{ amount: 99900 }],
+          lines: [{ amount: 99_900 }],
         });
 
         await pay(db, inReview);
 
         const postedIntake = await giftIntake(db, fx.A, {
           contact: { email: emailA, first: "Alpha", last: "Donor R3" },
-          lines: [{ amount: 10000 }],
+          lines: [{ amount: 10_000 }],
         });
 
         await pay(db, postedIntake);
@@ -1009,7 +1007,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const postedA = await giftIntake(db, fx.A, {
           contact: { email: emailA, first: "Alpha", last: "A8" },
-          lines: [{ amount: 10000 }],
+          lines: [{ amount: 10_000 }],
         });
 
         await pay(db, postedA);
@@ -1257,7 +1255,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const namedIntake = await giftIntake(db, fx.A, {
           contact: { email: namedEmail, first: "Named", last: "Donor" },
-          lines: [{ missionary: workerId, amount: 10000 }],
+          lines: [{ missionary: workerId, amount: 10_000 }],
         });
 
         await pay(db, namedIntake);
@@ -1285,7 +1283,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT donor_id, donor_total_given::text AS donor_total_given FROM public.missionary_workspace_follower_requests($1, $2)",
             [fx.A.tenant, assignmentId],
           )
-        ).rows as Array<{ donor_id: string; donor_total_given: string }>;
+        ).rows as { donor_id: string; donor_total_given: string }[];
 
         await role(db, null);
 
@@ -1295,7 +1293,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(byDonor.get(reviewDonor)).toBe(0);
         expect(byDonor.get(anonDonor)).toBe(0);
-        expect(byDonor.get(namedDonor)).toBe(10000);
+        expect(byDonor.get(namedDonor)).toBe(10_000);
       }));
 
     it("A5: missionary_workspace_follower_requests marks donor_total_given > 0 only for named posted gifts designated to THIS missionary (two-missionary case)", () =>
@@ -1420,7 +1418,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await postGift(donorOnlyB.email, "Donor", "OnlyB", {
           missionary: workerB.workerId,
-          amount: 12000,
+          amount: 12_000,
         });
         await postGift(donorOnlyFund.email, "Donor", "OnlyFund", {
           fund: fx.A.fund,
@@ -1435,7 +1433,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         await postGift(donorNamedA.email, "Donor", "NamedA", {
           missionary: workerA.workerId,
-          amount: 10000,
+          amount: 10_000,
         });
 
         const inReviewIntake = await giftIntake(db, fx.A, {
@@ -1456,14 +1454,14 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT donor_id, donor_total_given::text AS donor_total_given FROM public.missionary_workspace_follower_requests($1, $2)",
             [fx.A.tenant, workerA.assignmentId],
           )
-        ).rows as Array<{ donor_id: string; donor_total_given: string }>;
+        ).rows as { donor_id: string; donor_total_given: string }[];
 
         const rowsB = (
           await db.query(
             "SELECT donor_id, donor_total_given::text AS donor_total_given FROM public.missionary_workspace_follower_requests($1, $2)",
             [fx.A.tenant, workerB.assignmentId],
           )
-        ).rows as Array<{ donor_id: string; donor_total_given: string }>;
+        ).rows as { donor_id: string; donor_total_given: string }[];
 
         await role(db, null);
 
@@ -1479,8 +1477,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(mapA.get(donorOnlyFund.id)).toBe(0);
         expect(mapA.get(donorAnonA.id)).toBe(0);
         expect(mapA.get(donorInReviewA.id)).toBe(0);
-        expect(mapA.get(donorNamedA.id)).toBe(10000);
-        expect(mapB.get(donorOnlyB.id)).toBe(12000);
+        expect(mapA.get(donorNamedA.id)).toBe(10_000);
+        expect(mapB.get(donorOnlyB.id)).toBe(12_000);
       }));
 
     it("R7: donor_portal_login_lifetime and posted_gift_effective_lines_for_tenant include the remaining fee cover while posted_gift_effective_lines view and admin_contributions_summary stay designated-only", () =>
@@ -1511,7 +1509,7 @@ describe.skipIf(!ADMIN_URL)(
           actor: { user: loginId, email, confirmed: true },
           contact: { email, first: "Covered", last: "Fee" },
           lines: [
-            { missionary: workerAId, amount: 10000 },
+            { missionary: workerAId, amount: 10_000 },
             { fund: feeId, amount: 300, fee: true },
           ],
         });
@@ -1688,7 +1686,10 @@ describe.skipIf(!ADMIN_URL)(
         await pay(db, intake);
         await role(db, null);
 
-        for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+        for (const statement of GUARD_TEST_REVOKES) {
+          await db.query(statement);
+        }
+
         await db.query("COMMIT");
         const gift = (await giftOf(db, intake.donationId))!;
 
@@ -1713,7 +1714,7 @@ describe.skipIf(!ADMIN_URL)(
     function makeLiveAdminClient(adminDb: pg.Client): AdminSupabaseClient {
       return {
         from: (table: string) => {
-          const filters: Array<{ col: string; val: unknown }> = [];
+          const filters: { col: string; val: unknown }[] = [];
 
           const chain: Record<string, unknown> = {
             select: () => chain,
@@ -2255,7 +2256,7 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT adjustment_id FROM public.contribution_receipt_snapshots WHERE tenant_id = $1 AND donation_id = $2",
               [fx.A.tenant, donationId],
             )
-          ).rows as Array<{ adjustment_id: string }>;
+          ).rows as { adjustment_id: string }[];
 
           expect(snaps).toEqual([{ adjustment_id: adjNewer }]);
         }));
@@ -2323,7 +2324,7 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT adjustment_id FROM public.contribution_receipt_snapshots WHERE tenant_id = $1 AND donation_id = $2",
               [fx.A.tenant, donationId],
             )
-          ).rows as Array<{ adjustment_id: string }>;
+          ).rows as { adjustment_id: string }[];
 
           expect(snaps).toEqual([{ adjustment_id: adjHigh }]);
         }));
@@ -2550,9 +2551,9 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             () => ({ ok: true as const }),
-            (err: { code?: string }) => ({
+            (error: { code?: string }) => ({
               ok: false as const,
-              code: err.code,
+              code: error.code,
             }),
           );
 
@@ -2608,7 +2609,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const intake = await giftIntake(db, fx.A, {
           contact: { email, first: "A123", last: "Donor" },
-          lines: [{ fund: fx.A.fund, amount: 10000 }],
+          lines: [{ fund: fx.A.fund, amount: 10_000 }],
         });
 
         await pay(db, intake);
@@ -2623,7 +2624,10 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0]!.updated_at as string;
 
-        for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+        for (const statement of GUARD_TEST_REVOKES) {
+          await db.query(statement);
+        }
+
         await db.query("COMMIT");
       } catch (error) {
         await db.query("ROLLBACK").catch(() => undefined);
@@ -2653,7 +2657,10 @@ describe.skipIf(!ADMIN_URL)(
         await Promise.allSettled([s1.end(), s2.end()]);
         await role(db, null);
 
-        for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+        for (const statement of GUARD_TEST_REVOKES) {
+          await db.query(statement);
+        }
+
         await db.query(
           "DELETE FROM public.contribution_refund_attempts WHERE tenant_id = $1",
           [fx.A.tenant],
@@ -2744,7 +2751,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const intake = await giftIntake(db, fx.A, {
           contact: { email, first: "A11", last: "Donor" },
-          lines: [{ fund: fx.A.fund, amount: 10000 }],
+          lines: [{ fund: fx.A.fund, amount: 10_000 }],
         });
 
         await pay(db, intake);
@@ -2844,7 +2851,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const intake = await giftIntake(db, fx.A, {
           contact: { email, first: "A12", last: "Donor" },
-          lines: [{ fund: fx.A.fund, amount: 10000 }],
+          lines: [{ fund: fx.A.fund, amount: 10_000 }],
         });
 
         await pay(db, intake);
@@ -3336,17 +3343,17 @@ describe.skipIf(!ADMIN_URL)(
         outbox_col: false,
       };
 
-      expect(await readLeak()).toEqual(clean);
+      await expect(readLeak()).resolves.toEqual(clean);
 
       await withTwoSessionsLineGift(async () => undefined);
-      expect(await readLeak()).toEqual(clean);
+      await expect(readLeak()).resolves.toEqual(clean);
 
       await expect(
         withTwoSessionsLineGift(async () => {
           throw new Error("k8-simulated-failure");
         }),
       ).rejects.toThrow("k8-simulated-failure");
-      expect(await readLeak()).toEqual(clean);
+      await expect(readLeak()).resolves.toEqual(clean);
     });
 
     for (const order of ["pending_first", "reclaim_first"] as const) {
@@ -3478,7 +3485,10 @@ describe.skipIf(!ADMIN_URL)(
         });
         expect(first.ok).toBe(true);
 
-        if (!first.ok) throw new Error("Fixture claim failed.");
+        if (!first.ok) {
+          throw new Error("Fixture claim failed.");
+        }
+
         const { id, token: reserved } = first.rows[0]!;
 
         const { token } = (
@@ -3506,8 +3516,8 @@ describe.skipIf(!ADMIN_URL)(
       "F3: recovered %s creates one linked execution record while approval stays approved",
       (status) =>
         withTwoSessionsLineGift(async ({ fx, donationId }) => {
-          const requestId = randomUUID(),
-            key = `correction-request-apply/${fx.A.tenant}/${requestId}`;
+          const requestId = randomUUID();
+          const key = `correction-request-apply/${fx.A.tenant}/${requestId}`;
 
           await db.query(
             "INSERT INTO public.contribution_correction_requests(id,tenant_id,donation_id,action_type,payload,reason,source_surface) VALUES($1,$2,$3,'refund','{\"amount\":100}','Refund requested','contribution_hub')",
@@ -3557,8 +3567,10 @@ describe.skipIf(!ADMIN_URL)(
           );
           expect(linked.rows[0]!.failed_at !== null).toBe(status === "failed");
 
-          if (status === "failed")
+          if (status === "failed") {
             expect(linked.rows[0]!.reason).toContain("charge_disputed");
+          }
+
           expect(
             (
               await db.query(
@@ -3586,7 +3598,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0]!;
 
-          if (state === "pending")
+          if (state === "pending") {
             await db.query(
               "SELECT FROM public.finalize_contribution_refund_attempt_locked($1,$2,$3,$4,'re_guard')",
               [
@@ -3600,6 +3612,7 @@ describe.skipIf(!ADMIN_URL)(
                 },
               ],
             );
+          }
 
           for (const [age, expected] of [
             [minutes * 60 - 30, 0],
@@ -3643,13 +3656,15 @@ describe.skipIf(!ADMIN_URL)(
 
           let revision = token;
 
-          if (rule === "one dispatch")
+          if (rule === "one dispatch") {
             revision = (await submit(token)).rows[0].token;
-          else
+          } else {
             await db.query(
               "UPDATE public.contribution_refund_attempts SET claimed_at=clock_timestamp()-interval '23 hours' WHERE id=$1",
               [id],
             );
+          }
+
           expect((await submit(revision)).rows).toHaveLength(0);
         }),
     );
@@ -3664,8 +3679,8 @@ describe.skipIf(!ADMIN_URL)(
           stagedUpdatedAt,
           finance,
         }) => {
-          const key = randomUUID(),
-            reason = "The original payment cannot be identified.";
+          const key = randomUUID();
+          const reason = "The original payment cannot be identified.";
 
           const args = [fx.A.tenant, donationId, key];
 
@@ -3713,8 +3728,8 @@ describe.skipIf(!ADMIN_URL)(
             ).rows[0]!.n,
           ).toBe(1);
           await beginStaffTx(s1, finance);
-          expect(
-            await runQueryCatching(
+          await expect(
+            runQueryCatching(
               s1,
               "SELECT public.approve_and_post_staged_gift($1,$2,$3,$4,$5)",
               [
@@ -3725,7 +3740,7 @@ describe.skipIf(!ADMIN_URL)(
                 "Refund still needs finance",
               ],
             ),
-          ).toMatchObject({
+          ).resolves.toMatchObject({
             ok: false,
             message: "staged_gift_refund_reserved",
           });
@@ -3917,7 +3932,7 @@ describe.skipIf(!ADMIN_URL)(
                 ],
               );
 
-              expect(await blockedBy(db, posterPid)).toBe(true);
+              await expect(blockedBy(db, posterPid)).resolves.toBe(true);
               await beginServiceTx(s2);
 
               const changing = runQueryCatching(
@@ -4077,7 +4092,7 @@ describe.skipIf(!ADMIN_URL)(
                 ],
               );
 
-              expect(await blockedBy(db, posterPid)).toBe(true);
+              await expect(blockedBy(db, posterPid)).resolves.toBe(true);
               await beginServiceTx(s2);
 
               const changing = runQueryCatching(
@@ -4199,7 +4214,7 @@ describe.skipIf(!ADMIN_URL)(
                 giftDate: "2026-11-10",
                 currencyCode: "USD",
                 effective: {
-                  amountCents: 20000,
+                  amountCents: 20_000,
                   fundId: fx.A.fund,
                   missionaryId: null,
                   paymentStatus: "completed",
@@ -4215,8 +4230,9 @@ describe.skipIf(!ADMIN_URL)(
           mail.mockImplementation(async (_credential, message) => {
             accepted.add(message.idempotencyKey);
 
-            if (mail.mock.calls.length === 1)
+            if (mail.mock.calls.length === 1) {
               throw new Error("connection lost after acceptance");
+            }
 
             return {
               success: true,
@@ -4328,7 +4344,7 @@ describe.skipIf(!ADMIN_URL)(
       "D-18, AL-2681 G1 and AL-2678 WP5-Expand: unwind G1 and verify the WP5 donor list and search readers before restoring their WP8b-2b bodies.";
 
     const approveBody = (file: string) => {
-      const s = readFileSync(resolve(process.cwd(), file), "utf8");
+      const s = readFileSync(resolve(process.cwd(), file), "utf-8");
 
       const open =
         s.indexOf(
@@ -4345,26 +4361,29 @@ describe.skipIf(!ADMIN_URL)(
     const downPath = () => resolve(process.cwd(), DOWN_FILE);
 
     const receiptBody = (file: string, name: string) => {
-      const source = readFileSync(resolve(process.cwd(), file), "utf8");
+      const source = readFileSync(resolve(process.cwd(), file), "utf-8");
 
       const declaration = source.match(
         new RegExp(`^CREATE (?:OR REPLACE )?FUNCTION public\\.${name}\\(`, "m"),
       );
 
-      if (!declaration || declaration.index === undefined)
-        throw new Error("Missing " + name + " in " + file);
+      if (!declaration || declaration.index === undefined) {
+        throw new Error(`Missing ${name} in ${file}`);
+      }
 
       const body = source
         .slice(declaration.index)
         .match(/AS \$fn\$([\s\S]*?)\$fn\$;/);
 
-      if (!body) throw new Error("Missing body for " + name + " in " + file);
+      if (!body) {
+        throw new Error(`Missing body for ${name} in ${file}`);
+      }
 
       return body[1]!;
     };
 
     const upBody = () => {
-      const s = readFileSync(migrationPath(), "utf8");
+      const s = readFileSync(migrationPath(), "utf-8");
 
       return s.slice(
         s.indexOf("\nBEGIN;\n") + "\nBEGIN;\n".length,
@@ -4373,7 +4392,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     const downBody = () => {
-      const s = readFileSync(downPath(), "utf8");
+      const s = readFileSync(downPath(), "utf-8");
 
       return s.slice(
         s.indexOf("\nBEGIN;\n") + "\nBEGIN;\n".length,
@@ -4403,9 +4422,9 @@ describe.skipIf(!ADMIN_URL)(
         sourceVersions.some((version) => version.includes("rollback")),
       ).toBe(false);
 
-      const migrationHeader = readFileSync(migrationPath(), "utf8").slice(
+      const migrationHeader = readFileSync(migrationPath(), "utf-8").slice(
         0,
-        readFileSync(migrationPath(), "utf8").indexOf("\nBEGIN;\n"),
+        readFileSync(migrationPath(), "utf-8").indexOf("\nBEGIN;\n"),
       );
 
       expect(migrationHeader).toMatch(/-- Down, an operator's last resort/);
@@ -4414,7 +4433,7 @@ describe.skipIf(!ADMIN_URL)(
         `psql "$DB" -X -v ON_ERROR_STOP=1 -f ${DOWN_FILE}`,
       );
 
-      const downSql = readFileSync(downPath(), "utf8");
+      const downSql = readFileSync(downPath(), "utf-8");
       expect(downSql.split("BEGIN;")[0]).toMatch(/live attempts.*pre-release/i);
       expect(downSql.startsWith("\\set ON_ERROR_STOP on\n")).toBe(true);
       expect(downSql).toMatch(/no release job/i);
@@ -4456,7 +4475,7 @@ describe.skipIf(!ADMIN_URL)(
           const run = spawnSync(
             process.env.PSQL_BIN?.trim() || "psql",
             [connection, "-X", "-f", downPath()],
-            { encoding: "utf8", env, timeout: 120_000 },
+            { encoding: "utf-8", env, timeout: 120_000 },
           );
 
           expect(run.error).toBeUndefined();
@@ -4523,11 +4542,11 @@ describe.skipIf(!ADMIN_URL)(
           "public.apply_contribution_adjustment_locked(uuid,uuid,text,jsonb,text,uuid,text,text,text,uuid,uuid,text,jsonb)",
         ];
 
-        const restored: Array<{
+        const restored: {
           sig: string;
           owner: string;
           acl: string[];
-        }> = [
+        }[] = [
           {
             sig: "public.search_crm_donors(uuid,text)",
             owner: "postgres",
@@ -4631,7 +4650,7 @@ describe.skipIf(!ADMIN_URL)(
             process.cwd(),
             "supabase/migrations/20261231020000_wp8c2_financial_successors.sql",
           ),
-          "utf8",
+          "utf-8",
         );
 
         const readers = Array.from(
@@ -4643,12 +4662,11 @@ describe.skipIf(!ADMIN_URL)(
         expect(readers).toHaveLength(6);
 
         const laterBody = (file: string, qualifiedName: string) => {
-          const sql = readFileSync(resolve(process.cwd(), file), "utf8");
+          const sql = readFileSync(resolve(process.cwd(), file), "utf-8");
 
-          const declaration =
-            "CREATE OR REPLACE FUNCTION " + qualifiedName + "(";
+          const declaration = `CREATE OR REPLACE FUNCTION ${qualifiedName}(`;
 
-          const start = sql.indexOf("\n" + declaration);
+          const start = sql.indexOf(`\n${declaration}`);
           expect(start, qualifiedName).toBeGreaterThanOrEqual(0);
 
           return sql
@@ -4681,10 +4699,10 @@ describe.skipIf(!ADMIN_URL)(
             process.cwd(),
             "supabase/migrations/20270121010000_wp8b_3_p6_receipt_reissue.sql",
           ),
-          "utf8",
+          "utf-8",
         )
           .split("\n-- COMMIT;")[0]!
-          .replace(/^-- /gm, "");
+          .replaceAll(/^-- /gm, "");
 
         const claimCheckDown = Array.from(
           reissueDown.matchAll(/^DO \$edit\$[\s\S]*?^END \$edit\$;/gm),
@@ -4731,20 +4749,20 @@ describe.skipIf(!ADMIN_URL)(
             .split("\n$fn$;")[0];
 
           await db.query(
-            declaration.replace(
+            `${declaration.replace(
               /^CREATE FUNCTION /,
               "CREATE OR REPLACE FUNCTION ",
-            ) + "\n$fn$;",
+            )}\n$fn$;`,
           );
         }
 
-        const g1 = readFileSync(resolve(process.cwd(), G1_FILE), "utf8");
+        const g1 = readFileSync(resolve(process.cwd(), G1_FILE), "utf-8");
 
         const g1Down = g1
           .match(
             /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m,
           )?.[1]
-          ?.replace(/^-- ?/gm, "");
+          ?.replaceAll(/^-- ?/gm, "");
 
         expect(g1Down).toBeTruthy();
         const liveSearch = await fnState("public.search_crm_donors(uuid,text)");
@@ -4781,12 +4799,14 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(original).toBeGreaterThanOrEqual(0);
           await db.query(
-            lines
+            `${lines
               .slice(original)
               .join("\n")
               .split("\n$fn$;")[0]!
-              .replace(/^CREATE FUNCTION /, "CREATE OR REPLACE FUNCTION ") +
-              "\n$fn$;",
+              .replace(
+                /^CREATE FUNCTION /,
+                "CREATE OR REPLACE FUNCTION ",
+              )}\n$fn$;`,
           );
         }
 
@@ -4810,7 +4830,7 @@ describe.skipIf(!ADMIN_URL)(
           "apply_contribution_adjustment_locked",
         ]) {
           const position = addedFns.findIndex((signature) =>
-            signature.startsWith("public." + name + "("),
+            signature.startsWith(`public.${name}(`),
           );
 
           expect(position).toBeGreaterThanOrEqual(0);
@@ -4884,7 +4904,9 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           "INSERT INTO supabase_migrations.schema_migrations (version) VALUES ('20991231000000')",
         );
-        expect(await downRefusal()).toBe("55000 wp8b_2b_readers_down_refused");
+        await expect(downRefusal()).resolves.toBe(
+          "55000 wp8b_2b_readers_down_refused",
+        );
         expect(
           (
             await db.query(
@@ -4903,10 +4925,12 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0]!.r,
         ).toBeNull();
-        expect(await downRefusal()).toBe("55000 wp8b_2b_readers_down_refused");
+        await expect(downRefusal()).resolves.toBe(
+          "55000 wp8b_2b_readers_down_refused",
+        );
 
         for (const sig of addedFns) {
-          expect(await fnState(sig), `${sig} should be dropped`).toBeNull();
+          await expect(fnState(sig)).resolves.toBeNull();
         }
 
         for (const item of restored) {

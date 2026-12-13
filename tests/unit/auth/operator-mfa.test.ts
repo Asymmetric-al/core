@@ -14,8 +14,8 @@ import {
   removeFactor,
   enrolFactor,
   verifyCode,
-  type OperatorMfaClient,
 } from "../../../packages/auth/operator-mfa";
+import type { OperatorMfaClient } from "../../../packages/auth/operator-mfa";
 
 const USER = "00000000-0000-4000-8000-0000000000a1";
 
@@ -48,10 +48,10 @@ function fakeClient(
     factors?: Factor[][];
     levels?: string[];
     rpc?: { data: unknown; error: { code?: string; message?: string } | null };
-    enroll?: Array<{
+    enroll?: {
       data: unknown;
       error: { code?: string; status?: number } | null;
-    }>;
+    }[];
     verify?: { code?: string; status?: number } | null;
     unenroll?: { code?: string; status?: number } | null;
     listError?: { code?: string; status?: number } | null;
@@ -86,8 +86,9 @@ function fakeClient(
         listFactors: vi.fn(async () => {
           calls.push("listFactors");
 
-          if (options.listError)
+          if (options.listError) {
             return { data: null, error: options.listError };
+          }
 
           const all =
             factorReads.length > 1 ? factorReads.shift()! : factorReads[0]!;
@@ -170,7 +171,7 @@ describe("AL-2675 WP2c part 2a, T4: the factor state, in strict order", () => {
       levels: ["aal2", "aal1"],
     });
 
-    expect(await readFactorState(client)).toEqual({ kind: "enrol" });
+    await expect(readFactorState(client)).resolves.toEqual({ kind: "enrol" });
     expect(calls).toEqual([
       "listFactors",
       "getAuthenticatorAssuranceLevel",
@@ -182,7 +183,7 @@ describe("AL-2675 WP2c part 2a, T4: the factor state, in strict order", () => {
 
   it("still offers only enrolment if the level stays aal2 after the refresh", async () => {
     const { client, calls } = fakeClient({ factors: [[]], levels: ["aal2"] });
-    expect(await readFactorState(client)).toEqual({ kind: "enrol" });
+    await expect(readFactorState(client)).resolves.toEqual({ kind: "enrol" });
     expect(calls).not.toContain("rpc:platform_operator_session");
   });
 
@@ -191,7 +192,7 @@ describe("AL-2675 WP2c part 2a, T4: the factor state, in strict order", () => {
       factors: [[factor("p1", "verified", "phone")]],
     });
 
-    expect(await readFactorState(client)).toEqual({ kind: "enrol" });
+    await expect(readFactorState(client)).resolves.toEqual({ kind: "enrol" });
     expect(calls).not.toContain("refreshSession");
   });
 
@@ -201,7 +202,7 @@ describe("AL-2675 WP2c part 2a, T4: the factor state, in strict order", () => {
       levels: ["aal1"],
     });
 
-    expect(await readFactorState(client)).toEqual({
+    await expect(readFactorState(client)).resolves.toEqual({
       kind: "challenge",
       factorIds: ["v1", "v22"],
     });
@@ -214,7 +215,7 @@ describe("AL-2675 WP2c part 2a, T4: the factor state, in strict order", () => {
       levels: ["aal2"],
     });
 
-    expect(await readFactorState(client)).toEqual({
+    await expect(readFactorState(client)).resolves.toEqual({
       kind: "area",
       factors: [
         {
@@ -243,7 +244,9 @@ describe("AL-2675 WP2c part 2a, T4: the factor state, in strict order", () => {
         rpc,
       });
 
-      expect(await readFactorState(client)).toEqual({ kind: "refused" });
+      await expect(readFactorState(client)).resolves.toEqual({
+        kind: "refused",
+      });
     },
   );
 
@@ -265,7 +268,7 @@ describe("AL-2675 WP2c part 2a, T4: the factor state, in strict order", () => {
         rpc,
       });
 
-      expect(await readFactorState(client)).toEqual({
+      await expect(readFactorState(client)).resolves.toEqual({
         kind: "failed",
         message: OPERATOR_MFA_MESSAGES.generic,
       });
@@ -279,7 +282,7 @@ describe("AL-2675 WP2c part 2a, T4: the factor state, in strict order", () => {
     });
 
     raw.rpc.mockRejectedValueOnce(new Error("fetch failed"));
-    expect(await readFactorState(client)).toEqual({
+    await expect(readFactorState(client)).resolves.toEqual({
       kind: "failed",
       message: OPERATOR_MFA_MESSAGES.generic,
     });
@@ -292,7 +295,7 @@ describe("AL-2675 WP2c part 2a, T4: the factor state, in strict order", () => {
       userError: new AuthRetryableFetchError("fetch failed", 0),
     });
 
-    expect(await readFactorState(client)).toEqual({
+    await expect(readFactorState(client)).resolves.toEqual({
       kind: "failed",
       message: OPERATOR_MFA_MESSAGES.generic,
     });
@@ -306,7 +309,7 @@ describe("AL-2675 WP2c part 2a, T4: the factor state, in strict order", () => {
       userError: new AuthSessionMissingError(),
     });
 
-    expect(await readFactorState(client)).toEqual({ kind: "refused" });
+    await expect(readFactorState(client)).resolves.toEqual({ kind: "refused" });
   });
 
   it("reports a fixed message when the factor list cannot be read", async () => {
@@ -314,7 +317,7 @@ describe("AL-2675 WP2c part 2a, T4: the factor state, in strict order", () => {
       listError: { code: "unexpected_failure", status: 500 },
     });
 
-    expect(await readFactorState(client)).toEqual({
+    await expect(readFactorState(client)).resolves.toEqual({
       kind: "failed",
       message: OPERATOR_MFA_MESSAGES.generic,
     });
@@ -375,7 +378,7 @@ describe("AL-2675 WP2c part 2a, T4: enrolment", () => {
     };
 
     const { client } = fakeClient({ enroll: [conflict, conflict] });
-    expect(await enrolFactor(client)).toEqual({
+    await expect(enrolFactor(client)).resolves.toEqual({
       ok: false,
       message: "Try again in a minute.",
       reread: false,
@@ -394,7 +397,7 @@ describe("AL-2675 WP2c part 2a, T4: enrolment", () => {
         enroll: [{ data: null, error: { code, status: 422 } }],
       });
 
-      expect(await enrolFactor(client)).toEqual({
+      await expect(enrolFactor(client)).resolves.toEqual({
         ok: false,
         message,
         reread: false,
@@ -467,7 +470,9 @@ describe("AL-2675 WP2c part 2a, T4: the fixed messages", () => {
 describe("AL-2675 WP2c part 2a, T4: verification, removal and the database's confirmation", () => {
   it("verifies a code through challengeAndVerify on the browser's Auth client", async () => {
     const { client, calls } = fakeClient();
-    expect(await verifyCode("v1", "123456", client)).toEqual({ ok: true });
+    await expect(verifyCode("v1", "123456", client)).resolves.toEqual({
+      ok: true,
+    });
     expect(calls).toEqual([
       `challengeAndVerify:${JSON.stringify({ factorId: "v1", code: "123456" })}`,
     ]);
@@ -478,7 +483,7 @@ describe("AL-2675 WP2c part 2a, T4: verification, removal and the database's con
       verify: { code: "mfa_verification_failed", status: 422 },
     });
 
-    expect(await verifyCode("v1", "000000", client)).toEqual({
+    await expect(verifyCode("v1", "000000", client)).resolves.toEqual({
       ok: false,
       message: OPERATOR_MFA_MESSAGES.mismatch,
       reread: false,
@@ -488,7 +493,7 @@ describe("AL-2675 WP2c part 2a, T4: verification, removal and the database's con
 
   it("removes a factor, then refreshes the session at once", async () => {
     const { client, calls } = fakeClient();
-    expect(await removeFactor("v2", client)).toEqual({ ok: true });
+    await expect(removeFactor("v2", client)).resolves.toEqual({ ok: true });
     expect(calls).toEqual(["unenroll:v2", "refreshSession"]);
   });
 
@@ -497,7 +502,7 @@ describe("AL-2675 WP2c part 2a, T4: verification, removal and the database's con
       unenroll: { code: "insufficient_aal", status: 403 },
     });
 
-    expect(await removeFactor("v2", client)).toEqual({
+    await expect(removeFactor("v2", client)).resolves.toEqual({
       ok: false,
       message: "",
       reread: true,
@@ -512,7 +517,7 @@ describe("AL-2675 WP2c part 2a, T4: verification, removal and the database's con
       data: {},
       error: { code: "unexpected_failure", status: 500 },
     } as never);
-    expect(await removeFactor("v2", client)).toEqual({
+    await expect(removeFactor("v2", client)).resolves.toEqual({
       ok: false,
       message: OPERATOR_MFA_MESSAGES.generic,
       reread: true,
@@ -524,7 +529,7 @@ describe("AL-2675 WP2c part 2a, T4: verification, removal and the database's con
   it("F2: asks for a fresh read when the factor went and the session refresh throws", async () => {
     const { client, calls, raw } = fakeClient();
     raw.auth.refreshSession.mockRejectedValueOnce(new Error("network down"));
-    expect(await removeFactor("v2", client)).toEqual({
+    await expect(removeFactor("v2", client)).resolves.toEqual({
       ok: false,
       message: OPERATOR_MFA_MESSAGES.generic,
       reread: true,
@@ -536,7 +541,7 @@ describe("AL-2675 WP2c part 2a, T4: verification, removal and the database's con
   it("F2: keeps a removal that threw before Auth answered a plain failure, with no fresh read", async () => {
     const { client, raw } = fakeClient();
     raw.auth.mfa.unenroll.mockRejectedValueOnce(new Error("network down"));
-    expect(await removeFactor("v2", client)).toEqual({
+    await expect(removeFactor("v2", client)).resolves.toEqual({
       ok: false,
       message: OPERATOR_MFA_MESSAGES.generic,
       reread: false,
@@ -550,7 +555,7 @@ describe("AL-2675 WP2c part 2a, T4: verification, removal and the database's con
       verify: { code: "mfa_verification_rejected", status: 403 },
     });
 
-    expect(await verifyCode("v1", "123456", client)).toEqual({
+    await expect(verifyCode("v1", "123456", client)).resolves.toEqual({
       ok: false,
       message: OPERATOR_MFA_MESSAGES.rejected,
       reread: false,
@@ -559,7 +564,9 @@ describe("AL-2675 WP2c part 2a, T4: verification, removal and the database's con
   });
 
   it("confirms the operator session only when the database returns the caller's own login", async () => {
-    expect(await confirmOperatorSession(fakeClient().client)).toBe(true);
+    await expect(confirmOperatorSession(fakeClient().client)).resolves.toBe(
+      true,
+    );
 
     for (const rpc of [
       { data: { operator_id: "other" }, error: null },
@@ -567,15 +574,15 @@ describe("AL-2675 WP2c part 2a, T4: verification, removal and the database's con
       { data: USER, error: null },
       { data: null, error: null },
     ]) {
-      expect(await confirmOperatorSession(fakeClient({ rpc }).client)).toBe(
-        false,
-      );
+      await expect(
+        confirmOperatorSession(fakeClient({ rpc }).client),
+      ).resolves.toBe(false);
     }
   });
 
   it("refuses a caller with no signed-in user without asking the database", async () => {
     const { client, calls } = fakeClient({ user: null });
-    expect(await confirmOperatorSession(client)).toBe(false);
+    await expect(confirmOperatorSession(client)).resolves.toBe(false);
     expect(calls).not.toContain("rpc:platform_operator_session");
   });
 
@@ -597,7 +604,7 @@ describe("AL-2675 WP2c part 2a, T4: verification, removal and the database's con
     "refuses, without asking the database, when the user lookup answers %s",
     async (_label, userError) => {
       const { client, calls } = fakeClient({ userError });
-      expect(await confirmOperatorSession(client)).toBe(false);
+      await expect(confirmOperatorSession(client)).resolves.toBe(false);
       expect(calls).not.toContain("rpc:platform_operator_session");
     },
   );
@@ -689,7 +696,7 @@ describe("AL-2675 WP2c part 2a, T4: verification, removal and the database's con
 
   it("never writes to the console", async () => {
     const spies = (["log", "info", "warn", "error", "debug"] as const).map(
-      (method) => vi.spyOn(console, method).mockImplementation(() => undefined),
+      (method) => vi.spyOn(console, method).mockReturnValue(undefined),
     );
 
     const { client } = fakeClient({
@@ -701,6 +708,8 @@ describe("AL-2675 WP2c part 2a, T4: verification, removal and the database's con
     await verifyCode("new-factor", "123456", client);
     await readFactorState(client);
 
-    for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+    for (const spy of spies) {
+      expect(spy).not.toHaveBeenCalled();
+    }
   });
 });

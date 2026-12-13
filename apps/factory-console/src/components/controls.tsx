@@ -16,15 +16,11 @@ import { RotateCcw } from "lucide-react";
 import { createContext, useContext, useId, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { useControl, type Control, type ControlState } from "./data";
+import { useControl } from "./data";
+import type { Control, ControlState } from "./data";
 import { Mono, StatusBadge, When, useConsole } from "./shared";
-import {
-  DESTRUCTIVE,
-  actionKey,
-  describeAction,
-  type ControlAction,
-  type ControlReceipt,
-} from "../lib/factory";
+import { DESTRUCTIVE, actionKey, describeAction } from "../lib/factory";
+import type { ControlAction, ControlReceipt } from "../lib/factory";
 
 const OUTCOME_LABEL: Record<ControlReceipt["outcome"], string> = {
   applied: "Applied",
@@ -69,9 +65,11 @@ function ReceiptBody({
   state: ControlState;
   control: ReceiptSource;
 }) {
-  if (state.phase === "idle") return null;
+  if (state.phase === "idle") {
+    return null;
+  }
 
-  if (state.phase === "running")
+  if (state.phase === "running") {
     return (
       <p role="status" className="flex items-center gap-2 text-sm">
         <Spinner aria-hidden="true" />
@@ -85,8 +83,9 @@ function ReceiptBody({
         … waiting for the factory to answer.
       </p>
     );
+  }
 
-  if (state.phase === "error")
+  if (state.phase === "error") {
     return (
       <div
         role="alert"
@@ -102,6 +101,8 @@ function ReceiptBody({
         {control.canRetry ? <RetryButton control={control} /> : null}
       </div>
     );
+  }
+
   const { receipt } = state;
 
   return (
@@ -191,7 +192,7 @@ export function useAuthority() {
     allowed: authority && viewReason === null,
     /** The global reason is already shown in the connection banner. */
     global: !authority,
-    reason: !authority ? authorityReason : viewReason,
+    reason: authority ? viewReason : authorityReason,
   };
 }
 
@@ -229,7 +230,9 @@ export function ControlButton({
 
   // Losing authority (or the control becoming inapplicable) cancels an open
   // confirmation; it does not reopen when authority returns.
-  if (confirming && blocked && !running) setConfirming(false);
+  if (confirming && blocked && !running) {
+    setConfirming(false);
+  }
 
   const reason =
     authority.reason ?? (disabled ? (disabledReason ?? null) : null);
@@ -286,10 +289,15 @@ export function ControlButton({
             reason && blocked && !running ? reasonId : undefined
           }
           onClick={() => {
-            if (blocked) return;
+            if (blocked) {
+              return;
+            }
 
-            if (destructive) setConfirming(true);
-            else void go(false);
+            if (destructive) {
+              setConfirming(true);
+            } else {
+              void go(false);
+            }
           }}
         >
           {detached ? (
@@ -314,7 +322,7 @@ export function ControlButton({
           {feedbackTarget
             ? createPortal(
                 <div>
-                  {!authority.global ? unavailable : null}
+                  {authority.global ? null : unavailable}
                   {receipt}
                 </div>,
                 feedbackTarget,
@@ -342,7 +350,10 @@ export function ControlButton({
                 onClick={() => {
                   setConfirming(false);
 
-                  if (blocked) return;
+                  if (blocked) {
+                    return;
+                  }
+
                   void go(true);
                 }}
               >
@@ -357,11 +368,17 @@ export function ControlButton({
 }
 
 function ControlStatus({ state }: { state: ControlState }) {
-  if (state.phase === "idle") return null;
+  if (state.phase === "idle") {
+    return null;
+  }
 
-  if (state.phase === "running") return "Requested";
+  if (state.phase === "running") {
+    return "Requested";
+  }
 
-  if (state.phase === "error") return "Not confirmed";
+  if (state.phase === "error") {
+    return "Not confirmed";
+  }
 
   return OUTCOME_LABEL[state.receipt.outcome];
 }

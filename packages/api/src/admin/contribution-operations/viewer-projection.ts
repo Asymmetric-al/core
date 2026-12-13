@@ -80,11 +80,9 @@ export type ViewerProjectedContributionDetail = Omit<
    * {@link projectCorrectionRequestsForViewer}; action-result projections
    * leave it absent.
    */
-  correctionRequests: Array<
-    ContributionDetail["correctionRequests"][number] & {
-      viewerCanDecide?: boolean;
-    }
-  >;
+  correctionRequests: (ContributionDetail["correctionRequests"][number] & {
+    viewerCanDecide?: boolean;
+  })[];
   /**
    * Attached by the detail GET route when a correction replaces the receipt
    * (sent, pending or failed); `null`/absent otherwise.

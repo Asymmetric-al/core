@@ -14,14 +14,16 @@ import {
 type RouteContext = { params: Promise<{ id: string }> };
 
 export async function PATCH(request: Request, context: RouteContext) {
-  return withSupportHubAccess(request, async () => {
+  return await withSupportHubAccess(request, async () => {
     const { id } = await context.params;
     const url = new URL(request.url);
 
     if (url.searchParams.get("toggle") === "true") {
       const body = await readJsonBody(request, toggleAutomationRuleSchema);
 
-      if (!body.ok) return body.response;
+      if (!body.ok) {
+        return body.response;
+      }
 
       try {
         const automationRule = await toggleSupportAutomationRule({
@@ -37,7 +39,9 @@ export async function PATCH(request: Request, context: RouteContext) {
 
     const body = await readJsonBody(request, saveAutomationRuleSchema);
 
-    if (!body.ok) return body.response;
+    if (!body.ok) {
+      return body.response;
+    }
 
     try {
       const automationRule = await saveSupportAutomationRule({
@@ -53,7 +57,7 @@ export async function PATCH(request: Request, context: RouteContext) {
 }
 
 export async function DELETE(request: Request, context: RouteContext) {
-  return withSupportHubAccess(request, async () => {
+  return await withSupportHubAccess(request, async () => {
     try {
       const { id } = await context.params;
       await deleteSupportAutomationRule(id);

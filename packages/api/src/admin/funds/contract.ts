@@ -89,7 +89,7 @@ export function normalizeFundText(
     return { ok: true, value: null };
   }
 
-  const trimmed = value.replace(EDGE_WHITESPACE_AND_ZERO_WIDTH, "");
+  const trimmed = value.replaceAll(EDGE_WHITESPACE_AND_ZERO_WIDTH, "");
 
   if (FORBIDDEN_CHARS.test(value) || FORBIDDEN_CHARS.test(trimmed)) {
     return { ok: false };
@@ -99,7 +99,7 @@ export function normalizeFundText(
 }
 
 export function visibleLength(text: string): number {
-  return [...text.replace(ZERO_WIDTH_CHARS, "")].length;
+  return [...text.replaceAll(ZERO_WIDTH_CHARS, "")].length;
 }
 
 export function isValidName(
@@ -205,11 +205,17 @@ export async function extractFundId(routeContext?: {
 }
 
 export function mapRpcErrorStatus(code: string | undefined): number {
-  if (code === "42501") return 403;
+  if (code === "42501") {
+    return 403;
+  }
 
-  if (code === "P0002") return 404;
+  if (code === "P0002") {
+    return 404;
+  }
 
-  if (code === "22023" || code === "22P02") return 400;
+  if (code === "22023" || code === "22P02") {
+    return 400;
+  }
 
   if (
     code === "40001" ||

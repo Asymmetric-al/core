@@ -25,16 +25,24 @@ const FORBIDDEN_TARGETS = ["provider-operations", "stripe-provider-fake"];
 function sourceFiles(dir: string): string[] {
   const out: string[] = [];
 
-  if (dir === join(ROOT, "packages/eve-runtime/.eve/dev-runtime/snapshots"))
+  if (dir === join(ROOT, "packages/eve-runtime/.eve/dev-runtime/snapshots")) {
     return out;
+  }
 
-  if (!existsSync(dir)) return out;
+  if (!existsSync(dir)) {
+    return out;
+  }
 
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.isDirectory()) {
-      if (SKIP_DIRS.has(entry.name)) continue;
+      if (SKIP_DIRS.has(entry.name)) {
+        continue;
+      }
+
       out.push(...sourceFiles(join(dir, entry.name)));
-    } else if (SOURCE.test(entry.name)) out.push(join(dir, entry.name));
+    } else if (SOURCE.test(entry.name)) {
+      out.push(join(dir, entry.name));
+    }
   }
 
   return out;
@@ -56,15 +64,17 @@ function specifiers(file: string, text: string): string[] {
       (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
       node.moduleSpecifier &&
       ts.isStringLiteralLike(node.moduleSpecifier)
-    )
+    ) {
       found.push(node.moduleSpecifier.text);
+    }
 
     if (
       ts.isImportEqualsDeclaration(node) &&
       ts.isExternalModuleReference(node.moduleReference) &&
       ts.isStringLiteralLike(node.moduleReference.expression)
-    )
+    ) {
       found.push(node.moduleReference.expression.text);
+    }
 
     if (ts.isCallExpression(node)) {
       const callee = node.expression;
@@ -84,8 +94,9 @@ function specifiers(file: string, text: string): string[] {
     if (ts.isImportTypeNode(node)) {
       const arg = node.argument;
 
-      if (ts.isLiteralTypeNode(arg) && ts.isStringLiteralLike(arg.literal))
+      if (ts.isLiteralTypeNode(arg) && ts.isStringLiteralLike(arg.literal)) {
         found.push(arg.literal.text);
+      }
     }
 
     ts.forEachChild(node, visit);
@@ -97,7 +108,9 @@ function specifiers(file: string, text: string): string[] {
 }
 
 function forbiddenSpecifiers(file: string, text: string): string[] {
-  if (!FORBIDDEN_TARGETS.some((t) => text.includes(t))) return [];
+  if (!FORBIDDEN_TARGETS.some((t) => text.includes(t))) {
+    return [];
+  }
 
   return specifiers(file, text).filter(
     (spec) =>
@@ -107,12 +120,17 @@ function forbiddenSpecifiers(file: string, text: string): string[] {
 }
 
 function targetStrings(target: unknown): string[] {
-  if (typeof target === "string") return [target];
+  if (typeof target === "string") {
+    return [target];
+  }
 
-  if (Array.isArray(target)) return target.flatMap(targetStrings);
+  if (Array.isArray(target)) {
+    return target.flatMap(targetStrings);
+  }
 
-  if (target && typeof target === "object")
+  if (target && typeof target === "object") {
     return Object.values(target).flatMap(targetStrings);
+  }
 
   return [];
 }
@@ -129,16 +147,18 @@ function exportsProblems(exportsField: unknown): string[] {
     if (
       key.includes("provider-operations") ||
       JSON.stringify(target ?? null).includes("provider-operations")
-    )
+    ) {
       problems.push(`names the module: ${key}`);
+    }
 
     if (
       key.includes("*") &&
       "./donate/provider-operations/run".startsWith(
         key.slice(0, key.indexOf("*")),
       )
-    )
+    ) {
       problems.push(`a wildcard reaches the module: ${key}`);
+    }
 
     if (
       targetStrings(target).some(
@@ -148,8 +168,9 @@ function exportsProblems(exportsField: unknown): string[] {
             pattern.slice(0, pattern.indexOf("*")),
           ),
       )
-    )
+    ) {
       problems.push(`a wildcard target reaches the module: ${key}`);
+    }
   }
 
   return problems;
@@ -184,8 +205,11 @@ function localModule(from: string, spec: string): string | null {
     `${base}.ts`,
     `${base}.tsx`,
     join(base, "index.ts"),
-  ])
-    if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
+  ]) {
+    if (existsSync(candidate) && statSync(candidate).isFile()) {
+      return candidate;
+    }
+  }
 
   return null;
 }
@@ -202,28 +226,43 @@ function moduleReach(): string[] {
   while (queue.length) {
     const [file, chain] = queue.shift()!;
 
-    if (seen.has(file)) continue;
+    if (seen.has(file)) {
+      continue;
+    }
+
     seen.add(file);
-    const text = readFileSync(file, "utf8");
+    const text = readFileSync(file, "utf-8");
 
-    if (text.includes("process.env")) problems.push(`${chain}: process.env`);
+    if (text.includes("process.env")) {
+      problems.push(`${chain}: process.env`);
+    }
 
-    for (const name of CLIENT_NAMES)
-      if (text.includes(name)) problems.push(`${chain}: ${name}`);
+    for (const name of CLIENT_NAMES) {
+      if (text.includes(name)) {
+        problems.push(`${chain}: ${name}`);
+      }
+    }
 
     for (const spec of specifiers(file, text)) {
-      if (spec === "@asym/env" || spec.startsWith("@asym/env/"))
+      if (spec === "@asym/env" || spec.startsWith("@asym/env/")) {
         problems.push(`${chain} -> ${spec}`);
+      }
 
-      if (CLIENT_MODULES.some((m) => spec.includes(m)))
+      if (CLIENT_MODULES.some((m) => spec.includes(m))) {
         problems.push(`${chain} -> ${spec}`);
+      }
 
-      if (!spec.startsWith(".")) continue;
+      if (!spec.startsWith(".")) {
+        continue;
+      }
+
       const target = localModule(file, spec);
 
-      if (!target) problems.push(`${chain} -> ${spec}: not resolved`);
-      else if (target.startsWith(`${API_SRC}${sep}`))
+      if (!target) {
+        problems.push(`${chain} -> ${spec}: not resolved`);
+      } else if (target.startsWith(`${API_SRC}${sep}`)) {
         queue.push([target, `${chain} -> ${relative(API_SRC, target)}`]);
+      }
     }
   }
 
@@ -253,9 +292,9 @@ describe("WP8a part 2 R1b: the provider worker stays unmounted (ruling Q4)", () 
     const adapter =
       await import("../../../../../packages/api/src/donate/provider-operations/stripe-adapter");
 
-    expect(typeof run.runProviderOperation).toBe("function");
-    expect(typeof adapter.createStripePaymentAdapter).toBe("function");
-    expect(typeof adapter.classifyStripeAnswer).toBe("function");
+    expect(run.runProviderOperation).toBeTypeOf("function");
+    expect(adapter.createStripePaymentAdapter).toBeTypeOf("function");
+    expect(adapter.classifyStripeAnswer).toBeTypeOf("function");
     expect(
       readdirSync(MODULE_DIR)
         .filter((f) => SOURCE.test(f))
@@ -269,25 +308,29 @@ describe("WP8a part 2 R1b: the provider worker stays unmounted (ruling Q4)", () 
 
     for (const top of ["apps", "packages", "scripts", "supabase", "tooling"]) {
       for (const file of sourceFiles(join(ROOT, top))) {
-        if (file.startsWith(`${MODULE_DIR}${sep}`)) continue;
+        if (file.startsWith(`${MODULE_DIR}${sep}`)) {
+          continue;
+        }
+
         scanned += 1;
 
         for (const spec of forbiddenSpecifiers(
           file,
-          readFileSync(file, "utf8"),
-        ))
+          readFileSync(file, "utf-8"),
+        )) {
           offenders.push(`${relative(ROOT, file)}: ${spec}`);
+        }
       }
     }
 
     expect(scanned).toBeGreaterThan(1000);
-    expect(offenders.sort()).toEqual([
+    expect([...new Set(offenders)].sort()).toEqual([
       "packages/api/src/donate/money-schedule.ts: ./provider-operations/run",
       "packages/api/src/workflows/functions/money-schedule.ts: ../../donate/provider-operations/stripe-adapter",
     ]);
 
     const manifest = JSON.parse(
-      readFileSync(join(ROOT, "packages/api/package.json"), "utf8"),
+      readFileSync(join(ROOT, "packages/api/package.json"), "utf-8"),
     ) as { exports: unknown };
 
     expect(exportsProblems(manifest.exports)).toEqual([]);
@@ -371,7 +414,7 @@ describe("WP8a part 2 R1b: the provider worker stays unmounted (ruling Q4)", () 
   it("D3 (guard): the module reaches no scheduler, environment, service-key client or workflow: no createFunction, inngest or workflows/ import, process.env, serverEnv, or any name the service-key gate tracks", () => {
     const gate = readFileSync(
       join(ROOT, "scripts/verify/service-role-client-gate.mjs"),
-      "utf8",
+      "utf-8",
     );
 
     const tracked = [
@@ -398,15 +441,20 @@ describe("WP8a part 2 R1b: the provider worker stays unmounted (ruling Q4)", () 
     const problems: string[] = [];
 
     for (const file of sourceFiles(MODULE_DIR)) {
-      const text = readFileSync(file, "utf8");
+      const text = readFileSync(file, "utf-8");
       const name = relative(ROOT, file);
 
-      for (const word of words)
-        if (text.includes(word)) problems.push(`${name}: ${word}`);
+      for (const word of words) {
+        if (text.includes(word)) {
+          problems.push(`${name}: ${word}`);
+        }
+      }
 
-      for (const spec of specifiers(file, text))
-        if (/(^|\/)workflows(\/|$)/.test(spec) || /inngest/.test(spec))
+      for (const spec of specifiers(file, text)) {
+        if (/(^|\/)workflows(\/|$)/.test(spec) || spec.includes("inngest")) {
           problems.push(`${name}: imports ${spec}`);
+        }
+      }
     }
 
     expect(problems).toEqual([]);

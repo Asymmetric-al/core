@@ -3,7 +3,8 @@ import {
   isServeUnderPathsEnabled,
 } from "@asym/database/app-base-path";
 
-import { defaultRouteForRole, type AppRole } from "./roles";
+import { defaultRouteForRole } from "./roles";
+import type { AppRole } from "./roles";
 import { parseSubRoleAddress, parseTenantAddress } from "./tenant-address";
 
 export const APP_IDS = ["admin", "missionary", "donor"] as const;
@@ -39,7 +40,7 @@ const API_PATH = /^\/(?:api|web-studio\/api|eve\/v1)(?:\/|$)/;
 
 const BASE_SEGMENTS = ["/admin", "/missionary"] as const;
 
-const FORWARDED_SUBTREES: ReadonlyArray<readonly [from: string, to: string]> = [
+const FORWARDED_SUBTREES: readonly (readonly [from: string, to: string])[] = [
   ["/mc", ""],
 ];
 
@@ -63,18 +64,29 @@ function servedForms(pathname: string): string[] | null {
     const form = pending.shift()!;
     const lower = form.toLowerCase();
 
-    if (forms.has(lower)) continue;
+    if (forms.has(lower)) {
+      continue;
+    }
+
     forms.add(lower);
 
-    for (const base of BASE_SEGMENTS)
-      if (lower.startsWith(`${base}/`)) pending.push(form.slice(base.length));
+    for (const base of BASE_SEGMENTS) {
+      if (lower.startsWith(`${base}/`)) {
+        pending.push(form.slice(base.length));
+      }
+    }
 
-    for (const [from, to] of FORWARDED_SUBTREES)
-      if (lower === from || lower.startsWith(`${from}/`))
+    for (const [from, to] of FORWARDED_SUBTREES) {
+      if (lower === from || lower.startsWith(`${from}/`)) {
         pending.push(`${to}${form.slice(from.length)}` || "/");
+      }
+    }
+
     const address = parseTenantAddress(form) ?? parseSubRoleAddress(form);
 
-    if (address) pending.push(address.innerPathname);
+    if (address) {
+      pending.push(address.innerPathname);
+    }
   }
 
   return [...forms];
@@ -95,7 +107,10 @@ function doorwayLanding(
   pathname: string,
   forms: readonly string[],
 ): string | null | undefined {
-  if (!forms.some((form) => underRoot(form, DOORWAY_ROOT))) return undefined;
+  if (!forms.some((form) => underRoot(form, DOORWAY_ROOT))) {
+    return undefined;
+  }
+
   let decoded: string;
 
   try {
@@ -112,13 +127,16 @@ function doorwayLanding(
 function namesAnotherApp(pathname: string): boolean {
   const first = pathname
     .split("/", 2)[1]!
-    .replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+    .replaceAll(/[A-Z]/g, (letter) => letter.toLowerCase());
 
   return OTHER_APP_SEGMENTS.has(first);
 }
 
 function leavesTheDonorApp(pathname: string): boolean {
-  if (!isServeUnderPathsEnabled() || appBasePath() !== "") return false;
+  if (!isServeUnderPathsEnabled() || appBasePath() !== "") {
+    return false;
+  }
+
   let decoded: string;
 
   try {
@@ -127,8 +145,9 @@ function leavesTheDonorApp(pathname: string): boolean {
     return true;
   }
 
-  if (/[?#%\t\n\r]/.test(decoded) || /(?:^|\/)\.\.?(?:\/|$)/.test(decoded))
+  if (/[?#%\t\n\r]/.test(decoded) || /(?:^|\/)\.\.?(?:\/|$)/.test(decoded)) {
     return true;
+  }
 
   return namesAnotherApp(pathname) || namesAnotherApp(decoded);
 }
@@ -154,7 +173,9 @@ function hasEmptySegmentOrBackslash(pathname: string): boolean {
 }
 
 export function safeNextParam(value: string | null): string | null {
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
 
   const trimmed = value.trim();
 
@@ -174,18 +195,29 @@ export function safeNextParam(value: string | null): string | null {
     return null;
   }
 
-  if (parsed.origin !== "http://localhost") return null;
+  if (parsed.origin !== "http://localhost") {
+    return null;
+  }
 
-  if (hasEmptySegmentOrBackslash(parsed.pathname)) return null;
+  if (hasEmptySegmentOrBackslash(parsed.pathname)) {
+    return null;
+  }
+
   const forms = servedForms(parsed.pathname);
 
-  if (!forms || forms.some(isBlockedForm)) return null;
+  if (!forms || forms.some(isBlockedForm)) {
+    return null;
+  }
 
-  if (leavesTheDonorApp(parsed.pathname)) return null;
+  if (leavesTheDonorApp(parsed.pathname)) {
+    return null;
+  }
 
   const doorway = doorwayLanding(parsed.pathname, forms);
 
-  if (doorway !== undefined) return doorway;
+  if (doorway !== undefined) {
+    return doorway;
+  }
 
   return `${parsed.pathname}${parsed.search}`;
 }

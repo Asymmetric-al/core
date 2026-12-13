@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import { adminBaseURL } from "./base-urls";
 import { getDemoRoleMap } from "./helpers/demo-auth";
@@ -63,11 +64,11 @@ async function expectMissionControlChrome(page: Page) {
   });
 }
 
-const TABLE_ROUTES: ReadonlyArray<{
+const TABLE_ROUTES: readonly {
   path: string;
   name: string;
   crmApi?: string;
-}> = [
+}[] = [
   { path: "/crm", name: "CRM", crmApi: "/api/admin/crm/records" },
   { path: "/crm/notes", name: "CRM Notes", crmApi: "/api/admin/crm/notes" },
   {

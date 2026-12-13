@@ -145,7 +145,9 @@ export async function grant(db: pg.Client, statements: string[]) {
   await role(db, null);
   await db.query(GRANT_LOCK);
 
-  for (const statement of statements) await db.query(statement);
+  for (const statement of statements) {
+    await db.query(statement);
+  }
 }
 
 export async function enterAs(
@@ -159,8 +161,9 @@ export async function enterAs(
   );
   await role(db, roleName);
 
-  if (roleName === "tenant_guard")
+  if (roleName === "tenant_guard") {
     await db.query("SELECT tenant_guard.enter($1::uuid)", [tenantId]);
+  }
 }
 
 export type Side = {
@@ -248,15 +251,18 @@ export async function removeTwoTenants(db: pg.Client, fx: Fixture) {
         ])
       ).rows[0].present as boolean;
 
-      if (!hasTable) continue;
+      if (!hasTable) {
+        continue;
+      }
 
       const found = await db.query(
         `SELECT DISTINCT tenant_id FROM ${immutable} WHERE tenant_id = ANY($1::uuid[])`,
         [tenants],
       );
 
-      for (const r of found.rows as Array<{ tenant_id: string }>)
+      for (const r of found.rows as { tenant_id: string }[]) {
         pinned.add(r.tenant_id);
+      }
     }
 
     tenants = tenants.filter((t) => !pinned.has(t));
@@ -303,11 +309,12 @@ export async function removeTwoTenants(db: pg.Client, fx: Fixture) {
         await db.query("SELECT to_regclass($1) IS NOT NULL AS present", [table])
       ).rows[0].present as boolean;
 
-      if (present)
+      if (present) {
         await db.query(
           `DELETE FROM ${table} WHERE tenant_id = ANY($1::uuid[])`,
           [tenants],
         );
+      }
     }
 
     await db.query("DELETE FROM public.tenants WHERE id = ANY($1::uuid[])", [
@@ -364,7 +371,7 @@ export async function guardIntake(
   side: Side,
   options: IntakeOptions = {},
 ): Promise<Intake> {
-  const amount = options.amount ?? 10300;
+  const amount = options.amount ?? 10_300;
   const donationId = randomUUID();
   const operationId = randomUUID();
 
@@ -537,7 +544,7 @@ export async function tryReport(
 }
 
 export async function expireLease(db: pg.Client, operationId: string) {
-  return replica(
+  return await replica(
     db,
     `UPDATE public.donation_saga_outbox
         SET lease_expires_at = clock_timestamp() - interval '1 second'
@@ -551,7 +558,7 @@ export async function windowEndsIn(
   operationId: string,
   seconds: number,
 ) {
-  return replica(
+  return await replica(
     db,
     `WITH clock AS (SELECT clock_timestamp() + make_interval(secs => $2) AS deadline)
      UPDATE public.donation_saga_outbox
@@ -569,7 +576,7 @@ export async function windowEndsIn(
 }
 
 export async function makeDue(db: pg.Client, operationId: string) {
-  return replica(
+  return await replica(
     db,
     `UPDATE public.donation_saga_outbox
         SET next_attempt_at = LEAST(next_attempt_at, clock_timestamp() - interval '1 second')
@@ -653,8 +660,9 @@ type QueryResult = { data: Row[] | null; error: { message: string } | null };
 
 export function pgQueryClient(db: pg.Client, roleName: string) {
   const ident = (name: string) => {
-    if (!/^[a-z_][a-z0-9_]*$/.test(name))
+    if (!/^[a-z_][a-z0-9_]*$/.test(name)) {
       throw new Error(`not a plain identifier: ${name}`);
+    }
 
     return name;
   };

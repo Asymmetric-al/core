@@ -170,7 +170,7 @@ function resolveHoldRefusal(
   error: NonNullable<QueryError>,
 ): CommandRefusal | null {
   switch (error.code) {
-    case "42501":
+    case "42501": {
       return error.message === "not_found"
         ? {
             status: 404,
@@ -181,23 +181,32 @@ function resolveHoldRefusal(
             message:
               "Resolving a gift hold needs a finance assignment that can apply corrections.",
           };
-    case "55000":
+    }
+
+    case "55000": {
       return {
         status: 409,
         message:
           "This hold is already resolved. Reload the gift to see its current holds.",
       };
-    case "22023":
+    }
+
+    case "22023": {
       return { status: 400, message: REASON_REQUIRED };
+    }
+
     case "40001":
-    case "40P01":
+    case "40P01": {
       return {
         status: 409,
         message:
           "The gift changed while the hold was being resolved. Reload the gift and try again.",
       };
-    default:
+    }
+
+    default: {
       return null;
+    }
   }
 }
 
@@ -205,13 +214,15 @@ function thresholdRefusal(
   error: NonNullable<QueryError>,
 ): CommandRefusal | null {
   switch (error.code) {
-    case "42501":
+    case "42501": {
       return {
         status: 403,
         message:
           "Changing the large-gift threshold needs an assignment that can manage contribution settings.",
       };
-    case "22023":
+    }
+
+    case "22023": {
       return {
         status: 400,
         message:
@@ -219,15 +230,20 @@ function thresholdRefusal(
             ? THRESHOLD_INVALID
             : REASON_REQUIRED,
       };
+    }
+
     case "40001":
     case "40P01":
-    case "23505":
+    case "23505": {
       return {
         status: 409,
         message: "The setting changed at the same time. Reload and try again.",
       };
-    default:
+    }
+
+    default: {
       return null;
+    }
   }
 }
 
@@ -251,13 +267,17 @@ async function commandErrorResponse(
 ): Promise<NextResponse> {
   const staffRefusal = databaseStaffRefusal(error);
 
-  if (staffRefusal) return staffRefusal;
+  if (staffRefusal) {
+    return staffRefusal;
+  }
+
   const refusal = refusalOf(error);
 
-  if (refusal)
+  if (refusal) {
     return refusalResponse(refusal.status, refusal.message, requestId);
+  }
 
-  return reportedFailureResponse(operation, error, fallback, requestId);
+  return await reportedFailureResponse(operation, error, fallback, requestId);
 }
 
 async function reportedFailureResponse(
@@ -294,25 +314,31 @@ async function unexpectedFailureResponse(
 }
 
 function mapStatus(code: string | undefined): number {
-  if (code === "42501") return 403;
+  if (code === "42501") {
+    return 403;
+  }
 
-  if (code === "P0002") return 404;
+  if (code === "P0002") {
+    return 404;
+  }
 
   if (
     code === "22023" ||
     code === "22P02" ||
     code === "22007" ||
     code === "22008"
-  )
+  ) {
     return 400;
+  }
 
   if (
     code === "40001" ||
     code === "23505" ||
     code === "23514" ||
     code === "55000"
-  )
+  ) {
     return 409;
+  }
 
   return 500;
 }
@@ -578,7 +604,7 @@ export const resolveHoldPOST = withOperation(
         requestId,
       } satisfies GiftHoldResolutionAnswer);
     } catch (error) {
-      return unexpectedFailureResponse(
+      return await unexpectedFailureResponse(
         "resolveGiftHold",
         error,
         RESOLVE_HOLD_FAILED,
@@ -640,7 +666,7 @@ export const largeGiftThresholdPATCH = withOperation(
         requestId,
       } satisfies LargeGiftThresholdAnswer);
     } catch (error) {
-      return unexpectedFailureResponse(
+      return await unexpectedFailureResponse(
         "setLargeGiftThreshold",
         error,
         THRESHOLD_FAILED,

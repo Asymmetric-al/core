@@ -1,4 +1,5 @@
-import { cn, type ClassValue } from "./utils";
+import { cn } from "./utils";
+import type { ClassValue } from "./utils";
 
 type BaseUIClassName<State> = string | ((state: State) => string | undefined);
 

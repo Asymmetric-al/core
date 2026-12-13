@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
-import sharp, { type Metadata, type Sharp } from "sharp";
+import sharp from "sharp";
+import type { Metadata, Sharp } from "sharp";
 
 import { validateStrictImageContainer } from "./image-container";
 import {
@@ -12,9 +13,8 @@ import {
   MEDIA_MAX_VARIANT_BYTES,
   MEDIA_VARIANT_WIDTHS,
   selectBoundedVariantWidths,
-  type MediaMimeType,
-  type MediaVariantName,
 } from "./media-constants";
+import type { MediaMimeType, MediaVariantName } from "./media-constants";
 import { ApiHttpError } from "../shared/api-http-error";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
@@ -167,7 +167,9 @@ export function assertMatchingDonorAvatarTarget(input: {
 }
 
 function isSafeLegacyPathSegment(segment: string): boolean {
-  if (!segment || /%(2f|5c)/i.test(segment)) return false;
+  if (!segment || /%(2f|5c)/i.test(segment)) {
+    return false;
+  }
 
   try {
     const decoded = decodeURIComponent(segment);
@@ -182,7 +184,10 @@ export function parseLegacyDonorAvatarObjectKey(
   url: string | null | undefined,
   expected: { origin: string; tenantId: string; userId: string },
 ): string | null {
-  if (!url || /[?#\\]/.test(url)) return null;
+  if (!url || /[?#\\]/.test(url)) {
+    return null;
+  }
+
   let parsed: URL;
 
   try {
@@ -298,14 +303,14 @@ async function encodeImageFormat(
   quality: number,
 ): Promise<Buffer> {
   if (mimeType === "image/jpeg") {
-    return pipeline.jpeg({ quality, mozjpeg: false }).toBuffer();
+    return await pipeline.jpeg({ quality, mozjpeg: false }).toBuffer();
   }
 
   if (mimeType === "image/webp") {
-    return pipeline.webp({ quality }).toBuffer();
+    return await pipeline.webp({ quality }).toBuffer();
   }
 
-  return pipeline.png({ compressionLevel: 9 }).toBuffer();
+  return await pipeline.png({ compressionLevel: 9 }).toBuffer();
 }
 
 async function sanitizeMasterImage(rawBytes: Buffer): Promise<{
@@ -563,7 +568,9 @@ export async function runLegacyDonorAvatarBackfill(
     try {
       const u = new URL(originRaw);
 
-      if (u.protocol === "https:" || u.protocol === "http:") origin = u.origin;
+      if (u.protocol === "https:" || u.protocol === "http:") {
+        origin = u.origin;
+      }
     } catch {
       origin = null;
     }
@@ -609,12 +616,12 @@ export async function runLegacyDonorAvatarBackfill(
     throw new ApiHttpError(500, "Failed to list donors for avatar backfill");
   }
 
-  const donorRows = (donors ?? []) as Array<{
+  const donorRows = (donors ?? []) as {
     id: string;
     tenant_id: string;
     party_id: string | null;
     avatar_url: string | null;
-  }>;
+  }[];
 
   if (donorRows.length === limit) {
     summary.nextAfterId = donorRows[donorRows.length - 1]!.id;
@@ -708,14 +715,14 @@ export async function runLegacyDonorAvatarBackfill(
     let rawBytes: Buffer;
     let sanitizedMaster: Awaited<ReturnType<typeof sanitizeMasterImage>>;
 
-    const encodedVariants: Array<{
+    const encodedVariants: {
       name: MediaVariantName;
       bytes: Buffer;
       sha256: string;
       width: number;
       height: number;
       mimeType: MediaMimeType;
-    }> = [];
+    }[] = [];
 
     try {
       rawBytes = Buffer.from(await legacyBlob.arrayBuffer());

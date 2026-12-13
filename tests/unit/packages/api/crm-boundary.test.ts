@@ -50,7 +50,7 @@ const retiredTwentyPaths = [
 ];
 
 function readRepoFile(relativePath: string) {
-  return readFileSync(path.join(repoRoot, relativePath), "utf8");
+  return readFileSync(path.join(repoRoot, relativePath), "utf-8");
 }
 
 function repoExists(relativePath: string) {
@@ -113,7 +113,7 @@ describe("Twenty CRM package and app boundary", () => {
   it("keeps app source from importing raw Twenty clients or server-only secrets", () => {
     const violations = collectSourceFiles(path.join(repoRoot, "apps"))
       .flatMap((filePath) => {
-        const source = readFileSync(filePath, "utf8");
+        const source = readFileSync(filePath, "utf-8");
 
         return bannedAppPatterns
           .filter((pattern) => pattern.test(source))

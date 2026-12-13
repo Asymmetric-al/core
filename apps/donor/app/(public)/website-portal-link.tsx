@@ -18,7 +18,9 @@ async function portalHref(): Promise<string | null> {
 export async function FooterPortalSection() {
   const href = await portalHref();
 
-  if (!href) return null;
+  if (!href) {
+    return null;
+  }
 
   return (
     <FooterLinkSection
@@ -31,7 +33,9 @@ export async function FooterPortalSection() {
 export async function NotFoundPortalLink() {
   const href = await portalHref();
 
-  if (!href) return null;
+  if (!href) {
+    return null;
+  }
 
   return (
     <div className="flex flex-wrap justify-center gap-2">

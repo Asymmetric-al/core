@@ -16,10 +16,10 @@ import * as W from "../issue-2158/workflow-yaml";
 type Scenario = W.EventScenario;
 
 const CII = ".github/workflows/ci-integration.yml";
-const raw = readFileSync(CII, "utf8");
+const raw = readFileSync(CII, "utf-8");
 const doc = W.parseWorkflowSource(raw);
 const jobs = W.workflowJobs(doc, CII);
-const docs = readFileSync("docs/ci.md", "utf8");
+const docs = readFileSync("docs/ci.md", "utf-8");
 
 const DIGEST =
   "sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24";
@@ -50,7 +50,9 @@ const containers = (): Containers =>
         s,
       ]);
 
-      if (job.container) entries.push([`${id}/(container)`, job.container]);
+      if (job.container) {
+        entries.push([`${id}/(container)`, job.container]);
+      }
 
       return entries as [string, Record<string, unknown>][];
     }),
@@ -99,12 +101,14 @@ describe("#2234 oracle self-check: rootCauses counts every Root cause line", () 
     const out = `Root cause: migrate (failure)\nRoot cause: ${OWN_SKIP}`;
     expect(rootCauses(out)).toHaveLength(2);
   });
+
   it("an indented Root cause line is counted", () => {
     const out =
       "  Root cause: smoke (cancelled)\n\tRoot cause: migrate (failure)";
 
     expect(rootCauses(out)).toHaveLength(2);
   });
+
   it("own-condition wording on a non-Root-cause line is not counted", () => {
     const out = `${OWN_SKIP}\nRoot cause: test-e2e-smoke (skipped)`;
     expect(rootCauses(out)).toEqual(["Root cause: test-e2e-smoke (skipped)"]);
@@ -116,6 +120,7 @@ describe("#2155 criterion 1, amended by AL-2671 (ruling D-16): every postgres im
     const images = Object.entries(containers()).map(([k, c]) => [k, c.image]);
     expect(images).toEqual(SERVICE_JOBS.map((id) => [`${id}/postgres`, IMAGE]));
   });
+
   it("every raw image: line is byte-identical (no anchors, expressions or Docker Hub)", () => {
     const lines = raw.split("\n").filter((l) => /^\s*image\s*:/.test(l));
     expect(lines.map((l) => l.trim())).toEqual(
@@ -137,6 +142,7 @@ describe("#2155 criterion 2, amended by AL-2671 (ruling D-16): only the workflow
       expect(JSON.stringify(c)).not.toMatch(/secrets/);
     },
   );
+
   it.each([...MIGRATION_JOBS, "smoke"])(
     "%s still passes the #2158 fork model",
     (id) => {
@@ -157,6 +163,7 @@ describe("#2155 criterion 3: docs/ci.md documents the image source", () => {
     expect(section).toContain(DIGEST);
     expect(docs).not.toContain("postgres:15");
   });
+
   it("says no secret/credential is required", () => {
     expect(section).toMatch(
       /\b(no|not|without)\b[^.\n]*\b(secrets?|credentials?)\b|\b(secrets?|credentials?)\b[^.\n]*\bnot (required|needed)\b/i,
@@ -166,6 +173,7 @@ describe("#2155 criterion 3: docs/ci.md documents the image source", () => {
 
 describe("#2155 criteria 4-5 (addendum 1 A1): e2e-smoke-gate pass/fail and root cause", () => {
   const gate = jobs["e2e-smoke-gate"]!;
+
   it("needs all five database jobs, smoke and browser smoke; stays always() on ubuntu-slim", () => {
     expect(W.needsList(gate)).toEqual(SMOKE_NEEDS);
     expect(W.isAlwaysExpression(W.ifExpression(gate))).toBe(true);
@@ -227,6 +235,7 @@ describe("#2155 criteria 4-5 (addendum 1 A1): e2e-smoke-gate pass/fail and root 
       "Root cause: test-e2e-smoke ()",
     ]);
   });
+
   it("logs every need result", () => {
     const r = {
       ...shardSuccess,
@@ -241,6 +250,7 @@ describe("#2155 criteria 4-5 (addendum 1 A1): e2e-smoke-gate pass/fail and root 
       expect(out).toMatch(new RegExp(`^\\W*${id}\\W[^\\n]*\\b${v}\\b`, "m"));
     }
   });
+
   it("fails closed on any non-success of any need (#2158/#2160 harness)", () => {
     expect(W.gateEnforcementProblems(gate, SMOKE_NEEDS)).toEqual([]);
     expect(
@@ -258,10 +268,13 @@ describe("#2155 criterion 7: integration-gate names the first non-success", () =
         const tag = JSON.stringify(r);
         expect(ex.status === 0, tag).toBe(want === null);
         const lines = rootCauses(ex.stdout).map((l) => l.trim());
-        expect(lines.length, tag).toBe(want === null ? 0 : 1);
+        expect(lines).toHaveLength(want === null ? 0 : 1);
 
-        if (want === null) continue;
-        const esc = want.replace(/[()]/g, "\\$&");
+        if (want === null) {
+          continue;
+        }
+
+        const esc = want.replaceAll(/[()]/g, "\\$&");
         expect(lines[0], tag).toMatch(
           new RegExp(`^Root cause: ${esc}(?:$|[^\\w(])`),
         );

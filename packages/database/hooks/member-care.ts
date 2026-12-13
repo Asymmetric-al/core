@@ -141,7 +141,7 @@ async function fetchMemberCareDashboard(): Promise<MemberCareDashboardResponse> 
     method: "GET",
   });
 
-  return parseJsonResponse<MemberCareDashboardResponse>(response);
+  return await parseJsonResponse<MemberCareDashboardResponse>(response);
 }
 
 async function fetchMemberCareDetail(
@@ -168,7 +168,7 @@ async function fetchMemberCareDetail(
     };
   }
 
-  return parseJsonResponse<MemberCareDetailResponse>(response);
+  return await parseJsonResponse<MemberCareDetailResponse>(response);
 }
 
 async function requestMutation<TInput>(
@@ -186,7 +186,7 @@ async function requestMutation<TInput>(
     method,
   });
 
-  return parseJsonResponse<MutationResponse>(response);
+  return await parseJsonResponse<MutationResponse>(response);
 }
 
 export function useMemberCareDashboardQuery(options?: { enabled?: boolean }) {
@@ -313,11 +313,17 @@ function careView<Q extends CareQuery<unknown>, D>(
 }
 
 function careResult<T, D>(query: CareQuery<T>, data: () => D) {
-  if (query.status === "pending") return careView(query, data);
+  if (query.status === "pending") {
+    return careView(query, data);
+  }
 
-  if (query.status === "success") return careView(query, data);
+  if (query.status === "success") {
+    return careView(query, data);
+  }
 
-  if (query.isLoadingError) return careView(query, data);
+  if (query.isLoadingError) {
+    return careView(query, data);
+  }
 
   return careView(query, data);
 }
@@ -417,11 +423,17 @@ function directoryView<Q extends CareQuery<MemberCareDashboardResponse>>(
 }
 
 function directoryResult(query: CareQuery<MemberCareDashboardResponse>) {
-  if (query.status === "pending") return directoryView(query);
+  if (query.status === "pending") {
+    return directoryView(query);
+  }
 
-  if (query.status === "success") return directoryView(query);
+  if (query.status === "success") {
+    return directoryView(query);
+  }
 
-  if (query.isLoadingError) return directoryView(query);
+  if (query.isLoadingError) {
+    return directoryView(query);
+  }
 
   return directoryView(query);
 }
@@ -431,12 +443,20 @@ function activitiesFor(personnelId: string | undefined) {
   const filtered = new WeakMap<MemberCareActivity[], MemberCareActivity[]>();
 
   return (activities: MemberCareActivity[] | undefined) => {
-    if (!activities) return none;
+    if (!activities) {
+      return none;
+    }
 
-    if (!personnelId) return activities;
+    if (!personnelId) {
+      return activities;
+    }
+
     const known = filtered.get(activities);
 
-    if (known) return known;
+    if (known) {
+      return known;
+    }
+
     const own = activities.filter((entry) => entry.personnelId === personnelId);
     filtered.set(activities, own);
 

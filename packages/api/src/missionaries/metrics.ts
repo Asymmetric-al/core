@@ -1,5 +1,6 @@
 import { hasContextRoleClass } from "@asym/auth/context";
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 
 import {
   commonMoneyCurrency,
@@ -41,7 +42,10 @@ export function projectMetricsMoney<
       (gift.status ?? "").trim().toLowerCase(),
     );
 
-    if (!settled) return { ...gift, currency };
+    if (!settled) {
+      return { ...gift, currency };
+    }
+
     const net = Math.max(0, gift.amount - Math.max(0, gift.refund_amount ?? 0));
 
     return {
@@ -87,7 +91,10 @@ export function redactAnonymousGiftDonors<
   const byId = new Map(donors.map((donor) => [donor.id, donor]));
 
   return gifts.map((gift) => {
-    if (!gift.donor_id) return gift;
+    if (!gift.donor_id) {
+      return gift;
+    }
+
     const donor = byId.get(gift.donor_id);
 
     const named =
@@ -117,7 +124,9 @@ export function historyMonthsParam(request: { url: string }): number {
 }
 
 function isPermissionError(error: PermissionErrorLike | null) {
-  if (!error) return false;
+  if (!error) {
+    return false;
+  }
 
   if (
     typeof error.status === "number" &&
@@ -133,7 +142,10 @@ function isPermissionError(error: PermissionErrorLike | null) {
     return true;
   }
 
-  if (error.code && PERMISSION_ERROR_CODES.has(error.code)) return true;
+  if (error.code && PERMISSION_ERROR_CODES.has(error.code)) {
+    return true;
+  }
+
   const message = error.message?.toLowerCase() ?? "";
 
   return (
@@ -235,7 +247,9 @@ async function readMovedInLegacyGifts(
             .eq("status", "applied") as AdjustmentQuery,
         );
 
-        if (tenantId) query = query.eq("tenant_id", tenantId);
+        if (tenantId) {
+          query = query.eq("tenant_id", tenantId);
+        }
 
         const { data, error } = await query
           .order("id", { ascending: true })
@@ -243,7 +257,7 @@ async function readMovedInLegacyGifts(
 
         return {
           data: Array.isArray(data)
-            ? (data as Array<{ donation_id?: unknown }>)
+            ? (data as { donation_id?: unknown }[])
             : [],
           error: error ? { message: error.message } : null,
         };
@@ -254,8 +268,9 @@ async function readMovedInLegacyGifts(
       if (
         typeof row.donation_id === "string" &&
         !storedIds.has(row.donation_id)
-      )
+      ) {
         ids.add(row.donation_id);
+      }
     }
   }
 
@@ -270,10 +285,16 @@ async function readMovedInLegacyGifts(
       .neq("intake_format", "line_based")
       .gte("created_at", windowStartIso);
 
-    if (tenantId) query = query.eq("tenant_id", tenantId);
+    if (tenantId) {
+      query = query.eq("tenant_id", tenantId);
+    }
+
     const { data, error } = await query;
 
-    if (error) throw error;
+    if (error) {
+      throw error;
+    }
+
     gifts.push(...(Array.isArray(data) ? data : []));
   }
 
@@ -318,10 +339,10 @@ async function loadPostedGiftTimestampsForStaff(
       return timestamps;
     }
 
-    for (const row of (Array.isArray(data) ? data : []) as Array<{
+    for (const row of (Array.isArray(data) ? data : []) as {
       id?: unknown;
       posted_at?: unknown;
-    }>) {
+    }[]) {
       if (
         typeof row.id === "string" &&
         typeof row.posted_at === "string" &&
@@ -396,10 +417,15 @@ export async function readMissionaryGiftHistory(
 
     const { data, error } = await query;
 
-    if (error) return { data: null, error };
+    if (error) {
+      return { data: null, error };
+    }
+
     const page = Array.isArray(data) ? data : [];
 
-    if (page.length === 0) break;
+    if (page.length === 0) {
+      break;
+    }
 
     if (options?.useStaffReader) {
       gifts.push(...page.map(staffStoredGift));
@@ -433,9 +459,9 @@ export async function readMissionaryGiftHistory(
           String(right.created_at ?? ""),
         );
 
-        return byDate !== 0
-          ? byDate
-          : String(left.id).localeCompare(String(right.id));
+        return byDate === 0
+          ? String(left.id).localeCompare(String(right.id))
+          : byDate;
       });
 
       const adjustments =
@@ -451,10 +477,15 @@ export async function readMissionaryGiftHistory(
       const effectiveGifts = gifts.flatMap((gift) => {
         const corrections = adjustments.get(gift.id) ?? [];
 
-        if (!holdsLegacyGift(gift, corrections, missionaryId)) return [];
+        if (!holdsLegacyGift(gift, corrections, missionaryId)) {
+          return [];
+        }
+
         const worker = toWorkerLegacyGift(gift, corrections, missionaryId);
 
-        if (!worker) return [];
+        if (!worker) {
+          return [];
+        }
 
         return [
           gift.missionary_id === missionaryId
@@ -486,10 +517,15 @@ export async function readMissionaryGiftHistory(
       .eq("id", missionaryId)
       .maybeSingle();
 
-    if (workerRow.error) return { data: null, error: workerRow.error };
+    if (workerRow.error) {
+      return { data: null, error: workerRow.error };
+    }
+
     const row = workerRow.data as { tenant_id?: string | null } | null;
 
-    if (row?.tenant_id) tenantId = row.tenant_id;
+    if (row?.tenant_id) {
+      tenantId = row.tenant_id;
+    }
   }
 
   if (
@@ -564,7 +600,9 @@ export async function readMissionaryGiftHistory(
         if (existing) {
           existing.amount += Math.max(0, line.effective_amount_cents);
 
-          if (isAnonymous) existing.donor_id = null;
+          if (isAnonymous) {
+            existing.donor_id = null;
+          }
         } else {
           byGift.set(line.posted_gift_id, {
             id: line.posted_gift_id,
@@ -591,9 +629,9 @@ export async function readMissionaryGiftHistory(
             String(right.created_at ?? ""),
           );
 
-          return byDate !== 0
-            ? byDate
-            : String(left.id).localeCompare(String(right.id));
+          return byDate === 0
+            ? String(left.id).localeCompare(String(right.id))
+            : byDate;
         });
       }
     } catch (postedError) {
@@ -665,10 +703,10 @@ async function giftHistoryAnswer(
       }
 
       const rows = Array.isArray(donorRead.data)
-        ? (donorRead.data as Array<{
+        ? (donorRead.data as {
             id?: unknown;
             is_anonymous_to_recipient?: unknown;
-          }>)
+          }[])
         : [];
 
       donors = rows.flatMap((row) =>
@@ -732,7 +770,7 @@ const getMetricsHandler = withOperation<MetricsParams>(
         );
       }
 
-      return giftHistoryAnswer(
+      return await giftHistoryAnswer(
         request,
         sessionClient,
         workerId,
@@ -765,7 +803,7 @@ const getMetricsHandler = withOperation<MetricsParams>(
       );
     }
 
-    return giftHistoryAnswer(
+    return await giftHistoryAnswer(
       request,
       sessionClient,
       missionary.id,

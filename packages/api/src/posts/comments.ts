@@ -3,7 +3,8 @@ import {
   requestScopeOf,
   scopeRefusedHeaders,
 } from "@asym/auth/context";
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import {
@@ -35,7 +36,9 @@ export async function GET(
   // Explicit auth check — do not rely on RLS alone. (finding 06 Gap 3)
   const auth = await getAuthContext(request).catch(respondToSessionOutage);
 
-  if (auth instanceof Response) return auth;
+  if (auth instanceof Response) {
+    return auth;
+  }
 
   // Not `!auth.userId`: a person whose proposed scope the resolver refused
   // keeps their user id and has no scope (check of the fix lists, JR8). The
@@ -85,14 +88,16 @@ export async function GET(
 
   try {
     comments = await readCommentsForReader(supabase, postId);
-  } catch (cause) {
-    if (!(cause instanceof CommentsForReaderError)) throw cause;
-
-    if (cause.cause) {
-      logApiError("posts.comments.read", cause.cause);
+  } catch (error) {
+    if (!(error instanceof CommentsForReaderError)) {
+      throw error;
     }
 
-    return NextResponse.json({ error: cause.message }, { status: 500 });
+    if (error.cause) {
+      logApiError("posts.comments.read", error.cause);
+    }
+
+    return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
   const view: PostCommentView[] = comments.map(

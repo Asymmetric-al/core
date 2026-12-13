@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 
-const port = Number(process.env.CONTENT_POLICY_ERROR_PORT ?? 24598);
+const port = Number(process.env.CONTENT_POLICY_ERROR_PORT ?? 24_598);
 const MAX_BYTES = 8 * 1024 * 1024;
 const ENVELOPE_PATH = /^\/api\/\d+\/envelope\/$/;
 const PROOF_MARKER = /content policy proof ([0-9a-f-]{36})/;
@@ -37,7 +37,9 @@ createServer((request, response) => {
   request.on("data", (chunk) => {
     size += chunk.length;
 
-    if (size <= MAX_BYTES) chunks.push(chunk);
+    if (size <= MAX_BYTES) {
+      chunks.push(chunk);
+    }
   });
   request.on("end", () => {
     received.push({
@@ -48,7 +50,7 @@ createServer((request, response) => {
         (name) => request.headers[name] !== undefined,
       ),
       marker:
-        PROOF_MARKER.exec(Buffer.concat(chunks).toString("utf8"))?.[1] ?? null,
+        PROOF_MARKER.exec(Buffer.concat(chunks).toString("utf-8"))?.[1] ?? null,
     });
     response.writeHead(200, { "content-type": "application/json" });
     response.end("{}");

@@ -27,7 +27,7 @@ export interface CrmIdentityFingerprintInput {
   entityId: string;
   displayName?: string | null;
   primaryEmail?: string | null;
-  phones?: Array<string | null | undefined>;
+  phones?: (string | null | undefined)[];
   organizationName?: string | null;
 }
 

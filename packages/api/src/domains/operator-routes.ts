@@ -9,8 +9,8 @@ import {
   parseJsonBody,
   parseOperatorOnboardingPayload,
   uuidSchema,
-  type DomainRpcClient,
 } from "./contract";
+import type { DomainRpcClient } from "./contract";
 import {
   isBlankDomainReason,
   normalizeDomainHost,
@@ -20,10 +20,8 @@ import {
   verifyAndClaimAttempt,
   verifyAndRecordLiveProofs,
 } from "./onboarding-service";
-import {
-  createDefaultDomainOnboardingPorts,
-  type DomainOnboardingPorts,
-} from "./ports";
+import { createDefaultDomainOnboardingPorts } from "./ports";
+import type { DomainOnboardingPorts } from "./ports";
 import { withOperatorOperation } from "../shared/with-operator-operation";
 
 import type {
@@ -202,7 +200,9 @@ export function createOperatorDomainRouteHandlers(options?: {
         requestId,
       );
 
-      if (!read.ok) return read.response;
+      if (!read.ok) {
+        return read.response;
+      }
 
       return NextResponse.json(
         {
@@ -228,7 +228,9 @@ export function createOperatorDomainRouteHandlers(options?: {
         requestId,
       );
 
-      if (!body.ok) return body.response;
+      if (!body.ok) {
+        return body.response;
+      }
 
       if (isBlankDomainReason(body.data.reason)) {
         return NextResponse.json(
@@ -267,7 +269,9 @@ export function createOperatorDomainRouteHandlers(options?: {
         },
       );
 
-      if (error) return mapOperatorCommandError(error, requestId);
+      if (error) {
+        return mapOperatorCommandError(error, requestId);
+      }
 
       return NextResponse.json(data satisfies OperatorFirstChallengeAnswer, {
         status: 201,
@@ -284,7 +288,9 @@ export function createOperatorDomainRouteHandlers(options?: {
         requestId,
       );
 
-      if (!body.ok) return body.response;
+      if (!body.ok) {
+        return body.response;
+      }
 
       if (isBlankDomainReason(body.data.reason)) {
         return NextResponse.json(
@@ -317,7 +323,9 @@ export function createOperatorDomainRouteHandlers(options?: {
         p_reason: body.data.reason,
       });
 
-      if (error) return mapOperatorCommandError(error, requestId);
+      if (error) {
+        return mapOperatorCommandError(error, requestId);
+      }
 
       return NextResponse.json(
         { domain: data } satisfies OperatorAttachmentAnswer,
@@ -335,7 +343,9 @@ export function createOperatorDomainRouteHandlers(options?: {
         requestId,
       );
 
-      if (!body.ok) return body.response;
+      if (!body.ok) {
+        return body.response;
+      }
 
       if (!body.data.attemptId && !body.data.host && !body.data.generation) {
         return NextResponse.json(
@@ -356,7 +366,9 @@ export function createOperatorDomainRouteHandlers(options?: {
         requestId,
       );
 
-      if (!read.ok) return read.response;
+      if (!read.ok) {
+        return read.response;
+      }
 
       if (!read.data.onboarding_enabled) {
         return NextResponse.json(
@@ -454,7 +466,9 @@ export function createOperatorDomainRouteHandlers(options?: {
               },
             );
 
-            if (!error) return { ok: true };
+            if (!error) {
+              return { ok: true };
+            }
 
             return {
               ok: false,

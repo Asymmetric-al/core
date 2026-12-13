@@ -263,7 +263,7 @@ describe("Contributions hub grid", () => {
     expect(screen.getAllByText("Credit card").length).toBeGreaterThan(0);
     expect(screen.queryByText("Credit Card")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /^Payment/ }));
-    expect(await screen.findByText("Bank transfer")).toBeTruthy();
+    await expect(screen.findByText("Bank transfer")).resolves.toBeTruthy();
     expect(screen.queryByText("Bank Transfer")).toBeNull();
   });
 
@@ -452,8 +452,8 @@ describe("Contributions hub grid", () => {
       makeMobileContribution({
         id: "large",
         donorName: "Large Gift",
-        amount: 90000,
-        shared: { ...shared, amountCents: 90000 },
+        amount: 90_000,
+        shared: { ...shared, amountCents: 90_000 },
       }),
     ]);
     const grid = screen.getByRole("region", { name: "Gifts" });
@@ -530,7 +530,7 @@ describe("Contributions hub grid", () => {
       screen.queryByRole("button", { name: /add contribution/i }),
     ).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
-    expect(onRefresh).toHaveBeenCalledTimes(1);
+    expect(onRefresh).toHaveBeenCalledOnce();
   });
 
   it("keeps an empty workspace to one empty state, with no totals, filters or pagination", () => {
@@ -588,7 +588,7 @@ describe("Contributions hub grid", () => {
     const alert = within(summary).getByRole("alert");
     expect(within(alert).getByText(/couldn.t load older gifts/i)).toBeTruthy();
     fireEvent.click(within(alert).getByRole("button", { name: /retry/i }));
-    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(onRetry).toHaveBeenCalledOnce();
   });
 
   it("keeps the last loaded gifts when a refresh fails", () => {
@@ -604,7 +604,7 @@ describe("Contributions hub grid", () => {
 
     expect(within(alert).getByText(/couldn.t refresh/i)).toBeTruthy();
     fireEvent.click(within(alert).getByRole("button", { name: /retry/i }));
-    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(onRetry).toHaveBeenCalledOnce();
   });
 
   it("opens the row menu without also opening the gift", async () => {
@@ -622,7 +622,7 @@ describe("Contributions hub grid", () => {
     fireEvent.click(
       await screen.findByRole("menuitem", { name: "View details" }),
     );
-    expect(onSelectContribution).toHaveBeenCalledTimes(1);
+    expect(onSelectContribution).toHaveBeenCalledOnce();
     expect(onSelectContribution.mock.calls[0]![0].donorName).toBe(
       "Kenji Nakamura",
     );

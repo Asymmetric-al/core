@@ -20,7 +20,8 @@ import {
   runDisposableMediaPurgeAndSweep,
 } from "@asym/api/storage/media-store";
 import { createServerClient } from "@supabase/ssr";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import pg from "pg";
 import sharp from "sharp";
@@ -42,7 +43,8 @@ vi.mock("next/headers", async (importOriginal) => {
 
   return {
     ...original,
-    cookies: async () => requestScope.getStore()?.cookies ?? original.cookies(),
+    cookies: async () =>
+      await (requestScope.getStore()?.cookies ?? original.cookies()),
   };
 });
 
@@ -56,7 +58,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
 }));
 
 const { registered, registerFailures } = vi.hoisted(() => ({
-  registered: [] as Array<{ id: string; tenantId: string }>,
+  registered: [] as { id: string; tenantId: string }[],
   registerFailures: [] as Error[],
 }));
 
@@ -68,7 +70,9 @@ vi.mock("../../../../apps/admin/src/cms/ports/service-port", () => ({
     registered.push({ id: media.id, tenantId: media.tenantId });
     const failure = registerFailures.shift();
 
-    if (failure) throw failure;
+    if (failure) {
+      throw failure;
+    }
 
     return { id: media.id };
   },
@@ -87,8 +91,8 @@ const SAMPLE_XMP_XML =
 
 function injectJpegXmpSegment(jpeg: Buffer): Buffer {
   const xmpPayload = Buffer.concat([
-    Buffer.from("http://ns.adobe.com/xap/1.0/\0", "utf8"),
-    Buffer.from(SAMPLE_XMP_XML, "utf8"),
+    Buffer.from("http://ns.adobe.com/xap/1.0/\0", "utf-8"),
+    Buffer.from(SAMPLE_XMP_XML, "utf-8"),
   ]);
 
   const length = xmpPayload.byteLength + 2;
@@ -103,7 +107,7 @@ function injectJpegXmpSegment(jpeg: Buffer): Buffer {
 }
 
 function injectWebpXmpChunk(webp: Buffer): Buffer {
-  const xmpBuf = Buffer.from(SAMPLE_XMP_XML, "utf8");
+  const xmpBuf = Buffer.from(SAMPLE_XMP_XML, "utf-8");
   const pad = xmpBuf.byteLength & 1;
   const header = Buffer.alloc(8);
   header.write("XMP ", 0, "ascii");
@@ -154,7 +158,7 @@ async function createDirtyJpeg(
 }
 
 async function createDirtyPng(width = 2000, height = 1700): Promise<Buffer> {
-  return sharp({
+  return await sharp({
     create: {
       width,
       height,
@@ -207,14 +211,16 @@ async function createTextured25MpJpeg(): Promise<Buffer> {
   const tileW = 250;
   const tileH = 250;
   const tile = Buffer.alloc(tileW * tileH * 3);
-  let state = 0x24681357;
+  let state = 0x24_68_13_57;
 
   for (let i = 0; i < tile.byteLength; i += 1) {
-    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
     tile[i] = (state >>> 24) & 0xff;
   }
 
-  return sharp(tile, { raw: { width: tileW, height: tileH, channels: 3 } })
+  return await sharp(tile, {
+    raw: { width: tileW, height: tileH, channels: 3 },
+  })
     .resize(5000, 5000, { kernel: "lanczos3" })
     .jpeg({ quality: 88 })
     .toBuffer();
@@ -234,7 +240,9 @@ function applyProxyForwardedHeaders(
     for (const name of overrideList.split(",")) {
       const trimmed = name.trim();
 
-      if (!trimmed) continue;
+      if (!trimmed) {
+        continue;
+      }
 
       const value = proxyResponse.headers.get(
         `x-middleware-request-${trimmed}`,
@@ -327,8 +335,11 @@ describe.skipIf(!required && !configured)(
             })),
           setAll: (cookiesToSet) => {
             for (const { name, value } of cookiesToSet) {
-              if (value === "") capturedCookies.delete(name);
-              else capturedCookies.set(name, value);
+              if (value === "") {
+                capturedCookies.delete(name);
+              } else {
+                capturedCookies.set(name, value);
+              }
             }
           },
         },
@@ -412,10 +423,14 @@ describe.skipIf(!required && !configured)(
       masterKey?: string | null;
       variants?: Record<string, { key: string } | undefined>;
     }) {
-      if (asset.masterKey) createdStorageKeys.add(asset.masterKey);
+      if (asset.masterKey) {
+        createdStorageKeys.add(asset.masterKey);
+      }
 
       for (const variant of Object.values(asset.variants ?? {})) {
-        if (variant?.key) createdStorageKeys.add(variant.key);
+        if (variant?.key) {
+          createdStorageKeys.add(variant.key);
+        }
       }
     }
 
@@ -587,7 +602,7 @@ describe.skipIf(!required && !configured)(
             headers: requestHeaders,
           });
 
-          return requestScope.run(r, () =>
+          return await requestScope.run(r, () =>
             mediaGet(r, { params: Promise.resolve({ assetId }) }),
           );
         }
@@ -670,7 +685,7 @@ describe.skipIf(!required && !configured)(
 
       expect(swept.purged).toBeGreaterThanOrEqual(1);
 
-      for (const orphan of orphans.rows)
+      for (const orphan of orphans.rows) {
         expect(
           (
             await realAdminClient!.storage
@@ -678,6 +693,8 @@ describe.skipIf(!required && !configured)(
               .exists(orphan.master_key)
           ).data,
         ).toBe(false);
+      }
+
       const legacyKey = `editor/${tenantA}/${staffA.id}/${randomUUID()}.jpg`;
       const legacyBucket = realAdminClient!.storage.from("document-uploads");
       const originalBytes = new Uint8Array(await createDirtyJpeg(32, 16));
@@ -1260,7 +1277,10 @@ describe.skipIf(!required && !configured)(
       );
 
       expect(notModifiedA.status).toBe(304);
-      expect(await notModifiedA.arrayBuffer()).toHaveProperty("byteLength", 0);
+      await expect(notModifiedA.arrayBuffer()).resolves.toHaveProperty(
+        "byteLength",
+        0,
+      );
 
       const multiBearerB = await mediaGet(
         new NextRequest(`http://127.0.0.1:3000/api/media/${assetB.id}`, {
@@ -1297,7 +1317,7 @@ describe.skipIf(!required && !configured)(
       );
 
       expect(foreignStaffRes.status).toBe(404);
-      expect(await foreignStaffRes.arrayBuffer()).toHaveProperty(
+      await expect(foreignStaffRes.arrayBuffer()).resolves.toHaveProperty(
         "byteLength",
         0,
       );
@@ -1312,7 +1332,10 @@ describe.skipIf(!required && !configured)(
       );
 
       expect(unknownRes.status).toBe(404);
-      expect(await unknownRes.arrayBuffer()).toHaveProperty("byteLength", 0);
+      await expect(unknownRes.arrayBuffer()).resolves.toHaveProperty(
+        "byteLength",
+        0,
+      );
 
       const donorRes = await mediaGet(
         new NextRequest(`http://127.0.0.1:3000/api/media/${assetA.id}`, {
@@ -1322,7 +1345,10 @@ describe.skipIf(!required && !configured)(
       );
 
       expect(donorRes.status).toBe(404);
-      expect(await donorRes.arrayBuffer()).toHaveProperty("byteLength", 0);
+      await expect(donorRes.arrayBuffer()).resolves.toHaveProperty(
+        "byteLength",
+        0,
+      );
 
       const anonRes = await mediaGet(
         new NextRequest(`http://127.0.0.1:3000/api/media/${assetA.id}`),
@@ -1330,7 +1356,10 @@ describe.skipIf(!required && !configured)(
       );
 
       expect(anonRes.status).toBe(401);
-      expect(await anonRes.arrayBuffer()).toHaveProperty("byteLength", 0);
+      await expect(anonRes.arrayBuffer()).resolves.toHaveProperty(
+        "byteLength",
+        0,
+      );
 
       const originalRefused = await mediaGet(
         new NextRequest(
@@ -1371,7 +1400,7 @@ describe.skipIf(!required && !configured)(
       );
 
       expect(missionaryMountRes.status).toBe(404);
-      expect(await missionaryMountRes.arrayBuffer()).toHaveProperty(
+      await expect(missionaryMountRes.arrayBuffer()).resolves.toHaveProperty(
         "byteLength",
         0,
       );
@@ -1415,7 +1444,10 @@ describe.skipIf(!required && !configured)(
       );
 
       expect(donorMountRes.status).toBe(404);
-      expect(await donorMountRes.arrayBuffer()).toHaveProperty("byteLength", 0);
+      await expect(donorMountRes.arrayBuffer()).resolves.toHaveProperty(
+        "byteLength",
+        0,
+      );
 
       const staffOnDonorIncoming = new NextRequest(
         `http://127.0.0.1:3000/api/media/${assetA.id}`,
@@ -1461,7 +1493,7 @@ describe.skipIf(!required && !configured)(
         );
 
         expect(staffNoCapRes.status).toBe(404);
-        expect(await staffNoCapRes.arrayBuffer()).toHaveProperty(
+        await expect(staffNoCapRes.arrayBuffer()).resolves.toHaveProperty(
           "byteLength",
           0,
         );
@@ -2068,6 +2100,7 @@ describe.skipIf(!required && !configured)(
         [midMasterKey, midVariantKey].sort(),
       );
     });
+
     it("registers an upload only after the person's own token reads it as ready in the organization Web Studio selected, and a retry writes no second object (WP6 rest, pull request 2, invariants 1, 3 and 4)", async () => {
       process.env.NEXT_PUBLIC_SUPABASE_URL = url!;
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = anonKey!;
@@ -2204,9 +2237,12 @@ describe.skipIf(!required && !configured)(
       ).toBe(200);
       const multiUnderB = await upload(multiUser, tenantB, mMultiB);
 
-      const refusals: Array<
-        [string, CreatedUser, ReturnType<typeof actor>, string]
-      > = [
+      const refusals: [
+        string,
+        CreatedUser,
+        ReturnType<typeof actor>,
+        string,
+      ][] = [
         ["B's asset from A", staffA, actor(staffA, tenantA, mStaffA), readyB],
         ["a random id", staffA, actor(staffA, tenantA, mStaffA), randomUUID()],
         [
@@ -2250,7 +2286,7 @@ describe.skipIf(!required && !configured)(
       );
 
       expect(retried.status).toBe(200);
-      expect(await objectsUnder(tenantA)).toBe(objectsBefore);
+      await expect(objectsUnder(tenantA)).resolves.toBe(objectsBefore);
       expect(registered).toEqual([
         { id: readyA, tenantId: tenantA },
         { id: readyA, tenantId: tenantA },
@@ -2396,7 +2432,7 @@ describe.skipIf(!required && !configured)(
 
       const a1Claim = (
         claimRes.data as {
-          claims: Array<{ claim_id: string; storage_keys: string[] }>;
+          claims: { claim_id: string; storage_keys: string[] }[];
         }
       ).claims.find((c) => c.storage_keys.includes(a1.masterKey));
 

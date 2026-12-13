@@ -3,7 +3,8 @@
 import { MotionProvider } from "@asym/lib/motion-provider";
 import { act, waitFor, within } from "@testing-library/react";
 import { useLayoutEffect } from "react";
-import { hydrateRoot, type Root } from "react-dom/client";
+import { hydrateRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -133,11 +134,17 @@ function visitorDates() {
 
   // Exact expectations for the independent UTC/LA/Bangkok process checks.
   if (locale === "en-US") {
-    if (timeZone === "UTC") return ["Jan 6", "Jan 6"];
+    if (timeZone === "UTC") {
+      return ["Jan 6", "Jan 6"];
+    }
 
-    if (timeZone === "America/Los_Angeles") return ["Jan 5", "Jan 6"];
+    if (timeZone === "America/Los_Angeles") {
+      return ["Jan 5", "Jan 6"];
+    }
 
-    if (timeZone === "Asia/Bangkok") return ["Jan 6", "Jan 7"];
+    if (timeZone === "Asia/Bangkok") {
+      return ["Jan 6", "Jan 7"];
+    }
   }
 
   // Preserve the same visitor-default contract on other developer hosts.

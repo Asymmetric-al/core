@@ -16,7 +16,7 @@ const caFixture = (name: string) =>
  * the project's CA (phase 15, P3), and Payload from PAYLOAD_DATABASE_SSL_CA,
  * which must hold the same certificate (phase 16, Q1).
  */
-const CA_PEM = readFileSync(caFixture("ca.crt"), "utf8");
+const CA_PEM = readFileSync(caFixture("ca.crt"), "utf-8");
 
 const CA_ENV = {
   PAYLOAD_DATABASE_SSL_CA: CA_PEM,
@@ -24,7 +24,7 @@ const CA_ENV = {
 };
 
 /** The second certificate of the two-CA fixture: another CA, valid now. */
-const OTHER_CA_PEM = readFileSync(caFixture("two-cas.crt"), "utf8").match(
+const OTHER_CA_PEM = readFileSync(caFixture("two-cas.crt"), "utf-8").match(
   /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g,
 )![1]!;
 
@@ -422,8 +422,9 @@ describe("the CA file the CMS runner's psql reads (phase 15, P3)", () => {
   afterEach(() => {
     vi.useRealTimers();
 
-    for (const root of roots.splice(0))
+    for (const root of roots.splice(0)) {
       rmSync(root, { recursive: true, force: true });
+    }
   });
 
   const withCaFile = (PGSSLROOTCERT: string) => () =>
@@ -494,7 +495,7 @@ describe("the CA Payload reads (phase 16, Q1)", () => {
 
   it("refuses a bundle of several authorities", () => {
     expect(
-      withPayloadCa(readFileSync(caFixture("two-cas.crt"), "utf8")),
+      withPayloadCa(readFileSync(caFixture("two-cas.crt"), "utf-8")),
     ).toThrow(/PAYLOAD_DATABASE_SSL_CA holds 2 certificates/);
   });
 
@@ -512,7 +513,7 @@ describe("the CA Payload reads (phase 16, Q1)", () => {
     ],
     [
       "a certificate that is not a CA",
-      readFileSync(caFixture("leaf.crt"), "utf8"),
+      readFileSync(caFixture("leaf.crt"), "utf-8"),
       /PAYLOAD_DATABASE_SSL_CA holds a certificate that is not a CA/,
     ],
   ])("refuses %s", (_case, pem, words) => {
@@ -520,6 +521,6 @@ describe("the CA Payload reads (phase 16, Q1)", () => {
   });
 
   it("accepts the file's own CA, with Windows line ends", () => {
-    expect(withPayloadCa(CA_PEM.replace(/\n/g, "\r\n"))).not.toThrow();
+    expect(withPayloadCa(CA_PEM.replaceAll("\n", "\r\n"))).not.toThrow();
   });
 });

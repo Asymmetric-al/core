@@ -30,11 +30,8 @@ import {
   useToggleSupportLabel,
 } from "../../hooks/use-support-mutations";
 import { SUPPORT_AGENT_SETUP_MESSAGE } from "../../lib/agent-setup";
-import {
-  describeBulkReport,
-  runBulkMutations,
-  type BulkMutationReport,
-} from "../../lib/bulk-mutations";
+import { describeBulkReport, runBulkMutations } from "../../lib/bulk-mutations";
+import type { BulkMutationReport } from "../../lib/bulk-mutations";
 import { useCurrentSupportAgentId } from "../../lib/current-agent";
 import { LABEL_BADGE_VARIANTS } from "../labels/label-badge-variants";
 
@@ -62,7 +59,9 @@ function toastBulkReport(
 ) {
   const said = describeBulkReport(report, successMessage, failureMessage);
 
-  if (said) toast[said.tone](said.message);
+  if (said) {
+    toast[said.tone](said.message);
+  }
 }
 
 /**
@@ -94,7 +93,9 @@ export function useSupportBulkActions(): UseBulkActionsReturn {
     const rows = pendingLabelRows;
     closeLabelDialog();
 
-    if (rows.length === 0) return;
+    if (rows.length === 0) {
+      return;
+    }
 
     const report = await runBulkMutations(rows, (row) =>
       toggleLabel.mutateAsync({
@@ -205,7 +206,10 @@ export function useSupportBulkActions(): UseBulkActionsReturn {
       label: "Add label...",
       icon: Tag,
       onClick: (rows) => {
-        if (rows.length === 0) return;
+        if (rows.length === 0) {
+          return;
+        }
+
         setPendingLabelRows(rows);
       },
     },
@@ -215,7 +219,9 @@ export function useSupportBulkActions(): UseBulkActionsReturn {
     <Dialog
       open={isLabelDialogOpen}
       onOpenChange={(open) => {
-        if (!open) closeLabelDialog();
+        if (!open) {
+          closeLabelDialog();
+        }
       }}
     >
       <DialogContent className="sm:max-w-md">

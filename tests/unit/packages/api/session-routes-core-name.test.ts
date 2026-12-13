@@ -23,72 +23,71 @@ const NAME_TENANT = "00000000-0000-0000-0000-000000000001";
 
 type Handler = (request: Request) => Promise<Response> | Response;
 
-const ROUTES: ReadonlyArray<readonly [string, string, () => Promise<Handler>]> =
+const ROUTES: readonly (readonly [string, string, () => Promise<Handler>])[] = [
   [
-    [
-      "/api/auth/session",
-      "GET",
-      async () =>
-        (await import("../../../../packages/api/src/auth/session"))
-          .GET as Handler,
-    ],
-    [
-      "/api/auth/sign-in",
-      "POST",
-      async () =>
-        (await import("../../../../packages/api/src/auth/sign-in"))
-          .POST as Handler,
-    ],
-    [
-      "/api/auth/password",
-      "POST",
-      async () =>
-        (await import("../../../../packages/api/src/auth/password"))
-          .POST as Handler,
-    ],
-    [
-      "/api/auth/signout",
-      "POST",
-      async () =>
-        (await import("../../../../packages/api/src/auth/signout"))
-          .POST as Handler,
-    ],
-    [
-      "/api/auth/other-sessions",
-      "POST",
-      async () =>
-        (await import("../../../../packages/api/src/auth/other-sessions"))
-          .POST as Handler,
-    ],
-    [
-      "/api/auth/demo-account",
-      "GET",
-      async () =>
-        (await import("../../../../packages/api/src/auth/demo-account"))
-          .GET as Handler,
-    ],
-    [
-      "/api/auth/demo-account",
-      "POST",
-      async () =>
-        (await import("../../../../packages/api/src/auth/demo-account"))
-          .POST as Handler,
-    ],
-    [
-      "/api/auth/activity",
-      "GET",
-      async () =>
-        (await import("../../../../packages/api/src/auth/activity"))
-          .GET as Handler,
-    ],
-    [
-      "/api/auth/activity",
-      "POST",
-      async () =>
-        (await import("../../../../packages/api/src/auth/activity"))
-          .POST as Handler,
-    ],
-  ];
+    "/api/auth/session",
+    "GET",
+    async () =>
+      (await import("../../../../packages/api/src/auth/session"))
+        .GET as Handler,
+  ],
+  [
+    "/api/auth/sign-in",
+    "POST",
+    async () =>
+      (await import("../../../../packages/api/src/auth/sign-in"))
+        .POST as Handler,
+  ],
+  [
+    "/api/auth/password",
+    "POST",
+    async () =>
+      (await import("../../../../packages/api/src/auth/password"))
+        .POST as Handler,
+  ],
+  [
+    "/api/auth/signout",
+    "POST",
+    async () =>
+      (await import("../../../../packages/api/src/auth/signout"))
+        .POST as Handler,
+  ],
+  [
+    "/api/auth/other-sessions",
+    "POST",
+    async () =>
+      (await import("../../../../packages/api/src/auth/other-sessions"))
+        .POST as Handler,
+  ],
+  [
+    "/api/auth/demo-account",
+    "GET",
+    async () =>
+      (await import("../../../../packages/api/src/auth/demo-account"))
+        .GET as Handler,
+  ],
+  [
+    "/api/auth/demo-account",
+    "POST",
+    async () =>
+      (await import("../../../../packages/api/src/auth/demo-account"))
+        .POST as Handler,
+  ],
+  [
+    "/api/auth/activity",
+    "GET",
+    async () =>
+      (await import("../../../../packages/api/src/auth/activity"))
+        .GET as Handler,
+  ],
+  [
+    "/api/auth/activity",
+    "POST",
+    async () =>
+      (await import("../../../../packages/api/src/auth/activity"))
+        .POST as Handler,
+  ],
+];
 
 function requestOn(host: string, path: string, method: string, headers = {}) {
   return new Request(`https://${host}${path}`, {

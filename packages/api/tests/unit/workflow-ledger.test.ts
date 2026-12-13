@@ -5,8 +5,10 @@ import {
   dispatchLedgerRequest,
   mapWorkflowDispatchRequestRow,
   requestWorkflowDispatch,
-  type WorkflowDispatchRequest,
-  type WorkflowDispatchRequestRow,
+} from "../../src/workflows/ledger";
+import type {
+  WorkflowDispatchRequest,
+  WorkflowDispatchRequestRow,
 } from "../../src/workflows/ledger";
 
 /**
@@ -127,9 +129,7 @@ function createLedgerClientFake(options: LedgerFakeOptions = {}) {
 
   const single = vi
     .fn()
-    .mockImplementation(() =>
-      Promise.resolve(singleQueue.shift() ?? queryResult()),
-    );
+    .mockResolvedValue(singleQueue.shift() ?? queryResult());
 
   const selectEq = vi.fn();
   selectEq.mockReturnValue({ eq: selectEq, single });
@@ -139,11 +139,12 @@ function createLedgerClientFake(options: LedgerFakeOptions = {}) {
 
   const outcomeQueue = [...(options.outcomeAnswers ?? [])];
 
-  const rpc = vi
-    .fn()
-    .mockImplementation(() =>
-      Promise.resolve(outcomeQueue.shift() ?? { data: null, error: null }),
-    );
+  const rpc = vi.fn().mockResolvedValue(
+    outcomeQueue.shift() ?? {
+      data: null,
+      error: null,
+    },
+  );
 
   return {
     client: { from, rpc } as never,

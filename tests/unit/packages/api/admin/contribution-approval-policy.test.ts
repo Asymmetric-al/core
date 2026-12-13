@@ -81,7 +81,7 @@ describe("admin/contribution-operations/approval-policy", () => {
         deciderProfileId: "profile-1",
         deciderCapabilities: ["contributions.approve_corrections"],
       }),
-    ).toThrowError(/cannot approve|own/i);
+    ).toThrow(/cannot approve|own/i);
 
     expect(() =>
       assertCanDecideCorrectionRequest({
@@ -116,6 +116,6 @@ describe("admin/contribution-operations/approval-policy", () => {
         deciderProfileId: "profile-2",
         deciderCapabilities: ["contributions.view_detail"],
       }),
-    ).toThrowError(/approve_corrections/);
+    ).toThrow(/approve_corrections/);
   });
 });

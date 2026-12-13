@@ -44,7 +44,10 @@ afterEach(() => {
 });
 
 async function verify(relPath: string) {
-  return runCommand({ argv: ["--verify", relPath], env: LOCAL_TARGET_ENV });
+  return await runCommand({
+    argv: ["--verify", relPath],
+    env: LOCAL_TARGET_ENV,
+  });
 }
 
 /** Write a variant over the minted file (test-side), verify it, then restore. */
@@ -71,7 +74,7 @@ async function resealedWith(
   const modified = structuredClone(minted.proof);
   change(modified);
 
-  return reseal(modified);
+  return await reseal(modified);
 }
 
 function environmentOf(
@@ -121,7 +124,7 @@ describe("issue #2067 — DC2 --verify rejects attestation and digest tampering"
 
   it("DC2: rejects a proof whose digest does not match (one byte of the proofId changed, digest left as recorded)", async () => {
     const minted = await mintCleanProof();
-    const text = minted.bytes.toString("utf8");
+    const text = minted.bytes.toString("utf-8");
     const marker = `"proofId": "`;
     const at = text.indexOf(marker);
     expect(at).toBeGreaterThanOrEqual(0);
@@ -142,7 +145,7 @@ describe("issue #2067 — DC2 digest coverage (addendum 2 item 2: only `digest` 
     async (field) => {
       const minted = await mintCleanProof();
       const value = minted.proof[field];
-      expect(typeof value).toBe("string");
+      expect(value).toBeTypeOf("string");
       const original = value as string;
       const last = original.at(-1) === "x" ? "y" : "x";
 
@@ -187,7 +190,7 @@ describe("issue #2067 — DC8 --verify compares the proof's environment with the
       existsSync(file),
       "#2066 acceptance suite (tests/unit/acceptance/issue-2066/) must be merged before #2067 can satisfy DC8",
     ).toBe(true);
-    const source = readFileSync(file, "utf8");
+    const source = readFileSync(file, "utf-8");
 
     const declaration =
       /\b(it|test)(\.fails)?\(\s*["'`]#2067 verify-env-mismatch/.exec(source);

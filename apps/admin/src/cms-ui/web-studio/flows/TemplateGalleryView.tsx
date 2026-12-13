@@ -48,7 +48,9 @@ const FAMILY_ICONS: Record<StudioPageFamily, typeof FileText> = {
 function createHref(templateId: string, missionaryId: string | null) {
   const params = new URLSearchParams({ template: templateId });
 
-  if (missionaryId) params.set("missionaryId", missionaryId);
+  if (missionaryId) {
+    params.set("missionaryId", missionaryId);
+  }
 
   return `/web-studio/pages/new-from-template?${params.toString()}`;
 }
@@ -56,9 +58,14 @@ function createHref(templateId: string, missionaryId: string | null) {
 function galleryHref(family: string | null, missionaryId: string | null) {
   const params = new URLSearchParams();
 
-  if (family) params.set("family", family);
+  if (family) {
+    params.set("family", family);
+  }
 
-  if (missionaryId) params.set("missionaryId", missionaryId);
+  if (missionaryId) {
+    params.set("missionaryId", missionaryId);
+  }
+
   const query = params.toString();
 
   return query ? `/web-studio/templates?${query}` : "/web-studio/templates";

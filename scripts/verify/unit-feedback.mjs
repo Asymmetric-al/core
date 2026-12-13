@@ -21,8 +21,8 @@ const REMEDIATION_CATEGORIES = new Set([
 
 function escapeMarkdownCell(value) {
   return String(value ?? "")
-    .replace(/\r?\n/g, " ")
-    .replace(/\|/g, "\\|")
+    .replaceAll(/\r?\n/g, " ")
+    .replaceAll("|", "\\|")
     .trim();
 }
 
@@ -40,7 +40,7 @@ function parseTotal(text) {
 
 function normalizeRepoPath(value) {
   return String(value ?? "")
-    .replace(/\\/g, "/")
+    .replaceAll("\\", "/")
     .replace(/^\.?\//, "")
     .trim();
 }
@@ -59,7 +59,9 @@ function findFirstMatchingLine(block, patterns) {
   for (const line of block.split(/\r?\n/)) {
     const trimmed = line.trim();
 
-    if (!trimmed) continue;
+    if (!trimmed) {
+      continue;
+    }
 
     if (patterns.some((pattern) => pattern.test(trimmed))) {
       return trimmed;
@@ -81,9 +83,13 @@ function findAffectedSourcePath(block, testFile) {
       (candidate) => !candidate.startsWith("tests/"),
     );
 
-    if (sourcePath) return sourcePath;
+    if (sourcePath) {
+      return sourcePath;
+    }
 
-    if (normalizedMatches[0]) return normalizedMatches[0];
+    if (normalizedMatches[0]) {
+      return normalizedMatches[0];
+    }
   }
 
   const normalizedTestFile = normalizeRepoPath(testFile);
@@ -104,9 +110,9 @@ function findAffectedSourcePath(block, testFile) {
 }
 
 export function stripAnsi(value) {
-  return String(value ?? "").replace(
+  return String(value ?? "").replaceAll(
     // oxlint-disable-next-line eslint/no-control-regex -- AL-203 strips terminal color escapes from Vitest output.
-    /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g,
+    /\u001B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g,
     "",
   );
 }
@@ -185,16 +191,25 @@ export function categorizeFailure(failure) {
 
 export function recommendedAction(category) {
   switch (category) {
-    case "import path":
+    case "import path": {
       return "Replace hot-path barrel imports with direct module imports while keeping compatibility exports intact.";
-    case "server/client boundary":
+    }
+
+    case "server/client boundary": {
       return "Keep route files as server wrappers and move client-only assertions or logic to colocated page-client islands.";
-    case "fallback routing":
+    }
+
+    case "fallback routing": {
       return "Verify full-document global fallback markup and globalNotFound config in each app.";
-    case "rich-text image policy":
+    }
+
+    case "rich-text image policy": {
       return "Keep raw image rendering only in the rich-text path with alt, lazy loading, sizing, and sanitization constraints.";
-    default:
+    }
+
+    default: {
       return "Rerun the failing file, inspect the assertion, and avoid changing remediation surfaces unless the trace proves a link.";
+    }
   }
 }
 
@@ -207,14 +222,21 @@ export function parseFailedTests(output) {
     const line = lines[index].trim();
     const match = line.match(/^FAIL\s+(.+?)\s+>\s+(.+)$/);
 
-    if (!match) continue;
+    if (!match) {
+      continue;
+    }
 
     const blockLines = [];
 
     for (let next = index + 1; next < lines.length; next += 1) {
-      if (lines[next].trim().startsWith("FAIL ")) break;
+      if (lines[next].trim().startsWith("FAIL ")) {
+        break;
+      }
 
-      if (lines[next].includes("Failed Tests")) continue;
+      if (lines[next].includes("Failed Tests")) {
+        continue;
+      }
+
       blockLines.push(lines[next]);
     }
 
@@ -291,7 +313,7 @@ export function readCoverageCaveat(rootDir, { notBefore = 0 } = {}) {
       return "Coverage unavailable: summary predates this run.";
     }
 
-    const summary = JSON.parse(readFileSync(summaryPath, "utf8"));
+    const summary = JSON.parse(readFileSync(summaryPath, "utf-8"));
     const measured = [];
 
     for (const name of ["lines", "statements", "branches", "functions"]) {
@@ -332,7 +354,7 @@ function uniqueFailureFiles(failures) {
 function runCommand(command, args, options = {}) {
   const result = spawnSync(command, args, {
     cwd: options.cwd,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: options.env ?? process.env,
     maxBuffer: MAX_BUFFER_BYTES,
     shell: options.shell ?? false,
@@ -342,9 +364,13 @@ function runCommand(command, args, options = {}) {
   const stderr = result.stderr ?? "";
 
   if (options.passThrough) {
-    if (stdout) process.stdout.write(stdout);
+    if (stdout) {
+      process.stdout.write(stdout);
+    }
 
-    if (stderr) process.stderr.write(stderr);
+    if (stderr) {
+      process.stderr.write(stderr);
+    }
   }
 
   return {
@@ -424,9 +450,13 @@ export function buildMarkdownReport(report) {
   }
 
   if (report.reruns.length > 0) {
-    lines.push("", "## Targeted Reruns", "");
-    lines.push("| Test file | Command | Status | Exit code |");
-    lines.push("| --- | --- | --- | --- |");
+    lines.push(
+      "",
+      "## Targeted Reruns",
+      "",
+      "| Test file | Command | Status | Exit code |",
+      "| --- | --- | --- | --- |",
+    );
 
     for (const rerun of report.reruns) {
       const cells = [
@@ -587,8 +617,8 @@ async function main() {
   mkdirSync(reportDir, { recursive: true });
   const markdownPath = path.join(reportDir, "latest.md");
   const jsonPath = path.join(reportDir, "latest.json");
-  writeFileSync(markdownPath, markdown, "utf8");
-  writeFileSync(jsonPath, `${JSON.stringify(report, null, 2)}\n`, "utf8");
+  writeFileSync(markdownPath, markdown, "utf-8");
+  writeFileSync(jsonPath, `${JSON.stringify(report, null, 2)}\n`, "utf-8");
 
   console.log("\n==> Unit feedback report");
   console.log(markdown);
@@ -615,7 +645,7 @@ async function main() {
   process.exit(baseline.status);
 }
 
-const currentFile = fileURLToPath(import.meta.url);
+const currentFile = import.meta.filename;
 
 if (process.argv[1] && path.resolve(process.argv[1]) === currentFile) {
   main().catch((error) => {

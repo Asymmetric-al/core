@@ -109,14 +109,16 @@ const surfaces = [
 ] as const;
 
 function holdRefetches() {
-  const settles: Array<(value: unknown) => void> = [];
+  const settles: ((value: unknown) => void)[] = [];
   state.refetch.mockImplementation(
     () => new Promise((resolve) => settles.push(resolve)),
   );
 
   return (value: unknown) =>
     act(async () => {
-      for (const settle of settles.splice(0)) settle(value);
+      for (const settle of settles.splice(0)) {
+        settle(value);
+      }
     });
 }
 

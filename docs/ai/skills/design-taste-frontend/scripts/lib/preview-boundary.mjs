@@ -10,10 +10,11 @@ export function requirePreviewUrl(target) {
     );
   }
 
-  if (!["http:", "https:"].includes(url.protocol))
+  if (!["http:", "https:"].includes(url.protocol)) {
     throw new Error(
       "Browser inspection requires an explicit HTTP(S) dev-server URL.",
     );
+  }
 
   return url.href;
 }
@@ -22,10 +23,11 @@ export function sceneScreenshotName(sceneIndex, viewport) {
   if (
     !Number.isSafeInteger(sceneIndex) ||
     sceneIndex < 0 ||
-    sceneIndex > 1000000 ||
+    sceneIndex > 1_000_000 ||
     !["desktop", "phone"].includes(viewport)
-  )
+  ) {
     throw new Error("Invalid scene screenshot identity");
+  }
 
   return `scene-${sceneIndex + 1}-${viewport}.jpg`;
 }
@@ -39,7 +41,7 @@ export function renderSceneContactSheet(a) {
     const figure = document.createElement("figure");
     figure.style.margin = "0";
     const image = document.createElement("img");
-    image.src = "data:image/jpeg;base64," + frame;
+    image.src = `data:image/jpeg;base64,${frame}`;
     image.style.cssText = `width:${a.cellW}px;height:${a.cellH}px;display:block;outline:1px solid #777`;
     const caption = document.createElement("figcaption");
     caption.style.cssText = "padding-left:6px;background:#111";

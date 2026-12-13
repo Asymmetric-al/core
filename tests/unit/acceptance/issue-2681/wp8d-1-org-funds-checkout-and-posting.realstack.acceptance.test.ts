@@ -39,6 +39,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function publicOrgFunds(host: string) {
@@ -53,7 +54,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT * FROM public.list_public_organization_funds($1)",
             [host],
           )
-        ).rows as Array<Record<string, unknown>>;
+        ).rows as Record<string, unknown>[];
       } finally {
         await db.query("ROLLBACK TO SAVEPOINT pub_org_funds");
       }
@@ -169,9 +170,11 @@ describe.skipIf(!ADMIN_URL)(
         expect(JSON.stringify(rows)).not.toContain("INTERNAL CARE NOTE");
 
         const readyHost = await readyOnlyHost(db, fx.A);
-        expect(await publicOrgFunds(readyHost)).toEqual([]);
-        expect(await publicOrgFunds("unknown.give.example.test")).toEqual([]);
-        expect(await publicOrgFunds(hostsB.site)).toHaveLength(1);
+        await expect(publicOrgFunds(readyHost)).resolves.toEqual([]);
+        await expect(
+          publicOrgFunds("unknown.give.example.test"),
+        ).resolves.toEqual([]);
+        await expect(publicOrgFunds(hostsB.site)).resolves.toHaveLength(1);
 
         await role(db, null);
 
@@ -252,20 +255,18 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
-        expect(
-          await configRead(db, hostsA.site, [{ fund: listed.id as string }]),
-        ).toEqual([
+        await expect(
+          configRead(db, hostsA.site, [{ fund: listed.id as string }]),
+        ).resolves.toEqual([
           {
             connected_account_id: fx.A.account,
             way_back_host: null,
             recipient_name: "Ministry General Fund",
           },
         ]);
-        expect(
-          await configRead(db, hostsA.site, [
-            { fund: directOnly.id as string },
-          ]),
-        ).toEqual([
+        await expect(
+          configRead(db, hostsA.site, [{ fund: directOnly.id as string }]),
+        ).resolves.toEqual([
           {
             connected_account_id: fx.A.account,
             way_back_host: null,
@@ -282,7 +283,9 @@ describe.skipIf(!ADMIN_URL)(
           [{ fund: randomUUID() }],
           [{ fund: listed.id as string }, { fund: bindingless.id as string }],
         ]) {
-          expect(await configRead(db, hostsA.site, targets)).toEqual([]);
+          await expect(configRead(db, hostsA.site, targets)).resolves.toEqual(
+            [],
+          );
         }
 
         const noTarget = await begin(db, { host: hostsA.site, lines: [] });
@@ -559,7 +562,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT lines_snapshot FROM public.gift_receipt_facts WHERE id = $1",
             [posted.receipt_fact_id],
           )
-        ).rows[0].lines_snapshot as Array<Record<string, unknown>>;
+        ).rows[0].lines_snapshot as Record<string, unknown>[];
 
         expect(snapshot).toEqual([
           expect.objectContaining({
@@ -648,7 +651,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT lines_snapshot FROM public.gift_receipt_facts WHERE id = $1",
             [projPosted.receipt_fact_id],
           )
-        ).rows[0].lines_snapshot as Array<Record<string, unknown>>;
+        ).rows[0].lines_snapshot as Record<string, unknown>[];
 
         expect(projSnapshot).toHaveLength(2);
 
@@ -758,34 +761,36 @@ describe.skipIf(!ADMIN_URL)(
           }
         };
 
-        expect(await checkRepeat(listed.id as string)).toEqual({
+        await expect(checkRepeat(listed.id as string)).resolves.toEqual({
           ok: true,
           r: { state: "clear" },
         });
-        expect(await checkRepeat(directOnly.id as string)).toEqual({
+        await expect(checkRepeat(directOnly.id as string)).resolves.toEqual({
           ok: true,
           r: { state: "clear" },
         });
-        expect(await checkRepeat(hidden.id as string)).toEqual({
+        await expect(checkRepeat(hidden.id as string)).resolves.toEqual({
           ok: false,
           code: "22023",
           message: "target_not_found",
         });
-        expect(await checkRepeat(closed.id as string)).toEqual({
+        await expect(checkRepeat(closed.id as string)).resolves.toEqual({
           ok: false,
           code: "22023",
           message: "target_not_found",
         });
-        expect(await checkRepeat(feeA)).toEqual({
+        await expect(checkRepeat(feeA)).resolves.toEqual({
           ok: false,
           code: "22023",
           message: "target_not_found",
         });
-        expect(await checkRepeat(listed.id as string, [feeA])).toEqual({
-          ok: false,
-          code: "22023",
-          message: "reserved_fund_line",
-        });
+        await expect(checkRepeat(listed.id as string, [feeA])).resolves.toEqual(
+          {
+            ok: false,
+            code: "22023",
+            message: "reserved_fund_line",
+          },
+        );
       }));
 
     it("R5: list_public_organization_funds orders by public name and id only, ignoring internal shortcut_rank pin order", () =>
@@ -893,7 +898,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const ev = await storeEvent(db, fx.A, {
             pi,
-            amount: 10000,
+            amount: 10_000,
             metadata: {
               asym_operation: intake.operation_id,
               asym_intake: intake.donation_id,
@@ -922,7 +927,7 @@ describe.skipIf(!ADMIN_URL)(
             [
               fx.A.tenant,
               staged.id,
-              JSON.stringify([{ fund_id: fundX.id, amount: 10000 }]),
+              JSON.stringify([{ fund_id: fundX.id, amount: 10_000 }]),
               await readUpd(),
               `Attempt raising ${mode} fund from 5000 to 10000`,
             ],
@@ -1082,7 +1087,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const ev = await storeEvent(db, fx.A, {
           pi,
-          amount: 10000,
+          amount: 10_000,
           metadata: {
             asym_operation: intake.operation_id,
             asym_intake: intake.donation_id,
@@ -1162,7 +1167,7 @@ describe.skipIf(!ADMIN_URL)(
             [
               fx.A.tenant,
               staged.id,
-              JSON.stringify([{ fund_id: fundB.id, amount: 10000 }]),
+              JSON.stringify([{ fund_id: fundB.id, amount: 10_000 }]),
               await readUpd(),
               "First review moves all $100 to B",
             ],

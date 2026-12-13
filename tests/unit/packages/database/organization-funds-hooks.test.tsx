@@ -94,7 +94,7 @@ describe("AL-2681 WP8d PR 2: useOrganizationFundsSummary", () => {
       filters: { dateFrom: url.searchParams.get("dateFrom"), dateTo: null },
       completeness: {
         complete: true,
-        donationLimit: 50000,
+        donationLimit: 50_000,
         includedGiftCount: 0,
       },
       funds: [],
@@ -176,7 +176,7 @@ describe("AL-2681 WP8d PR 2: useOrganizationFundGifts", () => {
     currencies: ["usd"],
     completeness: {
       complete: true,
-      donationLimit: 50000,
+      donationLimit: 50_000,
       includedGiftCount: 1,
     },
   });

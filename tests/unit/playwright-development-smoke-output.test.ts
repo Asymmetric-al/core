@@ -114,14 +114,18 @@ function runFixture(
   ]) {
     const value = process.env[key];
 
-    if (value) environment[key] = value;
+    if (value) {
+      environment[key] = value;
+    }
   }
 
-  if (overrides.report !== undefined)
+  if (overrides.report !== undefined) {
     environment.PLAYWRIGHT_REPORT_DIR = overrides.report;
+  }
 
-  if (overrides.output !== undefined)
+  if (overrides.output !== undefined) {
     environment.PLAYWRIGHT_OUTPUT_DIR = overrides.output;
+  }
 
   const result = spawnSync(
     process.execPath,
@@ -133,7 +137,7 @@ function runFixture(
       "--project",
       "development-admin",
     ],
-    { cwd: directory, env: environment, encoding: "utf8", timeout: 30_000 },
+    { cwd: directory, env: environment, encoding: "utf-8", timeout: 30_000 },
   );
 
   expect(result.error).toBeUndefined();
@@ -148,7 +152,7 @@ function runFixture(
     expect(result.stdout + result.stderr).not.toContain(secret);
   }
 
-  expect(readFileSync(join(directory, "outside-evidence.txt"), "utf8")).toBe(
+  expect(readFileSync(join(directory, "outside-evidence.txt"), "utf-8")).toBe(
     sentinels.password,
   );
 }
@@ -175,8 +179,8 @@ function expectSafeArtifacts(
   // Reject opaque binary/compressed attachments instead of trusting a raw grep.
   for (const path of paths) {
     expect([".html", ".json", ".md"]).toContain(extname(path));
-    const contents = readFileSync(path, "utf8");
-    expect(contents).not.toMatch(/<script|data:|base64|PK\x03\x04/u);
+    const contents = readFileSync(path, "utf-8");
+    expect(contents).not.toMatch(/<script|data:|base64|PK\u0003\u0004/u);
 
     for (const secret of Object.values(sentinels)) {
       expect(contents).not.toContain(secret);
@@ -189,7 +193,7 @@ function expectSafeArtifacts(
   }
 
   const bundle = JSON.parse(
-    readFileSync(join(reportDirectory, "sanitized/results.json"), "utf8"),
+    readFileSync(join(reportDirectory, "sanitized/results.json"), "utf-8"),
   );
 
   expect(bundle.status).toBe("failed");
@@ -230,7 +234,7 @@ function expectSafeArtifacts(
   expect(bundle.tests[0].duration).toBeGreaterThan(0);
   const evidence = paths.filter((path) => path.endsWith("evidence.json"));
   expect(evidence).toHaveLength(1);
-  expect(JSON.parse(readFileSync(evidence[0]!, "utf8"))).toEqual(
+  expect(JSON.parse(readFileSync(evidence[0]!, "utf-8"))).toEqual(
     bundle.tests[0],
   );
 }
@@ -276,7 +280,7 @@ export default {...config, testDir:${JSON.stringify(directory)}, reporter:[[${JS
       });
       expect(
         files(join(directory, "test-results")).some((path) =>
-          readFileSync(path, "utf8").includes(sentinels.password),
+          readFileSync(path, "utf-8").includes(sentinels.password),
         ),
       ).toBe(true);
       expect(
@@ -313,12 +317,12 @@ export default {...config, testDir:${JSON.stringify(directory)}, reporter:[[${JS
 
         const config = readFileSync(
           join(directory, "playwright.config.ts"),
-          "utf8",
+          "utf-8",
         );
 
         runFixture(directory, override, false);
         expect(
-          readFileSync(join(directory, "playwright.config.ts"), "utf8"),
+          readFileSync(join(directory, "playwright.config.ts"), "utf-8"),
         ).toBe(config);
       } finally {
         rmSync(directory, { recursive: true, force: true });

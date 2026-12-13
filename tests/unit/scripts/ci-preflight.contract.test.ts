@@ -24,12 +24,12 @@ const PREFLIGHT_PATH = "scripts/verify/ci-preflight.mjs";
 type Stage = {
   id: string;
   script?: string;
-  runs?: Array<{ args: string[]; env?: Record<string, string> }>;
+  runs?: { args: string[]; env?: Record<string, string> }[];
   env?: Record<string, string>;
   skip?: string;
 };
 
-const EXPECTED_STAGES: Array<{ id: string; script: string }> = [
+const EXPECTED_STAGES: { id: string; script: string }[] = [
   { id: "runtime", script: "verify:node-version" },
   { id: "format", script: "format:check" },
   { id: "skills-verify", script: "skills:verify" },
@@ -287,7 +287,10 @@ function integritySteps() {
 }
 
 function jobSteps(job: string) {
-  const lines = readFileSync(".github/workflows/ci.yml", "utf8").split(/\r?\n/);
+  const lines = readFileSync(".github/workflows/ci.yml", "utf-8").split(
+    /\r?\n/,
+  );
+
   const start = lines.indexOf(`  ${job}:`);
   expect(start).toBeGreaterThanOrEqual(0);
 
@@ -296,14 +299,14 @@ function jobSteps(job: string) {
   );
 
   return lines
-    .slice(start + 1, end < 0 ? undefined : end)
+    .slice(start + 1, end === -1 ? undefined : end)
     .join("\n")
     .split(/^      - /m)
     .slice(1);
 }
 
 describe("ci-preflight contract", () => {
-  const source = readFileSync(PREFLIGHT_PATH, "utf8");
+  const source = readFileSync(PREFLIGHT_PATH, "utf-8");
 
   it("omits compilation for routine development feedback while retaining correctness stages", () => {
     const selected = getPreflightStages({
@@ -402,7 +405,7 @@ describe("ci-preflight contract", () => {
     expect(oracles).toBeGreaterThanOrEqual(0);
     expect(steps[oracles]).not.toMatch(/(?:^|\n)\s*(?:if|continue-on-error):/);
     expect(steps[oracles]).not.toContain("--explore");
-    const scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts;
+    const scripts = JSON.parse(readFileSync("package.json", "utf-8")).scripts;
     expect(scripts["test:oracles"]).toBe("node scripts/oracles/run.mjs");
     expect(scripts["verify:oracles"]).toBe("node scripts/oracles/verify.mjs");
   });
@@ -436,7 +439,7 @@ describe("ci-preflight contract", () => {
 
     expect(phase28).toBe(phase27 + 1);
     expect(steps[phase28]).not.toMatch(/(?:^|\n)\s*(?:if|continue-on-error):/);
-    const scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts;
+    const scripts = JSON.parse(readFileSync("package.json", "utf-8")).scripts;
     expect(scripts["verify:phase28-spec"]).toContain("render-spec.mjs --check");
     expect(scripts["verify:phase28-spec"]).toContain("verify-evidence.mjs");
     expect(scripts["verify:phase28-spec"]).not.toContain("--write");
@@ -474,14 +477,15 @@ describe("ci-preflight contract", () => {
       getPreflightStages(FULL_DOCS_CHANGE),
       fastStages(null),
       fastStages(["apps/donor/app/page.tsx"]),
-    ])
+    ]) {
       expect(stages.map((stage: Stage) => stage.script)).not.toContain(
         "verify:deployment-discipline",
       );
+    }
   });
 
   it("does not run the networked shadcn upstream review inside preflight", () => {
-    const source = readFileSync("scripts/verify/ci-preflight.mjs", "utf8");
+    const source = readFileSync("scripts/verify/ci-preflight.mjs", "utf-8");
     expect(source).not.toContain("verify:shadcn-diff");
     const stages = getPreflightStages(FULL_DOCS_CHANGE) as Stage[];
     expect(stages.map((stage: Stage) => stage.script)).not.toContain(
@@ -500,13 +504,14 @@ describe("ci-preflight contract", () => {
       ]),
     );
 
-    for (const id of ["test-unit", "acceptance", "oracles"])
+    for (const id of ["test-unit", "acceptance", "oracles"]) {
       expect(Object.keys(stage(stages, id).env ?? {})).toEqual(
         expect.arrayContaining([
           "NEXT_PUBLIC_SUPABASE_URL",
           "NEXT_PUBLIC_SUPABASE_ANON_KEY",
         ]),
       );
+    }
   });
 });
 
@@ -532,13 +537,14 @@ describe("fast pre-push profile", () => {
         "build",
         "skills:verify",
         "verify:eslint",
-      ])
+      ]) {
         expect(
           commands.filter(
             (command) => command === forbidden || command.endsWith(forbidden),
           ),
           forbidden,
         ).toEqual([]);
+      }
     }
   });
 
@@ -591,8 +597,10 @@ describe("fast pre-push profile", () => {
     const chunks = formatChunks(files) as string[][];
     expect(chunks.flat()).toEqual(files);
 
-    for (const chunk of chunks)
+    for (const chunk of chunks) {
       expect(chunk.join(" ").length).toBeLessThanOrEqual(6000);
+    }
+
     expect(chunks.length).toBeGreaterThan(1);
   });
 
@@ -634,12 +642,13 @@ describe("fast profile stages scoped to their inputs", () => {
   const unrelated = ["README.md", "docs/ai/rules/general.md"];
 
   it("runs each scoped stage when the push changes one of its inputs", () => {
-    for (const id of SCOPED_STAGE_IDS)
+    for (const id of SCOPED_STAGE_IDS) {
       for (const file of STAGE_INPUT_SAMPLES[id]) {
         const selected = stage(fastStages([...unrelated, file]), id);
         expect(selected.skip, `${id} for ${file}`).toBeUndefined();
         expect(selected.script, `${id} for ${file}`).toBeDefined();
       }
+    }
   });
 
   it("skips each scoped stage with a printed reason when no input changed", () => {
@@ -662,24 +671,27 @@ describe("fast profile stages scoped to their inputs", () => {
       "verify-phase28-spec",
       "openspec-validate",
       "verify-openspec-deltas",
-    ])
+    ]) {
       expect(stage(code, id).skip, id).toMatch(/no change to its inputs/);
+    }
 
-    for (const id of ["verify-data-boundary", "verify-cms-public-sole-entry"])
+    for (const id of ["verify-data-boundary", "verify-cms-public-sole-entry"]) {
       expect(stage(code, id).skip, id).toBeUndefined();
+    }
   });
 
   it("runs every scoped stage when a shared input changes", () => {
     for (const file of SHARED_INPUT_SAMPLES) {
       const stages = fastStages([file]);
 
-      for (const id of SCOPED_STAGE_IDS)
+      for (const id of SCOPED_STAGE_IDS) {
         expect(stage(stages, id).skip, `${id} for ${file}`).toBeUndefined();
+      }
     }
   });
 
   it("scopes only stages a required CI job also runs on every pull request", () => {
-    const lines = readFileSync(".github/workflows/ci.yml", "utf8").split(
+    const lines = readFileSync(".github/workflows/ci.yml", "utf-8").split(
       /\r?\n/,
     );
 
@@ -691,7 +703,7 @@ describe("fast profile stages scoped to their inputs", () => {
         (line, index) => index > start && /^  \S[^:]*:\s*$/.test(line),
       );
 
-      return lines.slice(start + 1, end < 0 ? undefined : end).join("\n");
+      return lines.slice(start + 1, end === -1 ? undefined : end).join("\n");
     };
 
     // The jobs ci-gate (the check develop requires) waits for.
@@ -710,7 +722,9 @@ describe("fast profile stages scoped to their inputs", () => {
 
       // A job that can skip itself or report success after failing does not
       // count, whatever its steps run.
-      if (/^ {4}(?:if|continue-on-error):/m.test(header)) return [];
+      if (/^ {4}(?:if|continue-on-error):/m.test(header)) {
+        return [];
+      }
 
       return steps.filter(
         (step) => !/(?:^|\n)\s*(?:if|continue-on-error):/.test(step),
@@ -1025,7 +1039,9 @@ describe("runTeed child completion", () => {
     child.emit("exit", 0, null);
 
     const noise = setInterval(() => {
-      if (!child.stdout.destroyed) child.stdout.write("tick\n");
+      if (!child.stdout.destroyed) {
+        child.stdout.write("tick\n");
+      }
     }, 10);
 
     try {

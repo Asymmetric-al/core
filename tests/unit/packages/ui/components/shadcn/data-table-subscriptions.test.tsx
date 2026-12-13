@@ -192,7 +192,7 @@ function PaginationProbeHarness({
   const table = useTable({
     features: dataTableFeatures,
     data: people,
-    columns: columns as ColumnDef<Person, unknown>[],
+    columns: columns as ColumnDef<Person>[],
     getRowId: (row) => row.id,
     state: { rowSelection, pagination },
     enableRowSelection: true,
@@ -252,7 +252,7 @@ describe("pagination chrome focused subscriptions", () => {
     expect(screen.getByTestId("harness-selected-count").textContent).toBe("1");
     // ...but the pagination chrome (selected count hidden) did not re-render:
     // it subscribes only to the pagination/filter slices it renders.
-    expect(paginationRenderProbe.mock.calls.length).toBe(rendersAfterMount);
+    expect(paginationRenderProbe).toHaveBeenCalledTimes(rendersAfterMount);
 
     fireEvent.click(screen.getByRole("button", { name: "Go to next page" }));
 

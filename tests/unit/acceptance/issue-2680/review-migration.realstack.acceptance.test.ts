@@ -39,6 +39,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       await db.query("commit");
     }, 600_000);
+
     afterAll(async () => {
       await replay?.close();
     });
@@ -59,17 +60,17 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const migrated = migrator
-          .query(readFileSync(migration("_wp7_1_review"), "utf8"))
+          .query(readFileSync(migration("_wp7_1_review"), "utf-8"))
           .then(
             () => "done",
-            (e: { code?: string; message?: string }) =>
-              `${e.code} ${e.message}`,
+            (error: { code?: string; message?: string }) =>
+              `${error.code} ${error.message}`,
           );
 
         const observer = await replay.db();
         await waitsOn(observer, migratorPid, restrictorPid);
         await restrictor.query("commit");
-        expect(await migrated).toBe("done");
+        await expect(migrated).resolves.toBe("done");
 
         const rows = await replay.rows(
           "select title, review_state, author_user_id, worker_withheld from public.posts where tenant_id = $1 order by title",

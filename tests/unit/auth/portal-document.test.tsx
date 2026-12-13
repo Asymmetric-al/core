@@ -79,7 +79,7 @@ describe("readPortalDocumentScope", () => {
     const { readPortalDocumentScope } =
       await import("../../../packages/auth/tenant-server");
 
-    expect(await readPortalDocumentScope(donorContext())).toEqual({
+    await expect(readPortalDocumentScope(donorContext())).resolves.toEqual({
       userId: USER,
       tenantId: TENANT,
       assignmentId: ASSIGNMENT,
@@ -116,7 +116,9 @@ describe("readPortalDocumentScope", () => {
     const { readPortalDocumentScope } =
       await import("../../../packages/auth/tenant-server");
 
-    expect(await readPortalDocumentScope(donorContext(overrides))).toBeNull();
+    await expect(
+      readPortalDocumentScope(donorContext(overrides)),
+    ).resolves.toBeNull();
   });
 });
 
@@ -216,7 +218,7 @@ describe("PortalDocument", () => {
     window.history.pushState(null, "", "/about-us");
     view.unmount();
 
-    expect(reload.reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reload.reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("keeps shared links plain under a scope with a segment and no address prefix (the scope contract)", async () => {

@@ -164,7 +164,7 @@ describe("mission control automation POST route", () => {
     );
 
     expect(response.status).toBe(400);
-    expect(await response.json()).toEqual(
+    await expect(response.json()).resolves.toEqual(
       expect.objectContaining({
         error: expect.any(String),
         requestId: expect.any(String),
@@ -235,7 +235,7 @@ describe("mission control automation POST route", () => {
     );
 
     expect(response.status).toBe(400);
-    expect(await response.json()).toEqual(
+    await expect(response.json()).resolves.toEqual(
       expect.objectContaining({
         error: "Automation activation requires a fresh preview.",
         requestId: expect.any(String),
@@ -249,7 +249,7 @@ describe("mission control automation POST route", () => {
     const response = await POST(createRawRequest("{not-json"));
 
     expect(response.status).toBe(400);
-    expect(await response.json()).toEqual(
+    await expect(response.json()).resolves.toEqual(
       expect.objectContaining({
         error: "Invalid JSON body",
         requestId: expect.any(String),

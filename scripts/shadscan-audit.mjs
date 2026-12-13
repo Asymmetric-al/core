@@ -10,10 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { renderSummary, summarizeReport } from "./shadscan-summary.mjs";
 
-const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-);
+const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 
 const require = createRequire(import.meta.url);
 
@@ -45,7 +42,7 @@ export function scannerEnvironment(environment = process.env) {
 export function scannerArguments(binary, root, platform = process.platform) {
   return [
     ...(platform === "win32"
-      ? ["--import", new URL("./shadscan-glob.mjs", import.meta.url).href]
+      ? ["--import", new URL("shadscan-glob.mjs", import.meta.url).href]
       : []),
     binary,
     root,
@@ -57,11 +54,11 @@ export function scannerArguments(binary, root, platform = process.platform) {
 
 export function resolveScanner(repoRoot = REPO_ROOT) {
   const manifest = JSON.parse(
-    readFileSync(path.join(repoRoot, "package.json"), "utf8"),
+    readFileSync(path.join(repoRoot, "package.json"), "utf-8"),
   );
 
   const cliManifestPath = require.resolve("@shadscan/cli/package.json");
-  const cliManifest = JSON.parse(readFileSync(cliManifestPath, "utf8"));
+  const cliManifest = JSON.parse(readFileSync(cliManifestPath, "utf-8"));
 
   return {
     binary: path.resolve(
@@ -79,7 +76,7 @@ export function runScanner({ binary, root, timeoutMs, environment, platform }) {
     scannerArguments(binary, root, platform),
     {
       cwd: REPO_ROOT,
-      encoding: "utf8",
+      encoding: "utf-8",
       shell: false,
       env: scannerEnvironment(environment),
       maxBuffer: 32 * 1024 * 1024,
@@ -87,15 +84,17 @@ export function runScanner({ binary, root, timeoutMs, environment, platform }) {
     },
   );
 
-  if (result.error?.code === "ETIMEDOUT")
+  if (result.error?.code === "ETIMEDOUT") {
     throw new Error(
       `Shadscan did not finish within ${Math.round(timeoutMs / 1000)} seconds`,
     );
+  }
 
-  if (result.error || result.status !== 0)
+  if (result.error || result.status !== 0) {
     throw new Error(
       `Shadscan could not complete (exit ${result.status ?? "unknown"}): ${result.error?.message ?? (result.stderr ?? "").slice(0, 2000)}`,
     );
+  }
 
   return result.stdout;
 }
@@ -111,18 +110,20 @@ export function parseReport(stdout, schema, installedVersion) {
 
   const parsed = schema.safeParse(report);
 
-  if (!parsed.success)
+  if (!parsed.success) {
     throw new Error(
       `Shadscan report does not match the installed report schema: ${parsed.error.issues
         .slice(0, 5)
         .map((issue) => `${issue.path.join(".") || "(root)"} ${issue.message}`)
         .join("; ")}`,
     );
+  }
 
-  if (report.engineVersion !== installedVersion)
+  if (report.engineVersion !== installedVersion) {
     throw new Error(
       `Shadscan report engine ${report.engineVersion} does not match the installed ${installedVersion}`,
     );
+  }
 
   return report;
 }
@@ -138,9 +139,11 @@ function parseArguments(args) {
       argument === "--output" &&
       remaining[0] &&
       !remaining[0].startsWith("--")
-    )
+    ) {
       options.output = path.resolve(remaining.shift());
-    else throw new Error("Usage: shadscan:audit [--output directory]");
+    } else {
+      throw new Error("Usage: shadscan:audit [--output directory]");
+    }
   }
 
   return options;
@@ -191,17 +194,19 @@ export async function main(argv = process.argv.slice(2), overrides = {}) {
       `Shadscan ${report.engineVersion} (${report.rulesetVersion}), pooled application score ${report.score ?? "unassessed"}/100 (advisory)`,
     );
 
-    for (const app of summary.applications)
+    for (const app of summary.applications) {
       log(
         app.discovered
           ? `${app.packageDir}: ${app.score ?? "unassessed"}/100, ${app.failingRules.length} failing rules`
           : `${app.packageDir}: not discovered`,
       );
+    }
+
     log(`Report: ${output}`);
 
     return 0;
-  } catch (failure) {
-    error(failure instanceof Error ? failure.message : String(failure));
+  } catch (error_) {
+    error(error_ instanceof Error ? error_.message : String(error_));
 
     return 1;
   }
