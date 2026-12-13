@@ -456,7 +456,7 @@ describe("Mission Control's Sites screen (T4)", () => {
       ),
     ).resolves.toBeTruthy();
     expect(view.getByRole("dialog", { name: "Create a Site" })).toBeTruthy();
-    await waitFor(() => expect(reads().length).toBe(before + 1));
+    await waitFor(() => expect(reads()).toHaveLength(before + 1));
   });
 
   it("asks before deactivating: Cancel and Escape send nothing, confirm sends one POST and stays open while pending", async () => {

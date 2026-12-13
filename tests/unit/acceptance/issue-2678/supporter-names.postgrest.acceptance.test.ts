@@ -627,7 +627,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               hasMore: boolean;
             };
 
-            expect(page.donors.length, `offset ${offset}`).toBe(1);
+            expect(page.donors).toHaveLength(1);
             ids.push(page.donors[0]!.id);
             labels[page.donors[0]!.id] = page.donors[0]!.name;
             notShown(page);

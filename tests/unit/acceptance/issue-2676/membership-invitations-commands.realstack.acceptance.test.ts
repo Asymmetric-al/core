@@ -841,7 +841,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toBe(1);
         const refusedReplay = await worker(mintSql, args);
         expect(refusedReplay.code).toBe("42501");
-        expect(refusedReplay.rows.length).toBe(0);
+        expect(refusedReplay.rows).toHaveLength(0);
         await db.query("rollback to savepoint remapped");
         const replay = await worker(mintSql, args);
         expect(replay.rows[0]?.r).toMatchObject({

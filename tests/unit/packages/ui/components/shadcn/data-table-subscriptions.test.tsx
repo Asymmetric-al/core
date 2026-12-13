@@ -252,7 +252,7 @@ describe("pagination chrome focused subscriptions", () => {
     expect(screen.getByTestId("harness-selected-count").textContent).toBe("1");
     // ...but the pagination chrome (selected count hidden) did not re-render:
     // it subscribes only to the pagination/filter slices it renders.
-    expect(paginationRenderProbe.mock.calls.length).toBe(rendersAfterMount);
+    expect(paginationRenderProbe.mock.calls).toHaveLength(rendersAfterMount);
 
     fireEvent.click(screen.getByRole("button", { name: "Go to next page" }));
 

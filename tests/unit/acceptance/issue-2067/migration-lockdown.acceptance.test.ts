@@ -723,10 +723,7 @@ describe("issue #2067 addendum 4 — ruling 9: the reader role is created idempo
     expect(insideBlocks, "a CREATE ROLE outside a DO block").toBe(
       creates.length,
     );
-    expect(
-      guarded.length,
-      "the DO block does not guard CREATE ROLE with IF NOT EXISTS",
-    ).toBe(insideBlocks);
+    expect(guarded).toHaveLength(insideBlocks);
   });
 });
 

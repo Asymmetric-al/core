@@ -268,7 +268,7 @@ describe("#2155 criterion 7: integration-gate names the first non-success", () =
         const tag = JSON.stringify(r);
         expect(ex.status === 0, tag).toBe(want === null);
         const lines = rootCauses(ex.stdout).map((l) => l.trim());
-        expect(lines.length, tag).toBe(want === null ? 0 : 1);
+        expect(lines).toHaveLength(want === null ? 0 : 1);
 
         if (want === null) {
           continue;

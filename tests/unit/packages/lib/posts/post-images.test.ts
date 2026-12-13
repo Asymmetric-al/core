@@ -174,8 +174,8 @@ describe("an image element cannot be put back together by removing one (issue 28
         expect(
           page.querySelectorAll(
             "img, picture, source, video, input, [style], [src], [srcset]",
-          ).length,
-        ).toBe(0);
+          ),
+        ).toHaveLength(0);
         expect(
           [...page.querySelectorAll("*")]
             .flatMap((element) => element.getAttributeNames())

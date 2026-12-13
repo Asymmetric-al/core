@@ -597,7 +597,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "DELETE",
         disconnect(call(o.admin, "DELETE", "/api/email/connect")),
       );
-      expect(resendCalls.length).toBe(asked);
+      expect(resendCalls).toHaveLength(asked);
       await expect(tenantState(o.tenant)).resolves.toEqual(before);
     });
 

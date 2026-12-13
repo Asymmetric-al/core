@@ -672,7 +672,7 @@ describe("the files under scripts/ that start psql (review M4)", () => {
 
     const lines = psqlLines(source);
     expect(new Set(lines)).toEqual(new Set(PSQL_NAMERS[file]!.lines));
-    expect(lines.length).toBe(PSQL_NAMERS[file]!.lines.length);
+    expect(lines).toHaveLength(PSQL_NAMERS[file]!.lines.length);
     expect(psqlProblem(file, source)).not.toBeNull();
   });
 

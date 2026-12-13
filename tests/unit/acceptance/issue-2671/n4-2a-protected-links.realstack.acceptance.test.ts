@@ -141,7 +141,7 @@ describe.skipIf(!ADMIN_URL)(
           order by 1`,
       );
 
-      expect(calls.rows.length).toBe(25);
+      expect(calls.rows).toHaveLength(25);
       expect(
         calls.rows
           .map((row) => row.signature)

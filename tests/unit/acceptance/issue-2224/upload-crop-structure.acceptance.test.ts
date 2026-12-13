@@ -92,7 +92,7 @@ describe("#2224 criterion 12: Playwright lists upload-crop under [chromium-donor
           l.includes("[chromium-donor]") && l.includes("upload-crop.spec.ts"),
       );
 
-    expect(lines.length, out).toBe(EXPECTED_E2E_COUNT);
+    expect(lines).toHaveLength(EXPECTED_E2E_COUNT);
     expect(
       lines.some((l) => l.includes(TITLES.apiInvalidToken)),
       out,

@@ -3533,11 +3533,6 @@
     "count": 8
   },
   {
-    "rule": "vitest/prefer-to-have-length",
-    "task": "RS-vitest",
-    "count": 32
-  },
-  {
     "rule": "vitest/prefer-todo",
     "workspace": "tests",
     "task": "RS-tests",

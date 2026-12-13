@@ -437,7 +437,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
     const reads = mfa.readFactorState.mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: "Verify" }));
     await waitFor(() =>
-      expect(mfa.readFactorState.mock.calls.length).toBe(reads + 1),
+      expect(mfa.readFactorState.mock.calls).toHaveLength(reads + 1),
     );
   });
 

@@ -268,15 +268,13 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       await expect(portal(f.A.tenant, next, nextLogin)).resolves.toMatchObject([
         { donation: { id: f.id, lines: [{ amount: 10_000 }] } },
       ]);
-      expect(
-        (
-          await replica(
-            db,
-            "insert into public.staged_gift_holds(tenant_id,staged_gift_id,donation_id,legal_entity_id,reason,details) values($1,$2,$3,$4,'name_mismatch','{}') returning id",
-            [f.A.tenant, f.stage, f.id, f.A.entity],
-          )
-        ).length,
-      ).toBe(1);
+      await expect(
+        replica(
+          db,
+          "insert into public.staged_gift_holds(tenant_id,staged_gift_id,donation_id,legal_entity_id,reason,details) values($1,$2,$3,$4,'name_mismatch','{}') returning id",
+          [f.A.tenant, f.stage, f.id, f.A.entity],
+        ),
+      ).resolves.toHaveLength(1);
       await expect(portal(f.A.tenant, next, nextLogin)).resolves.toEqual([]);
     }));
 
@@ -361,15 +359,13 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
           )
         ).rowCount,
       ).toBe(1);
-      expect(
-        (
-          await replica(
-            db,
-            "update public.staged_gifts set donor_id=$2 where tenant_id=$1 and donation_id=$3 returning id",
-            [f.A.tenant, alice, stagedOnly.donationId],
-          )
-        ).length,
-      ).toBe(1);
+      await expect(
+        replica(
+          db,
+          "update public.staged_gifts set donor_id=$2 where tenant_id=$1 and donation_id=$3 returning id",
+          [f.A.tenant, alice, stagedOnly.donationId],
+        ),
+      ).resolves.toHaveLength(1);
 
       const idsOf = async (donorId: string, userId: string) =>
         (await portal(f.A.tenant, donorId, userId)).map(
@@ -1136,15 +1132,13 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         const f = await gift(mode !== "disabled");
 
         if (mode === "held") {
-          expect(
-            (
-              await replica(
-                db,
-                "insert into public.staged_gift_holds(tenant_id,staged_gift_id,donation_id,legal_entity_id,reason,details) values($1,$2,$3,$4,'large_gift','{}') returning id",
-                [f.A.tenant, f.stage, f.id, f.A.entity],
-              )
-            ).length,
-          ).toBe(1);
+          await expect(
+            replica(
+              db,
+              "insert into public.staged_gift_holds(tenant_id,staged_gift_id,donation_id,legal_entity_id,reason,details) values($1,$2,$3,$4,'large_gift','{}') returning id",
+              [f.A.tenant, f.stage, f.id, f.A.entity],
+            ),
+          ).resolves.toHaveLength(1);
         }
 
         const total = mode === "fully refunded" ? 10_000 : 3000;
@@ -1229,15 +1223,13 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         ).toBe("awaiting_staff_posting");
 
         if (held) {
-          expect(
-            (
-              await replica(
-                db,
-                "insert into public.staged_gift_holds(tenant_id,staged_gift_id,donation_id,legal_entity_id,reason,details) values($1,$2,$3,$4,'large_gift','{}') returning id",
-                [f.A.tenant, f.stage, f.id, f.A.entity],
-              )
-            ).length,
-          ).toBe(1);
+          await expect(
+            replica(
+              db,
+              "insert into public.staged_gift_holds(tenant_id,staged_gift_id,donation_id,legal_entity_id,reason,details) values($1,$2,$3,$4,'large_gift','{}') returning id",
+              [f.A.tenant, f.stage, f.id, f.A.entity],
+            ),
+          ).resolves.toHaveLength(1);
         }
 
         expect((await dispute(f, id, "prevented", 2500)).outcome).toBe(

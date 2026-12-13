@@ -163,6 +163,6 @@ describe("per-issue end states survive a Console scope write", () => {
         ids.mint(),
       ),
     ).rejects.toThrow("current scope could not be read");
-    expect(control.calls.length).toBe(before);
+    expect(control.calls).toHaveLength(before);
   });
 });

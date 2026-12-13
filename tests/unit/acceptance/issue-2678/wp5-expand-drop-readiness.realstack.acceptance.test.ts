@@ -1060,7 +1060,7 @@ describe.skipIf(!ADMIN_URL)(
           (row) => row.fn === "private.wp5_planted_login_party",
         );
 
-        expect(planted.length).toBe(real.length);
+        expect(planted).toHaveLength(real.length);
         expect(
           planted
             .filter((row) => row.before !== row.after)

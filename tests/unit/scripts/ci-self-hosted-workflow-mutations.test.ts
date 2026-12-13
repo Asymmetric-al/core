@@ -2385,7 +2385,7 @@ describe("repair 6: pinned reject/gate if, whole-object functions, second value 
 
     for (const set of ["A", "B"] as const) {
       const prs = EVENT_SCENARIOS.filter((s) => s.valueSet === set);
-      expect(prs.length, set).toBe(4);
+      expect(prs).toHaveLength(4);
 
       for (const jobId of REJECT_JOBS) {
         const job = integration[jobId]!;

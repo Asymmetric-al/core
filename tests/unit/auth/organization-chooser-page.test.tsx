@@ -179,7 +179,7 @@ describe("the chooser's redirects", () => {
       signedIn(ROWS[surface].several());
       await expect(redirectOf(Page, {})).resolves.toBeNull();
       render(await streamedPart(Page, {}));
-      expect(screen.getAllByRole("link").length).toBe(2);
+      expect(screen.getAllByRole("link")).toHaveLength(2);
     },
   );
 });

@@ -1695,7 +1695,7 @@ describe("NativeCollectionGrid", () => {
       );
       const region = screen.getByRole("region", { name: "Giving Pages" });
       await waitFor(() =>
-        expect(within(region).getAllByText("Grace Okafor").length).toBe(1),
+        expect(within(region).getAllByText("Grace Okafor")).toHaveLength(1),
       );
       // The names list holds at most 200 records, so filtering by name
       // would lose every missionary past it, and any applied ID it does not

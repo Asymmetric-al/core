@@ -1116,7 +1116,7 @@ describe("media-store custody and Sharp sanitization", () => {
         ]),
       }),
     ).rejects.toMatchObject({ status: 404 });
-    expect(fakeState.downloadCalls.length).toBe(downloads);
+    expect(fakeState.downloadCalls).toHaveLength(downloads);
   });
 
   it("answers 503 before storage when the access check fails", async () => {
@@ -1624,7 +1624,7 @@ describe("media-store custody and Sharp sanitization", () => {
     const retry = await finalizeMediaUpload(authA, { assetId });
     expect(retry.status).toBe("ready");
     expect(retry.masterKey).toBe(first.masterKey);
-    expect(fakeState.uploadCalls.length).toBe(uploadsAfterFirst);
+    expect(fakeState.uploadCalls).toHaveLength(uploadsAfterFirst);
 
     const racedId = randomUUID();
     fakeState.rows.set(racedId, makeRow({ id: racedId, tenant_id: tenantA }));
@@ -1691,8 +1691,8 @@ describe("media-store custody and Sharp sanitization", () => {
       await expect(
         finalizeMediaUpload(authA, { assetId: badId }),
       ).rejects.toMatchObject({ status: 404 });
-      expect(fakeState.uploadCalls.length).toBe(uploadsBefore);
-      expect(fakeState.removeCalls.length).toBe(removesBefore);
+      expect(fakeState.uploadCalls).toHaveLength(uploadsBefore);
+      expect(fakeState.removeCalls).toHaveLength(removesBefore);
     }
   });
 
@@ -1737,7 +1737,7 @@ describe("media-store custody and Sharp sanitization", () => {
 
     if (!defaultRead.notModified) {
       expect(fakeState.streamDownloadCalls).toContain(ready.variants.w960!.key);
-      expect(fakeState.downloadCalls.length).toBe(blobDownloadsBeforeRead);
+      expect(fakeState.downloadCalls).toHaveLength(blobDownloadsBeforeRead);
 
       const streamed = Buffer.from(
         await new Response(defaultRead.stream).arrayBuffer(),

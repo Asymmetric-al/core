@@ -226,7 +226,7 @@ async function checkReplacement(
       (record) => record.type === "childList" && record.removedNodes.length > 0,
     ),
   ).toBe(true);
-  expect(infrastructure.resizeObservers.length).toBe(resizeInstances);
+  expect(infrastructure.resizeObservers).toHaveLength(resizeInstances);
   expect(owner.disconnectCount).toBe(0);
 
   expect

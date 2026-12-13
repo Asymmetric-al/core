@@ -1632,7 +1632,7 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
 
     const rows = crmSection.getAllByRole("listitem");
     expect(rows[0]?.textContent).toMatch(/Parent gift record/);
-    expect(crmSection.getAllByText("Posted").length).toBe(2);
+    expect(crmSection.getAllByText("Posted")).toHaveLength(2);
     expect(crmSection.getByText("Failed")).toBeTruthy();
     expect(view.getByText("Designation alloc-2")).toBeTruthy();
     expect(view.getByText(/rejected the designation record/i)).toBeTruthy();
@@ -1799,7 +1799,7 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
       />,
     );
 
-    expect(view.getAllByText("Martinez Family Support").length).toBe(2);
+    expect(view.getAllByText("Martinez Family Support")).toHaveLength(2);
     expect(view.queryByText("Designation alloc-2")).toBeNull();
   });
 

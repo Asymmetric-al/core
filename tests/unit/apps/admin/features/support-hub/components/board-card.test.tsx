@@ -270,6 +270,6 @@ describe("BoardCard badges", () => {
     const chip = labelText.closest("[title]");
     expect(chip?.getAttribute("title")).toBe("Receipt correction request");
     expect(chip?.className).toMatch(/\bmin-w-0\b/);
-    expect(container.querySelectorAll("footer").length).toBe(1);
+    expect(container.querySelectorAll("footer")).toHaveLength(1);
   });
 });

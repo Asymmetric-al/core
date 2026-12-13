@@ -108,7 +108,7 @@ describe("#2252 C9 + 12.1: forward migration discipline", () => {
     expect(at(s, addRe(NEW_CHECK)), "CHECK first, then the FK").toBeLessThan(
       at(s, addRe(NEW_FK)),
     );
-    expect((s.match(/ADD CONSTRAINT/gi) ?? []).length).toBe(2);
+    expect(s.match(/ADD CONSTRAINT/gi) ?? []).toHaveLength(2);
   });
 
   it("12.1: ADD, both VALIDATEs, then DROP CONSTRAINT IF EXISTS donations_donor_id_fkey, all inside the single BEGIN/COMMIT", () => {

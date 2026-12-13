@@ -59,7 +59,7 @@ describe(LIST, () => {
 
   it("keeps one entry per line, sorted by table and unique", () => {
     const lines = raw.split("\n").filter((l) => l.includes('"table"'));
-    expect(lines.length).toBe(doc.entries.length);
+    expect(lines).toHaveLength(doc.entries.length);
     lines.forEach((l, i) =>
       expect(JSON.parse(l.trim().replace(/,$/, ""))).toEqual(doc.entries[i]),
     );

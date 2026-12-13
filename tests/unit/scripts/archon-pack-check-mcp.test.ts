@@ -968,7 +968,7 @@ describe("runCheck check slots", () => {
       clock: fastClock(),
     });
 
-    expect(execute.mock.calls.length).toBe(1);
+    expect(execute.mock.calls).toHaveLength(1);
     expect(result.isError).toBeFalsy();
   });
 
@@ -989,7 +989,7 @@ describe("runCheck check slots", () => {
       clock: fastClock(),
     });
 
-    expect(execute.mock.calls.length).toBe(1);
+    expect(execute.mock.calls).toHaveLength(1);
   });
 
   it.each([

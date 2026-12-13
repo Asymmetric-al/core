@@ -736,8 +736,8 @@ describe("WP5 caller check, fail closed: one lexer blanks every string form and 
   const { readers, twins } = argumentVariants();
 
   it("generates 708 readers and 708 twins: each string form at each argument position of each retired signature, with comments between the arguments", () => {
-    expect(readers.length).toBe(708);
-    expect(twins.length).toBe(708);
+    expect(readers).toHaveLength(708);
+    expect(twins).toHaveLength(708);
   });
 
   it("counts the review's exact call as seven arguments, a caller of the retired signature", () => {
@@ -1011,8 +1011,8 @@ describe("WP5 scanner, fail closed: a derived table or CTE owns the names its co
   const { keepers, readers } = derivedVariants();
 
   it("generates 112 readers and 88 relations that really own the name, each read with the catalog and without", () => {
-    expect(readers.length).toBe(112);
-    expect(keepers.length).toBe(88);
+    expect(readers).toHaveLength(112);
+    expect(keepers).toHaveLength(88);
   });
 
   it("reports the review's exact statement, with the catalog and without", () => {

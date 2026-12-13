@@ -2360,7 +2360,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(fallback.code, fallback.message).toBeNull();
-          expect(fallback.rows.length).toBe(2);
+          expect(fallback.rows).toHaveLength(2);
 
           const noHeader = await as(
             "authenticated",

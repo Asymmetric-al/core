@@ -966,8 +966,8 @@ describe.skipIf(!ADMIN_URL)(
               row.project !== (row.admits && kind(row.release) === "project"),
           ),
         ).toEqual([]);
-        expect(rows.filter((row) => row.worker).length).toBe(5);
-        expect(rows.filter((row) => row.project).length).toBe(6);
+        expect(rows.filter((row) => row.worker)).toHaveLength(5);
+        expect(rows.filter((row) => row.project)).toHaveLength(6);
       }, 180_000);
 
       it("no legal name, care description or money reaches either frame, on any name, for any page", async () => {

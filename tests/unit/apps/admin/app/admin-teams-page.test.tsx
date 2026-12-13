@@ -148,7 +148,7 @@ describe("Members screen", () => {
     ).toBeTruthy();
 
     const dualCells = await view.findAllByText("Alex Dual");
-    expect(dualCells.length).toBe(2);
+    expect(dualCells).toHaveLength(2);
     expect(view.getByText("Finance")).toBeTruthy();
     expect(view.getByText("Missionary")).toBeTruthy();
     expect(view.getByText("Administrator")).toBeTruthy();

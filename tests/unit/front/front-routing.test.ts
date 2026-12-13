@@ -381,7 +381,7 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
     const countAfterFirst = errorSpy.mock.calls.length;
     const second = await donorModule.proxy(req());
     expect(second.status).toBe(404);
-    expect(errorSpy.mock.calls.length).toBe(countAfterFirst);
+    expect(errorSpy.mock.calls).toHaveLength(countAfterFirst);
   });
 });
 

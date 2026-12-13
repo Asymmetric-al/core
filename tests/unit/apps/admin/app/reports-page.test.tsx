@@ -645,7 +645,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
       />,
     );
 
-    expect(view.getAllByText(/Top 8 of 10 funds/).length).toBe(2);
+    expect(view.getAllByText(/Top 8 of 10 funds/)).toHaveLength(2);
   });
 
   it("renders a loading state with no fabricated KPI numbers", () => {

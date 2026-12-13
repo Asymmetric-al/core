@@ -214,7 +214,7 @@ describe("#2221 criterion 2 (as ruled): a later settled run replaces the marker 
     expectModelled(out);
     expect(deletedIds(out)).toEqual([5000]);
     expect(methods(out)).toEqual(["DELETE", "POST"]);
-    expect(out.comments.length).toBe(131);
+    expect(out.comments).toHaveLength(131);
   });
 });
 

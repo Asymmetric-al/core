@@ -214,7 +214,7 @@ describe("ui-sdk agent skill", () => {
         "utf-8",
       ).split("\n");
 
-      expect(vendoredLines.length, file).toBe(upstreamLines.length);
+      expect(vendoredLines).toHaveLength(upstreamLines.length);
       vendoredLines.forEach((line, index) => {
         if (!line.includes(scannerMarker)) {
           expect(line, `${file}:${index + 1}`).toBe(upstreamLines[index]);

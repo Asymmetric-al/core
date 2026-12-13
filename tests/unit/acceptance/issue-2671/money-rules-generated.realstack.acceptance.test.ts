@@ -134,7 +134,7 @@ describe.skipIf(!ADMIN_URL)(
       }, 120_000);
 
       it("intake accepts exactly the gifts with positive lines for one legal entity, a permitted fee and an amount within the policy bounds (plan 221, 426)", () => {
-        expect(gifts.length).toBe(GIFT_RUNS + CONSTRUCTED_GIFTS);
+        expect(gifts).toHaveLength(GIFT_RUNS + CONSTRUCTED_GIFTS);
 
         for (const { c, owed, seen } of gifts) {
           expect(
@@ -258,9 +258,8 @@ describe.skipIf(!ADMIN_URL)(
             `${caller}: the fee policy's quote is reached`,
           ).toBeGreaterThan(3);
           expect(
-            mine.filter((g) => g.c.fee < 0 && !g.owed.accept).length,
-            `${caller}: a negative fee cover is reached`,
-          ).toBe(1);
+            mine.filter((g) => g.c.fee < 0 && !g.owed.accept),
+          ).toHaveLength(1);
         }
 
         for (const { c, owed } of gifts.filter(

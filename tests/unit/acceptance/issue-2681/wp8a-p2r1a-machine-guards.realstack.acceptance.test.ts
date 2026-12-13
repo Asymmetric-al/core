@@ -208,7 +208,7 @@ describe.skipIf(!ADMIN_URL)(
           "linked: 55000 not_parkable",
           "missing: 55000 not_parkable",
         ]);
-        expect((await casesOf(db, parked.operationId)).length).toBe(1);
+        await expect(casesOf(db, parked.operationId)).resolves.toHaveLength(1);
       }));
 
     it("F1.3 (guard): parked, retried inside the window (row 19) and parked again holds two cases (one resolved, one open), two tasks and two links; a duplicate parked link and a duplicate dead-letter link are 23505 on mission_control_task_links_provider_request_key (the links are inserted as the owner, which needs no grant)", () =>

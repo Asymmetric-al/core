@@ -2681,8 +2681,8 @@ describe.skipIf(!ADMIN_URL)(
         const label60 = "a".repeat(60);
         const host240 = `${label60}.${label60}.${label60}.${"b".repeat(53)}.org`;
         const host241 = `${label60}.${label60}.${label60}.${"b".repeat(54)}.org`;
-        expect(host240.length).toBe(240);
-        expect(host241.length).toBe(241);
+        expect(host240).toHaveLength(240);
+        expect(host241).toHaveLength(241);
 
         const refused = await runAs(
           "authenticated",

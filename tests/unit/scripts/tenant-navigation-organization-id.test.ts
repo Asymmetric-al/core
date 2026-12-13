@@ -126,7 +126,7 @@ describe("an organization ID built into a path", () => {
     (_label, index) => {
       for (const [workspace, dir] of ID_TARGETS) {
         const messages = messagesFor(`${workspace}/${dir}/id-${index}.ts`);
-        expect(messages.length, `${workspace}/${dir}`).toBe(1);
+        expect(messages).toHaveLength(1);
         expect(messages[0]!.message).not.toMatch(/<tenant>|<org/);
       }
     },

@@ -452,7 +452,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(first.status).toBe(200);
       expect(sha(first.bytes)).toBe(issuedSha);
       expect(first.etag).toBe(`"${issuedSha}"`);
-      expect(first.length).toBe(String(issued.files[0].byte_size));
+      expect(first).toHaveLength(String(issued.files[0].byte_size));
       expect(text(first.bytes)).toContain(`${BEFORE.first} ${BEFORE.last}`);
       expect(text(first.bytes)).toContain(BEFORE.address.line1);
 

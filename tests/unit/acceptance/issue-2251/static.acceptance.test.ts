@@ -136,7 +136,7 @@ describe("#2251 In 2: docs/security/rls-deny-by-default-exceptions.json", () => 
       .split("\n")
       .filter((l) => l.includes('"table"'));
 
-    expect(lines.length).toBe(exceptions().length);
+    expect(lines).toHaveLength(exceptions().length);
 
     for (const l of lines) {
       expect(() => JSON.parse(l.trim().replace(/,$/, "")), l).not.toThrow();

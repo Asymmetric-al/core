@@ -814,7 +814,7 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
     const linksBefore = fake.calls.links.length;
     const refused = await post(handlersWith(fake).handlers);
     expect(refused.status).toBe(409);
-    expect(fake.calls.links.length).toBe(linksBefore);
+    expect(fake.calls.links).toHaveLength(linksBefore);
 
     authState.sessionClient = createFakeSession({
       confirmed: { accountId: "acct_mine", bindingStatus: "active" },

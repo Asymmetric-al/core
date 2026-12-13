@@ -1409,7 +1409,7 @@ describe.skipIf(!ADMIN_URL)(
     it("every name the HTTP edit route accepts reaches the partner update and is stored exactly as the route sends it, trimmed, as on develop's database", async () => {
       const results = await parityResults();
       const accepted = results.filter(({ route: r }) => r.status !== 400);
-      expect(accepted.length).toBe(597);
+      expect(accepted).toHaveLength(597);
 
       const differing = accepted
         .filter(({ entry, route: r }) => {

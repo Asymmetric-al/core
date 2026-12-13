@@ -517,7 +517,7 @@ function criteria(hosted: boolean) {
           size: String(H.LIMIT),
           types: H.TYPES,
         });
-        expect((await s.policies()).filter(profilesPolicy).length).toBe(4);
+        expect((await s.policies()).filter(profilesPolicy)).toHaveLength(4);
       });
 
       it("#2406 criterion 10: a run starting from NULL limits round-trips back to NULL", async () => {

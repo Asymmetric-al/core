@@ -334,8 +334,8 @@ describe("N5 PR 1 domain host, TXT, reason and reserved-host validation", () => 
     const label60 = "a".repeat(60);
     const host240 = `${label60}.${label60}.${label60}.${"b".repeat(53)}.org`;
     const host241 = `${label60}.${label60}.${label60}.${"b".repeat(54)}.org`;
-    expect(host240.length).toBe(240);
-    expect(host241.length).toBe(241);
+    expect(host240).toHaveLength(240);
+    expect(host241).toHaveLength(241);
 
     expect(normalizeDomainHost(host241)).toEqual({ ok: true, host: host241 });
     expect(validateDomainHostForOnboarding(host240)).toEqual({

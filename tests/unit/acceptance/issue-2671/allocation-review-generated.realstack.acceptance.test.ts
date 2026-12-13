@@ -377,7 +377,7 @@ describe.skipIf(!ADMIN_URL)(
       }, 150_000);
 
       it("each generated review isolates the intended rule, even when a requested fee increase would consume the last donor cent", () => {
-        expect(reviews.length).toBe(REVIEW_RUNS + REVIEW_EDGES.length);
+        expect(reviews).toHaveLength(REVIEW_RUNS + REVIEW_EDGES.length);
 
         for (const [i, edge] of REVIEW_EDGES.entries()) {
           const { gift, review } = reviews[REVIEW_RUNS + i]!;
@@ -471,7 +471,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it("staging preserves intake lines and staff can re-designate donor lines within one legal entity while preserving the charge and fee line (plan 430, 464, 1165)", () => {
-        expect(reviews.length).toBe(REVIEW_RUNS + REVIEW_EDGES.length);
+        expect(reviews).toHaveLength(REVIEW_RUNS + REVIEW_EDGES.length);
 
         for (const { gift, review } of reviews) {
           const why = `${review.label}: ${show(gift)}`;

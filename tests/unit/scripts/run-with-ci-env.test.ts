@@ -448,7 +448,7 @@ describe("run-with-ci-env options for one browser step (AL-2680)", () => {
           .slice(header + 1)
           .filter((line) => /^\s*\d+\s+\d+\s/.test(line));
 
-        expect(processes.length, report).toBe(5);
+        expect(processes).toHaveLength(5);
 
         const rss = processes.map((line) =>
           Number(line.trim().split(/\s+/)[1]),

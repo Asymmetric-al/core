@@ -38,7 +38,7 @@ describe("Eve operations workspace tabs", () => {
       name: "Eve operations panels",
     });
 
-    expect(index.querySelectorAll("a[href^='#eve-']").length).toBe(16);
+    expect(index.querySelectorAll("a[href^='#eve-']")).toHaveLength(16);
     expect(screen.getByText("Active runs panel")).toBeTruthy();
     expect(screen.queryByText("Budgets panel")).toBeNull();
     expect(screen.queryByText("Model policy panel")).toBeNull();
@@ -154,7 +154,7 @@ describe("Eve operations workspace tabs", () => {
     render(<EveOperationsWorkspace panels={PANELS} />);
     const before = window.history.length;
     fireEvent.click(screen.getByRole("link", { name: /^Model policy/ }));
-    expect(window.history.length).toBe(before + 1);
+    expect(window.history).toHaveLength(before + 1);
     expect(window.location.search).toBe("?tab=policy");
   });
 
