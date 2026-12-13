@@ -14,7 +14,8 @@ type RawPostedRowsRpcClient = {
 };
 
 export type PostedContributionRowsClient =
-  RawPostedRowsRpcClient | { rpc: (...args: never[]) => unknown };
+  | RawPostedRowsRpcClient
+  | { rpc: (...args: never[]) => unknown };
 
 export interface StaffPostedContributionRow {
   donationId: string;
