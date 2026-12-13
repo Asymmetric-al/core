@@ -3149,11 +3149,6 @@
     "count": 4
   },
   {
-    "rule": "unicorn/prefer-node-protocol",
-    "task": "RS-unicorn",
-    "count": 7
-  },
-  {
     "rule": "unicorn/prefer-number-properties",
     "task": "RS-unicorn",
     "count": 49

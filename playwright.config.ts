@@ -1,4 +1,4 @@
-import path from "path";
+import path from "node:path";
 
 import { loadEnvConfig } from "@next/env";
 import { defineConfig, devices } from "@playwright/test";
