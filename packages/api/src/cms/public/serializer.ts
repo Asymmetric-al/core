@@ -175,7 +175,7 @@ function serializePublicBlock(
   };
 
   switch (block.blockType) {
-    case "hero":
+    case "hero": {
       return {
         ...base,
         blockType: "hero",
@@ -189,7 +189,9 @@ function serializePublicBlock(
           ...ctaContext,
         }),
       };
-    case "call-to-action":
+    }
+
+    case "call-to-action": {
       return {
         ...base,
         blockType: "call-to-action",
@@ -203,14 +205,18 @@ function serializePublicBlock(
         openInNewTab:
           typeof block.openInNewTab === "boolean" ? block.openInNewTab : false,
       };
-    case "rich-text":
+    }
+
+    case "rich-text": {
       return {
         ...base,
         blockType: "rich-text",
         heading: readOptionalString(block.heading),
         body: block.body,
       };
-    case "media-feature":
+    }
+
+    case "media-feature": {
       return {
         ...base,
         blockType: "media-feature",
@@ -219,29 +225,38 @@ function serializePublicBlock(
         media: serializePublicMediaValue(block.media),
         mediaCaption: readOptionalString(block.mediaCaption),
       };
-    case "faq":
+    }
+
+    case "faq": {
       return {
         ...base,
         blockType: "faq",
         heading: readOptionalString(block.heading),
         items: serializeItems(block.items, serializeFaqItem),
       };
-    case "impact-stats":
+    }
+
+    case "impact-stats": {
       return {
         ...base,
         blockType: "impact-stats",
         heading: readOptionalString(block.heading),
         items: serializeItems(block.items, serializeImpactStat),
       };
-    case "testimonial":
+    }
+
+    case "testimonial": {
       return {
         ...base,
         blockType: "testimonial",
         quote: readRequiredString(block.quote),
         attribution: readOptionalString(block.attribution),
       };
-    default:
+    }
+
+    default: {
       return null;
+    }
   }
 }
 

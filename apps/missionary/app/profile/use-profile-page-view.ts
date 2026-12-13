@@ -65,8 +65,10 @@ function profilePageUiReducer(
   action: ProfilePageUiAction,
 ): ProfilePageUiState {
   switch (action.type) {
-    case "SET_IS_SAVING":
+    case "SET_IS_SAVING": {
       return { ...state, isSaving: action.payload };
+    }
+
     case "SET_PREVIEW_MODE": {
       const next =
         typeof action.payload === "function"
@@ -76,8 +78,10 @@ function profilePageUiReducer(
       return { ...state, previewMode: next };
     }
 
-    case "SET_SAVE_SUCCESS":
+    case "SET_SAVE_SUCCESS": {
       return { ...state, saveSuccess: action.payload };
+    }
+
     case "SET_VALIDATION_ERRORS": {
       const next =
         typeof action.payload === "function"
@@ -87,10 +91,13 @@ function profilePageUiReducer(
       return { ...state, validationErrors: next };
     }
 
-    case "REJECT_SAVE":
+    case "REJECT_SAVE": {
       return { ...state, rejectedSaveCount: state.rejectedSaveCount + 1 };
-    default:
+    }
+
+    default: {
       return state;
+    }
   }
 }
 

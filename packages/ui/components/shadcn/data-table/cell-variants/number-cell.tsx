@@ -157,23 +157,30 @@ export function NumberCell<TData extends RowData>({
     const options: Intl.NumberFormatOptions = {};
 
     switch (format) {
-      case "currency":
+      case "currency": {
         options.style = "currency";
         options.currency = currency;
         break;
-      case "percent":
+      }
+
+      case "percent": {
         options.style = "percent";
         options.minimumFractionDigits = minimumFractionDigits ?? 0;
         options.maximumFractionDigits = maximumFractionDigits ?? 2;
         break;
-      case "integer":
+      }
+
+      case "integer": {
         options.maximumFractionDigits = 0;
         break;
+      }
+
       case "decimal":
-      default:
+      default: {
         options.minimumFractionDigits = minimumFractionDigits;
         options.maximumFractionDigits = maximumFractionDigits;
         break;
+      }
     }
 
     try {

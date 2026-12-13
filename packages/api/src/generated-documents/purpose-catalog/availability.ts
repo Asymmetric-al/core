@@ -119,28 +119,34 @@ function resolveOfficialQualification(
       return [];
     }
 
-    case "expired":
+    case "expired": {
       return [
         cause(
           "qualification_expired",
           "The recorded qualification evidence has expired; the purpose stays dark until it is re-proved.",
         ),
       ];
-    case "revoked":
+    }
+
+    case "revoked": {
       return [
         cause(
           "qualification_revoked",
           "Qualification for this purpose was revoked; the purpose stays dark.",
         ),
       ];
-    case "not_ready":
+    }
+
+    case "not_ready": {
       return [
         cause(
           "contract_dark",
           "This purpose launches production-dark and no current qualification evidence exists yet.",
         ),
       ];
-    default:
+    }
+
+    default: {
       // A future adapter returning an unrecognized outcome must fail closed,
       // never crash a caller or accidentally activate a tax purpose.
       return [
@@ -149,6 +155,7 @@ function resolveOfficialQualification(
           "The qualification port returned an unrecognized outcome; unknown evidence keeps the purpose dark.",
         ),
       ];
+    }
   }
 }
 

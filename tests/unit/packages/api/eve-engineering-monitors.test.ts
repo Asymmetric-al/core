@@ -64,7 +64,7 @@ function evidence(
   };
 
   switch (type) {
-    case "ci_failure":
+    case "ci_failure": {
       return {
         ...base,
         type,
@@ -72,7 +72,9 @@ function evidence(
         conclusion: "failure",
         workflowName: "CI",
       };
-    case "stale_pull_request":
+    }
+
+    case "stale_pull_request": {
       return {
         ...base,
         type,
@@ -82,7 +84,9 @@ function evidence(
         pullRequestNumber: 42,
         thresholdSeconds: 604_800,
       };
-    case "failing_eval":
+    }
+
+    case "failing_eval": {
       return {
         ...base,
         type,
@@ -91,7 +95,9 @@ function evidence(
         judgeStatus: "not_used",
         suite: "Eve Runtime Evaluations",
       };
-    case "dependency_security_alert":
+    }
+
+    case "dependency_security_alert": {
       return {
         ...base,
         type,
@@ -100,7 +106,9 @@ function evidence(
         affectedScope: "zod:runtime",
         alertSource: "dependabot",
       };
-    case "protected_area_pull_request":
+    }
+
+    case "protected_area_pull_request": {
       return {
         ...base,
         type,
@@ -108,7 +116,9 @@ function evidence(
         pullRequestNumber: 42,
         reviewState: "review_requested",
       };
-    case "budget_rate_limit":
+    }
+
+    case "budget_rate_limit": {
       return {
         ...base,
         type,
@@ -118,6 +128,7 @@ function evidence(
         status: "exhausted",
         total: 5000,
       };
+    }
   }
 }
 

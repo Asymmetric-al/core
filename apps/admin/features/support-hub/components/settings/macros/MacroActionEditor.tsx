@@ -485,24 +485,42 @@ function defaultActionForKind(
   kind: SupportMacroAction["kind"],
 ): SupportMacroAction {
   switch (kind) {
-    case "set_status":
+    case "set_status": {
       return { kind: "set_status", status: "resolved" };
-    case "set_priority":
+    }
+
+    case "set_priority": {
       return { kind: "set_priority", priority: "normal" };
-    case "assign_agent":
+    }
+
+    case "assign_agent": {
       return { kind: "assign_agent", agentId: "" };
-    case "assign_team":
+    }
+
+    case "assign_team": {
       return { kind: "assign_team", teamId: "" };
-    case "add_label":
+    }
+
+    case "add_label": {
       return { kind: "add_label", labelId: "" };
-    case "remove_label":
+    }
+
+    case "remove_label": {
       return { kind: "remove_label", labelId: "" };
-    case "send_canned_response":
+    }
+
+    case "send_canned_response": {
       return { kind: "send_canned_response", cannedResponseId: "" };
-    case "snooze":
+    }
+
+    case "snooze": {
       return { kind: "snooze", hours: 24 };
-    case "add_private_note":
+    }
+
+    case "add_private_note": {
       return { kind: "add_private_note", bodyText: "" };
+    }
+
     default: {
       const _exhaustive: never = kind;
 
@@ -530,18 +548,29 @@ function describeAction(
   };
 
   switch (action.kind) {
-    case "set_status":
+    case "set_status": {
       return `${kind} to ${CONVERSATION_STATUS_LABELS[action.status]}`;
-    case "set_priority":
+    }
+
+    case "set_priority": {
       return `${kind} to ${CONVERSATION_PRIORITY_LABELS[action.priority]}`;
-    case "assign_agent":
+    }
+
+    case "assign_agent": {
       return naming(names.agents, action.agentId);
-    case "assign_team":
+    }
+
+    case "assign_team": {
       return naming(names.teams, action.teamId);
+    }
+
     case "add_label":
-    case "remove_label":
+    case "remove_label": {
       return naming(names.labels, action.labelId);
-    default:
+    }
+
+    default: {
       return kind;
+    }
   }
 }

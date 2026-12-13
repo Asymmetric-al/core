@@ -72,16 +72,25 @@ export function deriveFundType(
   switch (fund.fund_kind) {
     case "organization":
     case "other":
-    case "system":
+    case "system": {
       return "general";
-    case "missionary":
+    }
+
+    case "missionary": {
       return "missionary";
-    case "campaign":
+    }
+
+    case "campaign": {
       return "campaign";
-    case "project":
+    }
+
+    case "project": {
       return "project";
-    default:
+    }
+
+    default: {
       break;
+    }
   }
 
   if (fund.missionary_id) {

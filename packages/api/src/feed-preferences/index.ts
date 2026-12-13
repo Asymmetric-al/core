@@ -145,22 +145,31 @@ async function findDonorByAuthenticatedUser(
 
 function donorLookupFailure(lookup: AuthenticatedDonorLookup) {
   switch (lookup.status) {
-    case "unauthenticated":
+    case "unauthenticated": {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    case "forbidden":
+    }
+
+    case "forbidden": {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    case "missing-tenant":
+    }
+
+    case "missing-tenant": {
       return NextResponse.json(
         { error: "Tenant context required" },
         { status: 403 },
       );
-    case "multiple-donors":
+    }
+
+    case "multiple-donors": {
       return NextResponse.json(
         { error: "Multiple donor records for this account" },
         { status: 409 },
       );
-    default:
+    }
+
+    default: {
       return null;
+    }
   }
 }
 

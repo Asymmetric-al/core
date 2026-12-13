@@ -65,21 +65,25 @@ function toOperationRequest(
   const productDirection = isEveGithubProductDirectionPurpose(sessionPurpose);
 
   switch (input.operation) {
-    case "create_issue":
+    case "create_issue": {
       return {
         operation: input.operation,
         body: required(input.body, "body"),
         labels: input.labels,
         title: required(input.title, "title"),
       };
-    case "create_branch":
+    }
+
+    case "create_branch": {
       return {
         operation: input.operation,
         baseBranch: required(input.baseBranch, "baseBranch"),
         branch: required(input.branch, "branch"),
         issueNumber: required(input.issueNumber, "issueNumber"),
       };
-    case "open_pull_request":
+    }
+
+    case "open_pull_request": {
       return {
         operation: input.operation,
         baseBranch: required(input.baseBranch, "baseBranch"),
@@ -90,14 +94,18 @@ function toOperationRequest(
         productDirection,
         title: required(input.title, "title"),
       };
-    case "add_labels":
+    }
+
+    case "add_labels": {
       return {
         operation: input.operation,
         issueNumber: required(input.issueNumber, "issueNumber"),
         labels: required(input.labels, "labels"),
         targetNumber: required(input.targetNumber, "targetNumber"),
       };
-    case "rerun_failed_workflow":
+    }
+
+    case "rerun_failed_workflow": {
       return {
         operation: input.operation,
         expectedRunAttempt: required(
@@ -107,7 +115,9 @@ function toOperationRequest(
         issueNumber: required(input.issueNumber, "issueNumber"),
         workflowRunId: required(input.workflowRunId, "workflowRunId"),
       };
-    case "update_pull_request":
+    }
+
+    case "update_pull_request": {
       return {
         operation: input.operation,
         issueNumber: required(input.issueNumber, "issueNumber"),
@@ -117,7 +127,9 @@ function toOperationRequest(
         ),
         state: required(input.state, "state"),
       };
-    case "push_safe_fix":
+    }
+
+    case "push_safe_fix": {
       return {
         operation: input.operation,
         approvalId: input.approvalId,
@@ -127,6 +139,7 @@ function toOperationRequest(
         issueNumber: required(input.issueNumber, "issueNumber"),
         productDirection,
       };
+    }
   }
 }
 

@@ -74,20 +74,24 @@ export async function runSupportMacroOnServer(
 
     try {
       switch (action.kind) {
-        case "set_status":
+        case "set_status": {
           await supportHubAdapter.conversations.setStatus({
             conversationId: input.conversationId,
             status: action.status,
           });
           message = `Status set to ${action.status}.`;
           break;
-        case "set_priority":
+        }
+
+        case "set_priority": {
           await supportHubAdapter.conversations.setPriority({
             conversationId: input.conversationId,
             priority: action.priority,
           });
           message = `Priority set to ${action.priority}.`;
           break;
+        }
+
         case "assign_agent": {
           agents ??= await supportHubAdapter.agents.list();
 
@@ -103,10 +107,12 @@ export async function runSupportMacroOnServer(
           break;
         }
 
-        case "assign_team":
+        case "assign_team": {
           status = "skipped";
           message = "Skipped: conversations can't be assigned to a team yet.";
           break;
+        }
+
         case "add_label":
         case "remove_label": {
           labels ??= await supportHubAdapter.labels.list();
@@ -140,12 +146,14 @@ export async function runSupportMacroOnServer(
           break;
         }
 
-        case "send_canned_response":
+        case "send_canned_response": {
           status = "skipped";
           message =
             "Skipped: insert the canned response in the reply composer.";
           break;
-        case "add_private_note":
+        }
+
+        case "add_private_note": {
           await supportHubAdapter.messages.addPrivateNote({
             conversationId: input.conversationId,
             authorAgentId: input.authorAgentId,
@@ -153,6 +161,8 @@ export async function runSupportMacroOnServer(
           });
           message = "Internal note added.";
           break;
+        }
+
         default: {
           action satisfies never;
           status = "skipped";

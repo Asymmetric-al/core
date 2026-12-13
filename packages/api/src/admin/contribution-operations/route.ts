@@ -382,31 +382,40 @@ function receiptAuthorizationError(code: string, hint?: unknown) {
   }
 
   switch (code) {
-    case "40001":
+    case "40001": {
       return new ApiHttpError(
         409,
         "The delivery changed. Reload the gift and review its current delivery.",
       );
-    case "42501":
+    }
+
+    case "42501": {
       return new ApiHttpError(
         403,
         "Your active assignment cannot authorize this receipt resend.",
       );
-    case "P0002":
+    }
+
+    case "P0002": {
       return new ApiHttpError(
         404,
         "No unknown receipt delivery matches this gift and provider identifier.",
       );
-    case "22023":
+    }
+
+    case "22023": {
       return new ApiHttpError(
         400,
         "The provider evidence does not establish non-delivery for this receipt.",
       );
-    default:
+    }
+
+    default: {
       return new ApiHttpError(
         503,
         "Receipt authorization could not be checked. Retry with the same request.",
       );
+    }
   }
 }
 

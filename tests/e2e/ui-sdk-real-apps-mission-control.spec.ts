@@ -522,36 +522,65 @@ class SupportApiStub {
     }
 
     switch (path) {
-      case "conversations":
+      case "conversations": {
         return { conversations: this.conversations };
-      case "macros":
+      }
+
+      case "macros": {
         return { macros: this.macros };
-      case "labels":
+      }
+
+      case "labels": {
         return { labels: LABELS };
-      case "agents":
+      }
+
+      case "agents": {
         return { agents: AGENTS };
-      case "teams":
+      }
+
+      case "teams": {
         return { teams: [] };
-      case "canned-responses":
+      }
+
+      case "canned-responses": {
         return { cannedResponses: [] };
-      case "saved-views":
+      }
+
+      case "saved-views": {
         return { savedViews: [], access };
-      case "notification-preferences":
+      }
+
+      case "notification-preferences": {
         return { preferences: [], access };
-      case "signatures":
+      }
+
+      case "signatures": {
         return { signatures: [] };
-      case "inboxes":
+      }
+
+      case "inboxes": {
         return { inboxes: [] };
-      case "inbox-settings":
+      }
+
+      case "inbox-settings": {
         return { settings: [] };
-      case "business-hours":
+      }
+
+      case "business-hours": {
         return { businessHours: [] };
-      case "sla-policies":
+      }
+
+      case "sla-policies": {
         return { slaPolicies: [] };
-      case "automation-rules":
+      }
+
+      case "automation-rules": {
         return { automationRules: [] };
-      default:
+      }
+
+      default: {
         return {};
+      }
     }
   }
 

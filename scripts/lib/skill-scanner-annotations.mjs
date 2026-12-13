@@ -22,24 +22,33 @@ export const SECRET_SCANNER_SKIP_SUFFIXES = new Set([
 
 function secretScannerComment(filePath) {
   switch (path.extname(filePath).toLowerCase()) {
-    case ".json":
+    case ".json": {
       return null;
+    }
+
     case ".yaml":
     case ".yml":
     case ".sh":
     case ".bash":
     case ".graphql":
     case ".gql":
-    case ".py":
+    case ".py": {
       return `# ${SECRET_SCANNER_PRAGMA_TOKEN}`;
-    case ".sql":
+    }
+
+    case ".sql": {
       return `-- ${SECRET_SCANNER_PRAGMA_TOKEN}`;
+    }
+
     case ".md":
     case ".mdx":
-    case ".html":
+    case ".html": {
       return `<!-- ${SECRET_SCANNER_PRAGMA_TOKEN} -->`;
-    default:
+    }
+
+    default: {
       return `// ${SECRET_SCANNER_PRAGMA_TOKEN}`;
+    }
   }
 }
 
@@ -51,16 +60,20 @@ function secretScannerCommentForLanguage(language) {
   }
 
   switch (normalized) {
-    case "json":
+    case "json": {
       return null;
+    }
+
     case "md":
     case "mdx":
     case "markdown":
     case "html":
     case "htm":
     case "svg":
-    case "xml":
+    case "xml": {
       return `<!-- ${SECRET_SCANNER_PRAGMA_TOKEN} -->`;
+    }
+
     case "yaml":
     case "yml":
     case "gql":
@@ -70,10 +83,14 @@ function secretScannerCommentForLanguage(language) {
     case "sh":
     case "bash":
     case "zsh":
-    case "shell":
+    case "shell": {
       return `# ${SECRET_SCANNER_PRAGMA_TOKEN}`;
-    case "sql":
+    }
+
+    case "sql": {
       return `-- ${SECRET_SCANNER_PRAGMA_TOKEN}`;
+    }
+
     case "js":
     case "javascript":
     case "ts":
@@ -81,14 +98,19 @@ function secretScannerCommentForLanguage(language) {
     case "tsx":
     case "jsx":
     case "mjs":
-    case "cjs":
+    case "cjs": {
       return `// ${SECRET_SCANNER_PRAGMA_TOKEN}`;
+    }
+
     case "css":
     case "scss":
-    case "sass":
+    case "sass": {
       return `/* ${SECRET_SCANNER_PRAGMA_TOKEN} */`;
-    default:
+    }
+
+    default: {
       return null;
+    }
   }
 }
 

@@ -225,13 +225,15 @@ describe.skipIf(!ADMIN_URL)(
 
         const invoke = (missing: boolean, expected: string) => {
           switch (command) {
-            case "prepare":
+            case "prepare": {
               return call(
                 "mail_prepare_test_request",
                 [missing ? absent : member, setting.id, nonce],
                 expected,
               );
-            case "open":
+            }
+
+            case "open": {
               return call(
                 "mail_delivery_open_anchored",
                 [
@@ -240,7 +242,9 @@ describe.skipIf(!ADMIN_URL)(
                 ],
                 expected,
               );
-            case "claim":
+            }
+
+            case "claim": {
               return call(
                 "mail_delivery_claim_anchored",
                 [
@@ -254,7 +258,9 @@ describe.skipIf(!ADMIN_URL)(
                 ],
                 expected,
               );
-            case "settle":
+            }
+
+            case "settle": {
               return call(
                 "mail_delivery_settle_anchored",
                 [
@@ -268,12 +274,15 @@ describe.skipIf(!ADMIN_URL)(
                 ],
                 expected,
               );
-            case "repair":
+            }
+
+            case "repair": {
               return call(
                 "mail_delivery_repair_anchored",
                 [missing ? absent : b.gift, "receipt", b.gift],
                 expected,
               );
+            }
           }
         };
 

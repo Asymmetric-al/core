@@ -152,7 +152,7 @@ function collectFields(
 
     switch (field.type) {
       case "relationship":
-      case "upload":
+      case "upload": {
         if (Array.isArray(value)) {
           value.forEach((item, index) =>
             pushRelation(out, `${path}.${index}`, field.relationTo, item),
@@ -162,7 +162,9 @@ function collectFields(
         }
 
         break;
-      case "array":
+      }
+
+      case "array": {
         if (Array.isArray(value)) {
           value.forEach((row, index) =>
             collectFields(
@@ -176,10 +178,14 @@ function collectFields(
         }
 
         break;
-      case "group":
+      }
+
+      case "group": {
         collectFields(field.fields ?? [], value, `${path}.`, out, configBlocks);
         break;
-      case "richText":
+      }
+
+      case "richText": {
         if (value === null || value === undefined) {
           break;
         }
@@ -194,7 +200,9 @@ function collectFields(
 
         visitNode(value.root, `${path}.root`, out);
         break;
-      case "blocks":
+      }
+
+      case "blocks": {
         if (Array.isArray(value)) {
           value.forEach((row, index) => {
             const block = findBlock(
@@ -223,8 +231,11 @@ function collectFields(
         }
 
         break;
-      default:
+      }
+
+      default: {
         break;
+      }
     }
   }
 }
@@ -247,12 +258,14 @@ function visitNode(node: unknown, path: string, out: Collected) {
   const fields = isRecord(node.fields) ? node.fields : null;
 
   switch (node.type) {
-    case "upload":
+    case "upload": {
       out.refusals.push({
         path,
         message: "Rich text links media as a reference, never as an upload.",
       });
       break;
+    }
+
     case "relationship": {
       const id = idOf(node.value);
 
@@ -292,13 +305,15 @@ function visitNode(node: unknown, path: string, out: Collected) {
     }
 
     case "block":
-    case "inlineBlock":
+    case "inlineBlock": {
       out.refusals.push({
         path,
         message: "This rich-text element is not allowed.",
       });
       break;
-    default:
+    }
+
+    default: {
       if ("relationTo" in node || (fields && "doc" in fields)) {
         out.refusals.push({
           path,
@@ -307,6 +322,7 @@ function visitNode(node: unknown, path: string, out: Collected) {
       }
 
       break;
+    }
   }
 
   if (fields) {

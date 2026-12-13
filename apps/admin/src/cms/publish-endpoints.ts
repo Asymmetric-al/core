@@ -231,9 +231,11 @@ function mapReadRefusal(
     | "navigation_moved",
 ): Response {
   switch (reason) {
-    case "page_not_found":
+    case "page_not_found": {
       return json({ error: "Page version not found on this Site." }, 404);
-    case "page_version_moved":
+    }
+
+    case "page_version_moved": {
       return json(
         {
           error:
@@ -241,9 +243,13 @@ function mapReadRefusal(
         },
         409,
       );
-    case "navigation_not_found":
+    }
+
+    case "navigation_not_found": {
       return json({ error: "Navigation menu not found on this Site." }, 404);
-    case "navigation_moved":
+    }
+
+    case "navigation_moved": {
       return json(
         {
           error:
@@ -251,6 +257,7 @@ function mapReadRefusal(
         },
         409,
       );
+    }
   }
 }
 

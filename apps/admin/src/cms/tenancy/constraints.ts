@@ -154,12 +154,14 @@ export const addTenantConstraints: SchemaHook = ({ schema, extendTable }) => {
         Object.fromEntries(
           constraints.map((constraint) => {
             switch (constraint.kind) {
-              case "check":
+              case "check": {
                 return [
                   constraint.name,
                   rawCheck(constraint.name, constraint.definition),
                 ];
-              case "unique":
+              }
+
+              case "unique": {
                 return [
                   constraint.name,
                   unique(constraint.name).on(
@@ -167,7 +169,9 @@ export const addTenantConstraints: SchemaHook = ({ schema, extendTable }) => {
                     column(t, "tenant"),
                   ),
                 ];
-              case "unique index":
+              }
+
+              case "unique index": {
                 return [
                   constraint.name,
                   uniqueIndex(constraint.name).on(
@@ -175,6 +179,8 @@ export const addTenantConstraints: SchemaHook = ({ schema, extendTable }) => {
                     column(t, "slug"),
                   ),
                 ];
+              }
+
               case "foreign key": {
                 const prefix = tableName === "_pages_v" ? "version_" : "";
 

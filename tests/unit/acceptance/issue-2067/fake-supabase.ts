@@ -132,7 +132,7 @@ function writeSpy(trail: string, method: string) {
 
 function failureResult() {
   switch (fakeDb.mode) {
-    case "permission_denied":
+    case "permission_denied": {
       return {
         data: null,
         count: null,
@@ -142,7 +142,9 @@ function failureResult() {
         },
         status: 403,
       };
-    case "unavailable":
+    }
+
+    case "unavailable": {
       return {
         data: null,
         count: null,
@@ -152,15 +154,20 @@ function failureResult() {
         },
         status: 0,
       };
-    case "unknown_shape":
+    }
+
+    case "unknown_shape": {
       return {
         data: { unexpected: "shape" },
         count: null,
         error: null,
         status: 200,
       };
-    default:
+    }
+
+    default: {
       return undefined;
+    }
   }
 }
 

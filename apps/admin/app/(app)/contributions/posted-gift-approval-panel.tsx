@@ -168,22 +168,31 @@ function validReason(reason: string) {
 function proposalLabel(request: PostedChangeView, gift: PostedChangesView) {
   switch (request.action) {
     case "amount_correction":
-    case "refund":
+    case "refund": {
       return new Intl.NumberFormat(undefined, {
         style: "currency",
         currency: gift.currency,
       }).format(request.proposal.amountCents / 100);
-    case "fund_correction":
+    }
+
+    case "fund_correction": {
       return (
         gift.funds.find((f) => f.id === request.proposal.fundId)?.name ??
         "Selected fund"
       );
-    case "designation_correction":
+    }
+
+    case "designation_correction": {
       return request.proposal.designation;
-    case "anonymity_correction":
+    }
+
+    case "anonymity_correction": {
       return request.proposal.anonymous ? "Anonymous" : "Named";
-    case "imported_void":
+    }
+
+    case "imported_void": {
       return null;
+    }
   }
 }
 

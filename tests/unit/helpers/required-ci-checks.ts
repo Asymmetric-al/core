@@ -197,14 +197,21 @@ const DEVELOP_EVENTS: readonly EventScenario[] = EVENT_SCENARIOS.filter(
     const ref = String(github.ref ?? "");
 
     switch (github.event_name) {
-      case "pull_request":
+      case "pull_request": {
         return github.base_ref === "develop";
-      case "push":
+      }
+
+      case "push": {
         return ref === "refs/heads/develop";
-      case "merge_group":
+      }
+
+      case "merge_group": {
         return ref.startsWith("refs/heads/gh-readonly-queue/develop/");
-      default:
+      }
+
+      default: {
         return false;
+      }
     }
   },
 );

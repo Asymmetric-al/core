@@ -1007,13 +1007,15 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         });
 
         switch (decision.kind) {
-          case "refuse":
+          case "refuse": {
             reportAccessDiagnostic("no_assignment");
 
             return redirectWithCookies(
               buildRedirectUrl(request, unauthorizedRedirectTo),
               supabaseResponse,
             );
+          }
+
           case "without_sub_role": {
             const response = redirectWithCookies(
               buildRedirectUrl(request, withSearch(request, pathname)),
@@ -1025,11 +1027,13 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
             return response;
           }
 
-          case "choose":
+          case "choose": {
             return redirectWithCookies(
               chooserUrl(request, null, withSearch(request, pathname)),
               supabaseResponse,
             );
+          }
+
           case "allow": {
             const target = ownOriginUrl(request, withSearch(request, pathname));
 
@@ -1100,13 +1104,15 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       });
 
       switch (decision.kind) {
-        case "refuse":
+        case "refuse": {
           reportAccessDiagnostic("no_assignment");
 
           return redirectWithCookies(
             buildRedirectUrl(request, unauthorizedRedirectTo),
             supabaseResponse,
           );
+        }
+
         case "canonical": {
           const target = ownOriginUrl(
             request,
@@ -1123,7 +1129,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
           return redirectWithCookies(target, supabaseResponse);
         }
 
-        case "choose":
+        case "choose": {
           return redirectWithCookies(
             chooserUrl(
               request,
@@ -1132,6 +1138,8 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
             ),
             supabaseResponse,
           );
+        }
+
         case "allow": {
           const target = ownOriginUrl(request, withSearch(request, pathname));
 

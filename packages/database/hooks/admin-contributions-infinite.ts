@@ -194,17 +194,26 @@ function mapSortField(sorting: SortingState) {
   }
 
   switch (primary.id) {
-    case "amountGross":
+    case "amountGross": {
       return { dir: primary.desc ? "desc" : "asc", sort: "amount" };
-    case "status":
+    }
+
+    case "status": {
       return { dir: primary.desc ? "desc" : "asc", sort: "status" };
-    case "paymentMethod":
+    }
+
+    case "paymentMethod": {
       return { dir: primary.desc ? "desc" : "asc", sort: "paymentMethod" };
-    case "source":
+    }
+
+    case "source": {
       return { dir: primary.desc ? "desc" : "asc", sort: "source" };
+    }
+
     case "date":
-    default:
+    default: {
       return { dir: primary.desc ? "desc" : "asc", sort: "giftDate" };
+    }
   }
 }
 
@@ -217,49 +226,78 @@ function getColumnFilterValue(
 
 function normalizeTypeFilterValue(value: string) {
   switch (value) {
-    case "Recurring":
+    case "Recurring": {
       return "recurring";
-    case "Pledge":
+    }
+
+    case "Pledge": {
       return "pledge";
-    case "In-kind":
+    }
+
+    case "In-kind": {
       return "in_kind";
+    }
+
     case "One-time":
-    default:
+    default: {
       return "one_time";
+    }
   }
 }
 
 function normalizePaymentMethodValue(value: string) {
   switch (value) {
-    case "Credit Card":
+    case "Credit Card": {
       return "card";
-    case "Bank Transfer":
+    }
+
+    case "Bank Transfer": {
       return "bank_transfer";
-    case "Check":
+    }
+
+    case "Check": {
       return "check";
-    case "Cash":
+    }
+
+    case "Cash": {
       return "cash";
-    case "PayPal":
+    }
+
+    case "PayPal": {
       return "paypal";
-    default:
+    }
+
+    default: {
       return "other";
+    }
   }
 }
 
 function normalizeSourceValue(value: string) {
   switch (value) {
-    case "Mobile":
+    case "Mobile": {
       return "mobile";
-    case "In-person":
+    }
+
+    case "In-person": {
       return "in_person";
-    case "Mail":
+    }
+
+    case "Mail": {
       return "mail";
-    case "Phone":
+    }
+
+    case "Phone": {
       return "phone";
-    case "Import":
+    }
+
+    case "Import": {
       return "import";
-    default:
+    }
+
+    default: {
       return "direct";
+    }
   }
 }
 

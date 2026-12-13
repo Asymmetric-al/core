@@ -66,18 +66,27 @@ function enumValueLabels(
   filterId: SharedContributionFilterId,
 ): Record<string, string> {
   switch (filterId) {
-    case "approval_state":
+    case "approval_state": {
       return SHARED_CORRECTION_STATE_LABELS;
-    case "refund_state":
+    }
+
+    case "refund_state": {
       return SHARED_REFUND_STATE_LABELS;
-    case "crm_post_state":
+    }
+
+    case "crm_post_state": {
       return SHARED_CRM_POST_STATUS_LABELS;
-    case "recurring_link":
+    }
+
+    case "recurring_link": {
       return HUB_RECURRING_LINK_STATE_LABELS;
-    default:
+    }
+
+    default: {
       // payment_status renders through the Status chip; flag filters and the
       // deferred designation_issue have no enum values.
       return {};
+    }
   }
 }
 
@@ -137,23 +146,36 @@ export function getHubSharedFilterFacetValue(
 
   switch (filterId) {
     case "receipt_affected":
-    case "pending_correction":
+    case "pending_correction": {
       return matchesSharedContributionFilter({ shared }, { id: filterId })
         ? filterId
         : null;
-    case "approval_state":
+    }
+
+    case "approval_state": {
       return shared.correctionState;
-    case "refund_state":
+    }
+
+    case "refund_state": {
       return shared.refundState;
-    case "crm_post_state":
+    }
+
+    case "crm_post_state": {
       // Mirrors the shared evaluator: null means not_required on both surfaces.
       return shared.crmPostStatus ?? "not_required";
-    case "recurring_link":
+    }
+
+    case "recurring_link": {
       return shared.recurringLinkState;
-    case "payment_status":
+    }
+
+    case "payment_status": {
       return shared.paymentStatus;
-    case "designation_issue":
+    }
+
+    case "designation_issue": {
       return null;
+    }
   }
 }
 
@@ -172,33 +194,48 @@ function toSharedContributionFilter(
   value: string,
 ): SharedContributionFilter | null {
   switch (filterId) {
-    case "receipt_affected":
+    case "receipt_affected": {
       return { id: "receipt_affected" };
-    case "pending_correction":
+    }
+
+    case "pending_correction": {
       return { id: "pending_correction" };
-    case "approval_state":
+    }
+
+    case "approval_state": {
       return isKeyOf(SHARED_CORRECTION_STATE_LABELS, value)
         ? { id: "approval_state", value }
         : null;
-    case "refund_state":
+    }
+
+    case "refund_state": {
       return isKeyOf(SHARED_REFUND_STATE_LABELS, value)
         ? { id: "refund_state", value }
         : null;
-    case "crm_post_state":
+    }
+
+    case "crm_post_state": {
       return isKeyOf(SHARED_CRM_POST_STATUS_LABELS, value)
         ? { id: "crm_post_state", value }
         : null;
-    case "recurring_link":
+    }
+
+    case "recurring_link": {
       return isKeyOf(HUB_RECURRING_LINK_STATE_LABELS, value)
         ? { id: "recurring_link", value }
         : null;
-    case "payment_status":
+    }
+
+    case "payment_status": {
       return isKeyOf(SHARED_PAYMENT_STATUS_LABELS, value)
         ? { id: "payment_status", value }
         : null;
-    case "designation_issue":
+    }
+
+    case "designation_issue": {
       // Deferred on the Hub: grid rows do not carry designation issues yet.
       return null;
+    }
   }
 }
 

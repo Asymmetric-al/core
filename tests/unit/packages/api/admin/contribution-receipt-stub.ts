@@ -553,7 +553,7 @@ export class QueryBuilder {
     );
 
     switch (this.table) {
-      case "donations":
+      case "donations": {
         return {
           data: {
             id: DONATION_ID,
@@ -572,7 +572,9 @@ export class QueryBuilder {
           },
           error: null,
         };
-      case "staged_gifts":
+      }
+
+      case "staged_gifts": {
         if (this.operation === "update") {
           if (this.matches(state.stagedGift)) {
             Object.assign(state.stagedGift, this.payload);
@@ -582,8 +584,12 @@ export class QueryBuilder {
         }
 
         return { data: state.stagedGift, error: null };
-      case "staged_gift_allocations":
+      }
+
+      case "staged_gift_allocations": {
         return { data: state.allocations, error: null };
+      }
+
       case "donors": {
         const id = this.eqs.find(([column]) => column === "id")?.[1];
         const own = typeof id === "string" ? state.donorRows?.[id] : undefined;
@@ -657,7 +663,7 @@ export class QueryBuilder {
         };
       }
 
-      case "account_links":
+      case "account_links": {
         return {
           data: ACCOUNT_LINK_ROWS.filter(
             (row) =>
@@ -666,14 +672,18 @@ export class QueryBuilder {
           ).map((row) => project(row, this.columns)),
           error: null,
         };
-      case "profiles":
+      }
+
+      case "profiles": {
         return {
           data: PROFILE_ROWS.filter((row) =>
             this.inValues.includes(row.id),
           ).map((row) => project(row, this.columns)),
           error: null,
         };
-      case "parties":
+      }
+
+      case "parties": {
         return {
           data: PARTY_ROWS.filter(
             (row) =>
@@ -682,10 +692,14 @@ export class QueryBuilder {
           ).map((row) => project(row, this.columns)),
           error: null,
         };
-      case "staged_gift_holds":
+      }
+
+      case "staged_gift_holds": {
         return state.failHoldsOnceCorrected && state.adjustments.length > 0
           ? { data: null, error: { message: "gift holds are unavailable" } }
           : { data: [], error: null };
+      }
+
       case "contribution_receipt_snapshots": {
         if (this.operation === "update") {
           for (const row of state.snapshots.filter((r) => this.matches(r))) {
@@ -781,16 +795,20 @@ export class QueryBuilder {
         return { data: { id: row.id, status: row.status }, error: null };
       }
 
-      case "email_suppressions":
+      case "email_suppressions": {
         return {
           data: (state.suppressionTypes ?? []).map((type) => ({
             suppression_type: type,
           })),
           error: null,
         };
+      }
+
       case "contribution_operation_audit_events":
-      case "contribution_corrections":
+      case "contribution_corrections": {
         return { data: [], error: null };
+      }
+
       case "contribution_adjustments": {
         if (this.operation === "update") {
           for (const row of state.adjustments.filter((r) => this.matches(r))) {
@@ -856,8 +874,9 @@ export class QueryBuilder {
         };
       }
 
-      default:
+      default: {
         return { data: null, error: null };
+      }
     }
   }
 

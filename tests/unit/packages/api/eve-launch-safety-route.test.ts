@@ -172,7 +172,7 @@ function manifest(): EveLaunchManifestDocument {
 /** What each launch RPC answers when it succeeds. */
 function rpcResult(fn: string, params: Record<string, unknown>) {
   switch (fn) {
-    case "create_eve_launch_manifest":
+    case "create_eve_launch_manifest": {
       return {
         audit_id: "43700000-0000-4000-8000-000000000010",
         content_hash: params.p_content_hash,
@@ -184,7 +184,9 @@ function rpcResult(fn: string, params: Record<string, unknown>) {
         status: "evidence_passed",
         tenant_id: "43700000-0000-4000-8000-000000000001",
       };
-    case "review_eve_launch_manifest":
+    }
+
+    case "review_eve_launch_manifest": {
       return {
         createdAt: "2026-07-18T10:30:00.000Z",
         decision: "approved",
@@ -193,13 +195,20 @@ function rpcResult(fn: string, params: Record<string, unknown>) {
         reviewerRole: "release",
         summary: "Release review passed.",
       };
-    case "activate_eve_launch_manifest":
+    }
+
+    case "activate_eve_launch_manifest": {
       return { launchId: LAUNCH_ID, stateVersion: 8 };
+    }
+
     case "engage_eve_emergency_off":
-    case "set_eve_release_control":
+    case "set_eve_release_control": {
       return { stateVersion: 8 };
-    default:
+    }
+
+    default: {
       return null;
+    }
   }
 }
 

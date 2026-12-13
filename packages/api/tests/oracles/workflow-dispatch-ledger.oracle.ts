@@ -457,10 +457,12 @@ function requestInput(command: Request): FixtureInput {
   let context: Record<string, unknown>;
 
   switch (payload) {
-    case "empty":
+    case "empty": {
       context = {};
       break;
-    case "routing":
+    }
+
+    case "routing": {
       context = {
         partition: command.variant,
         active: true,
@@ -471,46 +473,69 @@ function requestInput(command: Request): FixtureInput {
         resumedByRouteId: `route-${command.variant}`,
       };
       break;
-    case "signedAttachment":
+    }
+
+    case "signedAttachment": {
       context = {
         attachmentUrl: `https://example.invalid/file?X-Amz-Signature=${marker}`,
       };
       break;
+    }
+
     case "signedUrl":
     case "presignedLink":
-    case "signedDownloadUrl":
+    case "signedDownloadUrl": {
       context = {
         [payload]: `https://example.invalid/file?X-Amz-Signature=${marker}`,
       };
       break;
-    case "paymentInternals":
+    }
+
+    case "paymentInternals": {
       context = { payment: { processorReference: marker } };
       break;
-    case "fullRecordArray":
+    }
+
+    case "fullRecordArray": {
       context = { record: [marker] };
       break;
-    case "nestedRecord":
+    }
+
+    case "nestedRecord": {
       context = { record: { id: marker, amount: 37 } };
       break;
-    case "crmList":
+    }
+
+    case "crmList": {
       context = { contacts: [{ id: marker }] };
       break;
-    case "longValue":
+    }
+
+    case "longValue": {
       context = { content: marker.repeat(12) };
       break;
-    case "manyKeys":
+    }
+
+    case "manyKeys": {
       context = Object.fromEntries(
         Array.from({ length: 17 }, (_, i) => [`field${i}`, marker]),
       );
       break;
-    case "longKey":
+    }
+
+    case "longKey": {
       context = { ["x".repeat(65)]: marker };
       break;
-    case "emptyKey":
+    }
+
+    case "emptyKey": {
       context = { "": marker };
       break;
-    default:
+    }
+
+    default: {
       context = { [payload]: marker };
+    }
   }
 
   return {
@@ -578,24 +603,41 @@ function reportedSteps(failures: DispatchRecoveryRunError["failures"]) {
     const entry: Record<string, unknown> = { ...failure };
 
     switch (entry.operation) {
-      case "dispatch-request":
+      case "dispatch-request": {
         return sendOf(entry.requestId);
-      case "dispatch-message":
+      }
+
+      case "dispatch-message": {
         return sendOf(entry.messageId);
-      case "release-claim":
+      }
+
+      case "release-claim": {
         return releaseOf(entry.requestId);
-      case "record-inbound-outcome":
+      }
+
+      case "record-inbound-outcome": {
         return outcomeOf(entry.settingsId);
-      case "scan-inbox":
+      }
+
+      case "scan-inbox": {
         return READ_INBOX;
-      case "resume-inbound":
+      }
+
+      case "resume-inbound": {
         return READ_DEFERRED;
-      case "scan-ledger":
+      }
+
+      case "scan-ledger": {
         return READ_DUE;
-      case "dead-letter":
+      }
+
+      case "dead-letter": {
         return PARK_BATCH;
-      default:
+      }
+
+      default: {
         return `an unrecognized entry ${JSON.stringify(entry)}`;
+      }
     }
   });
 }

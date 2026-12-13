@@ -540,7 +540,7 @@ export async function invitationSubmissionStatus(ref: InvitationDispatchRef) {
     case "complained":
     case "suppressed":
     case "failed":
-    case "not_sent":
+    case "not_sent": {
       return data.status as
         | "sent"
         | "delivered"
@@ -549,12 +549,19 @@ export async function invitationSubmissionStatus(ref: InvitationDispatchRef) {
         | "suppressed"
         | "failed"
         | "not_sent";
+    }
+
     case "unknown":
-    case "submitting":
+    case "submitting": {
       return "uncertain";
-    case "pending":
+    }
+
+    case "pending": {
       return "reissue_required";
-    default:
+    }
+
+    default: {
       return data ? "uncertain" : null;
+    }
   }
 }

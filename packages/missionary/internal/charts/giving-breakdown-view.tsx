@@ -99,12 +99,18 @@ function stackedBarIsBottom(
   const { recurring, oneTime } = stackedBarAmounts(payload);
 
   switch (dataKey) {
-    case "recurring":
+    case "recurring": {
       return true;
-    case "oneTime":
+    }
+
+    case "oneTime": {
       return recurring === 0;
-    case "offline":
+    }
+
+    case "offline": {
       return recurring === 0 && oneTime === 0;
+    }
+
     default: {
       const exhaustive: never = dataKey;
 
@@ -120,12 +126,18 @@ function stackedBarIsTop(
   const { oneTime, offline } = stackedBarAmounts(payload);
 
   switch (dataKey) {
-    case "offline":
+    case "offline": {
       return true;
-    case "oneTime":
+    }
+
+    case "oneTime": {
       return offline === 0;
-    case "recurring":
+    }
+
+    case "recurring": {
       return oneTime === 0 && offline === 0;
+    }
+
     default: {
       const exhaustive: never = dataKey;
 

@@ -60,9 +60,11 @@ export function buildReportSeries(
   const now = input.now ?? new Date();
 
   switch (slice) {
-    case "volume":
+    case "volume": {
       return buildVolumeSeries(request, inRangeConversations, groupBy, now);
-    case "messages-received":
+    }
+
+    case "messages-received": {
       return buildMessageDirectionSeries(
         request,
         inRangeMessages,
@@ -70,7 +72,9 @@ export function buildReportSeries(
         groupBy,
         now,
       );
-    case "messages-sent":
+    }
+
+    case "messages-sent": {
       return buildMessageDirectionSeries(
         request,
         inRangeMessages,
@@ -78,7 +82,9 @@ export function buildReportSeries(
         groupBy,
         now,
       );
-    case "customer-waiting":
+    }
+
+    case "customer-waiting": {
       return buildCustomerWaitingSeries(
         request,
         scopedConversations,
@@ -86,7 +92,9 @@ export function buildReportSeries(
         businessHours,
         now,
       );
-    case "resolution-count":
+    }
+
+    case "resolution-count": {
       return buildResolutionCountSeries(
         request,
         scopedConversations,
@@ -94,35 +102,51 @@ export function buildReportSeries(
         groupBy,
         now,
       );
-    case "open-count":
+    }
+
+    case "open-count": {
       return buildOpenCountSeries(request, scopedConversations, now);
-    case "snoozed-count":
+    }
+
+    case "snoozed-count": {
       return buildSnoozedCountSeries(request, scopedConversations, now);
-    case "first-response":
+    }
+
+    case "first-response": {
       return buildFirstResponseSeries(
         request,
         inRangeConversations,
         businessHours,
         now,
       );
-    case "resolution":
+    }
+
+    case "resolution": {
       return buildResolutionSeries(
         request,
         inRangeConversations,
         businessHours,
         now,
       );
-    case "label-mix":
+    }
+
+    case "label-mix": {
       return buildLabelMixSeries(
         request,
         inRangeConversations,
         input.labels,
         now,
       );
-    case "agent-mix":
+    }
+
+    case "agent-mix": {
       return buildAgentMixSeries(request, inRangeConversations, now);
-    case "team-mix":
+    }
+
+    case "team-mix": {
       return buildOwnerMixSeries(request, inRangeConversations, now, "team");
+    }
+
     default: {
       const _exhaustive: never = slice;
 
@@ -140,18 +164,27 @@ export function filterConversationsByScope(
   }
 
   switch (scope.kind) {
-    case "inbox":
+    case "inbox": {
       return conversations.filter((c) => c.inboxId === scope.id);
-    case "agent":
+    }
+
+    case "agent": {
       return conversations.filter((c) => c.assignee?.id === scope.id);
-    case "team":
+    }
+
+    case "team": {
       return conversations.filter((c) => c.team?.id === scope.id);
-    case "label":
+    }
+
+    case "label": {
       return conversations.filter((c) =>
         c.labels.some((label) => label.id === scope.id),
       );
-    default:
+    }
+
+    default: {
       return conversations;
+    }
   }
 }
 
@@ -221,24 +254,34 @@ function groupKey(iso: string, groupBy: SupportReportGroupBy): string {
       return localDateKey(monday);
     }
 
-    case "month":
+    case "month": {
       return localDateKey(date).slice(0, 7);
+    }
+
     case "day":
-    default:
+    default: {
       return localDateKey(date);
+    }
   }
 }
 
 function groupLabel(key: string, groupBy: SupportReportGroupBy): string {
   switch (groupBy) {
-    case "day":
+    case "day": {
       return key;
-    case "week":
+    }
+
+    case "week": {
       return `Week of ${key}`;
-    case "month":
+    }
+
+    case "month": {
       return key;
-    default:
+    }
+
+    default: {
       return key;
+    }
   }
 }
 

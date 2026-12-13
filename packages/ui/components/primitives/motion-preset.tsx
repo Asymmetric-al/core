@@ -76,11 +76,15 @@ type MotionSlideDirection = "up" | "down" | "left" | "right";
 function motionSlideAxis(direction: MotionSlideDirection): "x" | "y" {
   switch (direction) {
     case "up":
-    case "down":
+    case "down": {
       return "y";
+    }
+
     case "left":
-    case "right":
+    case "right": {
       return "x";
+    }
+
     default: {
       const _exhaustive: never = direction;
 
@@ -95,11 +99,15 @@ function motionSlideHiddenOffset(
 ): number {
   switch (direction) {
     case "left":
-    case "up":
+    case "up": {
       return -offset;
+    }
+
     case "right":
-    case "down":
+    case "down": {
       return offset;
+    }
+
     default: {
       const _exhaustive: never = direction;
 

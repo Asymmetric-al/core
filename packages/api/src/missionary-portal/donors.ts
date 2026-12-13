@@ -284,55 +284,84 @@ function normalizeActivityStatus(
   }
 
   switch (value.toLowerCase()) {
-    case "failed":
+    case "failed": {
       return "Failed";
+    }
+
     case "completed":
-    case "done":
+    case "done": {
       return "Completed";
-    case "pending":
+    }
+
+    case "pending": {
       return "Pending";
-    default:
+    }
+
+    default: {
       return value;
+    }
   }
 }
 
 function normalizeGiftType(value: string | null | undefined) {
   switch (value?.toLowerCase()) {
-    case "online":
+    case "online": {
       return "Online";
-    case "check":
+    }
+
+    case "check": {
       return "Check";
-    case "cash":
+    }
+
+    case "cash": {
       return "Cash";
+    }
+
     case "bank transfer":
-    case "bank_transfer":
+    case "bank_transfer": {
       return "Bank Transfer";
-    case "stock":
+    }
+
+    case "stock": {
       return "Stock";
+    }
+
     case "in-kind":
-    case "in_kind":
+    case "in_kind": {
       return "In-Kind";
-    default:
+    }
+
+    default: {
       return undefined;
+    }
   }
 }
 
 function normalizeFrequency(value: string | null | undefined): string {
   switch (value?.toLowerCase()) {
-    case "monthly":
+    case "monthly": {
       return "Monthly";
-    case "quarterly":
+    }
+
+    case "quarterly": {
       return "Quarterly";
+    }
+
     case "annually":
     case "annual":
-    case "yearly":
+    case "yearly": {
       return "Annually";
+    }
+
     case "one-time":
     case "one_time":
-    case "onetime":
+    case "onetime": {
       return "One-Time";
-    default:
+    }
+
+    default: {
       return value ?? "One-Time";
+    }
   }
 }
 

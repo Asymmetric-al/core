@@ -88,14 +88,19 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
         const runsOn = jobRunsOn(job);
 
         switch (expected) {
-          case "ubuntu-latest":
+          case "ubuntu-latest": {
             expect(isHostedUbuntuLatest(runsOn)).toBe(true);
             break;
-          case "ubuntu-slim":
+          }
+
+          case "ubuntu-slim": {
             expect(isHostedUbuntuSlim(runsOn)).toBe(true);
             break;
-          default:
+          }
+
+          default: {
             throw new Error(`Unhandled expectation ${expected}`);
+          }
         }
       });
     }

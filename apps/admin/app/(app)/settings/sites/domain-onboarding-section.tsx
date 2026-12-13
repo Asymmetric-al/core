@@ -46,14 +46,21 @@ import type { SiteSummary } from "./site-settings-api";
 
 function surfaceLabel(surface: DomainSurface): string {
   switch (surface) {
-    case "website":
+    case "website": {
       return "Website";
-    case "donor_account":
+    }
+
+    case "donor_account": {
       return "Donor account";
-    case "staff":
+    }
+
+    case "staff": {
       return "Mission Control";
-    case "missionary":
+    }
+
+    case "missionary": {
       return "Missionary workspace";
+    }
   }
 }
 

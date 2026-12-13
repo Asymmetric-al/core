@@ -78,16 +78,22 @@ function renderEntry(
 ) {
   switch (kind) {
     case "email":
-    case "draft":
+    case "draft": {
       return <EmailMessage message={message} />;
-    case "note":
+    }
+
+    case "note": {
       return <PrivateNote message={message} />;
-    case "activity":
+    }
+
+    case "activity": {
       return (
         <ul className="m-0 list-none p-0">
           <ActivityEntry message={message} />
         </ul>
       );
+    }
+
     default: {
       const _exhaustive: never = kind;
 

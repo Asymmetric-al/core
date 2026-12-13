@@ -432,7 +432,7 @@ export function webStudioResolveInput(
   nameTenantId: string | null = null,
 ): WebStudioResolveInput {
   switch (cookie.kind) {
-    case "absent":
+    case "absent": {
       return nameTenantId === null
         ? { ok: true, roleClass: WEB_STUDIO_ROLE_CLASS }
         : {
@@ -440,7 +440,9 @@ export function webStudioResolveInput(
             roleClass: WEB_STUDIO_ROLE_CLASS,
             expectedTenantId: nameTenantId,
           };
-    case "selected":
+    }
+
+    case "selected": {
       if (nameTenantId !== null && cookie.selection.tenantId !== nameTenantId) {
         return { ok: false };
       }
@@ -451,7 +453,10 @@ export function webStudioResolveInput(
         proposedAssignmentId: cookie.selection.assignmentId,
         expectedTenantId: cookie.selection.tenantId,
       };
-    case "unusable":
+    }
+
+    case "unusable": {
       return { ok: false };
+    }
   }
 }

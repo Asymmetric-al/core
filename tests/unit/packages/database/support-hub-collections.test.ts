@@ -227,16 +227,23 @@ describe("Support Hub route-backed collections", () => {
         "fetch",
         vi.fn(async (input: RequestInfo | URL) => {
           switch (String(input)) {
-            case "/api/admin/support/agents":
+            case "/api/admin/support/agents": {
               return jsonResponse({ agents: [agent] });
-            case "/api/admin/support/conversations":
+            }
+
+            case "/api/admin/support/conversations": {
               return jsonResponse({ conversations: [conversation] });
-            case "/api/admin/support/inboxes":
+            }
+
+            case "/api/admin/support/inboxes": {
               return jsonResponse({ inboxes: [inbox] });
-            default:
+            }
+
+            default: {
               throw new Error(
                 `Unexpected collection request: ${String(input)}`,
               );
+            }
           }
         }),
       );

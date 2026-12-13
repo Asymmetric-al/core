@@ -55,20 +55,31 @@ export function mapStripePaymentIntentStatus(
   }
 
   switch (status) {
-    case "succeeded":
+    case "succeeded": {
       return "completed";
+    }
+
     case "processing":
-    case "requires_capture":
+    case "requires_capture": {
       // requires_capture = authorized but not yet captured — not final money.
       return "processing";
-    case "requires_action":
+    }
+
+    case "requires_action": {
       return "requires_action";
-    case "requires_confirmation":
+    }
+
+    case "requires_confirmation": {
       return "pending";
-    case "requires_payment_method":
+    }
+
+    case "requires_payment_method": {
       return options.hasLastPaymentError ? "failed" : "pending";
-    case "canceled":
+    }
+
+    case "canceled": {
       return "failed";
+    }
   }
 }
 

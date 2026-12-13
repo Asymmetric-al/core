@@ -45,39 +45,52 @@ export function resolveContributionCorrectionTemplateVariant(input: {
   }
 
   switch (input.actionType) {
-    case "amount_correction":
+    case "amount_correction": {
       return {
         family: "amount_correction_notification",
         variant: "amount_corrected",
       };
+    }
+
     case "designation_correction":
     case "fund_correction":
-    case "allocation_correction":
+    case "allocation_correction": {
       return {
         family: "designation_correction_notification",
         variant: "designation_changed",
       };
-    case "receipt_correction":
+    }
+
+    case "receipt_correction": {
       return {
         family: "receipt_correction_notification",
         variant: "receipt_corrected",
       };
-    case "statement_correction":
+    }
+
+    case "statement_correction": {
       return {
         family: "statement_correction_notification",
         variant: "statement_corrected",
       };
-    case "payment_state_correction":
+    }
+
+    case "payment_state_correction": {
       return {
         family: "payment_state_correction_notification",
         variant: "payment_state_corrected",
       };
-    case "donor_relink":
+    }
+
+    case "donor_relink": {
       return {
         family: "donor_relinking_notification",
         variant: "donor_relinked",
       };
-    default:
+    }
+
+    default: {
       return null;
+    }
   }
 }

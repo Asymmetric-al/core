@@ -80,7 +80,7 @@ function serializePublicBlock(
   const base = readBlockBase(block);
 
   switch (block.blockType) {
-    case "hero":
+    case "hero": {
       return {
         ...base,
         eyebrow: readOptionalString(block.eyebrow),
@@ -93,7 +93,9 @@ function serializePublicBlock(
           ...pageContext,
         }),
       };
-    case "call-to-action":
+    }
+
+    case "call-to-action": {
       return {
         ...base,
         headline: readRequiredString(block.headline),
@@ -106,13 +108,17 @@ function serializePublicBlock(
         openInNewTab:
           typeof block.openInNewTab === "boolean" ? block.openInNewTab : false,
       };
-    case "rich-text":
+    }
+
+    case "rich-text": {
       return {
         ...base,
         heading: readOptionalString(block.heading),
         body: block.body,
       };
-    case "media-feature":
+    }
+
+    case "media-feature": {
       return {
         ...base,
         title: readOptionalString(block.title),
@@ -120,7 +126,9 @@ function serializePublicBlock(
         media: serializePublicMedia(block.media),
         mediaCaption: readOptionalString(block.mediaCaption),
       };
-    case "faq":
+    }
+
+    case "faq": {
       return {
         ...base,
         heading: readOptionalString(block.heading),
@@ -132,7 +140,9 @@ function serializePublicBlock(
             })
           : [],
       };
-    case "impact-stats":
+    }
+
+    case "impact-stats": {
       return {
         ...base,
         heading: readOptionalString(block.heading),
@@ -144,14 +154,19 @@ function serializePublicBlock(
             })
           : [],
       };
-    case "testimonial":
+    }
+
+    case "testimonial": {
       return {
         ...base,
         quote: readRequiredString(block.quote),
         attribution: readOptionalString(block.attribution),
       };
-    default:
+    }
+
+    default: {
       return base;
+    }
   }
 }
 

@@ -676,8 +676,9 @@ function serializeBlock(
       };
     }
 
-    default:
+    default: {
       return null;
+    }
   }
 }
 

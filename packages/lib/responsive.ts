@@ -250,11 +250,16 @@ export function getResponsiveValue<T>(
 ): T {
   switch (breakpoint) {
     case "xs":
-    case "sm":
+    case "sm": {
       return value.mobile;
-    case "md":
+    }
+
+    case "md": {
       return value.tablet;
-    default:
+    }
+
+    default: {
       return value.desktop;
+    }
   }
 }

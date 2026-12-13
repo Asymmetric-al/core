@@ -3071,16 +3071,22 @@ describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
         }
 
         switch (fnName) {
-          case "open_media_purge_run":
+          case "open_media_purge_run": {
             return {
               data: { run_id: runId, fencing_token: token },
               error: null,
             };
-          case "fail_abandoned_media_uploads":
+          }
+
+          case "fail_abandoned_media_uploads": {
             return { data: { abandoned_count: 2 }, error: null };
-          case "claim_media_generation_purges":
+          }
+
+          case "claim_media_generation_purges": {
             return { data: { claims: [] }, error: null };
-          case "claim_media_staging_sweeps":
+          }
+
+          case "claim_media_staging_sweeps": {
             return {
               data: {
                 claims: [
@@ -3094,10 +3100,15 @@ describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
               },
               error: null,
             };
-          case "finish_media_purge_run":
+          }
+
+          case "finish_media_purge_run": {
             return { data: null, error: finishError };
-          default:
+          }
+
+          default: {
             throw new Error(`Unexpected purge RPC: ${fnName}`);
+          }
         }
       };
 

@@ -134,77 +134,129 @@ export function getRecurringStatusBadge(status: RecurringStatus) {
 
 export function getActivityIcon(type: ActivityType) {
   switch (type) {
-    case "gift":
+    case "gift": {
       return <Heart className="size-3.5" />;
-    case "call":
+    }
+
+    case "call": {
       return <Phone className="size-3.5" />;
-    case "email":
+    }
+
+    case "email": {
       return <Mail className="size-3.5" />;
-    case "note":
+    }
+
+    case "note": {
       return <MessageSquare className="size-3.5" />;
-    case "meeting":
+    }
+
+    case "meeting": {
       return <Briefcase className="size-3.5" />;
-    case "pledge_started":
+    }
+
+    case "pledge_started": {
       return <TrendingUp className="size-3.5" />;
-    case "pledge_completed":
+    }
+
+    case "pledge_completed": {
       return <Check className="size-3.5" />;
-    default:
+    }
+
+    default: {
       return <Clock className="size-3.5" />;
+    }
   }
 }
 
 export function getActivityBg(type: ActivityType) {
   switch (type) {
-    case "gift":
+    case "gift": {
       return "bg-info text-info-foreground";
-    case "call":
+    }
+
+    case "call": {
       return "bg-info text-info-foreground";
-    case "email":
+    }
+
+    case "email": {
       return "bg-info text-info-foreground";
-    case "note":
+    }
+
+    case "note": {
       return "bg-muted text-muted-foreground";
-    case "meeting":
+    }
+
+    case "meeting": {
       return "bg-success text-success-foreground";
-    case "pledge_started":
+    }
+
+    case "pledge_started": {
       return "bg-info text-info-foreground";
-    case "pledge_completed":
+    }
+
+    case "pledge_completed": {
       return "bg-success text-success-foreground";
-    default:
+    }
+
+    default: {
       return "bg-muted text-muted-foreground";
+    }
   }
 }
 
 export function getGiftTypeIcon(type: GiftType | string | undefined) {
   switch (type) {
-    case "Online":
+    case "Online": {
       return <CreditCard className="size-3.5" />;
-    case "Check":
+    }
+
+    case "Check": {
       return <Mail className="size-3.5" />;
-    case "Cash":
+    }
+
+    case "Cash": {
       return <DollarSign className="size-3.5" />;
-    case "Bank Transfer":
+    }
+
+    case "Bank Transfer": {
       return <Building2 className="size-3.5" />;
-    case "Stock":
+    }
+
+    case "Stock": {
       return <TrendingUp className="size-3.5" />;
-    case "In-Kind":
+    }
+
+    case "In-Kind": {
       return <Gift className="size-3.5" />;
-    default:
+    }
+
+    default: {
       return <DollarSign className="size-3.5" />;
+    }
   }
 }
 
 export function getPaymentMethodIcon(method: string | undefined) {
   switch (method) {
-    case "Online":
+    case "Online": {
       return <CreditCard className="size-4 text-info" />;
-    case "Check":
+    }
+
+    case "Check": {
       return <Mail className="size-4 text-muted-foreground" />;
-    case "Cash":
+    }
+
+    case "Cash": {
       return <DollarSign className="size-4 text-success" />;
-    case "Bank Transfer":
+    }
+
+    case "Bank Transfer": {
       return <Building2 className="size-4 text-primary" />;
-    default:
+    }
+
+    default: {
       return <CreditCard className="size-4 text-muted-foreground" />;
+    }
   }
 }
 

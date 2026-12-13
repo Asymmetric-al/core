@@ -93,20 +93,24 @@ function HistoryBody({
   onRetry: () => void;
 }) {
   switch (view.kind) {
-    case "loading":
+    case "loading": {
       return (
         <div className="flex flex-col gap-2" aria-busy="true">
           <Skeleton className="h-14 w-full" />
           <Skeleton className="h-14 w-full" />
         </div>
       );
-    case "refused":
+    }
+
+    case "refused": {
       return (
         <Alert variant="destructive">
           <AlertDescription>{REFUSED_TEXT}</AlertDescription>
         </Alert>
       );
-    case "failed":
+    }
+
+    case "failed": {
       return (
         <div className="flex flex-col gap-3">
           <Alert variant="destructive">
@@ -119,7 +123,9 @@ function HistoryBody({
           </div>
         </div>
       );
-    case "rows":
+    }
+
+    case "rows": {
       return view.rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">{EMPTY_TEXT}</p>
       ) : (
@@ -129,6 +135,7 @@ function HistoryBody({
           ))}
         </ItemGroup>
       );
+    }
   }
 }
 

@@ -815,20 +815,29 @@ const SUPPORTED_CSS = [
 
 function matchStep(el: El, s: Step): boolean {
   switch (s.k) {
-    case "css":
+    case "css": {
       return el.css.includes(normCss(s.sel));
-    case "role":
+    }
+
+    case "role": {
       return (
         el.role === s.role &&
         (s.opts?.name === undefined ||
           textMatch(el.name, s.opts.name, s.opts.exact))
       );
-    case "text":
+    }
+
+    case "text": {
       return textMatch(el.text, s.text, s.exact);
-    case "label":
+    }
+
+    case "label": {
       return textMatch(el.label, s.text, s.exact);
-    default:
+    }
+
+    default: {
       return false;
+    }
   }
 }
 

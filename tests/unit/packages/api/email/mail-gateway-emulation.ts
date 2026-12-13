@@ -524,7 +524,7 @@ export async function mailRpc(
   args: Row,
 ): Promise<Answer | null> {
   switch (name) {
-    case "tenant_member_profiles":
+    case "tenant_member_profiles": {
       return {
         data:
           args.p_tenant_id === "tenant_1" &&
@@ -545,28 +545,47 @@ export async function mailRpc(
             : [],
         error: null,
       };
-    case "mail_prepare_test_request":
+    }
+
+    case "mail_prepare_test_request": {
       return args.p_expected_tenant_id === "tenant_1" &&
         args.p_membership_id === "admin-membership" &&
         (args.p_settings_id === null || args.p_settings_id === "saved-settings")
         ? { data: { id: args.p_request_id }, error: null }
         : refuse("42501", "mail_anchor_not_found");
-    case "mail_receipt_clock":
+    }
+
+    case "mail_receipt_clock": {
       return { data: (world.now?.() ?? new Date()).toISOString(), error: null };
-    case "mail_delivery_open_anchored":
+    }
+
+    case "mail_delivery_open_anchored": {
       return open(world, args);
-    case "mail_delivery_claim_anchored":
+    }
+
+    case "mail_delivery_claim_anchored": {
       return claim(world, args);
-    case "mail_delivery_settle_anchored":
+    }
+
+    case "mail_delivery_settle_anchored": {
       return settle(world, args);
-    case "mail_delivery_repair_anchored":
+    }
+
+    case "mail_delivery_repair_anchored": {
       return repair(world, args);
+    }
+
     case "mail_suppression_key":
-    case "normalize_email":
+    case "normalize_email": {
       return { data: String(args.raw).trim().toLowerCase(), error: null };
-    case "login_ids_at_address":
+    }
+
+    case "login_ids_at_address": {
       return { data: [], error: null };
-    default:
+    }
+
+    default: {
       return null;
+    }
   }
 }

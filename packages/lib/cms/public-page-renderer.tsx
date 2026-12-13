@@ -112,8 +112,10 @@ function renderChildren(node: LexicalNode, key: string) {
 
 function renderLexicalNode(node: LexicalNode, key: string): ReactNode {
   switch (node.type) {
-    case "text":
+    case "text": {
       return renderInlineText(node, key);
+    }
+
     case "upload": {
       const image =
         node.relationTo === "media"
@@ -125,21 +127,31 @@ function renderLexicalNode(node: LexicalNode, key: string): ReactNode {
       ) : null;
     }
 
-    case "linebreak":
+    case "linebreak": {
       return <br key={key} />;
-    case "tab":
+    }
+
+    case "tab": {
       return (
         <span key={key} className="whitespace-pre">
           {"\t"}
         </span>
       );
-    case "horizontalrule":
+    }
+
+    case "horizontalrule": {
       return <hr key={key} />;
-    case "link":
+    }
+
+    case "link": {
       return renderLink(node, key);
-    case "heading":
+    }
+
+    case "heading": {
       return renderHeading(node, key);
-    case "list":
+    }
+
+    case "list": {
       if (node.listType === "number" || node.tag === "ol") {
         return (
           <ol
@@ -182,11 +194,17 @@ function renderLexicalNode(node: LexicalNode, key: string): ReactNode {
       }
 
       return <ul key={key}>{renderChildren(node, key)}</ul>;
-    case "ul":
+    }
+
+    case "ul": {
       return <ul key={key}>{renderChildren(node, key)}</ul>;
-    case "ol":
+    }
+
+    case "ol": {
       return <ol key={key}>{renderChildren(node, key)}</ol>;
-    case "listitem":
+    }
+
+    case "listitem": {
       return (
         <li
           key={key}
@@ -195,14 +213,21 @@ function renderLexicalNode(node: LexicalNode, key: string): ReactNode {
           {renderChildren(node, key)}
         </li>
       );
-    case "quote":
+    }
+
+    case "quote": {
       return <blockquote key={key}>{renderChildren(node, key)}</blockquote>;
-    case "paragraph":
+    }
+
+    case "paragraph": {
       return <p key={key}>{renderChildren(node, key)}</p>;
-    default:
+    }
+
+    default: {
       return getChildren(node).length ? (
         <div key={key}>{renderChildren(node, key)}</div>
       ) : null;
+    }
   }
 }
 
@@ -232,16 +257,25 @@ function renderHeading(node: LexicalNode, key: string) {
   const children = renderChildren(node, key);
 
   switch (node.tag) {
-    case "h3":
+    case "h3": {
       return <h3 key={key}>{children}</h3>;
-    case "h4":
+    }
+
+    case "h4": {
       return <h4 key={key}>{children}</h4>;
-    case "h5":
+    }
+
+    case "h5": {
       return <h5 key={key}>{children}</h5>;
-    case "h6":
+    }
+
+    case "h6": {
       return <h6 key={key}>{children}</h6>;
-    default:
+    }
+
+    default: {
       return <h2 key={key}>{children}</h2>;
+    }
   }
 }
 

@@ -19,21 +19,31 @@ export function automationConditionIssue(
   condition: SupportAutomationCondition,
 ): string | null {
   switch (condition.kind) {
-    case "inbox_is":
+    case "inbox_is": {
       return condition.inboxId ? null : "Pick an inbox.";
-    case "label_includes":
+    }
+
+    case "label_includes": {
       return condition.labelId ? null : "Pick a label.";
-    case "from_domain_equals":
+    }
+
+    case "from_domain_equals": {
       return condition.domain.trim()
         ? null
         : "Enter a domain, such as example.org.";
+    }
+
     case "subject_contains":
-    case "body_contains":
+    case "body_contains": {
       return condition.value.trim() ? null : "Enter a word or phrase.";
+    }
+
     case "assignee_is_present":
     case "is_overdue":
-    case "is_escalated":
+    case "is_escalated": {
       return null;
+    }
+
     default: {
       const _exhaustive: never = condition;
 
@@ -47,20 +57,32 @@ export function automationActionIssue(
   action: SupportAutomationAction,
 ): string | null {
   switch (action.kind) {
-    case "assign_agent":
+    case "assign_agent": {
       return action.agentId ? null : "Pick an agent.";
-    case "assign_team":
+    }
+
+    case "assign_team": {
       return action.teamId ? null : "Pick a team.";
-    case "add_label":
+    }
+
+    case "add_label": {
       return action.labelId ? null : "Pick a label.";
-    case "run_macro":
+    }
+
+    case "run_macro": {
       return action.macroId ? null : "Pick a macro.";
-    case "snooze":
+    }
+
+    case "snooze": {
       return isWholeHours(action.hours) ? null : HOURS_ISSUE;
+    }
+
     case "set_priority":
     case "set_status":
-    case "mark_escalated":
+    case "mark_escalated": {
       return null;
+    }
+
     default: {
       const _exhaustive: never = action;
 

@@ -373,46 +373,73 @@ function pdfStudioUiReducer(
   action: PDFStudioUiAction,
 ): PDFStudioUiState {
   switch (action.type) {
-    case "editor_ready":
+    case "editor_ready": {
       return {
         ...state,
         isEditorReady: true,
         studioConfig: action.config,
       };
-    case "set_saving":
+    }
+
+    case "set_saving": {
       return { ...state, isSaving: action.value };
-    case "set_exporting":
+    }
+
+    case "set_exporting": {
       return { ...state, isExporting: action.value };
-    case "set_unsaved_changes":
+    }
+
+    case "set_unsaved_changes": {
       return { ...state, hasUnsavedChanges: action.value };
-    case "set_preview_device":
+    }
+
+    case "set_preview_device": {
       return { ...state, previewDevice: action.value };
-    case "set_show_save_dialog":
+    }
+
+    case "set_show_save_dialog": {
       return { ...state, showSaveDialog: action.value };
-    case "open_export_dialog":
+    }
+
+    case "open_export_dialog": {
       return {
         ...state,
         exportedHtml: action.html,
         showExportDialog: true,
       };
-    case "set_show_export_dialog":
+    }
+
+    case "set_show_export_dialog": {
       return { ...state, showExportDialog: action.value };
-    case "set_show_delete_dialog":
+    }
+
+    case "set_show_delete_dialog": {
       return { ...state, showDeleteDialog: action.value };
-    case "set_fullscreen":
+    }
+
+    case "set_fullscreen": {
       return { ...state, isFullscreen: action.value };
-    case "toggle_fullscreen":
+    }
+
+    case "toggle_fullscreen": {
       return { ...state, isFullscreen: !state.isFullscreen };
-    case "set_copying_html":
+    }
+
+    case "set_copying_html": {
       return {
         ...state,
         isCopyingHtml: action.value,
         copiedHtml: action.value ? false : state.copiedHtml,
       };
-    case "set_copied_html":
+    }
+
+    case "set_copied_html": {
       return { ...state, copiedHtml: action.value };
-    default:
+    }
+
+    default: {
       return state;
+    }
   }
 }
 

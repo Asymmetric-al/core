@@ -33,14 +33,21 @@ export function classifyTest(test) {
   }
 
   switch (outcome) {
-    case "flaky":
+    case "flaky": {
       return "flaky";
-    case "unexpected":
+    }
+
+    case "unexpected": {
       return "failed";
-    case "expected":
+    }
+
+    case "expected": {
       return test.expectedStatus === "failed" ? "failedAsExpected" : "passed";
-    default:
+    }
+
+    default: {
       return test.expectedStatus === "skipped" ? "skipped" : "notFinished";
+    }
   }
 }
 

@@ -306,19 +306,30 @@ function applyCursor<TQuery extends ContributionQueryBuilder<TQuery>>(
 
 function getCursorValue(row: DonationRow, field: ContributionSortField) {
   switch (field) {
-    case "amount":
+    case "amount": {
       return row.amount;
-    case "createdAt":
+    }
+
+    case "createdAt": {
       return row.created_at;
-    case "status":
+    }
+
+    case "status": {
       return row.status;
-    case "paymentMethod":
+    }
+
+    case "paymentMethod": {
       return row.payment_method;
-    case "source":
+    }
+
+    case "source": {
       return row.source;
+    }
+
     case "giftDate":
-    default:
+    default: {
       return row.gift_date;
+    }
   }
 }
 

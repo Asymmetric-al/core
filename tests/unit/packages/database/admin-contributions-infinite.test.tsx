@@ -401,16 +401,25 @@ describe("useAdminContributionsInfiniteGrid", () => {
 
     const statusLabel = (status: typeof loaded.status): string => {
       switch (status) {
-        case "completed":
+        case "completed": {
           return "Completed";
-        case "pending":
+        }
+
+        case "pending": {
           return "Pending";
-        case "processing":
+        }
+
+        case "processing": {
           return "Processing";
-        case "failed":
+        }
+
+        case "failed": {
           return "Failed";
-        case "refunded":
+        }
+
+        case "refunded": {
           return "Refunded";
+        }
       }
     };
 

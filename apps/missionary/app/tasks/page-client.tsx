@@ -910,18 +910,24 @@ function useTasksPageController() {
 
     if (viewMode === "list") {
       switch (viewFilter) {
-        case "active":
+        case "active": {
           result = result.filter(
             (t) => t.status !== "completed" && t.status !== "deferred",
           );
           break;
-        case "completed":
+        }
+
+        case "completed": {
           result = result.filter((t) => t.status === "completed");
           break;
-        case "deferred":
+        }
+
+        case "deferred": {
           result = result.filter((t) => t.status === "deferred");
           break;
-        case "overdue":
+        }
+
+        case "overdue": {
           result = result.filter((t) => {
             if (t.status === "completed" || t.status === "deferred") {
               return false;
@@ -936,7 +942,9 @@ function useTasksPageController() {
             );
           });
           break;
-        case "today":
+        }
+
+        case "today": {
           // Matches the Due Today count, which leaves out deferred tasks.
           result = result.filter((t) => {
             if (t.status === "completed" || t.status === "deferred") {
@@ -950,6 +958,7 @@ function useTasksPageController() {
             return isToday(new Date(t.due_date));
           });
           break;
+        }
       }
 
       result.sort((a, b) => {

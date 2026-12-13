@@ -166,14 +166,21 @@ export function workflowRecordHref(
   const id = encodeURIComponent(subjectId);
 
   switch (subjectType) {
-    case "donation":
+    case "donation": {
       return `/contributions?gift=${id}`;
-    case "donor":
+    }
+
+    case "donor": {
       return `/crm?donor=${id}`;
-    case "support_conversation_move":
+    }
+
+    case "support_conversation_move": {
       return `/support?id=${id}`;
-    default:
+    }
+
+    default: {
       return null;
+    }
   }
 }
 

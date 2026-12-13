@@ -83,36 +83,46 @@ export function applyDonorsStatFilter(
   const nextFilters = createDefaultDonorsFilters();
 
   switch (filterType) {
-    case "atRisk":
+    case "atRisk": {
       return {
         ...nextFilters,
         statusFilter: "At Risk",
         selectedDonorId: null,
       };
-    case "activePledge":
+    }
+
+    case "activePledge": {
       return {
         ...nextFilters,
         pledgeFilter: "Active",
         selectedDonorId: null,
       };
-    case "lapsed":
+    }
+
+    case "lapsed": {
       return {
         ...nextFilters,
         statusFilter: "Lapsed",
         selectedDonorId: null,
       };
-    case "new":
+    }
+
+    case "new": {
       return {
         ...nextFilters,
         statusFilter: "New",
         selectedDonorId: null,
       };
-    case "needsAttention":
+    }
+
+    case "needsAttention": {
       return {
         ...nextFilters,
         statusFilter: "Needs Attention",
         selectedDonorId: null,
       };
+    }
+
     default: {
       const exhaustive: never = filterType;
       throw new Error(`Unhandled donors stat filter: ${String(exhaustive)}`);

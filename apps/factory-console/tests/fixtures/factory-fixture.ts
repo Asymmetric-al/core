@@ -651,8 +651,9 @@ export class FixtureControl implements ControlRunner {
         return { ...fired, detail: fired.ok ? null : "refused" };
       }
 
-      default:
+      default: {
         throw new Refusal("unknown-command");
+      }
     }
   }
 }

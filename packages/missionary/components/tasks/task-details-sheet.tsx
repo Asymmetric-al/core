@@ -58,16 +58,26 @@ type TaskPriorityVisual =
 
 function taskStatusBadgeClass(status: TaskStatus): string {
   switch (status) {
-    case "not_started":
+    case "not_started": {
       return "bg-muted text-muted-foreground";
-    case "in_progress":
+    }
+
+    case "in_progress": {
       return "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950 dark:text-blue-300";
-    case "waiting":
+    }
+
+    case "waiting": {
       return "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950 dark:text-amber-300";
-    case "completed":
+    }
+
+    case "completed": {
       return "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300";
-    case "deferred":
+    }
+
+    case "deferred": {
       return "";
+    }
+
     default: {
       const exhaustive: never = status;
 
@@ -78,14 +88,22 @@ function taskStatusBadgeClass(status: TaskStatus): string {
 
 function taskPriorityDotClass(priority: TaskPriority): string {
   switch (priority) {
-    case "high":
+    case "high": {
       return "bg-destructive";
-    case "medium":
+    }
+
+    case "medium": {
       return "bg-amber-500";
-    case "low":
+    }
+
+    case "low": {
       return "bg-blue-500";
-    case "none":
+    }
+
+    case "none": {
       return "bg-muted-foreground/30";
+    }
+
     default: {
       const exhaustive: never = priority;
 

@@ -116,23 +116,34 @@ function paymentMethodFromDetail(
 function sourceFromDetail(detail: ContributionDetail): Contribution["source"] {
   switch (detail.gift.source) {
     case "mobile":
-    case "Mobile":
+    case "Mobile": {
       return "Mobile";
+    }
+
     case "in_person":
     case "in-person":
-    case "In-person":
+    case "In-person": {
       return "In-person";
+    }
+
     case "mail":
-    case "Mail":
+    case "Mail": {
       return "Mail";
+    }
+
     case "phone":
-    case "Phone":
+    case "Phone": {
       return "Phone";
+    }
+
     case "import":
-    case "Import":
+    case "Import": {
       return "Import";
-    default:
+    }
+
+    default: {
       return "Online";
+    }
   }
 }
 

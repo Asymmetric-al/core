@@ -139,21 +139,30 @@ function nodeToText(node: TiptapNode): string {
 
   switch (node.type) {
     case "paragraph":
-    case "heading":
+    case "heading": {
       return `${children.join("")}\n\n`;
+    }
+
     case "bulletList":
-    case "orderedList":
+    case "orderedList": {
       return children.join("");
-    case "listItem":
+    }
+
+    case "listItem": {
       return `- ${children.join("").trim()}\n`;
-    case "blockquote":
+    }
+
+    case "blockquote": {
       return children
         .join("")
         .split("\n")
         .map((line) => (line ? `> ${line}` : line))
         .join("\n");
-    default:
+    }
+
+    default: {
       return children.join("");
+    }
   }
 }
 
@@ -185,26 +194,39 @@ function nodeToHtml(node: TiptapNode): string {
   const children = (node.content ?? []).map(nodeToHtml).join("");
 
   switch (node.type) {
-    case "doc":
+    case "doc": {
       return children;
-    case "paragraph":
+    }
+
+    case "paragraph": {
       return `<p>${children || "&nbsp;"}</p>`;
+    }
+
     case "heading": {
       const level = (node.attrs?.level as number | undefined) ?? 1;
 
       return `<h${level}>${children}</h${level}>`;
     }
 
-    case "bulletList":
+    case "bulletList": {
       return `<ul>${children}</ul>`;
-    case "orderedList":
+    }
+
+    case "orderedList": {
       return `<ol>${children}</ol>`;
-    case "listItem":
+    }
+
+    case "listItem": {
       return `<li>${children}</li>`;
-    case "blockquote":
+    }
+
+    case "blockquote": {
       return `<blockquote>${children}</blockquote>`;
-    default:
+    }
+
+    default: {
       return children;
+    }
   }
 }
 
@@ -216,26 +238,35 @@ function wrapMarks(
 
   for (const mark of marks) {
     switch (mark.type) {
-      case "bold":
+      case "bold": {
         result = `<strong>${result}</strong>`;
         break;
-      case "italic":
+      }
+
+      case "italic": {
         result = `<em>${result}</em>`;
         break;
-      case "underline":
+      }
+
+      case "underline": {
         result = `<u>${result}</u>`;
         break;
-      case "code":
+      }
+
+      case "code": {
         result = `<code>${result}</code>`;
         break;
+      }
+
       case "link": {
         const href = mark.attrs?.href ?? "#";
         result = `<a href="${escapeAttr(href)}">${result}</a>`;
         break;
       }
 
-      default:
+      default: {
         break;
+      }
     }
   }
 

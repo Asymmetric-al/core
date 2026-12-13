@@ -305,22 +305,38 @@ function defaultForKind(
   kind: SupportAutomationAction["kind"],
 ): SupportAutomationAction {
   switch (kind) {
-    case "assign_agent":
+    case "assign_agent": {
       return { kind: "assign_agent", agentId: "" };
-    case "assign_team":
+    }
+
+    case "assign_team": {
       return { kind: "assign_team", teamId: "" };
-    case "add_label":
+    }
+
+    case "add_label": {
       return { kind: "add_label", labelId: "" };
-    case "set_priority":
+    }
+
+    case "set_priority": {
       return { kind: "set_priority", priority: "high" };
-    case "set_status":
+    }
+
+    case "set_status": {
       return { kind: "set_status", status: "pending" };
-    case "snooze":
+    }
+
+    case "snooze": {
       return { kind: "snooze", hours: 24 };
-    case "mark_escalated":
+    }
+
+    case "mark_escalated": {
       return { kind: "mark_escalated" };
-    case "run_macro":
+    }
+
+    case "run_macro": {
       return { kind: "run_macro", macroId: "" };
+    }
+
     default: {
       const _exhaustive: never = kind;
 

@@ -70,18 +70,22 @@ export function prepareEveGithubOperation(
   const exposedText: string[] = [];
 
   switch (request.operation) {
-    case "create_issue":
+    case "create_issue": {
       textSchema.parse(request.title);
       textSchema.parse(request.body);
       exposedText.push(request.title, request.body, ...(request.labels ?? []));
       request.labels?.forEach((label) => safeLabel.parse(label));
       break;
-    case "create_branch":
+    }
+
+    case "create_branch": {
       positiveInteger.parse(request.issueNumber);
       assertIssueBranch(request.issueNumber, request.branch);
       branchSchema.parse(request.baseBranch);
       break;
-    case "open_pull_request":
+    }
+
+    case "open_pull_request": {
       positiveInteger.parse(request.issueNumber);
       assertIssueBranch(request.issueNumber, request.branch);
       branchSchema.parse(request.baseBranch);
@@ -101,7 +105,9 @@ export function prepareEveGithubOperation(
       }
 
       break;
-    case "add_labels":
+    }
+
+    case "add_labels": {
       positiveInteger.parse(request.issueNumber);
       positiveInteger.parse(request.targetNumber);
 
@@ -114,15 +120,21 @@ export function prepareEveGithubOperation(
       request.labels.forEach((label) => safeLabel.parse(label));
       exposedText.push(...request.labels);
       break;
-    case "rerun_failed_workflow":
+    }
+
+    case "rerun_failed_workflow": {
       positiveInteger.parse(request.issueNumber);
       positiveInteger.parse(request.workflowRunId);
       positiveInteger.parse(request.expectedRunAttempt);
       break;
-    case "update_pull_request":
+    }
+
+    case "update_pull_request": {
       positiveInteger.parse(request.issueNumber);
       positiveInteger.parse(request.pullRequestNumber);
       break;
+    }
+
     case "push_safe_fix": {
       positiveInteger.parse(request.issueNumber);
       assertIssueBranch(request.issueNumber, request.branch);

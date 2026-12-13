@@ -173,38 +173,62 @@ export function advancedFilterFn(
   const cellValue = row.getValue(columnId);
 
   switch (operator) {
-    case "equals":
+    case "equals": {
       return cellValue === value;
-    case "not_equals":
+    }
+
+    case "not_equals": {
       return cellValue !== value;
-    case "contains":
+    }
+
+    case "contains": {
       return String(cellValue ?? "")
         .toLowerCase()
         .includes(String(value ?? "").toLowerCase());
-    case "not_contains":
+    }
+
+    case "not_contains": {
       return !String(cellValue ?? "")
         .toLowerCase()
         .includes(String(value ?? "").toLowerCase());
-    case "starts_with":
+    }
+
+    case "starts_with": {
       return String(cellValue ?? "")
         .toLowerCase()
         .startsWith(String(value ?? "").toLowerCase());
-    case "ends_with":
+    }
+
+    case "ends_with": {
       return String(cellValue ?? "")
         .toLowerCase()
         .endsWith(String(value ?? "").toLowerCase());
-    case "is_empty":
+    }
+
+    case "is_empty": {
       return cellValue === null || cellValue === undefined || cellValue === "";
-    case "is_not_empty":
+    }
+
+    case "is_not_empty": {
       return cellValue !== null && cellValue !== undefined && cellValue !== "";
-    case "gt":
+    }
+
+    case "gt": {
       return Number(cellValue) > Number(value);
-    case "gte":
+    }
+
+    case "gte": {
       return Number(cellValue) >= Number(value);
-    case "lt":
+    }
+
+    case "lt": {
       return Number(cellValue) < Number(value);
-    case "lte":
+    }
+
+    case "lte": {
       return Number(cellValue) <= Number(value);
+    }
+
     case "between": {
       const range = value as { min: number | null; max: number | null } | null;
 
@@ -259,12 +283,17 @@ export function advancedFilterFn(
       return cellDate >= filterDate;
     }
 
-    case "is_true":
+    case "is_true": {
       return cellValue === true;
-    case "is_false":
+    }
+
+    case "is_false": {
       return cellValue === false;
-    default:
+    }
+
+    default: {
       return true;
+    }
   }
 }
 

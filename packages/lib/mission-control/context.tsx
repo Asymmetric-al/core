@@ -92,15 +92,19 @@ function createInitialMCState(initialState?: MCBootstrapState | null): MCState {
 
 function mcReducer(state: MCState, action: MCAction): MCState {
   switch (action.type) {
-    case "setRole":
+    case "setRole": {
       return {
         ...state,
         role: action.role,
         canManageMembers: action.role === "admin",
       };
-    case "setSidebarCollapsed":
+    }
+
+    case "setSidebarCollapsed": {
       return { ...state, sidebarCollapsed: action.collapsed };
-    case "setSignedOut":
+    }
+
+    case "setSignedOut": {
       return {
         ...state,
         user: null,
@@ -114,10 +118,15 @@ function mcReducer(state: MCState, action: MCAction): MCState {
           : state.currentMembershipId,
         loading: false,
       };
-    case "setLoadingComplete":
+    }
+
+    case "setLoadingComplete": {
       return { ...state, loading: false };
-    default:
+    }
+
+    default: {
       return state;
+    }
   }
 }
 

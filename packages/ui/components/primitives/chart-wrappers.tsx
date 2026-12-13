@@ -304,12 +304,18 @@ type KpiDeltaTrend = NonNullable<KpiTileProps["delta"]>["trend"];
 
 function kpiDeltaBadgeClass(trend: KpiDeltaTrend): string {
   switch (trend) {
-    case "up":
+    case "up": {
       return "bg-success/10 text-success";
-    case "down":
+    }
+
+    case "down": {
       return "bg-destructive/10 text-destructive";
-    case "neutral":
+    }
+
+    case "neutral": {
       return "bg-muted text-muted-foreground";
+    }
+
     default: {
       const _exhaustive: never = trend;
 

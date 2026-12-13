@@ -448,14 +448,16 @@ function providerOutcomeOf(outcome: MailOutcome): ProviderOutcome {
   switch (outcome.status) {
     case "sent":
     case "bounced":
-    case "complained":
+    case "complained": {
       return {
         success: true,
         retryable: false,
         responseClass: "accepted",
         messageId: outcome.messageId ?? undefined,
       };
-    case "suppressed":
+    }
+
+    case "suppressed": {
       return {
         success: false,
         retryable: false,
@@ -463,8 +465,10 @@ function providerOutcomeOf(outcome: MailOutcome): ProviderOutcome {
         responseClass: "consent_suppressed",
         errorCode: errorCode ?? "consent_refused",
       };
+    }
+
     case "pending":
-    case "submitting":
+    case "submitting": {
       if (outcome.status === "submitting" && !outcome.called) {
         return {
           success: false,
@@ -483,27 +487,34 @@ function providerOutcomeOf(outcome: MailOutcome): ProviderOutcome {
         errorCode: errorCode ?? "provider_unanswered",
         waitSeconds: MAIL_TAKE_UP_WAIT_SECONDS,
       };
-    case "failed":
+    }
+
+    case "failed": {
       return {
         success: false,
         retryable: false,
         responseClass: "provider_rejected",
         errorCode: errorCode ?? "resend_send_failed",
       };
-    case "unknown":
+    }
+
+    case "unknown": {
       return {
         success: false,
         retryable: false,
         responseClass: "outcome_unknown",
         errorCode: errorCode ?? "outcome_unknown",
       };
-    case "not_sent":
+    }
+
+    case "not_sent": {
       return {
         success: false,
         retryable: false,
         responseClass: "not_sent",
         errorCode: errorCode ?? "not_sent",
       };
+    }
   }
 }
 

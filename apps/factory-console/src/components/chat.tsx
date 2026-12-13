@@ -176,21 +176,26 @@ function hasReply(
 
 function turnState(turn: Turn): ControlState {
   switch (turn.phase) {
-    case "sending":
+    case "sending": {
       return {
         phase: "running",
         requestId: turn.requestId,
         startedAt: turn.sentAt,
       };
-    case "sent":
+    }
+
+    case "sent": {
       return { phase: "done", receipt: turn.receipt };
-    case "error":
+    }
+
+    case "error": {
       return {
         phase: "error",
         requestId: turn.requestId,
         message: turn.message,
         transport: turn.transport,
       };
+    }
   }
 }
 
@@ -393,7 +398,7 @@ function describeOperation(
     case "hold":
     case "release":
     case "retry":
-    case "reopen":
+    case "reopen": {
       return operation.issue > 0
         ? describeAction({
             kind: "issue",
@@ -401,6 +406,8 @@ function describeOperation(
             action: operation.kind,
           })
         : `${operation.kind[0].toUpperCase()}${operation.kind.slice(1)} issue ${issueLabel(operation.issue)}`;
+    }
+
     case "assign-scope": {
       const issues = operation.issues.length
         ? operation.issues.map((issue) => `#${issue}`).join(", ")
@@ -416,10 +423,13 @@ function describeOperation(
       return `Assign scope ${issues} → ${end}`;
     }
 
-    case "reprioritize":
+    case "reprioritize": {
       return `Reprioritize issue ${issueLabel(operation.issue)}`;
-    default:
+    }
+
+    default: {
       return describeAction({ kind: "factory", action: operation.kind });
+    }
   }
 }
 
@@ -430,16 +440,21 @@ function proposalProblem(operation: ProposedOperation) {
     case "release":
     case "retry":
     case "reopen":
-    case "reprioritize":
+    case "reprioritize": {
       return operation.issue > 0
         ? null
         : "The proposal names no issue, so it cannot be applied.";
-    case "assign-scope":
+    }
+
+    case "assign-scope": {
       return operation.issues.length
         ? null
         : "The proposal names no issues, so it cannot be applied.";
-    default:
+    }
+
+    default: {
       return null;
+    }
   }
 }
 

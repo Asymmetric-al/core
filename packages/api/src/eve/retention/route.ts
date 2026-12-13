@@ -70,7 +70,7 @@ export const POST = withOperation(
           break;
         }
 
-        case "download_artifact":
+        case "download_artifact": {
           result = await createEveReplayDownload({
             auth,
             sessionClient,
@@ -79,6 +79,8 @@ export const POST = withOperation(
             ...mutation,
           });
           break;
+        }
+
         case "set_hold": {
           result = {
             holdId: await setEveRetentionHold({

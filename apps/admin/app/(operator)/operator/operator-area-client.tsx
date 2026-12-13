@@ -653,11 +653,13 @@ function StateBody({
   removal: RemovalLock;
 }) {
   switch (view.kind) {
-    case "enrol":
+    case "enrol": {
       return signingOut ? null : (
         <EnrolmentPanel mode="first" onVerified={reread} onReread={reread} />
       );
-    case "challenge":
+    }
+
+    case "challenge": {
       return signingOut ? null : (
         <ChallengePanel
           factorIds={view.factorIds}
@@ -666,7 +668,9 @@ function StateBody({
           stopped={isSigningOut}
         />
       );
-    case "area":
+    }
+
+    case "area": {
       return (
         <AreaPanel
           factors={view.factors}
@@ -677,13 +681,17 @@ function StateBody({
           settleRemoval={removal.settleRemoval}
         />
       );
-    case "refused":
+    }
+
+    case "refused": {
       return (
         <Alert variant="destructive">
           <AlertDescription>{REFUSED_TEXT}</AlertDescription>
         </Alert>
       );
-    case "failed":
+    }
+
+    case "failed": {
       return (
         <div className="flex flex-col gap-3">
           <Alert variant="destructive">
@@ -696,6 +704,7 @@ function StateBody({
           </div>
         </div>
       );
+    }
   }
 }
 

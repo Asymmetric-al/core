@@ -195,24 +195,29 @@ function impliedE2EAuthMembership(
 
   switch (session.role) {
     case "donor":
-    case "missionary":
+    case "missionary": {
       return {
         ...base,
         role: session.role,
         staffRole: null,
         isTenantAdmin: false,
       };
+    }
+
     case "staff":
     case "admin":
-    case "super_admin":
+    case "super_admin": {
       return {
         ...base,
         role: "staff",
         staffRole: "development",
         isTenantAdmin: session.role !== "staff",
       };
-    default:
+    }
+
+    default: {
       return null;
+    }
   }
 }
 

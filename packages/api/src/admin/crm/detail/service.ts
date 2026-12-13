@@ -134,16 +134,23 @@ function giftTimelineTitle(
   refundState: SharedContributionRefundState,
 ): string {
   switch (paymentStatus) {
-    case "completed":
+    case "completed": {
       return refundState === "partial_refund"
         ? "Gift received, partly refunded"
         : "Gift received";
-    case "refunded":
+    }
+
+    case "refunded": {
       return "Gift refunded";
-    case "failed":
+    }
+
+    case "failed": {
       return "Gift failed";
-    default:
+    }
+
+    default: {
       return "Gift pending";
+    }
   }
 }
 

@@ -190,13 +190,18 @@ export function formatCrmCommitment(row: CrmRelationshipRow): string | null {
 /** Where the row's details are kept, in staff language. */
 export function crmRelationshipAuthority(row: CrmRelationshipRow): string {
   switch (row.authorityScope) {
-    case "finance_summary":
+    case "finance_summary": {
       return "Summary from Contributions";
+    }
+
     case "member_care":
-    case "care_excluded":
+    case "care_excluded": {
       return "Kept in Member Care";
-    default:
+    }
+
+    default: {
       return "CRM";
+    }
   }
 }
 

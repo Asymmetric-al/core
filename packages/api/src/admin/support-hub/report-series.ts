@@ -644,7 +644,7 @@ export async function buildServerSupportReportSeries(
   let total = 0;
 
   switch (params.slice) {
-    case "volume":
+    case "volume": {
       buckets = countByPeriod(
         inRangeConvs.map((c) => c.created_at),
         params.groupBy,
@@ -654,6 +654,8 @@ export async function buildServerSupportReportSeries(
       );
       total = inRangeConvs.length;
       break;
+    }
+
     case "messages-received": {
       const received = inRangeMessages.filter((m) => m.direction === "inbound");
       buckets = countByPeriod(

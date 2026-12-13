@@ -191,16 +191,25 @@ export function categorizeFailure(failure) {
 
 export function recommendedAction(category) {
   switch (category) {
-    case "import path":
+    case "import path": {
       return "Replace hot-path barrel imports with direct module imports while keeping compatibility exports intact.";
-    case "server/client boundary":
+    }
+
+    case "server/client boundary": {
       return "Keep route files as server wrappers and move client-only assertions or logic to colocated page-client islands.";
-    case "fallback routing":
+    }
+
+    case "fallback routing": {
       return "Verify full-document global fallback markup and globalNotFound config in each app.";
-    case "rich-text image policy":
+    }
+
+    case "rich-text image policy": {
       return "Keep raw image rendering only in the rich-text path with alt, lazy loading, sizing, and sanitization constraints.";
-    default:
+    }
+
+    default: {
       return "Rerun the failing file, inspect the assertion, and avoid changing remediation surfaces unless the trace proves a link.";
+    }
   }
 }
 

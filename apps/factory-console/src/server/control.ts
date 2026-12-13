@@ -88,9 +88,11 @@ export function controlArgs(
       : [];
 
   switch (action.kind) {
-    case "factory":
+    case "factory": {
       return ["factory", action.action, ...identity, ...reason];
-    case "issue":
+    }
+
+    case "issue": {
       return [
         "issue",
         String(action.issue),
@@ -98,6 +100,8 @@ export function controlArgs(
         ...identity,
         ...reason,
       ];
+    }
+
     case "scope": {
       const note = action.note ? argvText(action.note, 600) : "";
 
@@ -125,16 +129,20 @@ export function controlArgs(
       ];
     }
 
-    case "prioritize":
+    case "prioritize": {
       return [
         "prioritize",
         String(action.issue),
         String(action.priority),
         ...identity,
       ];
-    case "cancel-run":
+    }
+
+    case "cancel-run": {
       return ["cancel-run", action.runId, ...identity];
-    case "analyze":
+    }
+
+    case "analyze": {
       return [
         "analyze",
         "--scope",
@@ -144,6 +152,7 @@ export function controlArgs(
         "--request",
         requestId,
       ];
+    }
   }
 }
 

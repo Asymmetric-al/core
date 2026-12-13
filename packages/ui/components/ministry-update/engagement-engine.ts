@@ -331,13 +331,16 @@ export function engagementEngineReducer(
       });
     }
 
-    case "baselineReceived":
+    case "baselineReceived": {
       return reduceBaseline(state, event.baseline);
+    }
 
-    case "commentAdded":
+    case "commentAdded": {
       return { ...state, commentCount: state.commentCount + 1 };
+    }
 
-    default:
+    default: {
       return state;
+    }
   }
 }

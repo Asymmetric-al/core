@@ -362,21 +362,32 @@ export async function collectEveEngineeringMonitorEvidence(input: {
   now: Date;
 }): Promise<EveEngineeringMonitorEvidence[]> {
   switch (input.config.type) {
-    case "ci_failure":
+    case "ci_failure": {
       return collectCiFailures(input.config, input.github);
-    case "stale_pull_request":
+    }
+
+    case "stale_pull_request": {
       return collectStalePullRequests(input.config, input.github, input.now);
-    case "failing_eval":
+    }
+
+    case "failing_eval": {
       return collectFailingEvals(input.config, input.github);
-    case "dependency_security_alert":
+    }
+
+    case "dependency_security_alert": {
       return collectSecurityAlerts(input.config, input.github, input.now);
-    case "protected_area_pull_request":
+    }
+
+    case "protected_area_pull_request": {
       return collectProtectedPullRequests(
         input.config,
         input.github,
         input.now,
       );
-    case "budget_rate_limit":
+    }
+
+    case "budget_rate_limit": {
       return collectRateLimit(input.config, input.github, input.now);
+    }
   }
 }

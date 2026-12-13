@@ -324,10 +324,14 @@ export function exprEquals(a: ExprNode, b: ExprNode): boolean {
   }
 
   switch (a.kind) {
-    case "literal":
+    case "literal": {
       return a.value === (b as typeof a).value;
-    case "ident":
+    }
+
+    case "ident": {
       return a.name === (b as typeof a).name;
+    }
+
     case "member": {
       const other = b as typeof a;
 
@@ -354,8 +358,10 @@ export function exprEquals(a: ExprNode, b: ExprNode): boolean {
       );
     }
 
-    case "not":
+    case "not": {
       return exprEquals(a.operand, (b as typeof a).operand);
+    }
+
     case "binary": {
       const other = b as typeof a;
 
@@ -395,30 +401,41 @@ export function walkExpression(
   visit(node);
 
   switch (node.kind) {
-    case "member":
+    case "member": {
       walkExpression(node.object, visit);
 
       return;
-    case "index":
+    }
+
+    case "index": {
       walkExpression(node.object, visit);
       walkExpression(node.index, visit);
 
       return;
-    case "call":
+    }
+
+    case "call": {
       node.args.forEach((arg) => walkExpression(arg, visit));
 
       return;
-    case "not":
+    }
+
+    case "not": {
       walkExpression(node.operand, visit);
 
       return;
-    case "binary":
+    }
+
+    case "binary": {
       walkExpression(node.left, visit);
       walkExpression(node.right, visit);
 
       return;
-    default:
+    }
+
+    default: {
       return;
+    }
   }
 }
 
@@ -578,13 +595,18 @@ function looseEquals(a: ExprValue, b: ExprValue): boolean {
   }
 
   switch (kind) {
-    case "null":
+    case "null": {
       return true;
-    case "string":
+    }
+
+    case "string": {
       return compareOrdinalIgnoreCase(left as string, right as string) === 0;
-    default:
+    }
+
+    default: {
       // Numbers (NaN never equals anything), booleans, and arrays/objects by reference.
       return left === right;
+    }
   }
 }
 
@@ -598,14 +620,21 @@ function looseGreaterThan(a: ExprValue, b: ExprValue): boolean {
   }
 
   switch (kind) {
-    case "number":
+    case "number": {
       return (left as number) > (right as number);
-    case "string":
+    }
+
+    case "string": {
       return compareOrdinalIgnoreCase(left as string, right as string) > 0;
-    case "boolean":
+    }
+
+    case "boolean": {
       return left === true && right === false;
-    default:
+    }
+
+    default: {
       return false;
+    }
   }
 }
 
@@ -629,16 +658,23 @@ function stringify(value: ExprValue): string {
 /** Render a member/index chain such as `github.event.pull_request.head` for errors. */
 function describeMember(node: ExprNode): string {
   switch (node.kind) {
-    case "ident":
+    case "ident": {
       return node.name;
-    case "member":
+    }
+
+    case "member": {
       return `${describeMember(node.object)}.${node.property}`;
-    case "index":
+    }
+
+    case "index": {
       return `${describeMember(node.object)}[${
         node.index.kind === "literal" ? JSON.stringify(node.index.value) : "…"
       }]`;
-    default:
+    }
+
+    default: {
       return "(expression)";
+    }
   }
 }
 
@@ -735,8 +771,10 @@ export function evaluateExpression(
   ctx: EvalContext,
 ): ExprValue {
   switch (node.kind) {
-    case "literal":
+    case "literal": {
       return node.value;
+    }
+
     case "ident": {
       const name = foldOrdinalIgnoreCase(node.name);
 
@@ -753,8 +791,10 @@ export function evaluateExpression(
       return ctx.contexts[root]!;
     }
 
-    case "member":
+    case "member": {
       return lookup(evaluateExpression(node.object, ctx), node.property, node);
+    }
+
     case "index": {
       const object = evaluateExpression(node.object, ctx);
       const index = evaluateExpression(node.index, ctx);
@@ -789,8 +829,10 @@ export function evaluateExpression(
       return fn(args, ctx);
     }
 
-    case "not":
+    case "not": {
       return !truthy(evaluateExpression(node.operand, ctx));
+    }
+
     case "binary": {
       if (node.op === "&&") {
         const left = evaluateExpression(node.left, ctx);
@@ -808,18 +850,29 @@ export function evaluateExpression(
       const right = evaluateExpression(node.right, ctx);
 
       switch (node.op) {
-        case "==":
+        case "==": {
           return looseEquals(left, right);
-        case "!=":
+        }
+
+        case "!=": {
           return !looseEquals(left, right);
-        case "<":
+        }
+
+        case "<": {
           return looseLessThan(left, right);
-        case "<=":
+        }
+
+        case "<=": {
           return looseLessThan(left, right) || looseEquals(left, right);
-        case ">":
+        }
+
+        case ">": {
           return looseGreaterThan(left, right);
-        case ">=":
+        }
+
+        case ">=": {
           return looseGreaterThan(left, right) || looseEquals(left, right);
+        }
       }
     }
   }

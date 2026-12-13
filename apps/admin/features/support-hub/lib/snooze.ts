@@ -30,19 +30,27 @@ export function resolveSnoozeUntil(
   const from = toDate(now);
 
   switch (key) {
-    case "in-1-hour":
+    case "in-1-hour": {
       return new Date(from.getTime() + HOUR_MS);
-    case "in-4-hours":
+    }
+
+    case "in-4-hours": {
       return new Date(from.getTime() + 4 * HOUR_MS);
-    case "tomorrow-morning":
+    }
+
+    case "tomorrow-morning": {
       return new Date(
         from.getFullYear(),
         from.getMonth(),
         from.getDate() + 1,
         MORNING_HOUR,
       );
-    case "in-7-days":
+    }
+
+    case "in-7-days": {
       return new Date(from.getTime() + 7 * DAY_MS);
+    }
+
     default: {
       const exhaustive: never = key;
 

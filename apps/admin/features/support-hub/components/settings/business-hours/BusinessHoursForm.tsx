@@ -558,27 +558,36 @@ function reduceBusinessHoursDraft(
   action: BusinessHoursDraftAction,
 ): BusinessHoursDraft {
   switch (action.type) {
-    case "name":
+    case "name": {
       return { ...state, name: applyDraftValue(state.name, action.value) };
-    case "timezone":
+    }
+
+    case "timezone": {
       return {
         ...state,
         timezone: applyDraftValue(state.timezone, action.value),
       };
-    case "schedule":
+    }
+
+    case "schedule": {
       return {
         ...state,
         schedule: applyDraftValue(state.schedule, action.value),
       };
-    case "holidays":
+    }
+
+    case "holidays": {
       return {
         ...state,
         holidays: applyDraftValue(state.holidays, action.value),
       };
-    case "isDefault":
+    }
+
+    case "isDefault": {
       return {
         ...state,
         isDefault: applyDraftValue(state.isDefault, action.value),
       };
+    }
   }
 }

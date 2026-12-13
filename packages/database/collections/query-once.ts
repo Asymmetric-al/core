@@ -275,26 +275,43 @@ function applyWhere(
   const value = getValue(literalValue);
 
   switch (expression.name) {
-    case "eq":
+    case "eq": {
       return query.eq(columnName, value);
-    case "neq":
+    }
+
+    case "neq": {
       return query.neq(columnName, value);
-    case "gt":
+    }
+
+    case "gt": {
       return query.gt(columnName, value);
-    case "gte":
+    }
+
+    case "gte": {
       return query.gte(columnName, value);
-    case "lt":
+    }
+
+    case "lt": {
       return query.lt(columnName, value);
-    case "lte":
+    }
+
+    case "lte": {
       return query.lte(columnName, value);
-    case "in":
+    }
+
+    case "in": {
       return query.in(columnName, value as readonly unknown[]);
-    case "inArray":
+    }
+
+    case "inArray": {
       return query.in(columnName, value as readonly unknown[]);
-    default:
+    }
+
+    default: {
       throw new Error(
         `queryOnce does not support filter operator "${String(expression.name)}".`,
       );
+    }
   }
 }
 

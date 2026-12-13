@@ -252,14 +252,21 @@ export async function getCroppedImg(
 
 export function getErrorMessage(error: ImageValidationError): string {
   switch (error) {
-    case "invalid_type":
+    case "invalid_type": {
       return `Please select a valid image (${ALLOWED_EXTENSIONS.join(", ")})`;
-    case "file_too_large":
+    }
+
+    case "file_too_large": {
       return `Image is extremely large (>${MAX_SAFEGUARD_SIZE_MB}MB). Please use a smaller image.`;
-    case "corrupt_image":
+    }
+
+    case "corrupt_image": {
       return "This image appears to be corrupt or invalid";
-    default:
+    }
+
+    default: {
       return "An error occurred while processing the image";
+    }
   }
 }
 

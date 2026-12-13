@@ -488,8 +488,10 @@ function createResolver(sourceCode) {
     const next = (child) => resolvesToOwnApi(child, depth + 1, seen);
 
     switch (node.type) {
-      case "Literal":
+      case "Literal": {
         return typeof node.value === "string" && OWN_API_PATH.test(node.value);
+      }
+
       case "TemplateLiteral": {
         const head = node.quasis[0]?.value.cooked ?? "";
 
@@ -512,23 +514,31 @@ function createResolver(sourceCode) {
         );
       }
 
-      case "ConditionalExpression":
+      case "ConditionalExpression": {
         return next(node.consequent) || next(node.alternate);
-      case "LogicalExpression":
+      }
+
+      case "LogicalExpression": {
         return next(node.left) || next(node.right);
-      case "BinaryExpression":
+      }
+
+      case "BinaryExpression": {
         return (
           node.operator === "+" &&
           (next(node.left) ||
             (isOrigin(sourceCode, node.left, depth + 1) && next(node.right)))
         );
-      case "NewExpression":
+      }
+
+      case "NewExpression": {
         return (
           node.callee.type === "Identifier" &&
           node.callee.name === "URL" &&
           node.arguments.length > 0 &&
           next(node.arguments[0])
         );
+      }
+
       case "CallExpression": {
         const callee = unwrap(node.callee);
 
@@ -574,10 +584,13 @@ function createResolver(sourceCode) {
         return Boolean(property) && next(property.value);
       }
 
-      case "Identifier":
+      case "Identifier": {
         return resolveIdentifier(node, depth, seen);
-      default:
+      }
+
+      default: {
         return false;
+      }
     }
   }
 

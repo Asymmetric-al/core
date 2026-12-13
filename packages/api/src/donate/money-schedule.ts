@@ -497,11 +497,15 @@ export async function runMoneySchedule(
       const answer = parsed.data;
 
       switch (answer.outcome) {
-        case "no_binding":
+        case "no_binding": {
           return true;
-        case "unknown_anchor":
+        }
+
+        case "unknown_anchor": {
           throw new Error("comparison_unfinished unknown_anchor");
-        case "compared":
+        }
+
+        case "compared": {
           if (
             answer.complete !== complete ||
             answer.payments_cursor !== (complete ? null : last)
@@ -514,6 +518,7 @@ export async function runMoneySchedule(
           }
 
           cursor = answer.payments_cursor;
+        }
       }
     }
 

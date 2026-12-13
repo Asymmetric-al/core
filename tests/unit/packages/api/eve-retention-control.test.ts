@@ -1888,12 +1888,16 @@ describe("Eve retention controls", () => {
     const sessionClient = {
       rpc: vi.fn(async (name: string, args: Record<string, unknown> = {}) => {
         switch (name) {
-          case "platform_operator_session":
+          case "platform_operator_session": {
             return { data: { operator_id: operator.userId }, error: null };
+          }
+
           case "platform_eve_retention_list_expired_artifacts":
-          case "platform_eve_retention_list_expired_records":
+          case "platform_eve_retention_list_expired_records": {
             return { data: [], error: null };
-          case "platform_eve_retention_expire_unowned":
+          }
+
+          case "platform_eve_retention_expire_unowned": {
             return {
               data: {
                 auditEvents: 0,
@@ -1902,9 +1906,13 @@ describe("Eve retention controls", () => {
               },
               error: null,
             };
-          case "platform_eve_retention_list_expired_notifications":
+          }
+
+          case "platform_eve_retention_list_expired_notifications": {
             return { data: [{ id: "n1", tenant_id: T }], error: null };
-          case "platform_eve_retention_expire_notification":
+          }
+
+          case "platform_eve_retention_expire_notification": {
             return {
               data: null,
               error: Object.assign(
@@ -1914,7 +1922,9 @@ describe("Eve retention controls", () => {
                 { code: "42501" },
               ),
             };
-          case "platform_eve_retention_list_expired_manifests":
+          }
+
+          case "platform_eve_retention_list_expired_manifests": {
             return {
               data: [
                 { id: "m1", tenant_id: T },
@@ -1924,7 +1934,9 @@ describe("Eve retention controls", () => {
               ],
               error: null,
             };
-          case "platform_eve_retention_expire_manifest":
+          }
+
+          case "platform_eve_retention_expire_manifest": {
             return {
               data: {
                 tenant_id: T,
@@ -1933,8 +1945,11 @@ describe("Eve retention controls", () => {
               },
               error: null,
             };
-          default:
+          }
+
+          default: {
             return { data: null, error: { message: `unexpected ${name}` } };
+          }
         }
       }),
     };

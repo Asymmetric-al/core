@@ -72,7 +72,7 @@ export function describeDonationPaymentStatus({
   audience = "donor",
 }: DescribeDonationPaymentStatusInput): PaymentStatusDescription {
   switch (state) {
-    case "requires_action":
+    case "requires_action": {
       return {
         label: "Action needed",
         message:
@@ -82,7 +82,9 @@ export function describeDonationPaymentStatus({
         tone: "attention",
         isFinal: false,
       };
-    case "verification_required":
+    }
+
+    case "verification_required": {
       return {
         label: "Verify bank account",
         message:
@@ -92,7 +94,9 @@ export function describeDonationPaymentStatus({
         tone: "attention",
         isFinal: false,
       };
-    case "pending":
+    }
+
+    case "pending": {
       return {
         label: "Pending",
         message:
@@ -102,14 +106,18 @@ export function describeDonationPaymentStatus({
         tone: "neutral",
         isFinal: false,
       };
-    case "processing":
+    }
+
+    case "processing": {
       return {
         label: "Processing",
         message: processingMessage(rail, audience),
         tone: "neutral",
         isFinal: false,
       };
-    case "completed":
+    }
+
+    case "completed": {
       return {
         label: "Completed",
         message:
@@ -119,7 +127,9 @@ export function describeDonationPaymentStatus({
         tone: "positive",
         isFinal: true,
       };
-    case "failed":
+    }
+
+    case "failed": {
       return {
         label: "Failed",
         message:
@@ -129,7 +139,9 @@ export function describeDonationPaymentStatus({
         tone: "destructive",
         isFinal: true,
       };
-    case "refunded":
+    }
+
+    case "refunded": {
       return {
         label: "Refunded",
         message:
@@ -139,7 +151,9 @@ export function describeDonationPaymentStatus({
         tone: "neutral",
         isFinal: true,
       };
-    case "dead_letter":
+    }
+
+    case "dead_letter": {
       return audience === "staff"
         ? {
             label: "Needs attention",
@@ -155,6 +169,7 @@ export function describeDonationPaymentStatus({
             tone: "attention",
             isFinal: false,
           };
+    }
   }
 }
 

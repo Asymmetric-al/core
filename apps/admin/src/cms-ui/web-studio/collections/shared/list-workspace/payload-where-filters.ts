@@ -363,16 +363,25 @@ function toOperatorObject(
   const { operator, value } = condition;
 
   switch (operator) {
-    case "is_empty":
+    case "is_empty": {
       return { exists: false };
-    case "is_not_empty":
+    }
+
+    case "is_not_empty": {
       return { exists: true };
-    case "is_true":
+    }
+
+    case "is_true": {
       return { equals: true };
-    case "is_false":
+    }
+
+    case "is_false": {
       return { equals: false };
-    default:
+    }
+
+    default: {
       break;
+    }
   }
 
   if (definition.type === "date") {
@@ -398,16 +407,25 @@ function toOperatorObject(
     }
 
     switch (operator) {
-      case "before":
+      case "before": {
         return { less_than: startOfDay(day).toISOString() };
-      case "after":
+      }
+
+      case "after": {
         return { greater_than: endOfDay(day).toISOString() };
-      case "on_or_before":
+      }
+
+      case "on_or_before": {
         return { less_than_equal: endOfDay(day).toISOString() };
-      case "on_or_after":
+      }
+
+      case "on_or_after": {
         return { greater_than_equal: startOfDay(day).toISOString() };
-      default:
+      }
+
+      default: {
         return null;
+      }
     }
   }
 
@@ -458,14 +476,21 @@ function toOperatorObject(
 
   switch (operator) {
     case "equals":
-    case "not_equals":
+    case "not_equals": {
       return { [operator]: text };
-    case "contains":
+    }
+
+    case "contains": {
       return { like: text };
-    case "not_contains":
+    }
+
+    case "not_contains": {
       return { not_like: text };
-    default:
+    }
+
+    default: {
       return null;
+    }
   }
 }
 
@@ -617,15 +642,22 @@ function readCondition(
 
   switch (key) {
     case "equals":
-    case "not_equals":
+    case "not_equals": {
       return make(key, text);
+    }
+
     case "like":
-    case "contains":
+    case "contains": {
       return definition.type === "text" ? make("contains", text) : null;
-    case "not_like":
+    }
+
+    case "not_like": {
       return definition.type === "text" ? make("not_contains", text) : null;
-    default:
+    }
+
+    default: {
       return null;
+    }
   }
 }
 

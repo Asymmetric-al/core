@@ -42,18 +42,25 @@ export function matchesImageSignature(
   type: ProfileImageType,
 ): boolean {
   switch (type) {
-    case "image/jpeg":
+    case "image/jpeg": {
       return startsWith(bytes, [0xff, 0xd8, 0xff]);
-    case "image/png":
+    }
+
+    case "image/png": {
       return startsWith(bytes, PNG_SIGNATURE);
-    case "image/gif":
+    }
+
+    case "image/gif": {
       return (
         startsWith(bytes, ascii("GIF87a")) || startsWith(bytes, ascii("GIF89a"))
       );
-    case "image/webp":
+    }
+
+    case "image/webp": {
       return (
         startsWith(bytes, ascii("RIFF")) && startsWith(bytes, ascii("WEBP"), 8)
       );
+    }
   }
 }
 

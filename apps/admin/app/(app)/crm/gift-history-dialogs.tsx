@@ -244,12 +244,18 @@ export function DeleteNamedViewDialog({
 
 function viewNameDialogTitle(state: ViewNameDialogState): string {
   switch (state.mode) {
-    case "create":
+    case "create": {
       return "Save current as view";
-    case "rename":
+    }
+
+    case "rename": {
       return "Rename view";
-    case "duplicate":
+    }
+
+    case "duplicate": {
       return "Duplicate view";
+    }
+
     default: {
       const exhaustiveState: never = state;
 

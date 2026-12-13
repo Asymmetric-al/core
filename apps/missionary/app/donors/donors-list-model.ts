@@ -62,8 +62,10 @@ function matchesPledge(donor: Donor, pledgeFilter: string): boolean {
 
 function compareDonors(a: Donor, b: Donor, sortBy: SortOption): number {
   switch (sortBy) {
-    case "name":
+    case "name": {
       return (a.name || "").localeCompare(b.name || "");
+    }
+
     case "last_gift": {
       const dateA = a.last_gift_date
         ? parseDisplayDate(a.last_gift_date).getTime()
@@ -76,8 +78,10 @@ function compareDonors(a: Donor, b: Donor, sortBy: SortOption): number {
       return dateA - dateB;
     }
 
-    case "total_given":
+    case "total_given": {
       return (a.total_given || 0) - (b.total_given || 0);
+    }
+
     case "joined_date": {
       const joinA = a.joined_date
         ? parseDisplayDate(a.joined_date).getTime()

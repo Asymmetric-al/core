@@ -17,18 +17,29 @@ interface WebVitalsOptions {
 
 function getThreshold(name: string): number {
   switch (name) {
-    case "LCP":
+    case "LCP": {
       return LCP_THRESHOLD;
-    case "FCP":
+    }
+
+    case "FCP": {
       return FCP_THRESHOLD;
-    case "CLS":
+    }
+
+    case "CLS": {
       return CLS_THRESHOLD;
-    case "INP":
+    }
+
+    case "INP": {
       return INP_THRESHOLD;
-    case "TTFB":
+    }
+
+    case "TTFB": {
       return TTFB_THRESHOLD;
-    default:
+    }
+
+    default: {
       return Infinity;
+    }
   }
 }
 

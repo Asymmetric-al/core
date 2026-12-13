@@ -91,19 +91,30 @@ function staticPrefix(node) {
   }
 
   switch (node.type) {
-    case "Literal":
+    case "Literal": {
       return typeof node.value === "string" ? node.value : null;
-    case "TemplateLiteral":
+    }
+
+    case "TemplateLiteral": {
       return node.quasis[0]?.value.cooked ?? null;
-    case "BinaryExpression":
+    }
+
+    case "BinaryExpression": {
       return node.operator === "+" ? staticPrefix(node.left) : null;
-    case "JSXExpressionContainer":
+    }
+
+    case "JSXExpressionContainer": {
       return staticPrefix(node.expression);
+    }
+
     case "TSAsExpression":
-    case "TSSatisfiesExpression":
+    case "TSSatisfiesExpression": {
       return staticPrefix(node.expression);
-    default:
+    }
+
+    default: {
       return null;
+    }
   }
 }
 
@@ -142,16 +153,23 @@ function namesOrganization(node) {
   }
 
   switch (node.type) {
-    case "Identifier":
+    case "Identifier": {
       return NAMES_ORGANIZATION.test(node.name);
-    case "MemberExpression":
+    }
+
+    case "MemberExpression": {
       return NAMES_ORGANIZATION.test(memberName(node) ?? "");
+    }
+
     case "TSAsExpression":
     case "TSNonNullExpression":
-    case "TSSatisfiesExpression":
+    case "TSSatisfiesExpression": {
       return namesOrganization(node.expression);
-    default:
+    }
+
+    default: {
       return false;
+    }
   }
 }
 
@@ -161,8 +179,10 @@ function namesOrganizationId(node) {
   }
 
   switch (node.type) {
-    case "Identifier":
+    case "Identifier": {
       return NAMES_ORGANIZATION_ID.test(node.name);
+    }
+
     case "MemberExpression": {
       const name = memberName(node) ?? "";
 
@@ -174,10 +194,13 @@ function namesOrganizationId(node) {
 
     case "TSAsExpression":
     case "TSNonNullExpression":
-    case "TSSatisfiesExpression":
+    case "TSSatisfiesExpression": {
       return namesOrganizationId(node.expression);
-    default:
+    }
+
+    default: {
       return false;
+    }
   }
 }
 
@@ -353,22 +376,30 @@ const noPrefixlessNavigation = {
       switch (node.type) {
         case "TSAsExpression":
         case "TSSatisfiesExpression":
-        case "TSNonNullExpression":
+        case "TSNonNullExpression": {
           return pathFromLocation(node.expression, depth);
-        case "TemplateLiteral":
+        }
+
+        case "TemplateLiteral": {
           return (
             node.quasis[0]?.value.cooked === "" &&
             pathFromLocation(node.expressions[0], depth)
           );
-        case "BinaryExpression":
+        }
+
+        case "BinaryExpression": {
           return node.operator === "+" && pathFromLocation(node.left, depth);
-        case "NewExpression":
+        }
+
+        case "NewExpression": {
           return (
             node.callee.type === "Identifier" &&
             node.callee.name === "URL" &&
             pathFromLocation(node.arguments[0], depth)
           );
-        case "CallExpression":
+        }
+
+        case "CallExpression": {
           // `url.toString()`, `String(url)`
           if (memberName(node.callee) === "toString") {
             return pathFromLocation(node.callee.object, depth);
@@ -379,7 +410,9 @@ const noPrefixlessNavigation = {
             node.callee.name === "String" &&
             pathFromLocation(node.arguments[0], depth)
           );
-        case "MemberExpression":
+        }
+
+        case "MemberExpression": {
           if (isGlobalLocation(node)) {
             return true;
           }
@@ -388,7 +421,9 @@ const noPrefixlessNavigation = {
             ["href", "pathname"].includes(memberName(node)) &&
             pathFromLocation(node.object, depth)
           );
-        case "Identifier":
+        }
+
+        case "Identifier": {
           if (isGlobalLocation(node)) {
             return true;
           }
@@ -397,8 +432,11 @@ const noPrefixlessNavigation = {
           return initializersOf(node).some((init) =>
             pathFromLocation(init, depth + 1),
           );
-        default:
+        }
+
+        default: {
           return false;
+        }
       }
     }
 
@@ -775,21 +813,30 @@ const noPrefixlessNavigation = {
 /** Whether a function parameter names the tenant: `tenantId`, `{ tenantId }`. */
 function paramNamesTenant(param) {
   switch (param.type) {
-    case "Identifier":
+    case "Identifier": {
       return /tenant/i.test(param.name);
-    case "AssignmentPattern":
+    }
+
+    case "AssignmentPattern": {
       return paramNamesTenant(param.left);
-    case "TSParameterProperty":
+    }
+
+    case "TSParameterProperty": {
       return paramNamesTenant(param.parameter);
-    case "ObjectPattern":
+    }
+
+    case "ObjectPattern": {
       return param.properties.some(
         (property) =>
           property.type === "Property" &&
           property.key.type === "Identifier" &&
           /tenant/i.test(property.key.name),
       );
-    default:
+    }
+
+    default: {
       return false;
+    }
   }
 }
 

@@ -75,16 +75,25 @@ export function deriveGiftReceiptStatus(input: {
 /** Honest donor-facing status language. Delayed rails read as provisional. */
 export function receiptStatusLanguage(status: GiftReceiptStatus): string {
   switch (status) {
-    case "paid":
+    case "paid": {
       return "Payment received in full.";
-    case "processing":
+    }
+
+    case "processing": {
       return "Payment processing — for bank-based methods (e.g. ACH) this receipt is provisional until settlement clears.";
-    case "pending":
+    }
+
+    case "pending": {
       return "Payment pending — this receipt is not yet final.";
-    case "failed":
+    }
+
+    case "failed": {
       return "Payment did not complete — no receipt is due for this gift.";
-    case "refunded":
+    }
+
+    case "refunded": {
       return "This gift was refunded.";
+    }
   }
 }
 

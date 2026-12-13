@@ -219,23 +219,34 @@ function normalizePaymentMethod(
   switch (paymentMethod) {
     case "card":
     case "credit_card":
-    case "Credit Card":
+    case "Credit Card": {
       return "Credit Card";
+    }
+
     case "bank_transfer":
     case "Bank Transfer":
-    case "ach":
+    case "ach": {
       return "Bank Transfer";
+    }
+
     case "check":
-    case "Check":
+    case "Check": {
       return "Check";
+    }
+
     case "cash":
-    case "Cash":
+    case "Cash": {
       return "Cash";
+    }
+
     case "paypal":
-    case "PayPal":
+    case "PayPal": {
       return "PayPal";
-    default:
+    }
+
+    default: {
       return "Other";
+    }
   }
 }
 
@@ -244,23 +255,34 @@ function normalizeSource(
 ): ContributionGridSource {
   switch (source) {
     case "mobile":
-    case "Mobile":
+    case "Mobile": {
       return "Mobile";
+    }
+
     case "in_person":
     case "In-person":
-    case "in-person":
+    case "in-person": {
       return "In-person";
+    }
+
     case "mail":
-    case "Mail":
+    case "Mail": {
       return "Mail";
+    }
+
     case "phone":
-    case "Phone":
+    case "Phone": {
       return "Phone";
+    }
+
     case "import":
-    case "Import":
+    case "Import": {
       return "Import";
-    default:
+    }
+
+    default: {
       return "Online";
+    }
   }
 }
 

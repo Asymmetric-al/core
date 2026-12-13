@@ -59,16 +59,21 @@ function accountedIds(
 
     switch (refund.status) {
       case "failed":
-      case "canceled":
+      case "canceled": {
         continue;
+      }
+
       case "succeeded":
       case "pending":
-      case "requires_action":
+      case "requires_action": {
         ids.push(refund.id);
         total += refund.amount;
         break;
-      default:
+      }
+
+      default: {
         return null;
+      }
     }
   }
 

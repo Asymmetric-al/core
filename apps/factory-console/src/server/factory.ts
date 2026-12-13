@@ -1321,13 +1321,15 @@ export class Factory {
       case "stop":
       case "resume":
       case "hold-merge":
-      case "release-merge":
+      case "release-merge": {
         action = { kind: "factory", action: operation.kind, reason };
         break;
+      }
+
       case "hold":
       case "release":
       case "retry":
-      case "reopen":
+      case "reopen": {
         if (operation.issue <= 0) {
           throw new BackendError("The proposal names no issue", 409);
         }
@@ -1339,6 +1341,8 @@ export class Factory {
           reason,
         };
         break;
+      }
+
       case "assign-scope": {
         const malformed: { name: string; reason: string }[] = [];
 
@@ -1415,7 +1419,7 @@ export class Factory {
         break;
       }
 
-      case "reprioritize":
+      case "reprioritize": {
         if (operation.issue <= 0) {
           throw new BackendError("The proposal names no issue", 409);
         }
@@ -1439,6 +1443,7 @@ export class Factory {
         };
         variant = `p${overrides.priority}`;
         break;
+      }
     }
 
     const receipt = await this.execute(

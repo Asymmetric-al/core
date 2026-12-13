@@ -722,7 +722,7 @@ export function actionKey(action: ControlAction) {
 
 export function describeAction(action: ControlAction): string {
   switch (action.kind) {
-    case "factory":
+    case "factory": {
       return {
         "pause-intake": "Pause intake",
         "resume-intake": "Resume intake",
@@ -732,7 +732,9 @@ export function describeAction(action: ControlAction): string {
         "hold-merge": "Hold merges",
         "release-merge": "Release the merge hold",
       }[action.action];
-    case "issue":
+    }
+
+    case "issue": {
       if (action.action === "adopt-policy") {
         return `Move issue #${action.issue} to the installed release`;
       }
@@ -751,16 +753,25 @@ export function describeAction(action: ControlAction): string {
           reconcile: "Reconcile",
         }[action.action]
       } issue #${action.issue}`;
-    case "scope":
+    }
+
+    case "scope": {
       return `Assign scope: ${action.issues.map((issue) => `#${issue}`).join(", ")} → ${action.endState} for ${action.owner}`;
-    case "prioritize":
+    }
+
+    case "prioritize": {
       return `Set #${action.issue} priority to ${action.priority}`;
-    case "cancel-run":
+    }
+
+    case "cancel-run": {
       return `Cancel run ${action.runId}`;
-    case "analyze":
+    }
+
+    case "analyze": {
       return action.scope === "factory"
         ? "Analyze the factory now"
         : `Analyze ${action.scope.replace("issue:", "issue #")} now`;
+    }
   }
 }
 

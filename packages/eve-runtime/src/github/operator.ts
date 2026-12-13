@@ -290,13 +290,19 @@ export async function performEveGithubOperation(input: EveGithubOperatorInput) {
   const request = input.request;
 
   switch (request.operation) {
-    case "create_issue":
+    case "create_issue": {
       return createIssue(input, request);
-    case "create_branch":
+    }
+
+    case "create_branch": {
       return createBranch(input, request);
-    case "open_pull_request":
+    }
+
+    case "open_pull_request": {
       return openPullRequest(input, request);
-    case "add_labels":
+    }
+
+    case "add_labels": {
       await verifyIssue(input, request.issueNumber);
       await githubRequest({
         body: { labels: request.labels },
@@ -306,7 +312,9 @@ export async function performEveGithubOperation(input: EveGithubOperatorInput) {
       });
 
       return { resourceId: String(request.targetNumber) };
-    case "rerun_failed_workflow":
+    }
+
+    case "rerun_failed_workflow": {
       await verifyIssue(input, request.issueNumber);
 
       const workflow = await githubRequest<{ run_attempt?: number }>({
@@ -326,7 +334,9 @@ export async function performEveGithubOperation(input: EveGithubOperatorInput) {
       });
 
       return { resourceId: String(request.workflowRunId) };
-    case "update_pull_request":
+    }
+
+    case "update_pull_request": {
       await verifyIssue(input, request.issueNumber);
       await verifyPullRequestIssue(
         input,
@@ -341,7 +351,10 @@ export async function performEveGithubOperation(input: EveGithubOperatorInput) {
       });
 
       return { resourceId: String(request.pullRequestNumber) };
-    case "push_safe_fix":
+    }
+
+    case "push_safe_fix": {
       return pushSafeFix(input, request);
+    }
   }
 }

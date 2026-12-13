@@ -118,16 +118,26 @@ export function selectByView(
   now: Date | string = new Date(),
 ): SupportConversation[] {
   switch (view) {
-    case "all":
+    case "all": {
       return rows;
-    case "mine":
+    }
+
+    case "mine": {
       return selectMine(rows, agentId);
-    case "unassigned":
+    }
+
+    case "unassigned": {
       return selectUnassigned(rows);
-    case "past-due":
+    }
+
+    case "past-due": {
       return selectPastDue(rows, now);
-    case "escalated":
+    }
+
+    case "escalated": {
       return selectEscalated(rows);
+    }
+
     default: {
       const _exhaustive: never = view;
 

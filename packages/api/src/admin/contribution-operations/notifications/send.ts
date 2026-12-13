@@ -317,16 +317,23 @@ async function blockNotification(
 
 function consentBlockMessage(consent: EmailConsentRecord): string {
   switch (consent.reason) {
-    case "do_not_contact":
+    case "do_not_contact": {
       return "The donor has opted out of all outbound contact (do_not_contact), so the correction notice was not emailed.";
-    case "do_not_email":
+    }
+
+    case "do_not_email": {
       return "The donor has opted out of email (do_not_email), so the correction notice was not emailed.";
-    case "suppressed":
+    }
+
+    case "suppressed": {
       return `The donor address is on the email suppression list (${
         consent.suppression_type ?? "suppressed"
       }), so the correction notice was not emailed.`;
-    default:
+    }
+
+    default: {
       return "The consent check refused this address, so the correction notice was not emailed.";
+    }
   }
 }
 

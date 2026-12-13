@@ -139,14 +139,21 @@ async function reencodeImage(
     const pipeline = sharp(rawBytes, sharpOptions);
 
     switch (detectedType) {
-      case "image/png":
+      case "image/png": {
         return await pipeline.rotate().png().toBuffer();
-      case "image/jpeg":
+      }
+
+      case "image/jpeg": {
         return await pipeline.rotate().jpeg({ quality: 88 }).toBuffer();
-      case "image/webp":
+      }
+
+      case "image/webp": {
         return await pipeline.rotate().webp({ quality: 88 }).toBuffer();
-      case "image/gif":
+      }
+
+      case "image/gif": {
         return await pipeline.gif().toBuffer();
+      }
     }
   } catch {
     throw new ApiHttpError(415, "Image could not be decoded safely.");

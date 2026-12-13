@@ -55,17 +55,26 @@ export function ReportScopeSelect({
 
   const options = React.useMemo(() => {
     switch (activeKind) {
-      case "inbox":
+      case "inbox": {
         return inboxes.map((row) => ({ id: row.id, name: row.name }));
-      case "agent":
+      }
+
+      case "agent": {
         return agents.map((row) => ({ id: row.id, name: row.name }));
-      case "label":
+      }
+
+      case "label": {
         return labels.map((row) => ({ id: row.id, name: row.name }));
-      case "team":
+      }
+
+      case "team": {
         return teams.data.map((row) => ({ id: row.id, name: row.name }));
+      }
+
       case "all":
-      default:
+      default: {
         return [];
+      }
     }
   }, [activeKind, agents, inboxes, labels, teams.data]);
 

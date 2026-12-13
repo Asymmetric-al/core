@@ -74,22 +74,37 @@ function cropperReducer(
   action: CropperAction,
 ): CropperState {
   switch (action.type) {
-    case "reset":
+    case "reset": {
       return INITIAL_CROPPER_STATE;
-    case "setCrop":
+    }
+
+    case "setCrop": {
       return { ...state, crop: action.crop };
-    case "setZoom":
+    }
+
+    case "setZoom": {
       return { ...state, zoom: action.zoom };
-    case "setRotation":
+    }
+
+    case "setRotation": {
       return { ...state, rotation: action.rotation };
-    case "setCroppedAreaPixels":
+    }
+
+    case "setCroppedAreaPixels": {
       return { ...state, croppedAreaPixels: action.croppedAreaPixels };
-    case "setIsProcessing":
+    }
+
+    case "setIsProcessing": {
       return { ...state, isProcessing: action.isProcessing };
-    case "setImageError":
+    }
+
+    case "setImageError": {
       return { ...state, imageError: action.imageError };
-    default:
+    }
+
+    default: {
       return state;
+    }
   }
 }
 

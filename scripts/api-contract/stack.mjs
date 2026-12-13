@@ -842,10 +842,12 @@ async function main(argv) {
   const [command, ...rest] = argv;
 
   switch (command) {
-    case "up":
+    case "up": {
       await up();
 
       return 0;
+    }
+
     case "seed":
     case "prepare": {
       const databaseUrl = process.env.DATABASE_URL?.trim();
@@ -863,18 +865,23 @@ async function main(argv) {
       return 0;
     }
 
-    case "test":
+    case "test": {
       return test(rest);
-    case "down":
+    }
+
+    case "down": {
       down();
 
       return 0;
-    default:
+    }
+
+    default: {
       console.error(
         "usage: node scripts/api-contract/stack.mjs <up|seed|prepare|test|down>",
       );
 
       return 2;
+    }
   }
 }
 

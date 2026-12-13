@@ -345,19 +345,28 @@ function overrideRefusal(error: CommandRefusal | null): never {
   }
 
   switch (error?.code) {
-    case "23505":
+    case "23505": {
       throw new ApiHttpError(409, ALLOWANCE_IDENTITY_REUSED);
-    case "42501":
+    }
+
+    case "42501": {
       throw new ApiHttpError(
         403,
         "A dedicated Eve policy permission is required.",
       );
-    case "P0002":
+    }
+
+    case "P0002": {
       throw new ApiHttpError(404, "Budget was not found.");
-    case "22023":
+    }
+
+    case "22023": {
       throw new ApiHttpError(400, "The approval or budget request is invalid.");
-    default:
+    }
+
+    default: {
       throw new Error(error?.message ?? "eve_approval_budget_mutation_failed");
+    }
   }
 }
 

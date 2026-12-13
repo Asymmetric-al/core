@@ -97,23 +97,34 @@ function historyFiltersReducer(
   action: HistoryFiltersAction,
 ): HistoryFiltersState {
   switch (action.type) {
-    case "set_search_term":
+    case "set_search_term": {
       return { ...state, searchTerm: action.value };
-    case "set_year_filter":
+    }
+
+    case "set_year_filter": {
       return { ...state, yearFilter: action.value };
-    case "set_type_filter":
+    }
+
+    case "set_type_filter": {
       return { ...state, typeFilter: action.value };
-    case "set_status_filter":
+    }
+
+    case "set_status_filter": {
       return { ...state, statusFilter: action.value };
-    case "clear_filters":
+    }
+
+    case "clear_filters": {
       return {
         ...state,
         searchTerm: "",
         typeFilter: "All",
         statusFilter: "All",
       };
-    default:
+    }
+
+    default: {
       return state;
+    }
   }
 }
 

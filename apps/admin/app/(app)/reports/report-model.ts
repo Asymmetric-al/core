@@ -462,15 +462,20 @@ export function buildGivingSummaryText(
 
 export function reportGroupLabels(report: AdminCrmReportResponse | null) {
   switch (report?.slice) {
-    case "missionaries":
+    case "missionaries": {
       return {
         singular: "missionary",
         plural: "missionaries",
         title: "Missionaries",
       };
-    case "donors":
+    }
+
+    case "donors": {
       return { singular: "donor", plural: "donors", title: "Donors" };
-    default:
+    }
+
+    default: {
       return { singular: "fund", plural: "funds", title: "Funds" };
+    }
   }
 }

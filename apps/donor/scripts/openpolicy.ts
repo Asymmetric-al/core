@@ -81,12 +81,17 @@ const REVIEW_MARKER_PATTERNS: ReviewMarkerPattern[] = [
 
 function validateInput(input: PolicyInput): ValidationIssue[] {
   switch (input.type) {
-    case "privacy":
+    case "privacy": {
       return validatePrivacyPolicy(input);
-    case "terms":
+    }
+
+    case "terms": {
       return validateTermsOfService(input);
-    case "cookie":
+    }
+
+    case "cookie": {
       return validateCookiePolicy(input);
+    }
   }
 }
 
@@ -153,12 +158,17 @@ export function validateOpenPolicyConfig(
 
 function titleForPolicyType(type: PolicyInput["type"]): string {
   switch (type) {
-    case "privacy":
+    case "privacy": {
       return "Privacy Policy";
-    case "terms":
+    }
+
+    case "terms": {
       return "Terms of Service";
-    case "cookie":
+    }
+
+    case "cookie": {
       return "Cookie Policy";
+    }
   }
 }
 

@@ -54,10 +54,14 @@ function resolveResponsiveViewMode(
   preferredViewMode: ViewMode,
 ): ViewMode {
   switch (preferredViewMode) {
-    case "table":
+    case "table": {
       return isMobile ? "card" : "table";
-    case "card":
+    }
+
+    case "card": {
       return "card";
+    }
+
     default: {
       const _exhaustive: never = preferredViewMode;
 

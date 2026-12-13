@@ -835,8 +835,10 @@ function routeRow(
       return { [fn]: version };
     }
 
-    case "users":
+    case "users": {
       return { [fn]: count(state.data.userCount()) };
+    }
+
     case "table": {
       const table = String(args[0] ?? "");
 
@@ -857,18 +859,24 @@ function routeRow(
       };
     }
 
-    case "storage":
+    case "storage": {
       return {
         referenced_rows: count(
           notNull("pdf_template_artifacts", "storage_path").length,
         ),
         bucket_objects: "0",
       };
-    case "external":
+    }
+
+    case "external": {
       return { [fn]: count(notNull("pdf_template_artifacts", "url").length) };
-    case "jobs":
+    }
+
+    case "jobs": {
       return { [fn]: count(rows("pdf_template_batch_jobs").length) };
-    case "reports":
+    }
+
+    case "reports": {
       return {
         [fn]: count(
           rows("pdf_templates").filter((row) => {
@@ -885,7 +893,9 @@ function routeRow(
           }).length,
         ),
       };
-    case "integrations":
+    }
+
+    case "integrations": {
       return {
         [fn]: count(
           rows("pdf_template_renders").filter(
@@ -893,6 +903,7 @@ function routeRow(
           ).length,
         ),
       };
+    }
   }
 }
 

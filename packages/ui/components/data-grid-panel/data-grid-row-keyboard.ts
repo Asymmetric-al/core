@@ -159,18 +159,26 @@ export function handleDataGridRowKeyDown(
   const modifier = event.ctrlKey || event.metaKey;
 
   switch (event.key) {
-    case "ArrowDown":
+    case "ArrowDown": {
       moveTo(currentIndex + 1);
       break;
-    case "ArrowUp":
+    }
+
+    case "ArrowUp": {
       moveTo(currentIndex - 1);
       break;
-    case "PageDown":
+    }
+
+    case "PageDown": {
       moveTo(currentIndex + PAGE_STEP);
       break;
-    case "PageUp":
+    }
+
+    case "PageUp": {
       moveTo(currentIndex - PAGE_STEP);
       break;
+    }
+
     case "Home":
     case "End": {
       if (!modifier) {
@@ -218,15 +226,18 @@ export function handleDataGridRowKeyDown(
     }
 
     case "a":
-    case "A":
+    case "A": {
       if (!modifier || !options.onSelectAll) {
         return false;
       }
 
       options.onSelectAll();
       break;
-    default:
+    }
+
+    default: {
       return false;
+    }
   }
 
   event.preventDefault();

@@ -216,15 +216,20 @@ function aggregateByMonth(
       const amount = Number(d.amount);
 
       switch (d.donation_type) {
-        case "recurring":
+        case "recurring": {
           entry.recurring += amount;
           break;
-        case "one_time":
+        }
+
+        case "one_time": {
           entry.oneTime += amount;
           break;
-        case "offline":
+        }
+
+        case "offline": {
           entry.offline += amount;
           break;
+        }
       }
     }
   });

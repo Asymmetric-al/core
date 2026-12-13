@@ -181,14 +181,21 @@ export function buildDonationReceiptEmail(input: {
 
 function consentSkipMessage(reason: EmailConsentBlockReason | null): string {
   switch (reason) {
-    case "do_not_contact":
+    case "do_not_contact": {
       return "Recipient has opted out of all outbound contact (do_not_contact).";
-    case "do_not_email":
+    }
+
+    case "do_not_email": {
       return "Recipient has opted out of email (do_not_email).";
-    case "suppressed":
+    }
+
+    case "suppressed": {
       return "Recipient address is on the email suppression list.";
-    default:
+    }
+
+    default: {
       return "The consent check refused this email.";
+    }
   }
 }
 
@@ -230,19 +237,25 @@ export function receiptAnswer(
   }
 
   switch (outcome.status) {
-    case "sent":
+    case "sent": {
       return {
         sendLogId,
         status: outcome.called || answer === "row" ? "sent" : "already_sent",
       };
+    }
+
     case "bounced":
-    case "complained":
+    case "complained": {
       return { sendLogId, status: "bounced" };
+    }
+
     case "failed":
     case "suppressed":
-    case "unknown":
+    case "unknown": {
       return { sendLogId, status: outcome.status };
-    case "not_sent":
+    }
+
+    case "not_sent": {
       if (outcome.errorCode === "sender_missing") {
         throw new ApiHttpError(
           409,
@@ -253,8 +266,11 @@ export function receiptAnswer(
       }
 
       return { sendLogId, status: "not_sent" };
-    default:
+    }
+
+    default: {
       return { sendLogId, status: "in_progress" };
+    }
   }
 }
 
@@ -565,13 +581,18 @@ function existingReceiptStatus(status: string): ReceiptSendStatus {
     case "failed":
     case "not_sent":
     case "suppressed":
-    case "unknown":
+    case "unknown": {
       return status;
+    }
+
     case "bounced":
-    case "complained":
+    case "complained": {
       return "bounced";
-    default:
+    }
+
+    default: {
       return "in_progress";
+    }
   }
 }
 

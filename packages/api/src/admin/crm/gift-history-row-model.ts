@@ -49,20 +49,28 @@ function matchesIssueFilter(
   const shared = gift.shared;
 
   switch (issue) {
-    case "all":
+    case "all": {
       return true;
-    case "needs_attention":
+    }
+
+    case "needs_attention": {
       return hasSharedContributionIssue({ shared });
-    case "receipt_affected":
+    }
+
+    case "receipt_affected": {
       return matchesSharedContributionFilter(
         { shared },
         { id: "receipt_affected" },
       );
-    case "pending_correction":
+    }
+
+    case "pending_correction": {
       return matchesSharedContributionFilter(
         { shared },
         { id: "pending_correction" },
       );
+    }
+
     default: {
       const exhaustiveIssue: never = issue;
 
@@ -76,10 +84,14 @@ function getSortValue(
   sortField: CrmGiftHistoryFiltersSortSettings["sortField"],
 ): number {
   switch (sortField) {
-    case "amountCents":
+    case "amountCents": {
       return gift.amountCents;
-    case "giftDate":
+    }
+
+    case "giftDate": {
       return new Date(gift.giftDate ?? 0).getTime();
+    }
+
     default: {
       const exhaustiveSortField: never = sortField;
 

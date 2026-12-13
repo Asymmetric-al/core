@@ -11,25 +11,38 @@ export function launchRefusal(error: CommandRefusal | null): never {
   }
 
   switch (error?.code) {
-    case "42501":
+    case "42501": {
       throw new ApiHttpError(
         403,
         "A dedicated Eve launch permission is required.",
       );
-    case "P0002":
+    }
+
+    case "P0002": {
       throw new ApiHttpError(404, "Required Eve launch state was not found.");
-    case "40001":
+    }
+
+    case "40001": {
       throw new ApiHttpError(
         409,
         "Eve launch state changed. Refresh and review the target again.",
       );
-    case "55000":
+    }
+
+    case "55000": {
       throw new ApiHttpError(409, "Eve launch readiness is not satisfied.");
-    case "22023":
+    }
+
+    case "22023": {
       throw new ApiHttpError(400, "The Eve launch request is invalid.");
-    case "23505":
+    }
+
+    case "23505": {
       throw new ApiHttpError(409, "This Eve launch record already exists.");
-    default:
+    }
+
+    default: {
       throw new Error(error?.message ?? "eve_launch_mutation_failed");
+    }
   }
 }

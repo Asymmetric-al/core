@@ -82,21 +82,34 @@ const connectResendSchema = z.object({
 
 function statusFromResendCode(errorCode?: string): number {
   switch (errorCode) {
-    case RESEND_ERROR_CODES.UNAUTHORIZED:
+    case RESEND_ERROR_CODES.UNAUTHORIZED: {
       return 401;
-    case RESEND_ERROR_CODES.FORBIDDEN:
+    }
+
+    case RESEND_ERROR_CODES.FORBIDDEN: {
       return 403;
-    case RESEND_ERROR_CODES.RATE_LIMITED:
+    }
+
+    case RESEND_ERROR_CODES.RATE_LIMITED: {
       return 429;
-    case RESEND_ERROR_CODES.CONFLICT:
+    }
+
+    case RESEND_ERROR_CODES.CONFLICT: {
       return 409;
+    }
+
     case RESEND_ERROR_CODES.INVALID_API_KEY:
-    case RESEND_ERROR_CODES.VALIDATION_ERROR:
+    case RESEND_ERROR_CODES.VALIDATION_ERROR: {
       return 400;
-    case RESEND_ERROR_CODES.SERVER_ERROR:
+    }
+
+    case RESEND_ERROR_CODES.SERVER_ERROR: {
       return 502;
-    default:
+    }
+
+    default: {
       return 400;
+    }
   }
 }
 
