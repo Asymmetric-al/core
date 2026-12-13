@@ -283,9 +283,7 @@ export function formatReport(report) {
     lines.push(`- ${status} ${project.project}: ${details}${suffix}`);
   }
 
-  lines.push("");
-  lines.push(report.ok ? "Overall: READY" : "Overall: BLOCKED");
-  lines.push("");
+  lines.push("", report.ok ? "Overall: READY" : "Overall: BLOCKED", "");
 
   return lines.join("\n");
 }

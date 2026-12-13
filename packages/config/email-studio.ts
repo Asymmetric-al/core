@@ -66,8 +66,7 @@ function getEnvironment(): "development" | "production" {
 function getAllowedDomains(): string[] {
   const domains: string[] = [];
 
-  domains.push("localhost");
-  domains.push("127.0.0.1");
+  domains.push("localhost", "127.0.0.1");
 
   const customDomains = clientEnv.NEXT_PUBLIC_UNLAYER_ALLOWED_DOMAINS;
 

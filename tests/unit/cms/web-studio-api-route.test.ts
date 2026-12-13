@@ -410,8 +410,10 @@ describe("writes to /web-studio/api", () => {
         ["%5B", "]"],
         ["[", "%5D"],
       ] as const) {
-        generated.push(`?${open}${variant}${close}=true`);
-        generated.push(`?${open}${variant}${close}=false`);
+        generated.push(
+          `?${open}${variant}${close}=true`,
+          `?${open}${variant}${close}=false`,
+        );
       }
     }
 

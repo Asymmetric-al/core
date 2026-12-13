@@ -450,9 +450,13 @@ export function buildMarkdownReport(report) {
   }
 
   if (report.reruns.length > 0) {
-    lines.push("", "## Targeted Reruns", "");
-    lines.push("| Test file | Command | Status | Exit code |");
-    lines.push("| --- | --- | --- | --- |");
+    lines.push(
+      "",
+      "## Targeted Reruns",
+      "",
+      "| Test file | Command | Status | Exit code |",
+      "| --- | --- | --- | --- |",
+    );
 
     for (const rerun of report.reruns) {
       const cells = [

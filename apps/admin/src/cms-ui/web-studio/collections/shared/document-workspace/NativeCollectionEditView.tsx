@@ -156,14 +156,16 @@ function buildNativeInspectorItems({
   }
 
   if (studioConfig.hasVersions) {
-    inspectorItems.push({
-      label: "Versions",
-      value: String(versionCount ?? 0),
-    });
-    inspectorItems.push({
-      label: "Unpublished changes",
-      value: describeUnpublishedVersions(unpublishedVersionCount),
-    });
+    inspectorItems.push(
+      {
+        label: "Versions",
+        value: String(versionCount ?? 0),
+      },
+      {
+        label: "Unpublished changes",
+        value: describeUnpublishedVersions(unpublishedVersionCount),
+      },
+    );
   }
 
   return inspectorItems;

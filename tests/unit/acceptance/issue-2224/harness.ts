@@ -385,14 +385,17 @@ export class World {
     });
 
     if (baseline) {
-      els.push({
-        id: "public-avatar",
-        parent: "body",
-        text: "Public Avatar",
-        css: ["div"],
-        visible: true,
-      });
-      els.push(root(0), input(0));
+      els.push(
+        {
+          id: "public-avatar",
+          parent: "body",
+          text: "Public Avatar",
+          css: ["div"],
+          visible: true,
+        },
+        root(0),
+        input(0),
+      );
     } else {
       els.push({
         id: "photo-card",
@@ -475,8 +478,7 @@ export class World {
         ? "Change photo"
         : "Upload photo";
 
-    els.push(root(photoInput), input(photoInput));
-    els.push({
+    els.push(root(photoInput), input(photoInput), {
       id: baseline ? "upload-new" : "upload-photo",
       parent: `root-${photoInput}`,
       role: "button",
@@ -501,23 +503,25 @@ export class World {
     }
 
     if (this.dialogOpen) {
-      els.push({
-        id: "dialog",
-        parent: "body",
-        role: "dialog",
-        name: c.dialogTitle,
-        css: ['[role="dialog"]'],
-        visible: true,
-      });
-      els.push({
-        id: "dialog-title",
-        parent: "dialog",
-        role: "heading",
-        name: c.dialogTitle,
-        text: c.dialogTitle,
-        css: ["h2"],
-        visible: true,
-      });
+      els.push(
+        {
+          id: "dialog",
+          parent: "body",
+          role: "dialog",
+          name: c.dialogTitle,
+          css: ['[role="dialog"]'],
+          visible: true,
+        },
+        {
+          id: "dialog-title",
+          parent: "dialog",
+          role: "heading",
+          name: c.dialogTitle,
+          text: c.dialogTitle,
+          css: ["h2"],
+          visible: true,
+        },
+      );
 
       for (const i of [0, 1]) {
         els.push({

@@ -268,13 +268,13 @@ export function formatDeploymentDisciplineReport(checks) {
   }
 
   const failed = checks.filter((item) => !item.ok);
-  lines.push("");
   lines.push(
+    "",
     failed.length === 0
       ? "Overall: READY"
       : `Overall: BLOCKED (${failed.length} failed checks)`,
+    "",
   );
-  lines.push("");
 
   return lines.join("\n");
 }
@@ -421,8 +421,6 @@ async function main() {
           "smoke",
         ],
       }),
-    );
-    checks.push(
       ...validateGitHubBranchProtection({
         branch: DEVELOPMENT_BRANCH,
         protection: readGitHubProtection(args.repo, DEVELOPMENT_BRANCH),

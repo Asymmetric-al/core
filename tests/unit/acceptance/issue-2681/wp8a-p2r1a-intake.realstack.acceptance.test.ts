@@ -166,8 +166,10 @@ describe.skipIf(!ADMIN_URL)(
         expect(o.ok, refusal(o)).toBe(true);
         stamped.push(`postgres:${await kindOf(o.rows[0]!.id as string)}`);
         const intake = await guardIntake(db, fx.A);
-        stamped.push(`tenant_guard:${await formatOf(intake.donationId)}`);
-        stamped.push(`tenant_guard:${await kindOf(intake.operationId)}`);
+        stamped.push(
+          `tenant_guard:${await formatOf(intake.donationId)}`,
+          `tenant_guard:${await kindOf(intake.operationId)}`,
+        );
         expect(stamped).toEqual([
           "postgres:legacy_header",
           "postgres:legacy_saga",
@@ -178,8 +180,8 @@ describe.skipIf(!ADMIN_URL)(
         const differing: string[] = [];
 
         for (const as of ["service_role", "postgres"]) {
-          differing.push(refusal(await legacyDonation(fx.A, as, "line_based")));
           differing.push(
+            refusal(await legacyDonation(fx.A, as, "line_based")),
             refusal(
               await legacyOutbox(fx.A, as, ownedId, donor, "provider_request"),
             ),

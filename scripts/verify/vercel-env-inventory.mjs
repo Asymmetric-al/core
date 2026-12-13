@@ -53,14 +53,15 @@ export function formatVercelEnvInventory(inventory) {
   ];
 
   for (const project of inventory.projects) {
-    lines.push(`## ${project.project}`);
-    lines.push("");
+    lines.push(`## ${project.project}`, "");
 
     for (const env of project.environments) {
-      lines.push(`### ${env.environment}`);
-      lines.push("");
-      lines.push(`Status: ${env.status}`);
-      lines.push(`Variable names: ${env.names.length}`);
+      lines.push(
+        `### ${env.environment}`,
+        "",
+        `Status: ${env.status}`,
+        `Variable names: ${env.names.length}`,
+      );
 
       if (env.names.length > 0) {
         for (const entry of env.names) {

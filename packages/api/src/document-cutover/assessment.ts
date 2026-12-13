@@ -380,8 +380,8 @@ export async function assessDocumentCutoverEnvironment(
 
   const blockingReasons: DocumentCutoverBlockingReason[] = [];
 
-  blockingReasons.push(...validateDestructiveCutoverPlan(input.plan));
   blockingReasons.push(
+    ...validateDestructiveCutoverPlan(input.plan),
     ...checkDetectorCompleteness(input.plan, input.detectors),
   );
 

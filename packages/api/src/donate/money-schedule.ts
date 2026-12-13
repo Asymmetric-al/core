@@ -834,9 +834,6 @@ export async function runMoneySchedule(
       },
       () => operationReserve,
     ),
-  );
-
-  parts.push(
     await part(
       "sweep",
       ["unpaid"],
@@ -850,9 +847,6 @@ export async function runMoneySchedule(
       undefined,
       () => databaseReserve,
     ),
-  );
-
-  parts.push(
     await part(
       "events",
       ["payment_event", "account_event", "refund_event", "dispute_event"],
@@ -948,9 +942,6 @@ export async function runMoneySchedule(
         EVENT_CALLS * databaseReserve +
         (row.kind === "account_event" ? readerReserve : 0),
     ),
-  );
-
-  parts.push(
     await part(
       "posting",
       ["auto_post"],
@@ -974,9 +965,6 @@ export async function runMoneySchedule(
       undefined,
       () => databaseReserve,
     ),
-  );
-
-  parts.push(
     await part(
       "reconciliation",
       ["account", "ended_account"],

@@ -1590,10 +1590,12 @@ function groupBlockers(reasons: DocumentCutoverBlockingReason[]): string {
 
 function printAssessment(assessment: DocumentCutoverAssessment): void {
   const lines = ["# Document Cutover Environment Assessment", ""];
-  lines.push(`Assessment: ${assessment.assessmentId}`);
-  lines.push(`Status: ${assessment.status}`);
-  lines.push(`Proposed outcome: ${assessment.proposedOutcome}`);
-  lines.push(`Plan digest: ${assessment.planDigest}`);
+  lines.push(
+    `Assessment: ${assessment.assessmentId}`,
+    `Status: ${assessment.status}`,
+    `Proposed outcome: ${assessment.proposedOutcome}`,
+    `Plan digest: ${assessment.planDigest}`,
+  );
 
   if (assessment.environment) {
     lines.push(
@@ -1601,8 +1603,7 @@ function printAssessment(assessment: DocumentCutoverAssessment): void {
     );
   }
 
-  lines.push("");
-  lines.push(`Checked surfaces (${assessment.evidence.length}):`);
+  lines.push("", `Checked surfaces (${assessment.evidence.length}):`);
 
   for (const evidence of assessment.evidence) {
     const counts = Object.entries(evidence.relianceCounts)
@@ -1617,10 +1618,10 @@ function printAssessment(assessment: DocumentCutoverAssessment): void {
   lines.push("");
 
   if (assessment.proposedOutcome === "stop_the_line") {
-    lines.push("STOP THE LINE — blocking evidence by surface:");
-    lines.push(groupBlockers(assessment.blockingReasons));
-    lines.push("");
     lines.push(
+      "STOP THE LINE — blocking evidence by surface:",
+      groupBlockers(assessment.blockingReasons),
+      "",
       "Safe next steps: investigate each blocker read-only, re-groom the plan if a surface carries reliance, and rerun this assessment. No destructive command is authorized.",
     );
   } else {

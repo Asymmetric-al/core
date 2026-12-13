@@ -249,8 +249,10 @@ export function readCompilationChanges({
     const changes = [git(diff(`${base}...${head}`))];
 
     if (includeWorkingTree) {
-      changes.push(git(diff("HEAD")));
-      changes.push(git(["ls-files", "-z", "--others", "--exclude-standard"]));
+      changes.push(
+        git(diff("HEAD")),
+        git(["ls-files", "-z", "--others", "--exclude-standard"]),
+      );
     }
 
     return [...new Set(changes.flat().filter(Boolean))];

@@ -104,8 +104,6 @@ it("sends no REST call and no server function once another person signed in, and
         method: "PATCH",
         body: "{}",
       }),
-    );
-    answers.push(
       await window.fetch("/web-studio/collections/pages/7", {
         method: "POST",
         headers: { "next-action": "abc123" },

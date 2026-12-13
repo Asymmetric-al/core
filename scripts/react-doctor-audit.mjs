@@ -547,8 +547,10 @@ function renderSummary(findings, listed) {
     lines.push("No findings.");
   }
 
-  lines.push("", "## Listed findings", "");
   lines.push(
+    "",
+    "## Listed findings",
+    "",
     baseRevision
       ? `${listed.length} of ${totals.findings} findings are in files the working tree adds, modifies or renames relative to \`${baseRevision.mergeBase}\`, the merge base of \`${baseRevision.revision}\` and HEAD, or in untracked files.`
       : `All ${totals.findings} findings, grouped by file.`,

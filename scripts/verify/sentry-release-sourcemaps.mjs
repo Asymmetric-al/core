@@ -79,9 +79,6 @@ export function buildSentryReleaseSourcemapProof({
           "sourcemaps are disabled without SENTRY_AUTH_TOKEN while the release name remains available",
           "expected disabled sourcemaps, release.name without unsupported release.inject, and no explicit release creation flag",
         ),
-  );
-
-  checks.push(
     noTokenOptions.telemetry === false &&
       noTokenOptions.bundleSizeOptimizations.excludeDebugStatements === true &&
       !Object.hasOwn(noTokenOptions, "webpack")
@@ -117,9 +114,6 @@ export function buildSentryReleaseSourcemapProof({
           "sourcemaps and release creation are enabled when token is present",
           "expected enabled upload path with release deployment metadata",
         ),
-  );
-
-  checks.push(
     resolveSentryReleaseName({
       VERCEL_GIT_COMMIT_SHA: "commit-from-vercel",
     }) === "commit-from-vercel"
@@ -180,12 +174,12 @@ export function formatSentryReleaseSourcemapProof(proof) {
     }
   }
 
-  lines.push("");
-  lines.push("Secret values printed: no");
   lines.push(
+    "",
+    "Secret values printed: no",
     "SENTRY_AUTH_TOKEN behavior: build-only; when absent, source map upload is disabled. The SDK injects release.name; build diagnostics telemetry is disabled.",
+    "",
   );
-  lines.push("");
 
   return lines.join("\n");
 }

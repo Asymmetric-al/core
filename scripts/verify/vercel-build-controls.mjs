@@ -471,13 +471,13 @@ export function formatBuildControlsReport(checks, { scope, teamId, remote }) {
   }
 
   const failures = checks.filter((item) => !item.ok);
-  lines.push("");
   lines.push(
+    "",
     failures.length === 0
       ? "Overall: READY"
       : `Overall: BLOCKED (${failures.length} failed checks)`,
+    "",
   );
-  lines.push("");
 
   return lines.join("\n");
 }

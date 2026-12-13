@@ -824,8 +824,10 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
       }: {
         readSite: (siteId: string) => Promise<unknown>;
       }) => {
-        seen.push(await readSite(SITE.toUpperCase()));
-        seen.push(await readSite(OTHER_TENANT));
+        seen.push(
+          await readSite(SITE.toUpperCase()),
+          await readSite(OTHER_TENANT),
+        );
       },
     );
 

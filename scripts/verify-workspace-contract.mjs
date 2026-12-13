@@ -136,8 +136,6 @@ if (!Array.isArray(rootPkg.workspaces)) {
 if (missingGlobs.length) {
   violations.push(
     `package.json:workspaces must contain required entries: ${JSON.stringify(requiredGlobs)}`,
-  );
-  violations.push(
     `package.json:workspaces missing required globs: ${missingGlobs.join(", ")}`,
   );
 }

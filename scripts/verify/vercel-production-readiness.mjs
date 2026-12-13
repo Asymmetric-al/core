@@ -673,10 +673,12 @@ export function formatReadinessReport({ commit, reports }) {
   ];
 
   for (const report of reports) {
-    lines.push(`## ${report.project}`);
-    lines.push("");
-    lines.push(`Status: ${report.ready ? "READY" : "BLOCKED"}`);
-    lines.push("");
+    lines.push(
+      `## ${report.project}`,
+      "",
+      `Status: ${report.ready ? "READY" : "BLOCKED"}`,
+      "",
+    );
 
     if (report.missingEnv.length > 0) {
       lines.push("Missing Production env values:");
@@ -687,8 +689,7 @@ export function formatReadinessReport({ commit, reports }) {
 
       lines.push("");
     } else {
-      lines.push("Missing Production env values: none");
-      lines.push("");
+      lines.push("Missing Production env values: none", "");
     }
 
     if (report.invalidEnv.length > 0) {
@@ -700,8 +701,7 @@ export function formatReadinessReport({ commit, reports }) {
 
       lines.push("");
     } else {
-      lines.push("Invalid Production env values: none");
-      lines.push("");
+      lines.push("Invalid Production env values: none", "");
     }
 
     if (report.forbiddenEnv.length > 0) {
@@ -800,8 +800,7 @@ export function formatReadinessReport({ commit, reports }) {
   const switchProblem = crossProjectSwitchProblem(reports);
 
   if (switchProblem) {
-    lines.push(`Switch: ${switchProblem}`);
-    lines.push("");
+    lines.push(`Switch: ${switchProblem}`, "");
   }
 
   const blocked = [
@@ -815,8 +814,8 @@ export function formatReadinessReport({ commit, reports }) {
     blocked.length === 0
       ? "Overall: READY"
       : `Overall: BLOCKED (${blocked.join(", ")})`,
+    "",
   );
-  lines.push("");
 
   return lines.join("\n");
 }

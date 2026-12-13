@@ -3384,13 +3384,17 @@ export function scanText(relativePath, text, options = {}) {
     findings.push(...chainFindings(code));
   }
 
-  findings.push(...sqlFindings(sqlCode, parsed, writes, bare, columns, quoted));
-  findings.push(...compositeFindings(bare, rows, statements));
+  findings.push(
+    ...sqlFindings(sqlCode, parsed, writes, bare, columns, quoted),
+    ...compositeFindings(bare, rows, statements),
+  );
 
   if (sql) {
-    findings.push(...dynamicFindings(text, columns, conformingStrings(text)));
-    findings.push(...rowVariableFindings(bare, rows, statements));
-    findings.push(...typeReferenceFindings(bare));
+    findings.push(
+      ...dynamicFindings(text, columns, conformingStrings(text)),
+      ...rowVariableFindings(bare, rows, statements),
+      ...typeReferenceFindings(bare),
+    );
   }
 
   const seen = new Set();

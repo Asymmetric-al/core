@@ -167,8 +167,7 @@ function pairSignals(
   }
 
   if (addressSimilar(incoming.address, c.address)) {
-    signals.push("address_similar");
-    signals.push("household_similar");
+    signals.push("address_similar", "household_similar");
   }
 
   if (phoneExact(incoming.phone, c.phone)) {

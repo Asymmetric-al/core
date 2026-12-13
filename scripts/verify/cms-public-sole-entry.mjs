@@ -464,8 +464,10 @@ function resolveCodeFile(unresolvedPath, sourceRoot, availableFiles) {
     }
   } else {
     for (const codeExtension of CODE_EXTENSIONS) {
-      candidates.push(`${normalized}${codeExtension}`);
-      candidates.push(`${normalized}/index${codeExtension}`);
+      candidates.push(
+        `${normalized}${codeExtension}`,
+        `${normalized}/index${codeExtension}`,
+      );
     }
   }
 

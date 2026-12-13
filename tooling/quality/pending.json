@@ -2997,8 +2997,9 @@
   },
   {
     "rule": "unicorn/prefer-single-call",
+    "workspace": "scripts",
     "task": "RS-unicorn",
-    "count": 46
+    "count": 1
   },
   {
     "rule": "unicorn/prefer-spread",

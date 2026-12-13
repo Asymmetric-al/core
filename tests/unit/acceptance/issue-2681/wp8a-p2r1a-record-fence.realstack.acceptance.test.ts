@@ -325,9 +325,11 @@ describe.skipIf(!ADMIN_URL)(
 
         await makeDue(db, waiting.operationId);
         await windowEndsIn(db, waiting.operationId, 60);
-        outcomes.push((await claim(db, waiting.operationId)).outcome);
-        outcomes.push((await claim(db, parked.operationId)).outcome);
-        outcomes.push((await claim(db, linked.operationId)).outcome);
+        outcomes.push(
+          (await claim(db, waiting.operationId)).outcome,
+          (await claim(db, parked.operationId)).outcome,
+          (await claim(db, linked.operationId)).outcome,
+        );
         expect(outcomes).toEqual([
           "linked",
           "parked",
