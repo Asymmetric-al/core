@@ -60,7 +60,7 @@ export async function insertRow(
         return [c.name!, v];
       }),
     ),
-    ...(OVERRIDES[table] ?? {}),
+    ...OVERRIDES[table],
     ...given,
   };
 

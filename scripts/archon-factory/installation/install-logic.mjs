@@ -303,7 +303,7 @@ export function buildFactoryConfig({
       checkQueueMs: DEFAULT_CHECK_QUEUE_MS,
       agingIntervalMs: 86_400_000,
       maxAgingBonus: 10,
-      ...(existing.limits ?? {}),
+      ...existing.limits,
     },
   };
 }

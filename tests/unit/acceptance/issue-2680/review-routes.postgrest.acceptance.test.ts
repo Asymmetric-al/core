@@ -126,7 +126,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         headers: {
           authorization: `Bearer ${token[who]}`,
           "content-type": "application/json",
-          ...(init?.headers ?? {}),
+          ...init?.headers,
         },
       });
 

@@ -160,7 +160,7 @@ function runner(calls: Call[], { integrity = "ok" } = {}) {
         ...options,
         // The backup's own Git environment wins; the platform basics come
         // from the test process.
-        env: { ...GIT_ENV, ...(options.env ?? {}) },
+        env: { ...GIT_ENV, ...options.env },
       });
     }
 

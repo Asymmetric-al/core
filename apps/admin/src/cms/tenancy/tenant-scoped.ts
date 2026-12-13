@@ -147,7 +147,7 @@ export function guardReferences(
 
     const original = originalDoc as Record<string, unknown> | undefined;
     const incoming = data as Record<string, unknown>;
-    const merged = { ...(original ?? {}), ...incoming };
+    const merged = { ...original, ...incoming };
 
     const tenantValue =
       operation === "create" ? incoming.tenant : original?.tenant;

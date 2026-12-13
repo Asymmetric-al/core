@@ -50,7 +50,7 @@ async function runAs(
 
     const headers = {
       ...(opts?.tenant ? { "x-asym-tenant": opts.tenant } : {}),
-      ...(opts?.headers ?? {}),
+      ...opts?.headers,
     };
 
     await client.query("select set_config('request.headers', $1, true)", [
@@ -117,7 +117,7 @@ async function runCommittedAs(
 
     const headers = {
       ...(opts?.tenant ? { "x-asym-tenant": opts.tenant } : {}),
-      ...(opts?.headers ?? {}),
+      ...opts?.headers,
     };
 
     await client.query("select set_config('request.headers', $1, true)", [

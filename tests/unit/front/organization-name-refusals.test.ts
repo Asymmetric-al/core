@@ -228,7 +228,7 @@ function reset(mode: "off" | "on") {
 function withCookies(init: Init): Init {
   return {
     ...init,
-    headers: { cookie: EXPIRED_SESSION_COOKIES, ...(init.headers ?? {}) },
+    headers: { cookie: EXPIRED_SESSION_COOKIES, ...init.headers },
   };
 }
 

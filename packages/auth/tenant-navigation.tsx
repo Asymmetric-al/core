@@ -435,7 +435,7 @@ function withEntryQuery(
     return params.toString();
   }
 
-  return { ...(query ?? {}), ...entry };
+  return { ...query, ...entry };
 }
 
 type LinkHref = ComponentProps<typeof Link>["href"];

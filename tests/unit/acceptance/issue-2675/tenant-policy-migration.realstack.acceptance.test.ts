@@ -526,7 +526,7 @@ describe.skipIf(!ADMIN_URL)(
             return [c.name as string, v];
           }),
         ),
-        ...(OVERRIDES[table] ?? {}),
+        ...OVERRIDES[table],
         ...given,
       };
 
@@ -2202,7 +2202,7 @@ describe.skipIf(!ADMIN_URL)(
 
           for (const t of tables) {
             if (t !== "gift_disputes") {
-              await insertRow(t, { tenant_id: q("TA"), ...(subject[t] ?? {}) });
+              await insertRow(t, { tenant_id: q("TA"), ...subject[t] });
             }
           }
 

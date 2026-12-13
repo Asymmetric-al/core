@@ -58,7 +58,7 @@ const step = async (name, work) => {
 
   try {
     const result = await work();
-    log({ step: name, ok: true, ms: Date.now() - started, ...(result ?? {}) });
+    log({ step: name, ok: true, ms: Date.now() - started, ...result });
 
     return result;
   } catch (error) {

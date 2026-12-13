@@ -115,7 +115,7 @@ export function donorRequest(
   init: Init = {},
 ) {
   const origin = `http://${host && host.trim() ? host.trim() : "placeholder.localhost:25160"}`;
-  const headers: Record<string, string> = { ...(init.headers ?? {}) };
+  const headers: Record<string, string> = { ...init.headers };
 
   if (host !== null && !("host" in headers)) {
     headers.host = host;

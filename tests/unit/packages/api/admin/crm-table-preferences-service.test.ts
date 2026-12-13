@@ -41,7 +41,7 @@ const uuidPattern =
 
 function createSupabaseStub(state: StubState = {}) {
   const namedViews = [...(state.namedViews ?? [])];
-  const rowsByTable = { ...(state.rowsByTable ?? {}) };
+  const rowsByTable = { ...state.rowsByTable };
 
   const upserts: { table: string; payload: Record<string, unknown> }[] = [];
 

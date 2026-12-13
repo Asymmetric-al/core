@@ -187,7 +187,7 @@ async function requestResend(fetchImpl, apiKey, pathname, options = {}) {
     ...options,
     headers: {
       ...headers(apiKey),
-      ...(options.headers ?? {}),
+      ...options.headers,
     },
   });
 

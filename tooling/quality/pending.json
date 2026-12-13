@@ -2762,8 +2762,15 @@
   },
   {
     "rule": "unicorn/no-useless-fallback-in-spread",
+    "workspace": "apps/factory-console",
     "task": "RS-unicorn",
-    "count": 27
+    "count": 11
+  },
+  {
+    "rule": "unicorn/no-useless-fallback-in-spread",
+    "workspace": "packages/api",
+    "task": "RS-unicorn",
+    "count": 1
   },
   {
     "rule": "unicorn/no-useless-spread",

@@ -100,7 +100,7 @@ export function siteRequest(
   init: Init & { url?: string } = {},
 ) {
   const { url, ...rest } = init;
-  const headers: Record<string, string> = { ...(rest.headers ?? {}) };
+  const headers: Record<string, string> = { ...rest.headers };
 
   if (host !== null && !("host" in headers)) {
     headers.host = host;

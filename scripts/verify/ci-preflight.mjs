@@ -763,7 +763,7 @@ async function runStage(stage, { profile, full }) {
   const runs = stage.runs ?? [{ args: ["run", stage.script] }];
 
   for (const run of runs) {
-    const env = { ...process.env, ...(stage.env ?? {}), ...(run.env ?? {}) };
+    const env = { ...process.env, ...stage.env, ...run.env };
     const result = await runTeed(run.args, env);
 
     if (result.error || result.status !== 0) {

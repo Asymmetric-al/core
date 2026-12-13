@@ -94,7 +94,7 @@ function sanitizeLinkMark(mark: RichTextRecord): RichTextRecord | null {
   return {
     ...mark,
     attrs: {
-      ...(attrs ?? {}),
+      ...attrs,
       href: sanitizedHref,
     },
   };
