@@ -23,7 +23,10 @@ export const CONTRIBUTION_ACTION_TYPES = [
 export type ContributionActionType = (typeof CONTRIBUTION_ACTION_TYPES)[number];
 
 export type StoredBatchOperation =
-  ContributionActionType | "retry_staged_gift" | "crm_repost" | "stripe_replay";
+  | ContributionActionType
+  | "retry_staged_gift"
+  | "crm_repost"
+  | "stripe_replay";
 
 export const CONTRIBUTION_SOURCE_SURFACES = [
   "contribution_hub",
