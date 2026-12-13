@@ -183,7 +183,9 @@ function lifetimeGivingNote(
     // Lifetime giving is shown in USD; another currency can't be compared.
     if (gift.shared.currencyCode.toUpperCase() !== "USD") return null;
     if (gift.shared.paymentStatus !== "completed") continue;
-    listedCents += gift.shared.amountCents - gift.shared.refundedAmountCents;
+    listedCents += gift.shared.amountNetOfRefunds
+      ? gift.shared.amountCents
+      : gift.shared.amountCents - gift.shared.refundedAmountCents;
   }
   const beyondCents = detail.support.lifetimeGivingCents - listedCents;
   return beyondCents > 0

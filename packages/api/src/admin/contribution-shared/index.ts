@@ -17,6 +17,12 @@ export {
   type OriginalContributionValues,
 } from "./effective-values";
 export {
+  loadStaffPostedContributionRows,
+  parseStaffPostedContributionRows,
+  type PostedContributionRowsClient,
+  type StaffPostedContributionRow,
+} from "./posted-rows";
+export {
   resolveContributionProfileLabel,
   type ContributionProfileLabelInput,
 } from "./profile-label";

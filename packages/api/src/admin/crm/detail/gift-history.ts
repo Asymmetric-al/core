@@ -85,6 +85,7 @@ export function buildCrmGiftHistoryRow(
     corrections: input.corrections,
     designationSet: input.designationSet,
     refundBasis: input.refundBasis,
+    amountNetOfRefunds: input.isPostedLineBasedGift,
   });
 
   // Inline operations reuse the exact availability derivation contribution

@@ -181,13 +181,18 @@ function actorPermissionsFromAuth(
 }
 
 export const GET = withPlatformOperation(
-  async ({ supabaseAdmin, auth, requestId, routeContext }) => {
+  async ({ supabaseAdmin, auth, request, requestId, routeContext }) => {
     try {
       const contributionId = await getRouteParam(
         routeContext,
         "contributionId",
         "Missing contribution id.",
       );
+      const scope = requestScopeOf(auth);
+      const postedClient =
+        scope && requestCarriesSupabaseSession(request)
+          ? await createRequestSessionClient(request, scope)
+          : undefined;
 
       // The approval policy shapes which correction/replay request entries
       // the viewer projection appends (#270), mirroring CRM inline actions,
@@ -197,6 +202,7 @@ export const GET = withPlatformOperation(
           supabaseAdmin,
           tenantId: auth.tenantId,
           contributionId,
+          postedClient,
         }),
         loadCorrectionApprovalPolicy(supabaseAdmin, auth.tenantId),
       ]);
