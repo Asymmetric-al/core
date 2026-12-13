@@ -143,7 +143,37 @@ function programFor(root: string, files: string[]) {
 }
 
 function isReference(type: ts.Type): type is ts.TypeReference {
-  return "target" in type && "objectFlags" in type;
+  return (
+    Boolean(type.flags & ts.TypeFlags.Object) &&
+    "objectFlags" in type &&
+    typeof type.objectFlags === "number" &&
+    Boolean(type.objectFlags & ts.ObjectFlags.Reference)
+  );
+}
+
+function unwrappedParent(node: ts.Node) {
+  let { parent } = node;
+
+  while (ts.isParenthesizedExpression(parent)) {
+    ({ parent } = parent);
+  }
+
+  return parent;
+}
+
+function isDynamicType(type: ts.Type) {
+  return Boolean(type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown));
+}
+
+function isExplicitQueryAssertion(node: ts.Node): node is ts.CallExpression {
+  return (
+    ts.isCallExpression(node) &&
+    Boolean(node.typeArguments) &&
+    ts.isPropertyAccessExpression(node.expression) &&
+    ["returns", "overrideTypes", "single", "maybeSingle"].includes(
+      node.expression.name.text,
+    )
+  );
 }
 
 function sdk(node: ts.Node | undefined) {
@@ -507,12 +537,17 @@ function analyze(program: ts.Program, root: string) {
         );
       } else if (
         ts.isParenthesizedExpression(node) ||
-        ts.isAwaitExpression(node) ||
+        ts.isAwaitExpression(node)
+      ) {
+        trace(node.expression, slot);
+      } else if (
         ts.isAssertionExpression(node) ||
         ts.isNonNullExpression(node) ||
         ts.isSatisfiesExpression(node)
       ) {
-        trace(node.expression, slot);
+        if (node === value || isDynamicType(checker.getTypeAtLocation(node))) {
+          trace(node.expression, slot);
+        }
       } else if (ts.isBinaryExpression(node)) {
         trace(node.left, slot);
         trace(node.right, slot);
@@ -568,7 +603,7 @@ function analyze(program: ts.Program, root: string) {
             }
           } else if (callee.getText() === "Promise.all") {
             trace(node.arguments[0], slot);
-          } else {
+          } else if (node === value || !isExplicitQueryAssertion(node)) {
             trace(callee.expression, slot);
           }
         } else {
@@ -606,6 +641,20 @@ function analyze(program: ts.Program, root: string) {
   }
 
   function assertion(node: ts.Node) {
+    if (
+      ts.isAssertionExpression(node) &&
+      isDynamicType(checker.getTypeAtLocation(node))
+    ) {
+      const parent = unwrappedParent(node);
+
+      if (
+        ts.isAssertionExpression(parent) ||
+        ts.isSatisfiesExpression(parent)
+      ) {
+        return null;
+      }
+    }
+
     let name: string;
 
     if (ts.isAsExpression(node)) {
@@ -617,12 +666,9 @@ function analyze(program: ts.Program, root: string) {
     } else if (ts.isNonNullExpression(node)) {
       name = "!";
     } else if (
-      ts.isCallExpression(node) &&
+      isExplicitQueryAssertion(node) &&
       node.typeArguments &&
-      ts.isPropertyAccessExpression(node.expression) &&
-      ["returns", "overrideTypes", "single", "maybeSingle"].includes(
-        node.expression.name.text,
-      )
+      ts.isPropertyAccessExpression(node.expression)
     ) {
       name = `${node.expression.name.text}<${node.typeArguments.map((arg) => arg.getText()).join(", ")}>`;
     } else {
@@ -724,17 +770,7 @@ if (import.meta.main) {
 
   const files = execFileSync(
     "git",
-    [
-      "ls-files",
-      "-co",
-      "--exclude-standard",
-      "-z",
-      "--",
-      "packages",
-      "apps",
-      "scripts",
-      "tests",
-    ],
+    ["ls-files", "-c", "-z", "--", "packages", "apps", "scripts", "tests"],
     { cwd: repo, encoding: "utf-8" },
   )
     .split("\0")

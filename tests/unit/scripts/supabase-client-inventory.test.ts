@@ -48,6 +48,8 @@ const sources = {
     const { data: items, error } = await db.from("people").select("id");
     const alias = items ?? [];
     const rows = alias as Row[];
+    const alreadyTyped = rows[0]!;
+    const narrowedTyped = alreadyTyped as { id: string };
     const first = <Row>alias[0];
     const missing = items!;
     const scoped = (await db.schema("public").from("people").select("id")).data as Row[];
@@ -108,6 +110,7 @@ const sources = {
     const rows = (result.data ?? []) as unknown as string[];
     const other = unrelated as number;
     const forced = await open().from("people").select().maybeSingle<string>();
+    const forcedValue = forced.data!;
     const narrowed = await (open() as { rpc(name: string): Promise<{ data: unknown }> }).rpc("load");
     const payload = narrowed.data as string;
     const local = { rpc: () => ({ data: true }) };
@@ -234,7 +237,6 @@ describe("Supabase source inventory", () => {
       { name: "!", scope: "production" },
       { name: "as Row[]", scope: "production" },
       { name: "as string[]", scope: "test" },
-      { name: "as unknown", scope: "test" },
       { name: "maybeSingle<string>", scope: "test" },
       { name: "as string", scope: "test" },
       { name: "as string", scope: "test" },

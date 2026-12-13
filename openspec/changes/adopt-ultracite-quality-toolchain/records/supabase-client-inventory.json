@@ -297,46 +297,10 @@
   {
     "file": "packages/api/src/admin/contribution-batches/batch-identity.ts",
     "scope": "production",
-    "line": 40,
-    "column": 20,
-    "kind": "assertion",
-    "name": "as { records?: unknown }",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/contribution-batches/batch-identity.ts:100 from(contribution_operation_batches)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/contribution-batches/batch-identity.ts",
-    "scope": "production",
-    "line": 46,
-    "column": 12,
-    "kind": "assertion",
-    "name": "as { id?: unknown }",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/contribution-batches/batch-identity.ts:100 from(contribution_operation_batches)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/contribution-batches/batch-identity.ts",
-    "scope": "production",
     "line": 110,
     "column": 15,
     "kind": "assertion",
     "name": "as Record<string, unknown>",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/contribution-batches/batch-identity.ts:100 from(contribution_operation_batches)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/contribution-batches/batch-identity.ts",
-    "scope": "production",
-    "line": 131,
-    "column": 18,
-    "kind": "assertion",
-    "name": "as ContributionBatchStatus",
     "database": "untyped",
     "reads": [
       "packages/api/src/admin/contribution-batches/batch-identity.ts:100 from(contribution_operation_batches)"
@@ -522,18 +486,6 @@
   {
     "file": "packages/api/src/admin/contribution-operations/approval-notifications.ts",
     "scope": "production",
-    "line": 265,
-    "column": 9,
-    "kind": "assertion",
-    "name": "as { in_app_enabled?: boolean; email_enabled?: boolean }",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/contribution-operations/approval-notifications.ts:234 from(contribution_approval_notification_preferences)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/contribution-operations/approval-notifications.ts",
-    "scope": "production",
     "line": 737,
     "column": 5,
     "kind": "assertion",
@@ -663,16 +615,6 @@
   {
     "file": "packages/api/src/admin/contribution-operations/operations.ts",
     "scope": "production",
-    "line": 343,
-    "column": 25,
-    "kind": "assertion",
-    "name": "as JsonRecord[]",
-    "database": "untyped",
-    "reads": ["packages/api/src/shared/queries.ts:160 from(missionaries)"]
-  },
-  {
-    "file": "packages/api/src/admin/contribution-operations/operations.ts",
-    "scope": "production",
     "line": 380,
     "column": 38,
     "kind": "assertion",
@@ -682,18 +624,6 @@
       "packages/api/src/admin/contribution-operations/operations.ts:491 from(donation_crm_links)",
       "packages/api/src/admin/contribution-operations/operations.ts:680 from(donation_crm_links)",
       "packages/api/src/admin/contribution-operations/operations.ts:700 from(donation_crm_links)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/contribution-operations/operations.ts",
-    "scope": "production",
-    "line": 405,
-    "column": 33,
-    "kind": "assertion",
-    "name": "as ContributionActionType",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/contribution-operations/operations.ts:482 from(contribution_correction_requests)"
     ]
   },
   {
@@ -985,36 +915,12 @@
     ]
   },
   {
-    "file": "packages/api/src/admin/contribution-operations/store.ts",
-    "scope": "production",
-    "line": 781,
-    "column": 18,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/contribution-operations/store.ts:751 from(*)"
-    ]
-  },
-  {
     "file": "packages/api/src/admin/contribution-operations/worker-public-names.ts",
     "scope": "production",
     "line": 35,
     "column": 21,
     "kind": "assertion",
     "name": "as Array<Record<string, unknown>>",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/contribution-operations/worker-public-names.ts:25 from(missionaries)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/contribution-operations/worker-public-names.ts",
-    "scope": "production",
-    "line": 35,
-    "column": 21,
-    "kind": "assertion",
-    "name": "as unknown",
     "database": "untyped",
     "reads": [
       "packages/api/src/admin/contribution-operations/worker-public-names.ts:25 from(missionaries)"
@@ -1034,26 +940,6 @@
       "packages/api/src/admin/contribution-operations/worker-public-names.ts:177 from(parties)",
       "packages/api/src/admin/contribution-operations/worker-public-names.ts:88 from(missionaries)"
     ]
-  },
-  {
-    "file": "packages/api/src/admin/contribution-shared/row-inputs.ts",
-    "scope": "production",
-    "line": 337,
-    "column": 6,
-    "kind": "assertion",
-    "name": "as MissionaryLabelRow[]",
-    "database": "untyped",
-    "reads": ["packages/api/src/shared/queries.ts:160 from(missionaries)"]
-  },
-  {
-    "file": "packages/api/src/admin/contribution-shared/row-inputs.ts",
-    "scope": "production",
-    "line": 337,
-    "column": 6,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": ["packages/api/src/shared/queries.ts:160 from(missionaries)"]
   },
   {
     "file": "packages/api/src/admin/contribution-shared/row-inputs.ts",
@@ -1179,18 +1065,6 @@
     ]
   },
   {
-    "file": "packages/api/src/admin/contributions/linked-login-search.ts",
-    "scope": "production",
-    "line": 113,
-    "column": 13,
-    "kind": "assertion",
-    "name": "!",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/contributions/linked-login-search.ts:25 from(account_links)"
-    ]
-  },
-  {
     "file": "packages/api/src/admin/contributions/service.ts",
     "scope": "production",
     "line": 170,
@@ -1245,30 +1119,6 @@
     "column": 10,
     "kind": "assertion",
     "name": "as DonationRow[]",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/contributions/service.ts:424 from(donations)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/contributions/service.ts",
-    "scope": "production",
-    "line": 528,
-    "column": 15,
-    "kind": "assertion",
-    "name": "!",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/contributions/service.ts:424 from(donations)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/contributions/service.ts",
-    "scope": "production",
-    "line": 532,
-    "column": 13,
-    "kind": "assertion",
-    "name": "!",
     "database": "untyped",
     "reads": [
       "packages/api/src/admin/contributions/service.ts:424 from(donations)"
@@ -1362,18 +1212,6 @@
   {
     "file": "packages/api/src/admin/crm/detail/service.ts",
     "scope": "production",
-    "line": 479,
-    "column": 23,
-    "kind": "assertion",
-    "name": "!",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/crm/detail/service.ts:432 from(donation_crm_links)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/crm/detail/service.ts",
-    "scope": "production",
     "line": 577,
     "column": 9,
     "kind": "assertion",
@@ -1396,36 +1234,12 @@
     ]
   },
   {
-    "file": "packages/api/src/admin/crm/detail/service.ts",
-    "scope": "production",
-    "line": 597,
-    "column": 5,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/crm/detail/service.ts:406 from(donor_merge_candidates)"
-    ]
-  },
-  {
     "file": "packages/api/src/admin/crm/relationships/service.ts",
     "scope": "production",
     "line": 36,
     "column": 16,
     "kind": "assertion",
     "name": "as Partial<RelationshipsPage> | null",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/crm/relationships/service.ts:59 rpc(crm_relationships_page)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/crm/relationships/service.ts",
-    "scope": "production",
-    "line": 46,
-    "column": 10,
-    "kind": "assertion",
-    "name": "as RelationshipsPage",
     "database": "untyped",
     "reads": [
       "packages/api/src/admin/crm/relationships/service.ts:59 rpc(crm_relationships_page)"
@@ -1700,32 +1514,12 @@
     "reads": ["packages/api/src/admin/posts/index.ts:71 from(posts)"]
   },
   {
-    "file": "packages/api/src/admin/posts/index.ts",
-    "scope": "production",
-    "line": 125,
-    "column": 11,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": ["packages/api/src/admin/posts/index.ts:71 from(posts)"]
-  },
-  {
     "file": "packages/api/src/admin/posts/post.ts",
     "scope": "production",
     "line": 26,
     "column": 7,
     "kind": "assertion",
     "name": "as { id: string }",
-    "database": "untyped",
-    "reads": ["packages/api/src/admin/posts/post.ts:14 from(posts)"]
-  },
-  {
-    "file": "packages/api/src/admin/posts/post.ts",
-    "scope": "production",
-    "line": 26,
-    "column": 7,
-    "kind": "assertion",
-    "name": "as unknown",
     "database": "untyped",
     "reads": ["packages/api/src/admin/posts/post.ts:14 from(posts)"]
   },
@@ -1828,30 +1622,8 @@
     "name": "as JsonRecord",
     "database": "untyped",
     "reads": [
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:195 from(*)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:209 from(*)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:595 from(support_conversations)",
       "packages/api/src/admin/support-hub/adapter/supabase.ts:828 rpc(support_send_reply)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:841 rpc(support_add_private_note)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:950 from(support_saved_views)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 137,
-    "column": 34,
-    "kind": "assertion",
-    "name": "as T[]",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:195 from(*)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:209 from(*)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:223 from(*)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:595 from(support_conversations)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:828 rpc(support_send_reply)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:841 rpc(support_add_private_note)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:950 from(support_saved_views)"
+      "packages/api/src/admin/support-hub/adapter/supabase.ts:841 rpc(support_add_private_note)"
     ]
   },
   {
@@ -1870,18 +1642,6 @@
     "column": 10,
     "kind": "assertion",
     "name": "as SupabaseRow[]",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:181 from(*)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 187,
-    "column": 10,
-    "kind": "assertion",
-    "name": "as unknown",
     "database": "untyped",
     "reads": [
       "packages/api/src/admin/support-hub/adapter/supabase.ts:181 from(*)"
@@ -1962,203 +1722,6 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 249,
-    "column": 11,
-    "kind": "assertion",
-    "name": "as SupportLabel[\"tone\"]",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:181 from(*)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:209 from(*)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 392,
-    "column": 12,
-    "kind": "assertion",
-    "name": "as SupportSavedView[\"scope\"]",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:209 from(*)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:950 from(support_saved_views)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 393,
-    "column": 13,
-    "kind": "assertion",
-    "name": "as SupportSavedView[\"filter\"]",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:195 from(*)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:209 from(*)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:595 from(support_conversations)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:828 rpc(support_send_reply)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:841 rpc(support_add_private_note)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:950 from(support_saved_views)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 406,
-    "column": 14,
-    "kind": "assertion",
-    "name": "as SupportAutomationRule[\"trigger\"]",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:209 from(*)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:223 from(*)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 489,
-    "column": 13,
-    "kind": "assertion",
-    "name": "as SupportConversation[\"status\"]",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:195 from(*)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:595 from(support_conversations)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 490,
-    "column": 15,
-    "kind": "assertion",
-    "name": "as SupportConversation[\"priority\"]",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:195 from(*)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:595 from(support_conversations)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 507,
-    "column": 27,
-    "kind": "assertion",
-    "name": "as SupportConversation[\"lastMessageDirection\"]",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:195 from(*)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:595 from(support_conversations)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 551,
-    "column": 11,
-    "kind": "assertion",
-    "name": "as SupportMessage[\"type\"]",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:195 from(*)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:209 from(*)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:595 from(support_conversations)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:828 rpc(support_send_reply)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:841 rpc(support_add_private_note)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:950 from(support_saved_views)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 552,
-    "column": 16,
-    "kind": "assertion",
-    "name": "as SupportMessage[\"direction\"]",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:195 from(*)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:209 from(*)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:595 from(support_conversations)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:828 rpc(support_send_reply)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:841 rpc(support_add_private_note)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:950 from(support_saved_views)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 554,
-    "column": 20,
-    "kind": "assertion",
-    "name": "as SupportMessage[\"deliveryState\"]",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:195 from(*)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:209 from(*)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:595 from(support_conversations)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:828 rpc(support_send_reply)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:841 rpc(support_add_private_note)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:950 from(support_saved_views)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 557,
-    "column": 13,
-    "kind": "assertion",
-    "name": "as SupportParticipant",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:195 from(*)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:209 from(*)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:595 from(support_conversations)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:828 rpc(support_send_reply)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:841 rpc(support_add_private_note)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:950 from(support_saved_views)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 558,
-    "column": 11,
-    "kind": "assertion",
-    "name": "as SupportMessage[\"body\"]",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:195 from(*)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:209 from(*)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:595 from(support_conversations)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:828 rpc(support_send_reply)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:841 rpc(support_add_private_note)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:950 from(support_saved_views)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 563,
-    "column": 12,
-    "kind": "assertion",
-    "name": "as SupportEmailHeaders",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:195 from(*)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:209 from(*)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:595 from(support_conversations)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:828 rpc(support_send_reply)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:841 rpc(support_add_private_note)",
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:950 from(support_saved_views)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
     "line": 595,
     "column": 19,
     "kind": "call",
@@ -2172,18 +1735,6 @@
     "column": 20,
     "kind": "assertion",
     "name": "as SupabaseRow[]",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:595 from(support_conversations)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 615,
-    "column": 20,
-    "kind": "assertion",
-    "name": "as unknown",
     "database": "untyped",
     "reads": [
       "packages/api/src/admin/support-hub/adapter/supabase.ts:595 from(support_conversations)"
@@ -2213,18 +1764,6 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 664,
-    "column": 22,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:656 from(support_messages)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
     "line": 678,
     "column": 62,
     "kind": "call",
@@ -2238,18 +1777,6 @@
     "column": 33,
     "kind": "assertion",
     "name": "as SupabaseRow[]",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:678 from(support_message_attachments)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 684,
-    "column": 33,
-    "kind": "assertion",
-    "name": "as unknown",
     "database": "untyped",
     "reads": [
       "packages/api/src/admin/support-hub/adapter/supabase.ts:678 from(support_message_attachments)"
@@ -2346,18 +1873,6 @@
     "column": 20,
     "kind": "assertion",
     "name": "as SupabaseRow[]",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/support-hub/adapter/supabase.ts:950 from(support_saved_views)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 966,
-    "column": 20,
-    "kind": "assertion",
-    "name": "as unknown",
     "database": "untyped",
     "reads": [
       "packages/api/src/admin/support-hub/adapter/supabase.ts:950 from(support_saved_views)"
@@ -2818,19 +2333,6 @@
     "column": 7,
     "kind": "assertion",
     "name": "as WorkersRpcQuery",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/workers/contract.ts:446 rpc(*)",
-      "packages/api/src/admin/workers/contract.ts:447 rpc(*)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/workers/contract.ts",
-    "scope": "production",
-    "line": 445,
-    "column": 7,
-    "kind": "assertion",
-    "name": "as unknown",
     "database": "untyped",
     "reads": [
       "packages/api/src/admin/workers/contract.ts:446 rpc(*)",
@@ -3601,34 +3103,10 @@
   {
     "file": "packages/api/src/donor-portal/service.ts",
     "scope": "production",
-    "line": 530,
-    "column": 5,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/donor-portal/service.ts:530 from(donor_feed_preferences)"
-    ]
-  },
-  {
-    "file": "packages/api/src/donor-portal/service.ts",
-    "scope": "production",
     "line": 717,
     "column": 18,
     "kind": "assertion",
     "name": "as Record<string, unknown>",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/donor-portal/service.ts:527 rpc(donor_own_pledges)"
-    ]
-  },
-  {
-    "file": "packages/api/src/donor-portal/service.ts",
-    "scope": "production",
-    "line": 717,
-    "column": 18,
-    "kind": "assertion",
-    "name": "as unknown",
     "database": "structural",
     "reads": [
       "packages/api/src/donor-portal/service.ts:527 rpc(donor_own_pledges)"
@@ -3714,18 +3192,6 @@
     "column": 19,
     "kind": "assertion",
     "name": "as { id: string; idempotency_key: string; status: string; dispatch_attempts: number; }[]",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/email/inbound-delivery.ts:160 from(workflow_dispatch_requests)"
-    ]
-  },
-  {
-    "file": "packages/api/src/email/inbound-delivery.ts",
-    "scope": "production",
-    "line": 196,
-    "column": 18,
-    "kind": "assertion",
-    "name": "!",
     "database": "untyped",
     "reads": [
       "packages/api/src/email/inbound-delivery.ts:160 from(workflow_dispatch_requests)"
@@ -3850,16 +3316,6 @@
   {
     "file": "packages/api/src/email/settings-store.ts",
     "scope": "production",
-    "line": 120,
-    "column": 11,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": ["packages/api/src/email/settings-store.ts:109 from(*)"]
-  },
-  {
-    "file": "packages/api/src/email/settings-store.ts",
-    "scope": "production",
     "line": 154,
     "column": 10,
     "kind": "assertion",
@@ -3909,30 +3365,10 @@
   {
     "file": "packages/api/src/email/template-store.ts",
     "scope": "production",
-    "line": 284,
-    "column": 11,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": ["packages/api/src/email/template-store.ts:276 from(*)"]
-  },
-  {
-    "file": "packages/api/src/email/template-store.ts",
-    "scope": "production",
     "line": 300,
     "column": 11,
     "kind": "assertion",
     "name": "as EmailTemplateRow | null",
-    "database": "untyped",
-    "reads": ["packages/api/src/email/template-store.ts:292 from(*)"]
-  },
-  {
-    "file": "packages/api/src/email/template-store.ts",
-    "scope": "production",
-    "line": 300,
-    "column": 11,
-    "kind": "assertion",
-    "name": "as unknown",
     "database": "untyped",
     "reads": ["packages/api/src/email/template-store.ts:292 from(*)"]
   },
@@ -3949,42 +3385,12 @@
   {
     "file": "packages/api/src/email/template-store.ts",
     "scope": "production",
-    "line": 400,
-    "column": 11,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": ["packages/api/src/email/template-store.ts:392 from(*)"]
-  },
-  {
-    "file": "packages/api/src/email/template-store.ts",
-    "scope": "production",
     "line": 427,
     "column": 20,
     "kind": "assertion",
     "name": "as EmailTemplateVersionRow",
     "database": "untyped",
     "reads": ["packages/api/src/email/template-store.ts:414 from(*)"]
-  },
-  {
-    "file": "packages/api/src/email/template-store.ts",
-    "scope": "production",
-    "line": 427,
-    "column": 20,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": ["packages/api/src/email/template-store.ts:414 from(*)"]
-  },
-  {
-    "file": "packages/api/src/email/templates.ts",
-    "scope": "production",
-    "line": 161,
-    "column": 5,
-    "kind": "assertion",
-    "name": "satisfies EmailTemplatesAnswer",
-    "database": "untyped",
-    "reads": ["packages/api/src/email/template-store.ts:276 from(*)"]
   },
   {
     "file": "packages/api/src/email/test-send-mail.ts",
@@ -4465,16 +3871,6 @@
     "scope": "production",
     "line": 250,
     "column": 12,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "structural",
-    "reads": ["packages/api/src/eve/retention/expiry.ts:250 rpc(*)"]
-  },
-  {
-    "file": "packages/api/src/eve/retention/expiry.ts",
-    "scope": "production",
-    "line": 250,
-    "column": 12,
     "kind": "call",
     "name": "commandClient",
     "database": "structural"
@@ -4486,16 +3882,6 @@
     "column": 10,
     "kind": "assertion",
     "name": "as PromiseLike<RpcAnswer>",
-    "database": "untyped",
-    "reads": ["packages/api/src/eve/retention/expiry.ts:258 rpc(*)"]
-  },
-  {
-    "file": "packages/api/src/eve/retention/expiry.ts",
-    "scope": "production",
-    "line": 258,
-    "column": 10,
-    "kind": "assertion",
-    "name": "as unknown",
     "database": "untyped",
     "reads": ["packages/api/src/eve/retention/expiry.ts:258 rpc(*)"]
   },
@@ -4738,18 +4124,6 @@
     ]
   },
   {
-    "file": "packages/api/src/follower-requests/index.ts",
-    "scope": "production",
-    "line": 30,
-    "column": 25,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/follower-requests/index.ts:20 rpc(missionary_own_follower_requests)"
-    ]
-  },
-  {
     "file": "packages/api/src/follower-requests/request.ts",
     "scope": "production",
     "line": 54,
@@ -4762,36 +4136,12 @@
     ]
   },
   {
-    "file": "packages/api/src/follower-requests/request.ts",
-    "scope": "production",
-    "line": 54,
-    "column": 22,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/follower-requests/request.ts:36 rpc(decide_follower_request)"
-    ]
-  },
-  {
     "file": "packages/api/src/giving/receipt-record.ts",
     "scope": "production",
     "line": 253,
     "column": 12,
     "kind": "assertion",
     "name": "as GiftReceiptRow",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/giving/receipt-record.ts:243 from(gift_receipt_records)"
-    ]
-  },
-  {
-    "file": "packages/api/src/giving/receipt-record.ts",
-    "scope": "production",
-    "line": 253,
-    "column": 12,
-    "kind": "assertion",
-    "name": "as unknown",
     "database": "untyped",
     "reads": [
       "packages/api/src/giving/receipt-record.ts:243 from(gift_receipt_records)"
@@ -5356,18 +4706,6 @@
     ]
   },
   {
-    "file": "packages/api/src/missionaries/index.ts",
-    "scope": "production",
-    "line": 33,
-    "column": 18,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/missionaries/index.ts:23 rpc(missionary_tenant_directory)"
-    ]
-  },
-  {
     "file": "packages/api/src/missionaries/metrics.ts",
     "scope": "production",
     "line": 154,
@@ -5408,18 +4746,6 @@
     "column": 11,
     "kind": "assertion",
     "name": "as AdjustmentQuery",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/missionaries/metrics.ts:212 from(contribution_adjustments)"
-    ]
-  },
-  {
-    "file": "packages/api/src/missionaries/metrics.ts",
-    "scope": "production",
-    "line": 223,
-    "column": 16,
-    "kind": "assertion",
-    "name": "as Array<{ donation_id?: unknown }>",
     "database": "untyped",
     "reads": [
       "packages/api/src/missionaries/metrics.ts:212 from(contribution_adjustments)"
@@ -5470,18 +4796,6 @@
     ]
   },
   {
-    "file": "packages/api/src/missionaries/metrics.ts",
-    "scope": "production",
-    "line": 614,
-    "column": 16,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/missionaries/metrics.ts:608 rpc(missionary_own_partners)"
-    ]
-  },
-  {
     "file": "packages/api/src/missionary-portal/add-partner.ts",
     "scope": "production",
     "line": 48,
@@ -5513,18 +4827,6 @@
     "column": 25,
     "kind": "assertion",
     "name": "as MissionaryDonorSourceRow[]",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/missionary-portal/donors.ts:616 rpc(missionary_own_partners)"
-    ]
-  },
-  {
-    "file": "packages/api/src/missionary-portal/donors.ts",
-    "scope": "production",
-    "line": 631,
-    "column": 25,
-    "kind": "assertion",
-    "name": "as unknown",
     "database": "untyped",
     "reads": [
       "packages/api/src/missionary-portal/donors.ts:616 rpc(missionary_own_partners)"
@@ -5569,18 +4871,6 @@
   {
     "file": "packages/api/src/missionary-portal/service.ts",
     "scope": "production",
-    "line": 272,
-    "column": 5,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/missionary-portal/service.ts:272 rpc(missionary_own_legacy_gifts)"
-    ]
-  },
-  {
-    "file": "packages/api/src/missionary-portal/service.ts",
-    "scope": "production",
     "line": 281,
     "column": 5,
     "kind": "assertion",
@@ -5593,34 +4883,10 @@
   {
     "file": "packages/api/src/missionary-portal/service.ts",
     "scope": "production",
-    "line": 281,
-    "column": 5,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/missionary-portal/service.ts:281 rpc(missionary_own_partners)"
-    ]
-  },
-  {
-    "file": "packages/api/src/missionary-portal/service.ts",
-    "scope": "production",
     "line": 288,
     "column": 20,
     "kind": "assertion",
     "name": "as SupabaseResult<OwnTaskRpcRow[]>",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/missionary-portal/service.ts:288 rpc(missionary_own_tasks)"
-    ]
-  },
-  {
-    "file": "packages/api/src/missionary-portal/service.ts",
-    "scope": "production",
-    "line": 288,
-    "column": 20,
-    "kind": "assertion",
-    "name": "as unknown",
     "database": "untyped",
     "reads": [
       "packages/api/src/missionary-portal/service.ts:288 rpc(missionary_own_tasks)"
@@ -5639,46 +4905,6 @@
   {
     "file": "packages/api/src/missionary-portal/service.ts",
     "scope": "production",
-    "line": 297,
-    "column": 5,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": ["packages/api/src/missionary-portal/service.ts:297 from(posts)"]
-  },
-  {
-    "file": "packages/api/src/missionary-portal/service.ts",
-    "scope": "production",
-    "line": 447,
-    "column": 12,
-    "kind": "assertion",
-    "name": "as Record<string, unknown>",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/missionary-portal/service.ts:272 rpc(missionary_own_legacy_gifts)",
-      "packages/api/src/missionary-portal/service.ts:288 rpc(missionary_own_tasks)",
-      "packages/api/src/missionary-portal/service.ts:479 from(donor_pledges)",
-      "packages/api/src/missionary-portal/service.ts:525 rpc(missionary_own_tasks)"
-    ]
-  },
-  {
-    "file": "packages/api/src/missionary-portal/service.ts",
-    "scope": "production",
-    "line": 447,
-    "column": 12,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/missionary-portal/service.ts:272 rpc(missionary_own_legacy_gifts)",
-      "packages/api/src/missionary-portal/service.ts:288 rpc(missionary_own_tasks)",
-      "packages/api/src/missionary-portal/service.ts:479 from(donor_pledges)",
-      "packages/api/src/missionary-portal/service.ts:525 rpc(missionary_own_tasks)"
-    ]
-  },
-  {
-    "file": "packages/api/src/missionary-portal/service.ts",
-    "scope": "production",
     "line": 489,
     "column": 7,
     "kind": "assertion",
@@ -5691,34 +4917,10 @@
   {
     "file": "packages/api/src/missionary-portal/service.ts",
     "scope": "production",
-    "line": 489,
-    "column": 7,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/missionary-portal/service.ts:479 from(donor_pledges)"
-    ]
-  },
-  {
-    "file": "packages/api/src/missionary-portal/service.ts",
-    "scope": "production",
     "line": 535,
     "column": 5,
     "kind": "assertion",
     "name": "as SupabaseResult<OwnTaskRpcRow[]>",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/missionary-portal/service.ts:525 rpc(missionary_own_tasks)"
-    ]
-  },
-  {
-    "file": "packages/api/src/missionary-portal/service.ts",
-    "scope": "production",
-    "line": 535,
-    "column": 5,
-    "kind": "assertion",
-    "name": "as unknown",
     "database": "untyped",
     "reads": [
       "packages/api/src/missionary-portal/service.ts:525 rpc(missionary_own_tasks)"
@@ -5739,34 +4941,10 @@
   {
     "file": "packages/api/src/missionary-portal/service.ts",
     "scope": "production",
-    "line": 549,
-    "column": 5,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/missionary-portal/service.ts:549 rpc(write_missionary_task)"
-    ]
-  },
-  {
-    "file": "packages/api/src/missionary-portal/service.ts",
-    "scope": "production",
     "line": 569,
     "column": 26,
     "kind": "assertion",
     "name": "as SupabaseResult<{ id: string; name: string | null; email: string | null; avatar_url: string | null; named_to_worker?: boolean | null; }>",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/missionary-portal/service.ts:569 rpc(missionary_own_partners)"
-    ]
-  },
-  {
-    "file": "packages/api/src/missionary-portal/service.ts",
-    "scope": "production",
-    "line": 569,
-    "column": 26,
-    "kind": "assertion",
-    "name": "as unknown",
     "database": "untyped",
     "reads": [
       "packages/api/src/missionary-portal/service.ts:569 rpc(missionary_own_partners)"
@@ -5838,16 +5016,6 @@
   {
     "file": "packages/api/src/pdf-templates/index.ts",
     "scope": "production",
-    "line": 110,
-    "column": 7,
-    "kind": "assertion",
-    "name": "satisfies PdfTemplatesAnswer",
-    "database": "untyped",
-    "reads": ["packages/api/src/pdf-templates/store.ts:217 from(*)"]
-  },
-  {
-    "file": "packages/api/src/pdf-templates/index.ts",
-    "scope": "production",
     "line": 127,
     "column": 7,
     "kind": "assertion",
@@ -5914,30 +5082,10 @@
   {
     "file": "packages/api/src/pdf-templates/store.ts",
     "scope": "production",
-    "line": 237,
-    "column": 12,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": ["packages/api/src/pdf-templates/store.ts:217 from(*)"]
-  },
-  {
-    "file": "packages/api/src/pdf-templates/store.ts",
-    "scope": "production",
     "line": 256,
     "column": 33,
     "kind": "assertion",
     "name": "as PdfTemplateRow",
-    "database": "untyped",
-    "reads": ["packages/api/src/pdf-templates/store.ts:247 from(*)"]
-  },
-  {
-    "file": "packages/api/src/pdf-templates/store.ts",
-    "scope": "production",
-    "line": 256,
-    "column": 33,
-    "kind": "assertion",
-    "name": "as unknown",
     "database": "untyped",
     "reads": ["packages/api/src/pdf-templates/store.ts:247 from(*)"]
   },
@@ -6003,32 +5151,12 @@
     "reads": ["packages/api/src/posts/create.ts:81 from(posts)"]
   },
   {
-    "file": "packages/api/src/posts/create.ts",
-    "scope": "production",
-    "line": 93,
-    "column": 21,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": ["packages/api/src/posts/create.ts:81 from(posts)"]
-  },
-  {
     "file": "packages/api/src/posts/index.ts",
     "scope": "production",
     "line": 111,
     "column": 5,
     "kind": "assertion",
     "name": "as FeedPostRow[]",
-    "database": "untyped",
-    "reads": ["packages/api/src/posts/index.ts:92 from(posts)"]
-  },
-  {
-    "file": "packages/api/src/posts/index.ts",
-    "scope": "production",
-    "line": 111,
-    "column": 5,
-    "kind": "assertion",
-    "name": "as unknown",
     "database": "untyped",
     "reads": ["packages/api/src/posts/index.ts:92 from(posts)"]
   },
@@ -6048,16 +5176,6 @@
     "column": 23,
     "kind": "assertion",
     "name": "as FeedPostRow",
-    "database": "untyped",
-    "reads": ["packages/api/src/posts/post.ts:111 from(posts)"]
-  },
-  {
-    "file": "packages/api/src/posts/post.ts",
-    "scope": "production",
-    "line": 121,
-    "column": 23,
-    "kind": "assertion",
-    "name": "as unknown",
     "database": "untyped",
     "reads": ["packages/api/src/posts/post.ts:111 from(posts)"]
   },
@@ -6245,16 +5363,6 @@
     "reads": ["packages/api/src/reads/member-care.ts:612 from(missionaries)"]
   },
   {
-    "file": "packages/api/src/reads/member-care.ts",
-    "scope": "production",
-    "line": 634,
-    "column": 6,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": ["packages/api/src/reads/member-care.ts:612 from(missionaries)"]
-  },
-  {
     "file": "packages/api/src/receipt-files/donor-route.ts",
     "scope": "production",
     "line": 167,
@@ -6393,18 +5501,6 @@
     ]
   },
   {
-    "file": "packages/api/src/shared/missionary-authority.ts",
-    "scope": "production",
-    "line": 29,
-    "column": 27,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/shared/missionary-authority.ts:29 rpc(missionary_own_workspace_record)"
-    ]
-  },
-  {
     "file": "packages/api/src/shared/platform-operator.ts",
     "scope": "production",
     "line": 39,
@@ -6442,26 +5538,6 @@
     "column": 16,
     "kind": "assertion",
     "name": "as Row[]",
-    "database": "untyped",
-    "reads": ["packages/api/src/shared/queries.ts:73 from(donors)"]
-  },
-  {
-    "file": "packages/api/src/shared/queries.ts",
-    "scope": "production",
-    "line": 82,
-    "column": 16,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": ["packages/api/src/shared/queries.ts:73 from(donors)"]
-  },
-  {
-    "file": "packages/api/src/shared/queries.ts",
-    "scope": "production",
-    "line": 85,
-    "column": 36,
-    "kind": "assertion",
-    "name": "!",
     "database": "untyped",
     "reads": ["packages/api/src/shared/queries.ts:73 from(donors)"]
   },
@@ -6554,18 +5630,6 @@
     ]
   },
   {
-    "file": "packages/api/src/shared/tenant-members.ts",
-    "scope": "production",
-    "line": 113,
-    "column": 18,
-    "kind": "assertion",
-    "name": "!",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/shared/tenant-members.ts:91 rpc(tenant_member_profiles)"
-    ]
-  },
-  {
     "file": "packages/api/src/shared/with-operation.ts",
     "scope": "production",
     "line": 321,
@@ -6624,18 +5688,6 @@
     "column": 21,
     "kind": "assertion",
     "name": "as Array<{ id: string; tenant_id: string; party_id: string | null; avatar_url: string | null; }>",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/storage/donor-avatar-backfill.ts:539 from(donors)"
-    ]
-  },
-  {
-    "file": "packages/api/src/storage/donor-avatar-backfill.ts",
-    "scope": "production",
-    "line": 563,
-    "column": 27,
-    "kind": "assertion",
-    "name": "!",
     "database": "untyped",
     "reads": [
       "packages/api/src/storage/donor-avatar-backfill.ts:539 from(donors)"
@@ -6715,42 +5767,7 @@
     "kind": "assertion",
     "name": "as Record<string, unknown>",
     "database": "untyped",
-    "reads": [
-      "packages/api/src/storage/media-store.ts:1107 rpc(resolve_media_finalize_generation)",
-      "packages/api/src/storage/media-store.ts:1230 rpc(declare_media_finalize)",
-      "packages/api/src/storage/media-store.ts:1319 rpc(publish_media_finalize)",
-      "packages/api/src/storage/media-store.ts:453 from(media_assets)"
-    ]
-  },
-  {
-    "file": "packages/api/src/storage/media-store.ts",
-    "scope": "production",
-    "line": 346,
-    "column": 10,
-    "kind": "assertion",
-    "name": "as MediaAssetRow",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/storage/media-store.ts:1107 rpc(resolve_media_finalize_generation)",
-      "packages/api/src/storage/media-store.ts:1230 rpc(declare_media_finalize)",
-      "packages/api/src/storage/media-store.ts:1319 rpc(publish_media_finalize)",
-      "packages/api/src/storage/media-store.ts:453 from(media_assets)"
-    ]
-  },
-  {
-    "file": "packages/api/src/storage/media-store.ts",
-    "scope": "production",
-    "line": 346,
-    "column": 10,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/storage/media-store.ts:1107 rpc(resolve_media_finalize_generation)",
-      "packages/api/src/storage/media-store.ts:1230 rpc(declare_media_finalize)",
-      "packages/api/src/storage/media-store.ts:1319 rpc(publish_media_finalize)",
-      "packages/api/src/storage/media-store.ts:453 from(media_assets)"
-    ]
+    "reads": ["packages/api/src/storage/media-store.ts:453 from(media_assets)"]
   },
   {
     "file": "packages/api/src/storage/media-store.ts",
@@ -6802,18 +5819,6 @@
     "column": 25,
     "kind": "assertion",
     "name": "as Record<string, unknown>",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/storage/media-store.ts:1107 rpc(resolve_media_finalize_generation)"
-    ]
-  },
-  {
-    "file": "packages/api/src/storage/media-store.ts",
-    "scope": "production",
-    "line": 1151,
-    "column": 16,
-    "kind": "assertion",
-    "name": "as Record< string, Partial<StoredVariantDigestJson> >",
     "database": "untyped",
     "reads": [
       "packages/api/src/storage/media-store.ts:1107 rpc(resolve_media_finalize_generation)"
@@ -6886,34 +5891,10 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 1749,
-    "column": 10,
-    "kind": "assertion",
-    "name": "as PurgeClaimPayload[]",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/storage/media-store.ts:1730 rpc(claim_media_generation_purges)"
-    ]
-  },
-  {
-    "file": "packages/api/src/storage/media-store.ts",
-    "scope": "production",
     "line": 1796,
     "column": 28,
     "kind": "assertion",
     "name": "as Record<string, unknown>",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/storage/media-store.ts:1785 rpc(claim_media_staging_sweeps)"
-    ]
-  },
-  {
-    "file": "packages/api/src/storage/media-store.ts",
-    "scope": "production",
-    "line": 1798,
-    "column": 10,
-    "kind": "assertion",
-    "name": "as PurgeClaimPayload[]",
     "database": "untyped",
     "reads": [
       "packages/api/src/storage/media-store.ts:1785 rpc(claim_media_staging_sweeps)"
@@ -7002,16 +5983,6 @@
     "reads": ["packages/api/src/stripe/refunds.ts:60 from(donations)"]
   },
   {
-    "file": "packages/api/src/stripe/refunds.ts",
-    "scope": "production",
-    "line": 203,
-    "column": 10,
-    "kind": "assertion",
-    "name": "satisfies StripeRefundOutcome",
-    "database": "untyped",
-    "reads": ["packages/api/src/stripe/refunds.ts:60 from(donations)"]
-  },
-  {
     "file": "packages/api/src/upload/editor-image.ts",
     "scope": "production",
     "line": 25,
@@ -7096,18 +6067,6 @@
     ]
   },
   {
-    "file": "packages/api/src/workflows/adapters/inbound-email.ts",
-    "scope": "production",
-    "line": 133,
-    "column": 15,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/workflows/adapters/inbound-email.ts:118 from(*)"
-    ]
-  },
-  {
     "file": "packages/api/src/workflows/adapters/inbound-routing.ts",
     "scope": "production",
     "line": 83,
@@ -7138,18 +6097,6 @@
     "column": 19,
     "kind": "assertion",
     "name": "as { to_recipients: string[]; cc_recipients: string[]; bcc_recipients: string[]; } | null",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/workflows/adapters/inbound-routing.ts:420 from(support_inbound_routing_reviews)"
-    ]
-  },
-  {
-    "file": "packages/api/src/workflows/adapters/inbound-routing.ts",
-    "scope": "production",
-    "line": 437,
-    "column": 19,
-    "kind": "assertion",
-    "name": "as unknown",
     "database": "untyped",
     "reads": [
       "packages/api/src/workflows/adapters/inbound-routing.ts:420 from(support_inbound_routing_reviews)"
@@ -7371,16 +6318,6 @@
   {
     "file": "packages/api/src/workflows/ledger.ts",
     "scope": "production",
-    "line": 231,
-    "column": 5,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": ["packages/api/src/workflows/ledger.ts:239 rpc(*)"]
-  },
-  {
-    "file": "packages/api/src/workflows/ledger.ts",
-    "scope": "production",
     "line": 415,
     "column": 6,
     "kind": "assertion",
@@ -7423,30 +6360,10 @@
   {
     "file": "packages/api/src/workflows/recovery.ts",
     "scope": "production",
-    "line": 223,
-    "column": 9,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": ["packages/api/src/workflows/recovery.ts:193 from(*)"]
-  },
-  {
-    "file": "packages/api/src/workflows/recovery.ts",
-    "scope": "production",
     "line": 224,
     "column": 9,
     "kind": "assertion",
     "name": "as WorkflowDispatchRequestRow[]",
-    "database": "untyped",
-    "reads": ["packages/api/src/workflows/recovery.ts:193 from(*)"]
-  },
-  {
-    "file": "packages/api/src/workflows/recovery.ts",
-    "scope": "production",
-    "line": 224,
-    "column": 9,
-    "kind": "assertion",
-    "name": "as unknown",
     "database": "untyped",
     "reads": ["packages/api/src/workflows/recovery.ts:193 from(*)"]
   },
@@ -7457,18 +6374,6 @@
     "column": 16,
     "kind": "assertion",
     "name": "as SummaryLedgerRow[]",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/workflows/summaries.ts:194 from(workflow_dispatch_requests)"
-    ]
-  },
-  {
-    "file": "packages/api/src/workflows/summaries.ts",
-    "scope": "production",
-    "line": 205,
-    "column": 16,
-    "kind": "assertion",
-    "name": "as unknown",
     "database": "untyped",
     "reads": [
       "packages/api/src/workflows/summaries.ts:194 from(workflow_dispatch_requests)"
@@ -7694,18 +6599,6 @@
     ]
   },
   {
-    "file": "packages/auth/organization-names.ts",
-    "scope": "production",
-    "line": 33,
-    "column": 43,
-    "kind": "assertion",
-    "name": "as Record< string, unknown >",
-    "database": "structural",
-    "reads": [
-      "packages/auth/organization-names.ts:20 rpc(current_user_organizations)"
-    ]
-  },
-  {
     "file": "packages/auth/principal/reader.ts",
     "scope": "production",
     "line": 32,
@@ -7828,36 +6721,6 @@
     "column": 23,
     "kind": "assertion",
     "name": "as SupabaseReadQuery",
-    "database": "untyped",
-    "reads": ["packages/database/collections/query-once.ts:349 from(*)"]
-  },
-  {
-    "file": "packages/database/collections/query-once.ts",
-    "scope": "production",
-    "line": 349,
-    "column": 23,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": ["packages/database/collections/query-once.ts:349 from(*)"]
-  },
-  {
-    "file": "packages/database/collections/query-once.ts",
-    "scope": "production",
-    "line": 380,
-    "column": 12,
-    "kind": "assertion",
-    "name": "as Awaited< ReturnType<typeof supabaseQueryOnce<TCallback>> >",
-    "database": "untyped",
-    "reads": ["packages/database/collections/query-once.ts:349 from(*)"]
-  },
-  {
-    "file": "packages/database/collections/query-once.ts",
-    "scope": "production",
-    "line": 385,
-    "column": 10,
-    "kind": "assertion",
-    "name": "as Awaited< ReturnType<typeof supabaseQueryOnce<TCallback>> >",
     "database": "untyped",
     "reads": ["packages/database/collections/query-once.ts:349 from(*)"]
   },
@@ -8576,18 +7439,6 @@
     "column": 22,
     "kind": "assertion",
     "name": "as Record<string, unknown>[]",
-    "database": "untyped",
-    "reads": [
-      "tests/integration/api-contract/tenant-isolation.live.test.ts:241 from(*)"
-    ]
-  },
-  {
-    "file": "tests/integration/api-contract/tenant-isolation.live.test.ts",
-    "scope": "test",
-    "line": 295,
-    "column": 22,
-    "kind": "assertion",
-    "name": "as unknown",
     "database": "untyped",
     "reads": [
       "tests/integration/api-contract/tenant-isolation.live.test.ts:241 from(*)"
@@ -9411,21 +8262,6 @@
     "generic": null
   },
   {
-    "file": "tests/unit/acceptance/issue-2678/assignment-keys.postgrest.acceptance.test.ts",
-    "scope": "test",
-    "line": 410,
-    "column": 26,
-    "kind": "assertion",
-    "name": "!",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/missionary-portal/service.ts:272 rpc(missionary_own_legacy_gifts)",
-      "packages/api/src/missionary-portal/service.ts:288 rpc(missionary_own_tasks)",
-      "packages/api/src/missionary-portal/service.ts:479 from(donor_pledges)",
-      "packages/api/src/missionary-portal/service.ts:525 rpc(missionary_own_tasks)"
-    ]
-  },
-  {
     "file": "tests/unit/acceptance/issue-2678/crm-pages.postgrest.acceptance.test.ts",
     "scope": "test",
     "line": 26,
@@ -9768,30 +8604,6 @@
     "column": 9,
     "kind": "assertion",
     "name": "as { claims: Array<{ claim_id: string; storage_keys: string[] }>; }",
-    "database": "untyped",
-    "reads": [
-      "tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts:2132 rpc(claim_media_generation_purges)"
-    ]
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts",
-    "scope": "test",
-    "line": 2154,
-    "column": 17,
-    "kind": "assertion",
-    "name": "!",
-    "database": "untyped",
-    "reads": [
-      "tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts:2132 rpc(claim_media_generation_purges)"
-    ]
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts",
-    "scope": "test",
-    "line": 2158,
-    "column": 21,
-    "kind": "assertion",
-    "name": "!",
     "database": "untyped",
     "reads": [
       "tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts:2132 rpc(claim_media_generation_purges)"
@@ -10454,30 +9266,6 @@
     "kind": "call",
     "name": "admin",
     "database": "untyped"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
-    "scope": "test",
-    "line": 1119,
-    "column": 31,
-    "kind": "assertion",
-    "name": "!",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/email/settings-store.ts:137 rpc(upsert_tenant_email_settings)"
-    ]
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
-    "scope": "test",
-    "line": 1179,
-    "column": 31,
-    "kind": "assertion",
-    "name": "!",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/email/settings-store.ts:137 rpc(upsert_tenant_email_settings)"
-    ]
   },
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-legacy-receipt-fixture.ts",
@@ -11678,30 +10466,6 @@
   {
     "file": "tests/unit/auth/operator-mfa.test.ts",
     "scope": "test",
-    "line": 615,
-    "column": 13,
-    "kind": "assertion",
-    "name": "as Error",
-    "database": "structural",
-    "reads": [
-      "packages/auth/operator-mfa.ts:193 rpc(platform_operator_session)"
-    ]
-  },
-  {
-    "file": "tests/unit/auth/operator-mfa.test.ts",
-    "scope": "test",
-    "line": 616,
-    "column": 13,
-    "kind": "assertion",
-    "name": "as Error",
-    "database": "structural",
-    "reads": [
-      "packages/auth/operator-mfa.ts:193 rpc(platform_operator_session)"
-    ]
-  },
-  {
-    "file": "tests/unit/auth/operator-mfa.test.ts",
-    "scope": "test",
     "line": 632,
     "column": 26,
     "kind": "call",
@@ -12370,30 +11134,6 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
     "scope": "test",
-    "line": 972,
-    "column": 25,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": [
-      "tests/unit/packages/api/admin/contribution-correction-requests.test.ts:972 from(*)"
-    ]
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 974,
-    "column": 30,
-    "kind": "assertion",
-    "name": "as (...args: unknown[]) => unknown",
-    "database": "untyped",
-    "reads": [
-      "tests/unit/packages/api/admin/contribution-correction-requests.test.ts:972 from(*)"
-    ]
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
     "line": 1024,
     "column": 18,
     "kind": "call",
@@ -12407,30 +11147,6 @@
     "column": 25,
     "kind": "assertion",
     "name": "as Record<string, unknown>",
-    "database": "untyped",
-    "reads": [
-      "tests/unit/packages/api/admin/contribution-correction-requests.test.ts:1027 from(*)"
-    ]
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 1027,
-    "column": 25,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": [
-      "tests/unit/packages/api/admin/contribution-correction-requests.test.ts:1027 from(*)"
-    ]
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 1029,
-    "column": 30,
-    "kind": "assertion",
-    "name": "as (...args: unknown[]) => unknown",
     "database": "untyped",
     "reads": [
       "tests/unit/packages/api/admin/contribution-correction-requests.test.ts:1027 from(*)"
@@ -12795,18 +11511,6 @@
     "kind": "call",
     "name": "stub",
     "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-receipt-answers.test.ts",
-    "scope": "test",
-    "line": 68,
-    "column": 10,
-    "kind": "assertion",
-    "name": "as unknown",
-    "database": "untyped",
-    "reads": [
-      "tests/unit/packages/api/admin/contribution-receipt-answers.test.ts:76 from(*)"
-    ]
   },
   {
     "file": "tests/unit/packages/api/admin/contribution-receipt-answers.test.ts",
@@ -15356,18 +14060,6 @@
     "database": "structural"
   },
   {
-    "file": "tests/unit/packages/api/workflows/summaries-policy.test.ts",
-    "scope": "test",
-    "line": 166,
-    "column": 24,
-    "kind": "assertion",
-    "name": "!",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/workflows/summaries.ts:194 from(workflow_dispatch_requests)"
-    ]
-  },
-  {
     "file": "tests/unit/packages/auth/context-bearer-client.test.ts",
     "scope": "test",
     "line": 38,
@@ -15419,18 +14111,6 @@
     "column": 22,
     "kind": "assertion",
     "name": "as QueryOnceCallback",
-    "database": "structural",
-    "reads": [
-      "tests/unit/packages/database/query-once-helper.test.ts:777 from(*)"
-    ]
-  },
-  {
-    "file": "tests/unit/packages/database/query-once-helper.test.ts",
-    "scope": "test",
-    "line": 767,
-    "column": 22,
-    "kind": "assertion",
-    "name": "as unknown",
     "database": "structural",
     "reads": [
       "tests/unit/packages/database/query-once-helper.test.ts:777 from(*)"

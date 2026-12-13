@@ -316,6 +316,30 @@ test("releases its container on a failed migration and never starts the CLI", as
   expect(calls.at(-1)).toEqual(["docker", "--host", socket, "stop", container]);
 });
 
+test("preserves the primary failure when container stop also fails", async () => {
+  await expect(
+    replayPublicSchema(async (command: string, args: string[]) => {
+      if (args.includes("run")) {
+        return container;
+      }
+
+      if (args.includes("port")) {
+        return "127.0.0.1:54370";
+      }
+
+      if (command === process.execPath) {
+        throw new Error("replay failed");
+      }
+
+      if (args.includes("stop")) {
+        throw new Error("stop failed");
+      }
+
+      return "";
+    }),
+  ).rejects.toThrow("replay failed");
+});
+
 function signalListeners() {
   return {
     SIGINT: process.listeners("SIGINT"),

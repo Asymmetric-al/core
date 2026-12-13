@@ -194,6 +194,8 @@ export async function replayPublicSchema(run = execute) {
     }
 
     let result;
+    let primaryError;
+    let cleanupError;
 
     try {
       signal.throwIfAborted();
@@ -213,8 +215,21 @@ export async function replayPublicSchema(run = execute) {
         { ...env, DOCKER_HOST: endpoint, PGPASSWORD: password },
         signal,
       );
+    } catch (error) {
+      primaryError = error;
+      throw error;
     } finally {
-      await docker(["stop", container]);
+      try {
+        await docker(["stop", container]);
+      } catch (error) {
+        if (!primaryError) {
+          cleanupError = error;
+        }
+      }
+    }
+
+    if (cleanupError) {
+      throw cleanupError;
     }
 
     signal.throwIfAborted();

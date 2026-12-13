@@ -106,6 +106,7 @@
     "verify:supabase-money": "bun run setup:verify && bun run verify:money-units",
     "verify:supabase-env": "node scripts/supabase-env-smoke.mjs",
     "verify:supabase-migrations": "node scripts/verify/supabase-migrations.mjs",
+    "verify:supabase-client-inventory": "node scripts/verify/supabase-client-inventory.mts --check",
     "verify:down-sql-ownership": "node scripts/verify/down-sql-ownership.mjs",
     "verify:migration-expand-only": "node scripts/verify/migration-expand-only.mjs",
     "verify:service-role-clients": "node scripts/verify/service-role-client-gate.mjs",
