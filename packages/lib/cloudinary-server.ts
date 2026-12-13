@@ -39,7 +39,7 @@ export function generateCloudinarySignature(
     throw new Error("Cloudinary configuration is missing or incomplete");
   }
 
-  const timestamp = Math.round(new Date().getTime() / 1000);
+  const timestamp = Math.round(Date.now() / 1000);
 
   const signatureParams: Record<string, CloudinarySignatureParam> = {
     ...params,

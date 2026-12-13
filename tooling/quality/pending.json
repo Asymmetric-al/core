@@ -3004,12 +3004,6 @@
     "count": 33
   },
   {
-    "rule": "unicorn/prefer-date-now",
-    "workspace": "packages/lib",
-    "task": "RS-packages-lib",
-    "count": 1
-  },
-  {
     "rule": "unicorn/prefer-default-parameters",
     "workspace": "packages/lib",
     "task": "RS-packages-lib",
