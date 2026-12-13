@@ -66,6 +66,7 @@ describe.skipIf(!ADMIN_URL)("AL-2671 member comment rollout", () => {
       [root, ids.TA, post, ids.UADM, reply, ids.UFC],
     );
   });
+
   afterAll(async () => {
     await db.query("rollback");
     await db.end();

@@ -110,6 +110,7 @@ describe.skipIf(!ADMIN_URL)(
         [id.UOP],
       );
     });
+
     afterAll(async () => {
       await db.query("rollback");
       await db.end();

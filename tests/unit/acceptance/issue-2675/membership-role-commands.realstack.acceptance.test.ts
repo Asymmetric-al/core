@@ -77,6 +77,7 @@ describe.skipIf(!ADMIN_URL)(
     let id: Record<string, string> = {};
 
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     /**

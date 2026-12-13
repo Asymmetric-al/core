@@ -287,6 +287,7 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     ids.a = await v(`${ins(a, "seed")} returning id::text v`);
     ids.b = await v(`${ins(b, "seed")} returning id::text v`);
   });
+
   afterAll(async () => {
     await db.query("rollback");
     await db.query(

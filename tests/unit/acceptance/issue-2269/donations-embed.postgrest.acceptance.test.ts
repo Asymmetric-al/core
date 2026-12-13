@@ -206,6 +206,7 @@ describe.skipIf(!LIVE)("#2269 live PostgREST (P)", () => {
       ),
     );
   });
+
   afterAll(async () => {
     await s.db.query(
       `delete from public.donations where tenant_id = $1; delete from public.giving_target_entity_locks where tenant_id = $1; delete from public.account_links where tenant_id = $1; delete from public.donors where tenant_id = $1;

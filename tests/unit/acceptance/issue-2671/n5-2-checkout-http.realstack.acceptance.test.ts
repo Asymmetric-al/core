@@ -175,6 +175,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     it("H2: a second giver who posts the first giver's key and terms gets a gift and a payment of their own; the first giver's retry gets the first gift and payment again, and nothing is sent again", () =>

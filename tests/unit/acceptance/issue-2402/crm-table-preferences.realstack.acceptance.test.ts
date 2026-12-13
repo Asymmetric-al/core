@@ -32,11 +32,13 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
     s = new H.Stack(URL);
     await s.open();
   }, 120_000);
+
   afterAll(async () => {
     if (s) {
       await s.close();
     }
   });
+
   const tx = (fn: () => Promise<void>) => s.tx(fn);
 
   const check = (name: string, fn: () => Promise<void>) =>

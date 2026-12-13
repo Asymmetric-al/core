@@ -314,6 +314,7 @@ describe.skipIf(!ADMIN_URL)(
       await reader.connect();
       await fixture();
     }, 120_000);
+
     afterAll(async () => {
       try {
         await removeTenants(

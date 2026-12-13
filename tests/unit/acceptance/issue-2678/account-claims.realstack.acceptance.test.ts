@@ -169,6 +169,7 @@ describe.skipIf(!ADMIN_URL)(
         await proveAddress(donor);
       }
     });
+
     afterAll(async () => {
       await db.query("rollback");
       await db.end();

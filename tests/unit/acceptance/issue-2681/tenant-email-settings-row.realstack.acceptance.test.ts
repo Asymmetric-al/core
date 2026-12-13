@@ -72,6 +72,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     it("every field of TenantEmailSettingsRow is a column of public.tenant_email_settings with the type recorded for it, nullable exactly when the column is, the stored key not among them and the fields exactly the columns a signed-in reader may select (D-18, AL-2677 WP4b Wave 3: Ruling 3 makes the mail hub the stored key's only reader, so the store reads the row through the caller's token and authenticated holds no SELECT on the key)", async () => {

@@ -39,7 +39,9 @@ describe.skipIf(!ADMIN_URL)(
     let a: MailSide, b: MailSide;
     let sharedLogin: string, membershipA: string, membershipB: string;
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
+
     beforeEach(async () => {
       await db.query("BEGIN");
       a = await mailSide(db, "AnchorA");

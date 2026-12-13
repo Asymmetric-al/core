@@ -244,6 +244,7 @@ describe.skipIf(!configured)(
         throw error;
       }
     });
+
     afterAll(async () => {
       if (!db) {
         return;

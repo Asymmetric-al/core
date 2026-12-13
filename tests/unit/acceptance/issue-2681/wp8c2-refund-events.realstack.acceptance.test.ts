@@ -47,6 +47,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
   });
 
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
 
   async function rpc(sql: string, args: unknown[]) {

@@ -130,6 +130,7 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
 
     await db.connect();
   });
+
   afterAll(async () => {
     try {
       await db.end();

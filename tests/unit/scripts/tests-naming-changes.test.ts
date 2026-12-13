@@ -835,6 +835,7 @@ describe("the search does not take a longer path for the file (AL-2671, fix roun
 
 describe("the search, run in a repository (AL-2671, D1)", () => {
   const sandboxes: string[] = [];
+
   afterAll(() => {
     for (const dir of sandboxes) {
       rmSync(dir, { recursive: true, force: true });

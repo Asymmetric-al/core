@@ -2014,6 +2014,7 @@ describe.skipIf(!ADMIN_URL)(
         rollbackDb = new pg.Client({ connectionString: replay.url });
         await rollbackDb.connect();
       }, 120_000);
+
       afterAll(async () => {
         await rollbackDb?.end();
         await replay?.close();

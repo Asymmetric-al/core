@@ -48,6 +48,7 @@ const {
 
 describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
 
   it.each(["refund", "dispute"] as const)(

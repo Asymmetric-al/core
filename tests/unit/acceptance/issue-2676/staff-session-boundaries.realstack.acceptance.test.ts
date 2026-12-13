@@ -21,6 +21,7 @@ describe.skipIf(!ADMIN_URL)(
 
     beforeAll(() => w.connect());
     beforeEach(() => w.reset());
+
     afterAll(async () => {
       await observer.query(
         "delete from authz.memberships where user_id = any($1::uuid[])",

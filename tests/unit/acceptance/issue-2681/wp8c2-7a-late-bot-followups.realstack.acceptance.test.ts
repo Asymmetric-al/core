@@ -23,6 +23,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
 describe.skipIf(!ADMIN_URL)("reviewed posted gift revisions", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
 
   async function fixture() {

@@ -52,6 +52,7 @@ describe("outOfOrderMigrations", () => {
 
 describe("ciBaseCommit", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "migration-order-"));
+
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   const eventFile = (name: string, payload: unknown) => {
@@ -105,6 +106,7 @@ describe("ciBaseCommit", () => {
 // #2716 review round 2: git quotes a non-ASCII name unless it prints with -z.
 describe("migrationsAt", () => {
   const repo = mkdtempSync(path.join(tmpdir(), "migration-order-git-"));
+
   afterAll(() => rmSync(repo, { recursive: true, force: true }));
 
   const git = (args: string[], input?: string) => {

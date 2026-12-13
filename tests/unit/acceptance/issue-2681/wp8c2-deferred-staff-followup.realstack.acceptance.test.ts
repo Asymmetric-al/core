@@ -180,6 +180,7 @@ describe.skipIf(!ADMIN_URL)(
   "staff follow-up for deferred payment events",
   () => {
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     it("keeps the surviving task visible when older open work is grouped after a reopening", () =>

@@ -41,6 +41,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires migrated PostgreSQL", () =>
 describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
 
   async function operation(side: Side, unknown = false) {

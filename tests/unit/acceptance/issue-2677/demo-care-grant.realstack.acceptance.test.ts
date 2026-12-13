@@ -71,6 +71,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.connect();
       db.on("notice", (notice) => notices.push(notice.message ?? ""));
     });
+
     afterAll(() => db.end());
 
     async function rolledBack<T>(run: () => Promise<T>): Promise<T> {

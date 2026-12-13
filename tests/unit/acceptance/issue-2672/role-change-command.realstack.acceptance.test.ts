@@ -101,6 +101,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
   };
 
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
 
   /** One check = one transaction with fresh fixtures, always rolled back. */

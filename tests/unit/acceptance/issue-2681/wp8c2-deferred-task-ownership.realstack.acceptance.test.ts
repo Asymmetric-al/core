@@ -48,6 +48,7 @@ const {
 
 describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
 
   it("refuses deferral if the event lease expires while waiting on the payment lock", () =>

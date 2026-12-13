@@ -319,6 +319,7 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
     });
+
     afterAll(async () => {
       await db.query("rollback");
       await db.end();

@@ -18,6 +18,7 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
   const id = fixtureIds();
   const queryAs = asRole(db, id);
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
 
   it.each(["active", "suspended", "closed"])(

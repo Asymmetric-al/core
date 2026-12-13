@@ -83,6 +83,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     const f = workspaceFixture();
     const { id } = f;
     beforeAll(() => f.provision(), 120_000);
+
     afterAll(() => f.cleanup(), 120_000);
 
     const as = (who: Person, tenant: "TA" | "TB" = "TA") => {

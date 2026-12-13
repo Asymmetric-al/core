@@ -370,6 +370,7 @@ describe("the instant-nav scope CLI as the workflow runs it", () => {
       "apps/donor/app/(public)/café/page.tsx",
     ]);
   });
+
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
   const pullRequest = (

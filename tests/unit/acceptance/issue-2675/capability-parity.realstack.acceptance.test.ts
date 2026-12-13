@@ -160,6 +160,7 @@ describe.skipIf(!ADMIN_URL)(
         sql[shape.label] = again.rows[0].caps as string[];
       }
     });
+
     afterAll(async () => {
       await db.query("rollback");
       await db.end();

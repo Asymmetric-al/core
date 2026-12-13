@@ -116,6 +116,7 @@ describe.skipIf(!ADMIN_URL)(
     let tbBaseline: Record<string, unknown[]> = {};
 
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     function fixture() {

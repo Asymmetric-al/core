@@ -203,6 +203,7 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
     });
 
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
 
   it(`1/16: after migrate + seed, no persons table and no person_id column remain; every missionary names its Party and every donor with a tenant names one (${RETIRED})`, async () => {

@@ -49,6 +49,7 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
   let [TA, TB, DA, DB, XA] = ["", "", "", "", ""];
 
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
 
   /** One case = one transaction with the spec §4 fixture, always rolled back. */

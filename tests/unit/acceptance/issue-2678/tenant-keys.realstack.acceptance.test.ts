@@ -30,6 +30,7 @@ describe.skipIf(!ADMIN_URL)(
         [id.UM, [id.dA, id.dAB, id.dC], id.TA, id.mA, id.mB],
       );
     });
+
     afterAll(async () => {
       await db.query("rollback");
       await db.end();

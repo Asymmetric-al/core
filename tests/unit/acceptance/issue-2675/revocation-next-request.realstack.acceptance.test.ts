@@ -42,6 +42,7 @@ describe.skipIf(!ADMIN_URL)(
       vi.stubEnv("E2E_AUTH_BYPASS", "");
       await db.connect();
     });
+
     afterAll(async () => {
       vi.unstubAllEnvs();
       await db.end();

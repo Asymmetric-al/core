@@ -37,6 +37,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
 describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
 
   async function machine(sql: string, args: unknown[]) {

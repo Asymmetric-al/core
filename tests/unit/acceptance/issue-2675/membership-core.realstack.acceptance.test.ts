@@ -45,6 +45,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
   });
 
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
 
   async function tx(fn: () => Promise<void>) {

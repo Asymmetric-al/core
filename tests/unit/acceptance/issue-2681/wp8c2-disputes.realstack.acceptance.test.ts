@@ -50,6 +50,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
   });
 
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
 
   async function command(c: pg.Client, sql: string, args: unknown[]) {

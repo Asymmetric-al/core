@@ -197,6 +197,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       process.env.NEXT_PUBLIC_SUPABASE_URL = url;
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = anon;
     });
+
     afterAll(() => {
       process.env.NEXT_PUBLIC_SUPABASE_URL = publicEnv.url;
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = publicEnv.key;

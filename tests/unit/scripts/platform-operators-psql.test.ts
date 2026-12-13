@@ -30,6 +30,7 @@ describe.skipIf(process.platform === "win32")(
       `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a"; done > '${argsFile}'\ncat > /dev/null\n`,
     );
     chmodSync(psql, 0o755);
+
     afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
     it("starts psql with --no-password, so a URL without a password fails instead of waiting at a terminal", () => {

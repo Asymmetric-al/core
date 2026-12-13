@@ -100,6 +100,7 @@ describe.skipIf(!ADMIN_URL)(
     const OPERATOR: Who = { sub: "UOP", aal: "aal2" };
 
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     function fixture() {

@@ -81,6 +81,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
   };
 
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
 
   async function tx(fn: () => Promise<void>) {

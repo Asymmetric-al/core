@@ -18,6 +18,7 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
     s = new H.Stack(URL);
     await s.open();
   }, 600_000);
+
   afterAll(async () => {
     if (s) {
       await s.close();

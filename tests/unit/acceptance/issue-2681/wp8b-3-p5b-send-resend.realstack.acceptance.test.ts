@@ -71,6 +71,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       throw err;
     }
   }, 120_000);
+
   afterAll(async () => {
     await db?.end();
     await replay?.close();

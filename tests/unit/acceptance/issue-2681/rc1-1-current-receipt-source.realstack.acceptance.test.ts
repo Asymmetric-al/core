@@ -29,6 +29,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
 describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
 
   const read = "select * from private.current_receipt_source($1,$2)";

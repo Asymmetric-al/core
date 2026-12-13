@@ -477,6 +477,7 @@ describe.skipIf(!ADMIN_URL)(
     const q = (k: string) => `'${id[k]}'`;
 
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     const rows = async (sql: string, params: unknown[] = []) =>

@@ -122,6 +122,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function tx(fn: () => Promise<void>) {

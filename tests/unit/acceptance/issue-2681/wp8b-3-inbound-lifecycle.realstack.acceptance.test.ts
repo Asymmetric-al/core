@@ -227,6 +227,7 @@ describe.skipIf(!ADMIN_URL)(
         await Promise.allSettled([...running]);
       }
     });
+
     afterAll(async () => {
       try {
         await db?.end();

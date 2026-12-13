@@ -47,6 +47,7 @@ describe.skipIf(!ADMIN_URL)(
     } = f;
 
     beforeAll(() => f.setup());
+
     afterAll(() => f.teardown());
 
     it("forces row security on its tables and gives PUBLIC, anon and authenticated nothing; service_role reads two columns of the link table and nothing of the epochs or leases", async () => {

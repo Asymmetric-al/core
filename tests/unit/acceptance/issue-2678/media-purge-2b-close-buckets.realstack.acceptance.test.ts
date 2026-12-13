@@ -69,6 +69,7 @@ describe.skipIf(!ADMIN_URL)(
     const db = new pg.Client({ connectionString: ADMIN_URL });
 
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function withRollback<T>(fn: () => Promise<T>): Promise<T> {

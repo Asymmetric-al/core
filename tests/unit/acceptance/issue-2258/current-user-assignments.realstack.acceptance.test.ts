@@ -134,6 +134,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
 
     await db.connect();
   });
+
   afterAll(async () => {
     try {
       await db.end();

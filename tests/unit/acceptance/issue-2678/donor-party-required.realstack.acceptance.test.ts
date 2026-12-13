@@ -64,6 +64,7 @@ describe.skipIf(!ADMIN_URL)(
     const keep = keepAs(db, id);
 
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     it("1. after r5b, donors.party_id is NOT NULL, the temporary fill trigger and its function are absent, and no role or path can commit a donor without a Party (D-18, AL-2678 WP5 claim A: the provenance trigger zy_donor_email_provenance, which writes only private.donor_email_provenance, is the one other trigger on donors)", () =>

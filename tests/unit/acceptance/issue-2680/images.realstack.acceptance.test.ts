@@ -81,6 +81,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("begin");
       await db.query(fixtureSql(id));
     });
+
     afterAll(async () => {
       await db.query("rollback");
       await db.end();

@@ -373,6 +373,7 @@ describe("AL-2671 route probe: release 9 is stopped, develop passes (a server an
     );
     origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });
+
   afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
   const askAs = (

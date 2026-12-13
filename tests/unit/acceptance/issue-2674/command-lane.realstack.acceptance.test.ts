@@ -132,6 +132,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
     Object.keys(id).find((k) => id[k] === v) ?? String(v);
 
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
 
   async function tx(fn: () => Promise<void>) {
@@ -1309,6 +1310,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
       await admin.query(`create database ${scratch} template template0`);
       created = true;
     });
+
     afterAll(async () => {
       try {
         if (created) {

@@ -78,6 +78,7 @@ describe.skipIf(!ADMIN_URL)(
     const sampleHashB = "b".repeat(64);
 
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function seedFixture() {

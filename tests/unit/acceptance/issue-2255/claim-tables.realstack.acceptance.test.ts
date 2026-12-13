@@ -188,6 +188,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
     });
 
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
 
   tx("1: staff see only their tenant; inactive staff see nothing", async () => {

@@ -126,6 +126,7 @@ describe.skipIf(!ADMIN_URL)(
         throw e;
       }
     });
+
     afterAll(async () => {
       await db.end();
     });

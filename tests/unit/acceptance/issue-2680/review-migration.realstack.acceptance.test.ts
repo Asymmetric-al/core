@@ -39,6 +39,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       await db.query("commit");
     }, 600_000);
+
     afterAll(async () => {
       await replay?.close();
     });

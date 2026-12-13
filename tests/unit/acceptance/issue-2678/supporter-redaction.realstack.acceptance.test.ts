@@ -284,6 +284,7 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(async () => {
       await db.connect();
     });
+
     afterAll(async () => {
       await db.end();
     });

@@ -132,6 +132,7 @@ async function gate2Violations(resolve: Resolve): Promise<string[]> {
 
 describe("Gate 2 (assignment half, criterion 9 S)", () => {
   const scratch = mkdtempSync(path.join(tmpdir(), "core-principal-gate2-"));
+
   afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
   it("resolveActiveAssignment keeps each fanned-out hat in its own tenant", async () => {

@@ -76,6 +76,7 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
   });
 
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
 
   const q = async <T = Record<string, unknown>>(

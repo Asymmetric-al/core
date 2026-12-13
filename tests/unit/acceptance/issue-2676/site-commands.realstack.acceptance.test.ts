@@ -68,6 +68,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
     await db.connect();
     await db2.connect();
   });
+
   afterAll(async () => {
     await db.end();
     await db2.end();

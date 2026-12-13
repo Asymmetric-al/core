@@ -138,6 +138,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
       await Promise.allSettled([...running]);
     }
   });
+
   afterAll(async () => {
     try {
       await db?.end();

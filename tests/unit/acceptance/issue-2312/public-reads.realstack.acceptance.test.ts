@@ -149,6 +149,7 @@ describe.skipIf(!ADMIN_URL)(
       db = new pg.Client({ connectionString: url });
       await db.connect();
     }, 600_000);
+
     afterAll(async () => {
       try {
         await db?.end();

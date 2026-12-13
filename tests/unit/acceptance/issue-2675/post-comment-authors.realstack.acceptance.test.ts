@@ -38,6 +38,7 @@ describe.skipIf(!ADMIN_URL)(
     const post = randomUUID();
 
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function tx(fn: () => Promise<void>) {

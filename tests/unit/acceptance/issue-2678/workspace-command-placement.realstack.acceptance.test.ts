@@ -26,6 +26,7 @@ describe.skipIf(!ADMIN_URL)(
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const h = addPartnerHarness(db);
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     const submit = (tenant: string) =>

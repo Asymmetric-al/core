@@ -41,6 +41,7 @@ describe.skipIf(!ADMIN_URL)(
     const db = new pg.Client({ connectionString: ADMIN_URL });
 
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     const inTransaction = async (body: (tenant: string) => Promise<void>) => {

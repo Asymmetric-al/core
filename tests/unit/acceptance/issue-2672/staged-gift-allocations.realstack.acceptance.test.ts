@@ -53,6 +53,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.connect();
       await other.connect();
     });
+
     afterAll(async () => {
       await Promise.allSettled([db.end(), other.end()]);
     });

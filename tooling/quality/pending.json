@@ -3558,12 +3558,6 @@
     "count": 437
   },
   {
-    "rule": "vitest/padding-around-after-all-blocks",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 64
-  },
-  {
     "rule": "vitest/prefer-called-exactly-once-with",
     "workspace": "tests",
     "task": "RS-tests",

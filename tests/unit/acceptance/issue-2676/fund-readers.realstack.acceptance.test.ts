@@ -36,6 +36,7 @@ describe.skipIf(!ADMIN_URL)(
     const id = fixtureIds();
     const queryAs = asRole(db, id);
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     it("finds the organization's own fund and never its reserved fee-cover fund", async () => {

@@ -73,6 +73,7 @@ describe.skipIf(!ADMIN_URL)(
     const as = asRole(db, new Proxy({}, { get: (_t, k: string) => id[k] }));
 
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function tx(fn: () => Promise<void>) {

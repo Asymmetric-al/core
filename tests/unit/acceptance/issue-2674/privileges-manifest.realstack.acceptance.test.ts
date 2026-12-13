@@ -63,6 +63,7 @@ describe.skipIf(!ADMIN_URL)(
       await plain.build();
       await hosted.build();
     }, BUILD_TIMEOUT);
+
     afterAll(async () => {
       await Promise.allSettled([plain?.close(), hosted?.close()]);
     }, 120_000);
@@ -560,6 +561,7 @@ describe.skipIf(!ADMIN_URL)(
       beforeAll(async () => {
         copy = await plain.clone();
       }, BUILD_TIMEOUT);
+
       afterAll(async () => {
         temps.forEach((d) => rmSync(d, { recursive: true, force: true }));
         await copy?.close();

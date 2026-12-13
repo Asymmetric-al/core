@@ -49,6 +49,7 @@ describe.skipIf(!ADMIN_URL)(
       Object.keys(id).find((k) => id[k] === v) ?? String(v);
 
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function tx(fn: () => Promise<void>) {

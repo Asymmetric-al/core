@@ -47,6 +47,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     const guest = (host: string, side: Side): GiftRequest => ({
@@ -410,6 +411,7 @@ describe.skipIf(!ADMIN_URL)(
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const made = { tenants: [] as string[], users: [] as string[] };
     beforeAll(() => db.connect());
+
     afterAll(async () => {
       try {
         await removeTenantsAndLogins(db, made);
@@ -549,6 +551,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function sweep(donationId: string) {

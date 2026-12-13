@@ -74,6 +74,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     it("adds the five organization-fund columns, constraints, and column-level privileges on public.funds", () =>
@@ -869,6 +870,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     beforeAll(() => admin.connect());
+
     afterAll(async () => {
       const cleanupErrors: Error[] = [];
 
@@ -1494,6 +1496,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     beforeAll(() => admin.connect());
+
     afterAll(async () => {
       let cleanupError: Error | null = null;
 
@@ -2424,6 +2427,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     beforeAll(() => admin.connect());
+
     afterAll(async () => {
       let cleanupError: Error | null = null;
 

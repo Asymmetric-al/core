@@ -11,6 +11,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires migrated PostgreSQL", () =>
 describe.skipIf(!ADMIN_URL)("invitation dispatch database boundaries", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
 
   it("allows the guard to enqueue member invitations only", async () => {

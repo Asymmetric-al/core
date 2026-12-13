@@ -105,6 +105,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
     await db.connect();
     await holdMailPart(db);
   }, MAIL_PART_WAIT_MS);
+
   afterAll(async () => {
     try {
       await db.query(

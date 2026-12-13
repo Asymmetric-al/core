@@ -184,7 +184,9 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     ).rows;
 
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
+
   beforeEach(async () => {
     await db.query("begin");
     await db.query(fixtureSql(id));

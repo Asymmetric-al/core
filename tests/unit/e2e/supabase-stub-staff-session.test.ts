@@ -297,6 +297,7 @@ describe("the stub keeps each staff session's last activity, on a clock of its o
       body: { now: at(0) },
     });
   });
+
   afterAll(async () => {
     await control("/__stub/reset");
   });

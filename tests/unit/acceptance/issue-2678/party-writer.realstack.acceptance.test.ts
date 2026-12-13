@@ -88,6 +88,7 @@ describe.skipIf(!ADMIN_URL)(
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     const newPerson = async (display: string | null, full: string | null) => {

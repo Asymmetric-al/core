@@ -279,6 +279,7 @@ function criteria(hosted: boolean) {
       s = new H.Stack(URL, hosted);
       await s.open();
     }, 300_000);
+
     afterAll(async () => {
       if (s) {
         await s.close();

@@ -53,6 +53,7 @@ describe.skipIf(!ADMIN_URL)(
     const id = fixtureIds();
     const queryAs = asRole(db, id);
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     it("parties carries the Phase 10 fields with their defaults and checks; donors, missionaries, funds and parties carry a nullable import batch", async () => {

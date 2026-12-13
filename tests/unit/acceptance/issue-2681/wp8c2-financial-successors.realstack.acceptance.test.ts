@@ -152,6 +152,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       throw e;
     }
   });
+
   afterAll(async () => {
     await db.end();
   });

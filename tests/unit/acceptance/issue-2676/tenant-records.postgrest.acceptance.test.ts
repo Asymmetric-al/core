@@ -101,6 +101,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         throw error;
       }
     });
+
     afterAll(async () => {
       try {
         if (db) {

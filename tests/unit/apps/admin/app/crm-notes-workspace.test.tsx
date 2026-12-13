@@ -112,6 +112,7 @@ describe("CRM notes workspace", () => {
       get: () => 6000,
     });
   });
+
   afterAll(() => {
     if (clientHeight) {
       Object.defineProperty(

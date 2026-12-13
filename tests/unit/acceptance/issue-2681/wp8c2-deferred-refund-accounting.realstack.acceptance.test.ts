@@ -48,6 +48,7 @@ const {
 
 describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
 
   it("keeps incomplete charges terminal when settlement commits during the reducer's donation lock wait", () =>

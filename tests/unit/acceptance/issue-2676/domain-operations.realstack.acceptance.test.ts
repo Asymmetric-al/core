@@ -26,7 +26,9 @@ describe.skipIf(!ADMIN_URL)(
     const host = `website-${randomUUID()}.org`;
     const call = asRole(db, id);
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
+
     afterEach(() => db.query("rollback"));
     beforeEach(async () => {
       await db.query("begin");

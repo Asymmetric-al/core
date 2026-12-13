@@ -52,6 +52,7 @@ describe.skipIf(!ADMIN_URL)(
     afterEach(() =>
       Promise.all(opened.splice(0).map((c) => c.end().catch(() => undefined))),
     );
+
     afterAll(() => f.teardown());
 
     const refused: Answer = { status: "refused" };

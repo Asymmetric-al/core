@@ -140,6 +140,7 @@ describe("inventorySelectsInSource", () => {
 
 describe("inventorySelects (files)", () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "al2708-inventory-"));
+
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   it("follows a relative named import to an exported const", () => {

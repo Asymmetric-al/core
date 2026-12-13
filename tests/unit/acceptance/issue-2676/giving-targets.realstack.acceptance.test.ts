@@ -15,6 +15,7 @@ const D18 = "D-18, AL-2678: each fixture missionary names a Party";
 describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
 
   it("keeps a primary key on the permanent lock and no unused guard policies", async () => {

@@ -16,7 +16,9 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
+
     const { tx, partner, attempt, caller } = addPartnerHarness(db);
 
     it("WP5 rest 2 item zero (c): the command log keeps nothing a person typed: a new partner's command_payload is exactly the SHA-256 of the canonical payload, with no name, phone or location anywhere in the row; a true retry still answers the stored pair and other details are still a key conflict (red: the payload holds the name, phone and location)", () =>

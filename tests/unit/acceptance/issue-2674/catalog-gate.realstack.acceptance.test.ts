@@ -342,6 +342,7 @@ const CASES: [string, string, string[], unknown?][] = [
 describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
 
   /** The gate's verdict on the catalog with `sql` applied, in a rolled-back transaction. */

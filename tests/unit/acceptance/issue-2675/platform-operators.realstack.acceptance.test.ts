@@ -47,6 +47,7 @@ describe.skipIf(!ADMIN_URL)(
     const as = asRole(db, new Proxy({}, { get: (_t, k: string) => id[k] }));
 
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     /** One check = one transaction: OP is on the list, PERSON is not. */

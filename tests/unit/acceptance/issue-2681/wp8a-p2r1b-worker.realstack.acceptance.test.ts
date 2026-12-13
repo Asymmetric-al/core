@@ -165,6 +165,7 @@ describe.skipIf(!ADMIN_URL)(
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const sessions: pg.Client[] = [];
     beforeAll(() => db.connect());
+
     afterAll(async () => {
       for (const s of sessions) {
         await s.end().catch(() => {});
