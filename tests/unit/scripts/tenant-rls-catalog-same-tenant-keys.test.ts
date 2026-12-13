@@ -31,6 +31,7 @@ const reference = (over: Record<string, unknown> = {}) => ({
   columns: ["gift_id"],
   pairs: [["gift_id", "id"]],
   parent: "public.gifts",
+  convalidated: true,
   ...over,
 });
 const scopedReference = () =>
@@ -341,13 +342,13 @@ describe("the reviewed same-tenant key exceptions", () => {
     ).toHaveLength(entries.length);
   });
 
-  it("hold from the migration that scopes the batch keys: a catalog applied through an earlier migration is not held to them, and one applied through it, or with no version, is", () => {
+  it("hold from the migration that validates the batch keys: a catalog applied through an earlier migration is not held to them, and one applied through it, or with no version, is", () => {
     const since = CATALOG_RULES_SINCE.SAME_TENANT_KEYS;
     expect(
       readdirSync("supabase/migrations").filter((f) =>
         f.startsWith(`${since}_`),
       ),
-    ).toEqual(["20270152010000_batch_tenant_keys.sql"]);
+    ).toEqual(["20270152020000_validate_batch_tenant_keys.sql"]);
     const { entries } = readExceptions();
     const through = (appliedThrough?: string) => {
       const evaluated = evaluateTenantRlsCatalog(
@@ -392,9 +393,11 @@ describe("the reviewed same-tenant key exceptions", () => {
         .filter((code) => /^(SAME_TENANT_KEY|SET_NULL_KEY)_/.test(code));
       return { codes, counts: evaluated.counts };
     };
-    const earlier = through("20270149010000");
-    expect(earlier.codes).toEqual([]);
-    expect(earlier.counts.sameTenantKeys).toBeUndefined();
+    for (const before of ["20270149010000", "20270152010000"]) {
+      const earlier = through(before);
+      expect(earlier.codes, before).toEqual([]);
+      expect(earlier.counts.sameTenantKeys, before).toBeUndefined();
+    }
     for (const appliedThrough of [since, "20270199000000", undefined]) {
       const held = through(appliedThrough);
       expect(
