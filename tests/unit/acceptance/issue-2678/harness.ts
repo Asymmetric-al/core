@@ -36,6 +36,50 @@ export function preflight(file: string, tag: string) {
   return text.slice(start, end + "$$;".length);
 }
 
+export function migrationLines(file: string, from: number, to: number) {
+  return readFileSync(`${MIG}/${file}`, "utf8")
+    .split(/\r?\n/)
+    .slice(from - 1, to)
+    .join("\n");
+}
+
+export function downSql(file: string) {
+  const text = readFileSync(file, "utf8");
+  const start = text.indexOf("-- Down begins\n");
+  const end = text.indexOf("-- Down ends\n");
+
+  if (start < 0 || end < start) throw new Error(`${file} has no Down block`);
+
+  return text
+    .slice(start, end)
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith("--   "))
+    .map((line) => line.slice("--   ".length))
+    .map((line) => {
+      const include = /^\\lines (\d+)-(\d+) of (\S+)$/.exec(line);
+
+      return include
+        ? migrationLines(include[3]!, Number(include[1]), Number(include[2]))
+        : line;
+    })
+    .join("\n");
+}
+
+export function checkSql(file: string) {
+  const text = readFileSync(file, "utf8");
+  const start = text.indexOf("-- Check begins\n");
+  const end = text.indexOf("-- Check ends\n");
+
+  if (start < 0 || end < start) throw new Error(`${file} has no Check block`);
+
+  return text
+    .slice(start, end)
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith("--   "))
+    .map((line) => line.slice("--   ".length))
+    .join("\n");
+}
+
 export const KEYS = [
   "TA",
   "TB",
