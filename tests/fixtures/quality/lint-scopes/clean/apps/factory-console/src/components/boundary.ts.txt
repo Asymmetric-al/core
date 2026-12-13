@@ -5,6 +5,6 @@ export { Badge } from "@asym/ui/components/shadcn/badge";
 
 export type ConsoleRound = Round;
 
-export const read = readRound;
+export const read = () => readRound;
 
 export const loadRounds = () => import("../server/rounds");

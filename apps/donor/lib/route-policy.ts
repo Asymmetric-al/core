@@ -230,7 +230,7 @@ export function isDonorExemptPath(normalizedPathname: string): boolean {
   return (DONOR_EXEMPT_PATHS as readonly string[]).includes(normalizedPathname);
 }
 
-export { isGuestGivingOpen };
+export { isGuestGivingOpen } from "@asym/api/donate/guest/giving-open";
 
 export function isGivingPath(normalizedPathname: string): boolean {
   return (

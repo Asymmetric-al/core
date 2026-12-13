@@ -1,11 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import {
-  fixturePerson,
-  organizationLabel,
-  signInAs,
-  signsInThroughStub,
-} from "./tenant-address";
+import { fixturePerson, organizationLabel } from "./tenant-address";
 import { PAYLOAD_DB_FAILURE_NAMES } from "../lib/payload-db-failure";
 
 import type { FixturePerson } from "./tenant-address";
@@ -109,7 +104,7 @@ export async function stubControl(
   if (!response.ok) throw new Error(`stub ${route}: ${response.status}`);
 }
 
-export { fixturePerson, signInAs, signsInThroughStub };
+export { fixturePerson, signInAs, signsInThroughStub } from "./tenant-address";
 
 /** The organization a Web Studio page was rendered for: its document scope. */
 export async function webStudioScope(page: Page) {

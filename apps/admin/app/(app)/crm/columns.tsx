@@ -32,8 +32,6 @@ import { toast } from "sonner";
 import {
   CrmEmptyValue,
   CrmStatusBadge,
-  CRM_RECORD_TYPE_OPTIONS,
-  CRM_STATUS_OPTIONS,
   crmInitials,
   crmRecordOwner,
   formatCrmDate,
@@ -46,7 +44,7 @@ import type { CrmGridRow } from "./types";
 import type { DataGridColumnDef } from "@asym/ui/components/data-grid-panel";
 
 // The vocabulary lives in crm-display; re-exported for existing imports.
-export { CRM_RECORD_TYPE_OPTIONS, CRM_STATUS_OPTIONS };
+export { CRM_RECORD_TYPE_OPTIONS, CRM_STATUS_OPTIONS } from "./crm-display";
 
 /**
  * Columns hidden until the viewer turns them on in the View menu, so the

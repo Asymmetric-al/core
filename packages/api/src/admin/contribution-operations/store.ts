@@ -2,7 +2,7 @@ import {
   POSTED_GIFT_MUTATION_UNAVAILABLE_REASON,
   type LineBasedRefundApprovalBlock,
 } from "./action-availability";
-import { loadContributionDetailFromSupabase } from "./operations";
+import "./operations";
 import { isFailedProviderOutcomeStatus } from "./types";
 import { ApiHttpError } from "../../shared/http-errors";
 import { asString, isRecord } from "../../shared/json-coerce";
@@ -188,7 +188,7 @@ function assertRefundAttemptMatches(
   }
 }
 
-export { loadContributionDetailFromSupabase };
+export { loadContributionDetailFromSupabase } from "./operations";
 
 export async function loadContributionRefundAttempt(input: {
   supabaseAdmin: SupabaseAdmin;

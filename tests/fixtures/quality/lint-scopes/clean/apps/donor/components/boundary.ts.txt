@@ -5,6 +5,6 @@ export { ownApiFetch } from "@asym/database/own-api";
 
 export type DonorGift = Gift;
 
-export const useDonorGifts = useGifts;
+export const useDonorGifts = () => useGifts;
 
 export const loadCollections = () => import("@asym/database/collections");

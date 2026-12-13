@@ -5,6 +5,6 @@ export { flexRender, getCoreRowModel } from "@tanstack/react-table";
 
 export type Column = ColumnDef<{ id: string }>;
 
-export const useTable = useReactTable;
+export const useTable = () => useReactTable;
 
 export const loadEngine = () => import("@tanstack/react-table");

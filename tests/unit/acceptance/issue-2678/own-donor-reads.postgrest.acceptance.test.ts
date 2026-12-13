@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
+import { NextRequest } from "next/server";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -153,7 +154,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         },
       }) as AuthContext;
     const request = (path: string, who: Person, tenant = TA) =>
-      new Request(`http://localhost${path}`, {
+      new NextRequest(`http://localhost${path}`, {
         headers: {
           authorization: `Bearer ${token[who]}`,
           "x-asym-tenant": tenant,
@@ -376,7 +377,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           .sort();
       }
       const donations = await getDonations(
-        request("/api/donations", who, tenant) as never,
+        request("/api/donations", who, tenant),
       );
       out.donations =
         donations.status === 200
@@ -529,7 +530,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       try {
         s.auth = auth(who, TA);
         const response = await annualExport(
-          request("/api/donor/statements/2007", who) as never,
+          request("/api/donor/statements/2007", who),
           { params: Promise.resolve({ year: String(year) }) },
         );
         expect(response.status).toBe(200);
@@ -574,9 +575,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           [gift, TA, k.dC, missionary, `${new Date().getUTCFullYear()}-03-01`],
         );
         s.auth = auth("claimed");
-        const res = await getDonations(
-          request("/api/donations", "claimed") as never,
-        );
+        const res = await getDonations(request("/api/donations", "claimed"));
         const body = (await res.json()) as {
           donations: {
             id: string;

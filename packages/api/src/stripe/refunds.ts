@@ -19,7 +19,7 @@ import { markStagedGiftRefunded } from "../giving/staged-gifts";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type Stripe from "stripe";
 
-export { getStripeObjectId };
+export { getStripeObjectId } from "./charge-refund-evidence";
 
 export const REFUND_LOCAL_MATCH_FAILED =
   "The Stripe refund succeeded but no local donation record matched the refunded charge. Reconcile the gift against the provider reference.";

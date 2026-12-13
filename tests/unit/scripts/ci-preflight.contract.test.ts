@@ -1,4 +1,4 @@
-import { EventEmitter } from "node:events";
+import { ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { PassThrough } from "node:stream";
 
@@ -808,7 +808,7 @@ describe("preflight arguments and output", () => {
 });
 
 function createFakeChild() {
-  const child = Object.assign(new EventEmitter(), {
+  const child = Object.assign(new ChildProcess(), {
     stdout: new PassThrough(),
     stderr: new PassThrough(),
   });

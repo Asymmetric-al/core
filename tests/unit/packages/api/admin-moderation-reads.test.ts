@@ -130,7 +130,7 @@ it("looks up comment authors by login within the authenticated tenant (D-18: AL-
   });
   mocks.session.mockResolvedValue({ from: vi.fn(() => rows), rpc });
   const response = await comments(
-    new Request("https://core.test/api/admin/comments?limit=20") as NextRequest,
+    new NextRequest("https://core.test/api/admin/comments?limit=20"),
   );
   expect(response.status).toBe(200);
   expect(rpc).toHaveBeenCalledWith("admin_comment_authors", {
@@ -180,7 +180,7 @@ it("reports author lookup errors explicitly (D-18: AL-2677 WP4b Wave 3: authors 
     })),
   });
   const response = await comments(
-    new Request("https://core.test/api/admin/comments") as NextRequest,
+    new NextRequest("https://core.test/api/admin/comments"),
   );
   expect(response.status).toBe(500);
   expect((await response.json()).error).toBe("Profile lookup failed");
@@ -192,7 +192,7 @@ it("keeps a missing tenant author anonymous (D-18: AL-2677 WP4b Wave 3: authors 
   });
   mocks.session.mockResolvedValue({ from: () => rows, rpc: authorsOf() });
   const response = await comments(
-    new Request("https://core.test/api/admin/comments") as NextRequest,
+    new NextRequest("https://core.test/api/admin/comments"),
   );
   expect((await response.json()).comments[0].author).toBeNull();
 });
@@ -215,9 +215,9 @@ it("supports a multi-status review queue and returns its exact filtered count, r
     throw new Error("getAdminClient must not be called by admin posts");
   });
   const response = await posts(
-    new Request(
+    new NextRequest(
       "https://core.test/api/admin/posts?status=flagged,hidden,pending_review&limit=100",
-    ) as NextRequest,
+    ),
   );
   expect(response.status).toBe(200);
   expect(q.in).toHaveBeenCalledWith("status", [
@@ -242,9 +242,9 @@ it("filters by review state and counts the updates waiting for review (AL-2680, 
     throw new Error("getAdminClient must not be called by admin posts");
   });
   const response = await posts(
-    new Request(
+    new NextRequest(
       "https://core.test/api/admin/posts?reviewState=submitted&status=published",
-    ) as NextRequest,
+    ),
   );
   expect(response.status).toBe(200);
   expect(q.eq).toHaveBeenCalledWith("review_state", "submitted");
@@ -280,7 +280,7 @@ it("reads updates and author public names/photos on the reviewer's own token via
     throw new Error("getAdminClient must not be called by admin posts");
   });
   const response = await posts(
-    new Request("https://core.test/api/admin/posts") as NextRequest,
+    new NextRequest("https://core.test/api/admin/posts"),
   );
   expect(response.status).toBe(200);
   expect(rpc).toHaveBeenCalledExactlyOnceWith("staff_post_authors", {
@@ -313,7 +313,7 @@ it("fails the read when a count fails rather than claiming zero", async () => {
     throw new Error("getAdminClient must not be called by admin posts");
   });
   const response = await posts(
-    new Request("https://core.test/api/admin/posts") as NextRequest,
+    new NextRequest("https://core.test/api/admin/posts"),
   );
   expect(response.status).toBe(500);
   expect((await response.json()).error).toBe("Count unavailable");
@@ -322,10 +322,10 @@ it("T5 partners.24 (AL-2680): Mission Control writes no update of its own: its P
   mocks.admin.mockReset();
   mocks.session.mockReset();
   const response = await createAdminPost(
-    new Request("https://core.test/api/admin/posts", {
+    new NextRequest("https://core.test/api/admin/posts", {
       method: "POST",
       body: JSON.stringify({ content: "x" }),
-    }) as NextRequest,
+    }),
   );
   expect(response.status).toBe(403);
   expect(await response.json()).toEqual({ error: "Read-only demo" });
@@ -368,7 +368,7 @@ it("T5 races.11 (AL-2680): the single-update read takes the row on the reviewer'
     throw new Error("getAdminClient must not be called by admin posts");
   });
   const response = await onePost(
-    new Request("https://core.test/api/admin/posts/post-1") as NextRequest,
+    new NextRequest("https://core.test/api/admin/posts/post-1"),
     { params: Promise.resolve({ postId: "post-1" }) },
   );
   expect(response.status).toBe(200);

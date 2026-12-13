@@ -6,13 +6,12 @@ import {
 } from "@playwright/test";
 
 import {
-  describeViolation,
   redactAddress,
   violationLog,
   type PolicyViolation,
 } from "./policy-violation";
 
-export { describeViolation, type PolicyViolation };
+export { describeViolation, type PolicyViolation } from "./policy-violation";
 
 export const POLICY_REPORT_ROUTE = "/api/csp-report";
 
@@ -168,4 +167,4 @@ export const test = base.extend<{ contentPolicy: ContentPolicyRecorder }>({
   ],
 });
 
-export { expect };
+export { expect } from "@playwright/test";

@@ -43,19 +43,22 @@ afterEach(() => {
 function createEmptyEmailEditor() {
   const element = document.createElement("div");
   document.body.append(element);
+
+  const extensions = [
+    // Tiptap's trailing node ignores React Email's skip flag; React
+    // Email's own one honours it (and has nothing to add here).
+    StarterKit.configure({ undoRedo: false, trailingNode: false }),
+    Container,
+    Placeholder.configure({
+      placeholder: EMAIL_START_PLACEHOLDER,
+      includeChildren: true,
+      emptyNodeClass: emailPlaceholderClass,
+    }),
+  ];
+
   editor = new Editor({
     element,
-    extensions: [
-      // Tiptap's trailing node ignores React Email's skip flag; React
-      // Email's own one honours it (and has nothing to add here).
-      StarterKit.configure({ undoRedo: false, trailingNode: false }),
-      Container,
-      Placeholder.configure({
-        placeholder: EMAIL_START_PLACEHOLDER,
-        includeChildren: true,
-        emptyNodeClass: emailPlaceholderClass,
-      }),
-    ],
+    extensions,
     content: {
       type: "doc",
       content: [{ type: "container", content: [{ type: "paragraph" }] }],

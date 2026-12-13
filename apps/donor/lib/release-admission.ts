@@ -26,7 +26,7 @@ import type { ResolvedDonorPath } from "./route-policy";
 import type { PublicSiteStanding } from "@asym/auth/release-admission";
 import type { NextRequest } from "next/server";
 
-export { isPublicReleaseAdmissionOn };
+export { isPublicReleaseAdmissionOn } from "@asym/auth/release-admission";
 
 export function homeRedirect(request: NextRequest): NextResponse {
   const home = request.nextUrl.clone();

@@ -1,6 +1,5 @@
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-import type { NextRequest } from "next/server";
 
 const getAdminClientMock = vi.fn();
 const getAuthContextMock = vi.fn();
@@ -86,14 +85,17 @@ vi.mock("../../../../packages/api/src/eve/governance/control", async () => {
 
 /** A signed-in request: it carries the Supabase session cookie (review WC3). */
 function createRequest(method = "GET", body?: unknown): NextRequest {
-  return new Request("https://admin.example.test/api/admin/eve/governance", {
-    body: body === undefined ? undefined : JSON.stringify(body),
-    headers: {
-      cookie: "__Host-sb-127-auth-token=session",
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
+  return new NextRequest(
+    "https://admin.example.test/api/admin/eve/governance",
+    {
+      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: {
+        cookie: "__Host-sb-127-auth-token=session",
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+      },
+      method,
     },
-    method,
-  }) as NextRequest;
+  );
 }
 
 describe("Eve governance admin route", () => {

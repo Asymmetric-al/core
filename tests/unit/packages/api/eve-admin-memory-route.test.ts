@@ -1,7 +1,7 @@
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
-import type { NextRequest } from "next/server";
 
 const getAdminClientMock = vi.fn();
 const getAuthContextMock = vi.fn();
@@ -84,14 +84,14 @@ type RouteCase = {
 };
 
 function request(method: string, body?: unknown): NextRequest {
-  return new Request("https://admin.example.test/api/admin/eve/memory", {
+  return new NextRequest("https://admin.example.test/api/admin/eve/memory", {
     method,
     body: body === undefined ? undefined : JSON.stringify(body),
     headers: {
       cookie: "__Host-sb-127-auth-token=session",
       ...(body === undefined ? {} : { "content-type": "application/json" }),
     },
-  }) as NextRequest;
+  });
 }
 
 const routeCases: RouteCase[] = [

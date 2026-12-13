@@ -1,4 +1,4 @@
-import { type NextRequest } from "next/server";
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
@@ -224,14 +224,14 @@ function consentTables() {
 }
 
 function createRequest(body: unknown): NextRequest {
-  return new Request("https://example.com/api/email/templates/test-send", {
+  return new NextRequest("https://example.com/api/email/templates/test-send", {
     method: "POST",
     headers: {
       "content-type": "application/json",
       authorization: "Bearer fixture",
     },
     body: JSON.stringify(body),
-  }) as NextRequest;
+  });
 }
 
 describe("api/email/templates/test-send", () => {
