@@ -163,9 +163,7 @@ describe("PATCH /api/posts/[postId]: an edit goes through the own-ministry lane 
     ] as const) {
       s.row = row as Record<string, unknown> | null;
 
-      const log = vi
-        .spyOn(console, "error")
-        .mockImplementation(() => undefined);
+      const log = vi.spyOn(console, "error").mockReturnValue(undefined);
 
       const response = await PATCH(
         request({ ...body, expected_updated_at: version }),
@@ -186,7 +184,7 @@ describe("PATCH /api/posts/[postId]: an edit goes through the own-ministry lane 
   });
 
   it("WP7 1e: a command that committed but named no revision is still a save that went through: 200 with no revision, never a read-back's updated_at in its place", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const log = vi.spyOn(console, "error").mockReturnValue(undefined);
     s.rpc.mockResolvedValue({ data: postId, error: null });
 
     const response = await PATCH(
@@ -259,7 +257,7 @@ describe("PATCH /api/posts/[postId]: an edit goes through the own-ministry lane 
   });
 
   it("answers a fixed sentence, never the database's words, when the command fails otherwise", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const log = vi.spyOn(console, "error").mockReturnValue(undefined);
     s.rpc.mockResolvedValue({
       data: null,
       error: { code: "XX000", message: "relation detail from the database" },

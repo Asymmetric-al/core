@@ -312,7 +312,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
   });
 
   it("AL-2681 late finding 3 and review note 3: a record whose countdown has run out while the database's deadline may still be ahead (its claim's ask took 20 s, its answer came at once, so up to 20 s may be left) is neither sent nor cancelled: it is deferred, with no attempt counted, for a one-second recheck, so a notice still inside its window is tried again inside it, not after it", async () => {
-    const spy = vi.spyOn(performance, "now").mockImplementation(() => 10_000);
+    const spy = vi.spyOn(performance, "now").mockReturnValue(10_000);
 
     const run = discordDelivery({
       secondsLeft: 20,

@@ -282,7 +282,7 @@ describe("AL-2680 fix round S5: the feed names its columns, and a reviewer's rea
 
 describe("AL-2680 fix round A1: a submitted update is created once the command returned its id", () => {
   it("answers 201 with the update when naming its author fails, and logs the failure", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const log = vi.spyOn(console, "error").mockReturnValue(undefined);
     s.getAuthContext.mockResolvedValue(signedIn("missionary"));
     s.sessionRows = [{ id: "post-new", worker_withheld: false }];
     s.authorError = { message: "author lookup detail" };

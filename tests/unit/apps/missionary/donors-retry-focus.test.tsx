@@ -164,7 +164,7 @@ it("frees Try again and announces again when a refetch over loaded partners fail
   // passes the error on as its message, so only the refresh settling ends it.
   let settle = () => {};
   const refetched = new Promise<void>((resolve) => (settle = resolve));
-  fixture.invalidate.mockImplementation(() => refetched);
+  fixture.invalidate.mockReturnValue(refetched);
   fixture.rows = [partner];
   fixture.error = new Error("Failed to load donors (500)");
   const view = render(page());

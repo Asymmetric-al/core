@@ -3221,8 +3221,9 @@
   },
   {
     "rule": "vitest/prefer-mock-return-shorthand",
+    "workspace": "tests",
     "task": "RS-vitest",
-    "count": 79
+    "count": 40
   },
   {
     "rule": "vitest/prefer-spy-on",

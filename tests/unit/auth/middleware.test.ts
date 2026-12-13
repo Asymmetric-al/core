@@ -672,9 +672,7 @@ describe("createAuthMiddleware", () => {
     // Point at a production-looking ref that is NOT in the allowlist.
     mockSupabaseConfig.url = "https://prodxxxx.supabase.co";
 
-    const errorSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const errorSpy = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     const middleware = createAuthMiddleware({
       publicRoutes: ["/login"],
@@ -722,7 +720,7 @@ describe("preview role-gate diagnostics", () => {
     vi.stubEnv("E2E_AUTH_BYPASS", "false");
     vi.stubEnv("VERCEL_ENV", "preview");
     vi.stubEnv("VERCEL_TARGET_ENV", "preview");
-    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.spyOn(console, "warn").mockReturnValue(undefined);
   });
 
   afterEach(() => {

@@ -56,9 +56,7 @@ describe("the sign-in limits' ended windows go on a schedule that already runs (
   it("a trim that fails does not fail the scan, and is logged with a countable code (AL-2681 part C-2b fix round F2: the result also carries the refund sweep)", async () => {
     state.trim.mockRejectedValueOnce(new Error("unavailable"));
 
-    const errors = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const errors = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     const { result } = await oneTick();
     expect(result).toMatchObject({ retried: 0 });

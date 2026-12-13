@@ -127,7 +127,7 @@ beforeEach(() => {
   state.notFound = 0;
   state.order = [];
   vi.stubEnv("OPERATIONS_NAMES", OPS);
-  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockReturnValue(undefined);
 });
 
 afterEach(() => {

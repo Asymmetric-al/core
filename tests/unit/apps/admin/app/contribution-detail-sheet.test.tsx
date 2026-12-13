@@ -1665,8 +1665,8 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
 
   it("copies a historical record ID and says when the copy fails", async () => {
     const { toast } = await import("sonner");
-    const success = vi.spyOn(toast, "success").mockImplementation(() => "");
-    const failure = vi.spyOn(toast, "error").mockImplementation(() => "");
+    const success = vi.spyOn(toast, "success").mockReturnValue("");
+    const failure = vi.spyOn(toast, "error").mockReturnValue("");
     const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
 
     const writeText = vi

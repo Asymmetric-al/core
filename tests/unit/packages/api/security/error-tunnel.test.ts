@@ -118,9 +118,9 @@ beforeEach(() => {
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
   vi.stubEnv("CORE_APP_BASE_PATH", "");
   vi.stubEnv("PUBLIC_RELEASES_ENABLED", "");
-  log = vi.spyOn(console, "log").mockImplementation(() => undefined);
-  warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-  error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  log = vi.spyOn(console, "log").mockReturnValue(undefined);
+  warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
+  error = vi.spyOn(console, "error").mockReturnValue(undefined);
 });
 
 afterEach(() => {

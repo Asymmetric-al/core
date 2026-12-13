@@ -385,7 +385,7 @@ beforeEach(() => {
     addEventListener() {},
     removeEventListener() {},
   }));
-  vi.spyOn(window, "scrollBy").mockImplementation(() => undefined);
+  vi.spyOn(window, "scrollBy").mockReturnValue(undefined);
 });
 
 afterEach(() => {

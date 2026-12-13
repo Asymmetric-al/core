@@ -882,7 +882,7 @@ describe("#2773 and ruling 2b-uuid (WP6 rest, pull request 2): the media routes'
       auth: { getUser: mocks.sessionGetUser },
       rpc: mocks.sessionRpc,
     });
-    mocks.requireCapability.mockImplementation(() => undefined);
+    mocks.requireCapability.mockReturnValue(undefined);
   });
 
   const get = (id = assetId) =>

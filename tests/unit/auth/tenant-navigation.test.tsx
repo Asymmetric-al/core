@@ -144,7 +144,7 @@ class Boundary extends Component<
 // error.
 describe("TenantDocument: one reload, then the error", () => {
   function noNavigationEntry() {
-    vi.spyOn(performance, "getEntriesByType").mockImplementation(() => []);
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([]);
   }
 
   it("reloads once, and shows the error when the new document has the same mismatch", async () => {

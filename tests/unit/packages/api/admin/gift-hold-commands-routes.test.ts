@@ -149,7 +149,7 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
     vi.stubGlobal("fetch", () => {
       throw new Error("Unexpected external fetch in route unit test");
     });
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockReturnValue(undefined);
     rpc.mockReset();
     h.auth.mockReset();
     h.session.mockReset();

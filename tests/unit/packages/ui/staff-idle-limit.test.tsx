@@ -751,7 +751,7 @@ describe("confirming a staff session", () => {
     stay.focus();
     expect(document.activeElement).toBe(stay);
     const renewal = Promise.withResolvers<Response>();
-    h.ownApiFetch.mockImplementationOnce(() => renewal.promise);
+    h.ownApiFetch.mockReturnValueOnce(renewal.promise);
     await advance(4 * MINUTE + 50_000);
     expect(calls("GET")).toHaveLength(2);
 
@@ -770,7 +770,7 @@ describe("confirming a staff session", () => {
   it("says once, inside the dialog, that the session could not be verified, and leaves focus on its button through the retries", async () => {
     const first = Promise.withResolvers<Response>();
     h.ownApiFetch
-      .mockImplementationOnce(() => first.promise)
+      .mockReturnValueOnce(first.promise)
       .mockImplementation(
         () =>
           new Promise<Response>((resolve) =>
@@ -1629,7 +1629,7 @@ describe("a session the server has ended", () => {
     async (outcome) => {
       const confirmed = outcome === "confirmed";
       const signOut = Promise.withResolvers<{ ok: true } | { ok: false }>();
-      h.signOutOnServer.mockImplementationOnce(() => signOut.promise);
+      h.signOutOnServer.mockReturnValueOnce(signOut.promise);
       render(
         <StaffIdleLimit
           deadlines={{ ...due, idleEndsAt: at(60) }}
@@ -1639,7 +1639,7 @@ describe("a session the server has ended", () => {
       await advance(55 * MINUTE);
       fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
       const renewal = Promise.withResolvers<Response>();
-      h.ownApiFetch.mockImplementationOnce(() => renewal.promise);
+      h.ownApiFetch.mockReturnValueOnce(renewal.promise);
       await advance(5 * MINUTE);
       expect(calls("GET")).toHaveLength(2);
       await act(async () => renewal.resolve(answer(at(120))));
@@ -1686,7 +1686,7 @@ describe("a session the server has ended", () => {
     "keeps a sign-out refusal when an unavailable check retries (%s)",
     async (_state, retry) => {
       const signOut = Promise.withResolvers<{ ok: false; message: string }>();
-      h.signOutOnServer.mockImplementationOnce(() => signOut.promise);
+      h.signOutOnServer.mockReturnValueOnce(signOut.promise);
       render(
         <StaffIdleLimit
           deadlines={{ ...due, idleEndsAt: at(60) }}

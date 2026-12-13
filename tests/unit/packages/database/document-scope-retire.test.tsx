@@ -587,9 +587,7 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
 
     const onRecoverableError = vi.fn();
 
-    const errorSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const errorSpy = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     let root: ReturnType<typeof hydrateRoot> | null = null;
 

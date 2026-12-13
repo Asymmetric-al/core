@@ -125,7 +125,7 @@ beforeEach(() => {
   vi.spyOn(process, "exit").mockImplementation(() => {
     throw stopped;
   });
-  vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+  vi.spyOn(process.stdout, "write").mockReturnValue(true);
 });
 
 afterEach(() => {

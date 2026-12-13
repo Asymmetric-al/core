@@ -2933,7 +2933,7 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
       error: null,
     }));
 
-    adminClient.rpc.mockImplementationOnce(() => ({ abortSignal }) as never);
+    adminClient.rpc.mockReturnValueOnce({ abortSignal } as never);
 
     const { scheduleRpc } =
       await import("../../../../../packages/api/src/workflows/functions/money-schedule");

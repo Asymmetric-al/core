@@ -354,9 +354,7 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
       },
     ];
 
-    const consoleSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const consoleSpy = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     try {
       state.rpcMock.mockResolvedValue({

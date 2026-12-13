@@ -23,7 +23,7 @@ describe("Eve build dispatch", () => {
   ])(
     "keeps service qualification full outside hosted preview when governance does not confirm release_disabled (%j)",
     (env) => {
-      vi.spyOn(console, "log").mockImplementation(() => undefined);
+      vi.spyOn(console, "log").mockReturnValue(undefined);
       const spawn = vi.fn(() => ({ status: 1 }));
       runEveBuild({
         environment: { ...env, CORE_EVE_BUILD_MODE: "artifacts" },
@@ -46,7 +46,7 @@ describe("Eve build dispatch", () => {
   ])(
     "compiles hosted production service artifacts without sandbox prewarming only when persisted governance confirms release_disabled (%j)",
     (signals) => {
-      const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+      const log = vi.spyOn(console, "log").mockReturnValue(undefined);
       const spawn = vi.fn(() => ({ status: 0 }));
 
       const resolveProductionGovernance = vi.fn(() => ({
@@ -88,7 +88,7 @@ describe("Eve build dispatch", () => {
   ])(
     "keeps hosted production service builds on the full prewarm path when governance returns %j",
     (decision) => {
-      vi.spyOn(console, "log").mockImplementation(() => undefined);
+      vi.spyOn(console, "log").mockReturnValue(undefined);
       const spawn = vi.fn(() => ({ status: 1 }));
       const resolveProductionGovernance = vi.fn(() => decision);
 
@@ -114,7 +114,7 @@ describe("Eve build dispatch", () => {
   );
 
   it("fails closed to full prewarming when the production governance lookup throws", () => {
-    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.spyOn(console, "log").mockReturnValue(undefined);
     const spawn = vi.fn(() => ({ status: 1 }));
 
     const resolveProductionGovernance = vi.fn(() => {
@@ -198,7 +198,7 @@ describe("Eve build dispatch", () => {
   );
 
   it("selects the supported skip option only for explicit artifacts", () => {
-    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.spyOn(console, "log").mockReturnValue(undefined);
     const spawn = vi.fn(() => ({ status: 0 }));
 
     expect(
@@ -230,7 +230,7 @@ describe("Eve build dispatch", () => {
   ])(
     "compiles a hosted preview service without sandbox prewarming (%j)",
     (signals) => {
-      vi.spyOn(console, "log").mockImplementation(() => undefined);
+      vi.spyOn(console, "log").mockReturnValue(undefined);
       const spawn = vi.fn(() => ({ status: 0 }));
       runEveBuild({
         environment: {

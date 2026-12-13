@@ -2033,9 +2033,7 @@ describe("bulk contribution preview and execution", () => {
   it("still marks the batch failed when open item cleanup fails", async () => {
     const batchUpdates: Record<string, unknown>[] = [];
 
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const consoleError = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     const supabaseAdmin = {
       from(table: string) {
@@ -2090,9 +2088,7 @@ describe("bulk contribution preview and execution", () => {
   });
 
   it("never throws while marking a batch failed (best-effort cleanup)", async () => {
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const consoleError = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     const supabaseAdmin = {
       from() {

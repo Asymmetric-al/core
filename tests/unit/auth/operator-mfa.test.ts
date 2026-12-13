@@ -696,7 +696,7 @@ describe("AL-2675 WP2c part 2a, T4: verification, removal and the database's con
 
   it("never writes to the console", async () => {
     const spies = (["log", "info", "warn", "error", "debug"] as const).map(
-      (method) => vi.spyOn(console, method).mockImplementation(() => undefined),
+      (method) => vi.spyOn(console, method).mockReturnValue(undefined),
     );
 
     const { client } = fakeClient({

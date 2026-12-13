@@ -109,7 +109,7 @@ describe("AL-2675 WP2c part 2a, T7: OPERATIONS_NAMES in the @asym/env schema", (
     "ops.example.",
     "a.example,",
   ])("refuses %s at start-up", async (value) => {
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockReturnValue(undefined);
     await expect(parseEnvWith({ OPERATIONS_NAMES: value })).rejects.toThrow();
   });
 });

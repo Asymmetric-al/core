@@ -269,10 +269,10 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
       () => undefined,
       () => h.issue.mockResolvedValueOnce(null),
       () =>
-        h.answer.mockImplementationOnce(() => ({
+        h.answer.mockReturnValueOnce({
           data: null,
           error: { code: "57014", message: "canceling statement" },
-        })),
+        }),
       () => h.take.mockResolvedValueOnce(false),
       () => h.consent.mockResolvedValueOnce({ allowed: false }),
       () => h.lease.mockResolvedValueOnce(null),
@@ -513,10 +513,10 @@ describe("AL-2678 WP5 claim B: what the claim page shows", () => {
   });
 
   it("says the history is already linked when the login redeemed a claim in the Site's organization, asking with that organization only", async () => {
-    h.answer.mockImplementation(() => ({
+    h.answer.mockReturnValue({
       data: [{ status: "verified" }],
       error: null,
-    }));
+    });
     await expect(page()).resolves.toBe("linked");
     expect(callsOf("account_claim_status")).toEqual([
       {
@@ -525,7 +525,7 @@ describe("AL-2678 WP5 claim B: what the claim page shows", () => {
         headers: { "x-asym-tenant": TENANT },
       },
     ]);
-    h.answer.mockImplementation(() => ({ data: [], error: null }));
+    h.answer.mockReturnValue({ data: [], error: null });
     await expect(page()).resolves.toBe("claim");
   });
 });

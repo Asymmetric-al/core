@@ -517,9 +517,7 @@ describe("ContributionOperationShell", () => {
 
     const onRowRefresh = vi.fn().mockReturnValue(rowRefresh);
 
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const consoleError = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     const view = render(
       <QueryProvider>
@@ -635,9 +633,7 @@ describe("ContributionOperationShell", () => {
       .mockReturnValueOnce(rowRefresh)
       .mockResolvedValue(undefined);
 
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const consoleError = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     const shell = (open: boolean) => (
       <QueryProvider>

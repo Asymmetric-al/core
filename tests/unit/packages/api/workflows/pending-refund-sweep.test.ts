@@ -57,7 +57,7 @@ beforeEach(() => {
   state.adopt.mockReset().mockResolvedValue(true);
   state.reconcile.mockReset();
   state.reconcileClaimed.mockReset();
-  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockReturnValue(undefined);
 });
 
 describe("dispatch recovery and retirement of legacy refunds", () => {

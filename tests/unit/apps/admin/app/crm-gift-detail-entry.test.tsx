@@ -973,9 +973,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       }),
     );
 
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const consoleError = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     const fetchMock = vi
       .fn()

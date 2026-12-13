@@ -62,7 +62,7 @@ describe("AL-2678 WP5 rest part C: the workspace's not-set-up answer on the page
   });
 
   it("the tasks hook says the workspace is not set up instead of offering no tasks (red: the hook has no such state)", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockReturnValue(undefined);
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(answer(409, NOT_SET_UP_BODY)),

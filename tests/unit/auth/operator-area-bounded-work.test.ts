@@ -159,7 +159,7 @@ async function measure(base: string, path: string) {
 
 beforeEach(() => {
   vi.stubEnv("OPERATIONS_NAMES", OPS);
-  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockReturnValue(undefined);
 });
 
 afterEach(() => {

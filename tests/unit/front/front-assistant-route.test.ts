@@ -294,7 +294,7 @@ describe("other dashboard paths are routed as today", () => {
   });
 
   it("refuses an allowed route on an unlisted name or with the configuration incomplete", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockReturnValue(undefined);
     await expectRefused(
       await donorModule.proxy(
         frontRequest("POST", "/admin/eve/v1/session", {

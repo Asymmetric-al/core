@@ -300,7 +300,7 @@ describe("api/email/webhooks/resend", () => {
   it("returns 503 when webhook persistence is unavailable", async () => {
     const consoleErrorSpy = vi
       .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+      .mockReturnValue(undefined);
 
     try {
       getAdminClientMock.mockReturnValueOnce({
@@ -373,7 +373,7 @@ describe("api/email/webhooks/resend", () => {
   const tableCalls = () => fromMock.mock.calls.map(([table]) => table);
 
   it("AL-2681 P3b-2b: an outbound event naming an organization in its payload, metadata and tags, whose message no record carries, is held by the record function and never written under that organization", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
 
     try {
       applyEventMock.mockResolvedValueOnce(held("no_record"));
@@ -434,7 +434,7 @@ describe("api/email/webhooks/resend", () => {
   });
 
   it("AL-2681 P3b-2b: a held event delivered again answers duplicate and writes no second warning", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
 
     try {
       applyEventMock.mockResolvedValueOnce(held("no_record", true));
@@ -463,7 +463,7 @@ describe("api/email/webhooks/resend", () => {
   });
 
   it("AL-2681 P3b-2b: an outbound event with no message id goes to the record function and is held there", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
 
     try {
       applyEventMock.mockResolvedValueOnce(held("no_message"));
@@ -503,9 +503,7 @@ describe("api/email/webhooks/resend", () => {
   });
 
   it("AL-2681 P3b-2b: an answer that neither attaches nor holds the event makes the provider retry, and nothing is written", async () => {
-    const error = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const error = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     try {
       applyEventMock.mockResolvedValueOnce({
@@ -537,7 +535,7 @@ describe("api/email/webhooks/resend", () => {
   });
 
   it("AL-2681 P3b-2b: a marked event the record function holds answers 503 so the provider retries until the record carries its message", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
 
     try {
       applyEventMock.mockResolvedValueOnce(held("no_record"));
@@ -569,7 +567,7 @@ describe("api/email/webhooks/resend", () => {
   });
 
   it("AL-2681 P3b-2b fix 7: the verified svix-id goes to the record function as the event's id, with the id the older build used as the older id", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
 
     try {
       applyEventMock.mockResolvedValueOnce(held("no_record"));
@@ -598,9 +596,7 @@ describe("api/email/webhooks/resend", () => {
   });
 
   it("AL-2681 P3b-2b fix 9: a failure is logged by its operation and SQLSTATE, and a message only without an address", async () => {
-    const error = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const error = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     try {
       const marked = {
@@ -651,7 +647,7 @@ describe("api/email/webhooks/resend", () => {
   });
 
   it("AL-2681 P3b-2b fix 11: a marked event that is already held answers 503 again without a second warning", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
 
     try {
       applyEventMock.mockResolvedValueOnce(held("no_record", true));
@@ -679,13 +675,9 @@ describe("api/email/webhooks/resend", () => {
   it.each(["domain.updated", "contact.created"])(
     "AL-2681 P3b-2b fix 12: a %s notification is not mail: it is answered 200 as ignored, with one log line, no hold and no write",
     async (type) => {
-      const info = vi
-        .spyOn(console, "info")
-        .mockImplementation(() => undefined);
+      const info = vi.spyOn(console, "info").mockReturnValue(undefined);
 
-      const warn = vi
-        .spyOn(console, "warn")
-        .mockImplementation(() => undefined);
+      const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
 
       try {
         verifyResendWebhookSignatureMock.mockReturnValueOnce({
@@ -718,7 +710,7 @@ describe("api/email/webhooks/resend", () => {
   );
 
   it("uses deterministic synthetic event ids when resend_event_id is missing", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
 
     try {
       applyEventMock
@@ -810,7 +802,7 @@ describe("api/email/webhooks/resend", () => {
   });
 
   it("AL-2681 P3b-2b: an inbound email whose recipient domain maps to two organizations is held, answered 200, stored nowhere and dispatched nowhere", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
 
     try {
       storeInboundMock.mockResolvedValueOnce(
@@ -860,7 +852,7 @@ describe("api/email/webhooks/resend", () => {
   });
 
   it("AL-2681 P3b-2b: an inbound email whose recipient domain maps to no organization is held, answered 200, stored nowhere and dispatched nowhere", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
 
     try {
       storeInboundMock.mockResolvedValueOnce(held("inbound_no_organization"));
@@ -1007,7 +999,7 @@ describe("api/email/webhooks/resend", () => {
   it("AL-2681 P3: when the delivery record cannot be read the provider is told to retry and nothing else is written", async () => {
     const consoleErrorSpy = vi
       .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+      .mockReturnValue(undefined);
 
     try {
       applyEventMock.mockResolvedValueOnce({

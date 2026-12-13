@@ -1258,9 +1258,7 @@ describe.skipIf(!ADMIN_URL)(
         const s = await side("Mixed");
         const sent = await receipt(s);
 
-        const warning = vi
-          .spyOn(console, "warn")
-          .mockImplementation(() => undefined);
+        const warning = vi.spyOn(console, "warn").mockReturnValue(undefined);
 
         try {
           const bounced = await deliver(

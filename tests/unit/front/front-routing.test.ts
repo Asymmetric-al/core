@@ -272,7 +272,7 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
   );
 
   it("returns 404 no-store with no rewrite for an unknown host or incomplete configuration (D-18, N3 PR 1: the front admits a dashboard by the verified-name lookup; FRONT_NAMES is gone: an unknown host is one with no row)", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockReturnValue(undefined);
 
     const unknownHost = await donorModule.proxy(
       new NextRequest("https://unknown.example.test/admin/donors", {
@@ -309,7 +309,7 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
   });
 
   it("refuses plain http upstream origins off loopback while accepting localhost, 127.0.0.1, and [::1]", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockReturnValue(undefined);
 
     for (const badUpstream of [
       "http://core-admin.vercel.app",
@@ -350,9 +350,7 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
   });
 
   it("logs missing or invalid front config once per process naming the variable and never its value (D-18, N3 PR 1: the front admits a dashboard by the verified-name lookup; FRONT_NAMES is gone, so no list is named)", async () => {
-    const errorSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const errorSpy = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     const secretOrigin = `http://bad-${randomBytes(6).toString("hex")}.vercel.app`;
     const secretKey = `short-${randomBytes(6).toString("hex")}`;

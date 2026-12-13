@@ -101,7 +101,7 @@ it("keeps the sliding pill and the quiet icon buttons", () => {
 it("opens the photo picker and withholds the legacy cover control", () => {
   const pick = vi
     .spyOn(HTMLInputElement.prototype, "click")
-    .mockImplementation(() => undefined);
+    .mockReturnValue(undefined);
 
   render(
     <ProfileFormColumn

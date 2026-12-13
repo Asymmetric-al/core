@@ -765,7 +765,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
 
       const consoleErrorSpy = vi
         .spyOn(console, "error")
-        .mockImplementation(() => undefined);
+        .mockReturnValue(undefined);
 
       try {
         const sentinelThread = `SENTINEL_THREAD_${runTag}`;

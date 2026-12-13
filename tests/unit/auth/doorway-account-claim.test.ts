@@ -145,10 +145,10 @@ beforeEach(() => {
     return true;
   });
   h.advance.mockResolvedValue(true);
-  h.answer.mockImplementation(() => ({
+  h.answer.mockReturnValue({
     data: { status: "linked" },
     error: null,
-  }));
+  });
 });
 
 afterEach(() => {
@@ -241,10 +241,10 @@ describe("AL-2678 WP5 claim B: the claim link's landing step", () => {
   );
 
   it("answers a refused redemption with the neutral refusal, linking nothing and keeping no way home", async () => {
-    h.answer.mockImplementation(() => ({
+    h.answer.mockReturnValue({
       data: { status: "refused" },
       error: null,
-    }));
+    });
     const response = await producer().act(context(), form({ step: "claim" }));
     expect(response.status).toBe(410);
     expect(response.headers.get("location")).toBeNull();
@@ -253,10 +253,10 @@ describe("AL-2678 WP5 claim B: the claim link's landing step", () => {
   });
 
   it("answers an outage as unavailable and keeps the landing for a retry", async () => {
-    h.answer.mockImplementation(() => ({
+    h.answer.mockReturnValue({
       data: null,
       error: { code: "57014", message: "canceling statement" },
-    }));
+    });
     const response = await producer().act(context(), form({ step: "claim" }));
     expect(response.status).toBe(503);
     expect(clearsLanding(response)).toBe(false);

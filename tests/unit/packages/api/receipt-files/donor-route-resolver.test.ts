@@ -126,7 +126,7 @@ async function throughDonorProxy() {
 }
 
 async function download(caller: ReturnType<typeof callerClient>) {
-  h.createClient.mockImplementation(() => caller);
+  h.createClient.mockReturnValue(caller);
   const headers = await throughDonorProxy();
   expect(headers.get(ROLE_CLASS_HEADER)).toBe("donor");
 

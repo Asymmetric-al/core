@@ -803,9 +803,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
   });
 
   it("logs FRONT_STAMP_KEY once per process without its value when switch is ON and the key is invalid", async () => {
-    const errorSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const errorSpy = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     const shortSecret = `short-${randomBytes(6).toString("hex")}`;
     vi.stubEnv("FRONT_STAMP_KEY", shortSecret);

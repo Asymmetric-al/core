@@ -414,7 +414,7 @@ async function compare(mode: (typeof MODES)[number], path: string) {
 beforeEach(() => {
   vi.stubEnv("OPERATIONS_NAMES", OPS);
   vi.stubEnv("FRONT_STAMP_KEY", "0123456789abcdef0123456789abcdef");
-  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockReturnValue(undefined);
 });
 
 afterEach(() => {

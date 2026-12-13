@@ -378,9 +378,7 @@ describe("logApiError and reportOperationFailure structured log sanitization (AL
   });
 
   it("logApiError logs only operation, safe error name, and validated error code without PostgreSQL details or raw error objects", () => {
-    const consoleSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const consoleSpy = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     try {
       logApiError("admin.members.role", {
@@ -432,9 +430,7 @@ describe("logApiError and reportOperationFailure structured log sanitization (AL
   });
 
   it("logApiError preserves validated database error codes through toApiHttpError and Error.cause without logging raw details", () => {
-    const consoleSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const consoleSpy = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     try {
       const normalized = toApiHttpError(
@@ -491,9 +487,7 @@ describe("logApiError and reportOperationFailure structured log sanitization (AL
   });
 
   it("reportOperationFailure never emits PostgreSQL details, constraint names, or PII to console or Sentry", async () => {
-    const consoleSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const consoleSpy = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     try {
       const dbErr = Object.assign(

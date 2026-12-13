@@ -327,7 +327,7 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
 
     const read = vi
       .fn(async () => Response.json({ user: personB }))
-      .mockImplementationOnce(() => late.promise);
+      .mockReturnValueOnce(late.promise);
 
     vi.stubGlobal("fetch", read);
     const first = vi.fn();

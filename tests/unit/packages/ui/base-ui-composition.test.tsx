@@ -153,7 +153,7 @@ describe("shared Base UI composition", () => {
   it("honors Base UI handler cancellation before opening a custom upload picker", () => {
     const picker = vi
       .spyOn(HTMLInputElement.prototype, "click")
-      .mockImplementation(() => undefined);
+      .mockReturnValue(undefined);
 
     render(
       <ImageUpload onChange={() => undefined}>

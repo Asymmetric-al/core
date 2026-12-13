@@ -243,7 +243,7 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
   });
 
   it("is done once the command returned an id: a failed read-back still answers the new update's id and the revision its own write stored (fix round A1; WP7 1e, issue 2850 item 28)", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const log = vi.spyOn(console, "error").mockReturnValue(undefined);
     const { client } = sessionClient(null, "fails");
 
     const result = await createMissionaryPost({
@@ -262,7 +262,7 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
   });
 
   it("WP7 1e fix round F4: a command that committed but named no revision answers the bare id and reads nothing back, so no read's updated_at stands in for a revision", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const log = vi.spyOn(console, "error").mockReturnValue(undefined);
     const { client, rpc, reads } = sessionClient();
     rpc.mockResolvedValueOnce({ data: "post-1", error: null } as never);
 
@@ -278,7 +278,7 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
   });
 
   it("answers a fixed sentence, never the database's words, for any other failure of the command (fix round A1)", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const log = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     const failed = sessionClient({
       code: "XX000",

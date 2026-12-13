@@ -114,7 +114,7 @@ beforeEach(() => {
   vi.stubEnv("OPERATIONS_NAMES", OPS);
   vi.stubEnv("FRONT_STAMP_KEY", randomBytes(32).toString("hex").slice(0, 32));
   vi.stubEnv("FRONT_STAMP_KEY_PREVIOUS", "");
-  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockReturnValue(undefined);
 });
 
 afterEach(() => {

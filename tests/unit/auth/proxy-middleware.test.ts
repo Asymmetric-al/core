@@ -232,9 +232,7 @@ describe("apps/donor/proxy (auth middleware)", () => {
     process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = "example";
     mockedGetUser.mockResolvedValue({ data: { user: null } });
 
-    const errorSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const errorSpy = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     await expect(
       invokeDonorProxy(
@@ -255,9 +253,7 @@ describe("apps/donor/proxy (auth middleware)", () => {
       keyType: null,
     });
 
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const consoleError = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     const response = await invokeDonorProxy(
       "https://give.asymmetric.al/donor-dashboard?tab=history",

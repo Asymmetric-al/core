@@ -26,9 +26,9 @@ let log: ReturnType<typeof vi.spyOn>;
 let error: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
-  warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-  log = vi.spyOn(console, "log").mockImplementation(() => undefined);
-  error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
+  log = vi.spyOn(console, "log").mockReturnValue(undefined);
+  error = vi.spyOn(console, "error").mockReturnValue(undefined);
 });
 
 afterEach(() => {

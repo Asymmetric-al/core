@@ -53,9 +53,7 @@ describe("AL-2671 N6 tie-off, item 9: the retirement notice is chosen after hydr
     document.cookie = `${SIGNAL}=; max-age=0; path=/`;
     const recoverable = vi.fn();
 
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const consoleError = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     try {
       await act(async () => {

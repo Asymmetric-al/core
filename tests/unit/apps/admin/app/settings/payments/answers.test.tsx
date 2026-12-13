@@ -266,7 +266,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
       mocks.ownApiFetch
         .mockResolvedValueOnce(json(accounts([entity])))
         .mockImplementationOnce(answer)
-        .mockImplementationOnce(() => reread.promise);
+        .mockReturnValueOnce(reread.promise);
       render(<PaymentAccountsPage />);
       await startOnboarding();
 
@@ -376,7 +376,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
           json(accounts([{ ...entity, tax_id: "11-1111111" }])),
         )
         .mockImplementationOnce(answer)
-        .mockImplementationOnce(() => reread.promise);
+        .mockReturnValueOnce(reread.promise);
       render(<PaymentAccountsPage />);
       await saveTaxId("98-7654321");
 
@@ -441,7 +441,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
     mocks.ownApiFetch
       .mockResolvedValueOnce(json(accounts([entity])))
       .mockResolvedValueOnce(json(taxIdReceipt()))
-      .mockImplementationOnce(() => read.promise);
+      .mockReturnValueOnce(read.promise);
     render(<PaymentAccountsPage />);
     await saveTaxId("98-7654321");
     await waitFor(() => expect(mocks.ownApiFetch).toHaveBeenCalledTimes(3));
@@ -464,7 +464,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
         json(accounts([{ ...entity, tax_id: "11-1111111" }])),
       )
       .mockResolvedValueOnce(cutOff('{"result":'))
-      .mockImplementationOnce(() => read.promise);
+      .mockReturnValueOnce(read.promise);
     render(<PaymentAccountsPage />);
     await saveTaxId("98-7654321");
     await waitFor(() => expect(mocks.ownApiFetch).toHaveBeenCalledTimes(3));
@@ -496,8 +496,8 @@ describe("a payment account write whose outcome is unknown is never offered agai
     const second = heldRead();
     mocks.ownApiFetch
       .mockResolvedValueOnce(json(accounts([entity, canada])))
-      .mockImplementationOnce(() => first.promise)
-      .mockImplementationOnce(() => second.promise);
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
     render(<PaymentAccountsPage />);
     await screen.findByText("GiveHope Canada");
     const reasons = screen.getAllByLabelText("Audit reason");
@@ -528,7 +528,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
     const first = heldRead();
     mocks.ownApiFetch
       .mockResolvedValueOnce(json(accounts([entity, canada])))
-      .mockImplementationOnce(() => first.promise)
+      .mockReturnValueOnce(first.promise)
       .mockResolvedValueOnce(json({ error: "Enter a valid tax ID." }, 400));
     render(<PaymentAccountsPage />);
     await screen.findByText("GiveHope Canada");
@@ -568,9 +568,9 @@ describe("a payment account write whose outcome is unknown is never offered agai
     mocks.ownApiFetch
       .mockResolvedValueOnce(json(stored))
       .mockResolvedValueOnce(cutOff('{"result":'))
-      .mockImplementationOnce(() => firstRead.promise)
+      .mockReturnValueOnce(firstRead.promise)
       .mockResolvedValueOnce(cutOff('{"result":'))
-      .mockImplementationOnce(() => secondRead.promise);
+      .mockReturnValueOnce(secondRead.promise);
     render(<PaymentAccountsPage />);
     await screen.findByText("GiveHope Canada");
 
@@ -632,7 +632,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
     mocks.ownApiFetch
       .mockResolvedValueOnce(json(accounts([{ ...entity, tax_id: null }])))
       .mockResolvedValueOnce(cutOff('{"result":'))
-      .mockImplementationOnce(() => older.promise)
+      .mockReturnValueOnce(older.promise)
       .mockResolvedValueOnce(json({ error: "Accounts are unavailable." }, 503));
     render(<PaymentAccountsPage />);
     await saveTaxId("98-7654321");
@@ -659,7 +659,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
       .mockResolvedValueOnce(json(accounts([{ ...entity, tax_id: null }])))
       .mockResolvedValueOnce(cutOff('{"result":'))
       .mockResolvedValueOnce(json({ error: "Accounts are unavailable." }, 503))
-      .mockImplementationOnce(() => holdsRead.promise)
+      .mockReturnValueOnce(holdsRead.promise)
       .mockResolvedValueOnce(
         json(accounts([{ ...entity, tax_id: "98-7654321" }])),
       );

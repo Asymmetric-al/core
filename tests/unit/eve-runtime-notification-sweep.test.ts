@@ -252,7 +252,7 @@ describe("Eve notification runtime sweep", () => {
   });
 
   it("late item 3: a sweep with failed claims leaves one warning an operator can find, with the count and the record ids and no reason; a sweep without failures stays quiet", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
 
     try {
       mocks.claimDueRecords.mockResolvedValueOnce({

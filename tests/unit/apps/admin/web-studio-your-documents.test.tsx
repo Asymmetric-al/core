@@ -421,7 +421,7 @@ async function pressRetryAfterFailedLoad() {
     totalDocs: number;
   }>();
 
-  fixture.serverFunction.mockImplementationOnce(() => retried.promise);
+  fixture.serverFunction.mockReturnValueOnce(retried.promise);
   retry.focus();
   fireEvent.click(retry);
   // Busy but still on screen, so focus stays on the button just pressed.

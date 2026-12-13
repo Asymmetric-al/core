@@ -324,7 +324,7 @@ describe("front runtime variables in @asym/env schema", () => {
   ])(
     "refuses non-canonical or non-loopback http upstream origin %s at schema start-up",
     async (badOrigin) => {
-      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      vi.spyOn(console, "error").mockReturnValue(undefined);
       await expect(
         parseEnvWith({ FRONT_ADMIN_ORIGIN: badOrigin }),
       ).rejects.toThrow();
